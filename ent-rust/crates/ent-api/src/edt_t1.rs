@@ -12,8 +12,7 @@ use ent_db::edt_versions::{
     ConflitPlan, NouveauPlacement, PlacementEdt, PositionPlacement, RapportReprise, VersionEdt,
 };
 use ent_types::edt_t1::{
-    EchangePlacementBody, NouveauPlacementBody, NouvelleVersionBody, PositionPlacementDto,
-    VerrousBody,
+    EchangePlacementBody, NouveauPlacementBody, NouvelleVersionBody, PositionPlacementDto, VerrousBody,
 };
 use uuid::Uuid;
 
@@ -29,10 +28,7 @@ pub fn routes() -> Router<AppState> {
         .route("/edt/annees/{id}/versions", get(versions).post(creer))
         .route("/edt/annees/{id}/reprise", post(reprendre))
         .route("/edt/versions/{id}", delete(abandonner))
-        .route(
-            "/edt/versions/{id}/placements",
-            get(placements).post(placer),
-        )
+        .route("/edt/versions/{id}/placements", get(placements).post(placer))
         .route("/edt/versions/{id}/conflits", get(conflits))
         .route("/edt/placements/{id}", put(deplacer).delete(retirer))
         .route("/edt/placements/{id}/echanger", post(echanger))

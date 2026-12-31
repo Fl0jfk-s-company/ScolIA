@@ -56,10 +56,7 @@ pub(crate) async fn memoire_ligne_tx(
     .await?;
     Ok((
         l.iter().find(|c| c.1 == "meme").map(|c| c.0),
-        l.into_iter()
-            .filter(|c| c.1 == "distinct")
-            .map(|c| c.0)
-            .collect(),
+        l.into_iter().filter(|c| c.1 == "distinct").map(|c| c.0).collect(),
     ))
 }
 
@@ -105,12 +102,7 @@ pub(crate) async fn recevoir_tx(
     Ok(())
 }
 
-async fn etape_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    lot_id: Uuid,
-    etape: &str,
-) -> Result<(), EntDbError> {
+async fn etape_tx(conn: &mut PgConnection, etab: Uuid, lot_id: Uuid, etape: &str) -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO ent_ech_lot_etape (id, etablissement_id, lot_id, etape, fin, resultat) \
          SELECT $1, $2, $3, $4, now(), 'ok' WHERE EXISTS (SELECT 1 FROM ent_ech_lot WHERE etablissement_id = $2 AND id = $3)",
@@ -146,17 +138,7 @@ pub(crate) async fn clore_tx(
     .bind(actor)
     .execute(&mut *conn)
     .await?;
-    etape_tx(
-        conn,
-        etab,
-        lot_id,
-        if statut == "applique" {
-            "application"
-        } else {
-            "annulation"
-        },
-    )
-    .await
+    etape_tx(conn, etab, lot_id, if statut == "applique" { "application" } else { "annulation" }).await
 }
 
 /// La date du premier dépôt du même fichier, s'il a déjà été reçu avant ce lot.
@@ -202,18 +184,8 @@ pub(crate) async fn garde_fou_volume_tx(
     .fetch_one(&mut *conn)
     .await?;
     // Les seuils sont réglables par l'établissement, dans les bornes du registre (ITP-41).
-    let effectif_min = crate::structure_etab::structure::entier(
-        conn,
-        etab,
-        crate::echanges_suivi::REGLAGE_EFFECTIF_MIN,
-    )
-    .await?;
-    let seuil = crate::structure_etab::structure::entier(
-        conn,
-        etab,
-        crate::echanges_suivi::REGLAGE_SEUIL_PCT,
-    )
-    .await?;
+    let effectif_min = crate::structure_etab::structure::entier(conn, etab, crate::echanges_suivi::REGLAGE_EFFECTIF_MIN).await?;
+    let seuil = crate::structure_etab::structure::entier(conn, etab, crate::echanges_suivi::REGLAGE_SEUIL_PCT).await?;
     if actifs < effectif_min {
         return Ok(());
     }
@@ -273,15 +245,8 @@ impl PgEnt {
             return Err(crate::vie_scolaire::introuvable());
         }
         tx.commit().await?;
-        self.audit_acces(
-            etab,
-            Some(actor),
-            "",
-            role,
-            "import_garde_fou",
-            &format!("Garde-fou d'import levé : {motif}"),
-        )
-        .await;
+        self.audit_acces(etab, Some(actor), "", role, "import_garde_fou", &format!("Garde-fou d'import levé : {motif}"))
+            .await;
         Ok(())
     }
 
@@ -312,13 +277,7 @@ impl PgEnt {
             if l.ine.is_some() || memoire_ligne_tx(&mut tx, etab, &l).await?.0 == Some(eleve_id) {
                 continue;
             }
-            sortie.push(RapprochementLigneDto {
-                ligne_id,
-                numero,
-                ligne: format!("{} {}", l.nom, l.prenom),
-                eleve_id,
-                eleve,
-            });
+            sortie.push(RapprochementLigneDto { ligne_id, numero, ligne: format!("{} {}", l.nom, l.prenom), eleve_id, eleve });
         }
         Ok(sortie)
     }
@@ -408,13 +367,7 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await?;
         Ok(l.into_iter()
-            .map(|(id, eleve_id, eleve, nature, le)| CorrespondanceDto {
-                id,
-                eleve_id,
-                eleve,
-                meme: nature == "meme",
-                le,
-            })
+            .map(|(id, eleve_id, eleve, nature, le)| CorrespondanceDto { id, eleve_id, eleve, meme: nature == "meme", le })
             .collect())
     }
 
@@ -428,14 +381,12 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.exiger_import(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let n = sqlx::query(
-            "DELETE FROM ent_ech_correspondance WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+        let n = sqlx::query("DELETE FROM ent_ech_correspondance WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
         if n == 0 {
             return Err(crate::vie_scolaire::introuvable());
         }

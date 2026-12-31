@@ -65,11 +65,7 @@ struct Lien {
 /// MB4c : une session **mobile** est liée à l'appareil (dès lors, ses requêtes sont signées). La durée longue (R-MO3,
 /// R-MO9) n'est accordée qu'à une session ouverte par passkey depuis moins de [`FRAICHEUR_PASSKEY_S`], sur un téléphone
 /// verrouillé ; sinon la session garde la durée du web.
-async fn lier_session(
-    tx: &mut TenantTx<'_>,
-    l: &Lien,
-    appareil_id: Uuid,
-) -> Result<(), sqlx::Error> {
+async fn lier_session(tx: &mut TenantTx<'_>, l: &Lien, appareil_id: Uuid) -> Result<(), sqlx::Error> {
     let duree_longue: bool = l.verrou_configure
         && sqlx::query_scalar::<_, bool>(
             "SELECT assurance = 'passkey' AND created_at >= $4 - make_interval(secs => $5)
@@ -441,13 +437,11 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(
-            r.map(|(user_id, cle_publique, cle_courante)| AppareilActif {
-                user_id,
-                cle_publique,
-                cle_courante,
-            }),
-        )
+        Ok(r.map(|(user_id, cle_publique, cle_courante)| AppareilActif {
+            user_id,
+            cle_publique,
+            cle_courante,
+        }))
     }
 
     /// Note une requête signée valide : fenêtre de lecture de la session et dernière vue de l'appareil. Écriture

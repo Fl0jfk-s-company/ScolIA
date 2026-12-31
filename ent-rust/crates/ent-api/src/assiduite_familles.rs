@@ -12,9 +12,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_db::{
-    AvisDemiJourneeAsd, CommunicationFamille, ContactAsd, CourrierAFaire, CourrierAsd,
-    EpisodeSansReponse, NumeroFauxAFaire, ParamFamille, PauseRelance, PreparerCourrier, RelanceAsd,
-    TracerContact,
+    AvisDemiJourneeAsd, CommunicationFamille, ContactAsd, CourrierAFaire, CourrierAsd, EpisodeSansReponse, NumeroFauxAFaire,
+    ParamFamille, PauseRelance, PreparerCourrier, RelanceAsd, TracerContact,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -50,10 +49,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/assiduite/eleves/{eleve_id}/contacts", get(contacts))
         // Courriers postaux
-        .route(
-            "/assiduite/courriers",
-            get(courriers_a_faire).post(preparer_courrier),
-        )
+        .route("/assiduite/courriers", get(courriers_a_faire).post(preparer_courrier))
         .route("/assiduite/courriers/{id}/lettre", get(lettre_courrier))
         .route("/assiduite/eleves/{eleve_id}/courriers", get(courriers))
         .route("/assiduite/courriers/{id}/valider", post(valider_courrier))
@@ -182,7 +178,12 @@ async fn lever_pause_relance(
 ) -> Res<StatusCode> {
     state
         .ent
-        .lever_pause_relance_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .lever_pause_relance_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
@@ -295,10 +296,7 @@ async fn courriers(
         .map_err(map_db)
 }
 
-async fn courriers_a_faire(
-    State(state): State<AppState>,
-    session: EntSession,
-) -> Res<Json<Vec<CourrierAFaire>>> {
+async fn courriers_a_faire(State(state): State<AppState>, session: EntSession) -> Res<Json<Vec<CourrierAFaire>>> {
     state
         .ent
         .courriers_a_faire_for_actor(session.etablissement_id, session.user_id, &session.role)

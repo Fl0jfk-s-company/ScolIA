@@ -44,8 +44,8 @@ use crate::acces_controle::lire_reglage_acces;
 use crate::champs_chiffres::{ChampsSensibles, CHAMPS_CHIFFRES};
 use crate::conservation::{categorie, categorie_de_table};
 use crate::droits_demandes::{
-    db, etat_courant, exiger_ouverte, identite_etablie, identite_etablie_par_lui_seul, invalide,
-    journal, qualite_a_la_date, qualite_de_soi, texte,
+    db, etat_courant, exiger_ouverte, identite_etablie, identite_etablie_par_lui_seul, invalide, journal, qualite_a_la_date,
+    qualite_de_soi, texte,
 };
 use crate::extrait_personne::{fournisseurs_de, hors_extrait, Fournisseur, FOURNISSEURS};
 use crate::registre_donnees::{ClasseTable, Portee, REGISTRE};
@@ -724,23 +724,8 @@ fn regles_personne(code: &str) -> Vec<Regle> {
                 &["name", "created_at", "last_used_at"],
             ),
             // Demandes d'aide écrites par la personne, et ses propres messages.
-            regle_cols(
-                "sup_demande",
-                "x.ouverte_par = p.compte",
-                &[
-                    "numero",
-                    "categorie",
-                    "objet",
-                    "etat",
-                    "cree_le",
-                    "resolue_le",
-                ],
-            ),
-            regle_cols(
-                "sup_message",
-                "x.auteur_user_id = p.compte",
-                &["texte", "le"],
-            ),
+            regle_cols("sup_demande", "x.ouverte_par = p.compte", &["numero", "categorie", "objet", "etat", "cree_le", "resolue_le"]),
+            regle_cols("sup_message", "x.auteur_user_id = p.compte", &["texte", "le"]),
         ],
         "administratif" => vec![
             regle_cols(
@@ -1196,9 +1181,7 @@ async fn exclusion_sans_rattachement(
             } else {
                 "$1::uuid IS NOT NULL"
             };
-            format!(
-                "SELECT '{t}'::text AS nom WHERE EXISTS (SELECT 1 FROM public.{t} x WHERE {ici})"
-            )
+            format!("SELECT '{t}'::text AS nom WHERE EXISTS (SELECT 1 FROM public.{t} x WHERE {ici})")
         })
         .collect::<Vec<_>>()
         .join(" UNION ALL ");
@@ -1290,9 +1273,7 @@ async fn section_eleve(
             sans_rattachement.push(t.nom);
         }
     }
-    exclusions.extend(
-        exclusion_sans_rattachement(conn, ctx.etab, &sans_rattachement, &toutes_colonnes).await?,
-    );
+    exclusions.extend(exclusion_sans_rattachement(conn, ctx.etab, &sans_rattachement, &toutes_colonnes).await?);
     if f.code == "messagerie" {
         for r in messagerie {
             a_traiter.push((r, None));
@@ -1499,9 +1480,7 @@ async fn section_personne(
             sans_rattachement.push(t.nom);
         }
     }
-    exclusions.extend(
-        exclusion_sans_rattachement(conn, ctx.etab, &sans_rattachement, &toutes_colonnes).await?,
-    );
+    exclusions.extend(exclusion_sans_rattachement(conn, ctx.etab, &sans_rattachement, &toutes_colonnes).await?);
     regles.extend(generiques);
     let mut contenu = Vec::new();
     let mut lignes = 0usize;
@@ -1531,9 +1510,7 @@ async fn section_personne(
     if f.code == "personnels" && ctx.agent.is_some() {
         exclusions.push(Exclusion {
             table: "dossier de paie et de personnel".into(),
-            motif:
-                "remis par un geste dédié du service du personnel, jamais par l'extrait automatique"
-                    .into(),
+            motif: "remis par un geste dédié du service du personnel, jamais par l'extrait automatique".into(),
         });
     }
     exclusions.extend(exclusion_du_domaine(f));
@@ -1575,9 +1552,9 @@ impl PgEnt {
                 }
             });
         }
-        let complet = sections.iter().all(|s| {
-            !s.statut.incomplete() && s.statut != StatutSection::Exclue && s.exclusions.is_empty()
-        });
+        let complet = sections
+            .iter()
+            .all(|s| !s.statut.incomplete() && s.statut != StatutSection::Exclue && s.exclusions.is_empty());
         let empreinte = empreinte_globale(&sections);
         let nb_lignes = sections.iter().map(|s| s.lignes).sum();
         let meta = meta_extrait(conn, ctx, &sections).await?;
@@ -2033,16 +2010,7 @@ impl PgEnt {
             info.recue_le,
         )
         .await?;
-        crate::droits_demandes::exiger_majorite_au_guichet(
-            &mut tx,
-            etab,
-            &info.qualite,
-            sujet_type,
-            Some(sujet_id),
-            info.recue_le,
-            q,
-        )
-        .await?;
+        crate::droits_demandes::exiger_majorite_au_guichet(&mut tx, etab, &info.qualite, sujet_type, Some(sujet_id), info.recue_le, q).await?;
         let n = sqlx::query(
             "INSERT INTO rgp_demande_sujet (id, etablissement_id, demande_id, sujet_type, sujet_id, principal,
                                             qualite_constatee, ajoute_par_compte_id)
@@ -2063,11 +2031,7 @@ impl PgEnt {
         if n == 0 {
             // Déjà là : si la situation du demandeur a changé depuis, la direction la constate de nouveau, ce qui rouvre
             // l'assemblage et la remise pour ce frère ou cette sœur.
-            if crate::droits_demandes::qualite_du_sujet_toujours_valable(
-                &mut tx, etab, demande, sujet_type, sujet_id, jour,
-            )
-            .await?
-            {
+            if crate::droits_demandes::qualite_du_sujet_toujours_valable(&mut tx, etab, demande, sujet_type, sujet_id, jour).await? {
                 return Err(EntDbError::ConflitDossier(
                     "cette personne est déjà un sujet de la demande",
                 ));
@@ -2110,10 +2074,7 @@ impl PgEnt {
                 etab,
                 demande,
                 "sujet_ajoute",
-                Some(&format!(
-                    "qualité arbitrée de nouveau par la direction : « {} »",
-                    q.code()
-                )),
+                Some(&format!("qualité arbitrée de nouveau par la direction : « {} »", q.code())),
                 Some(acteur),
                 Some(role),
             )
@@ -2193,10 +2154,7 @@ impl PgEnt {
             ));
         }
         // Une seule personne ne peut pas se déclarer convaincue de l'identité d'une famille puis sortir le dossier (réglage 6463).
-        if lire_reglage_acces(&mut tx, etab)
-            .await?
-            .extrait_deux_personnes
-            == 1
+        if lire_reglage_acces(&mut tx, etab).await?.extrait_deux_personnes == 1
             && identite_etablie_par_lui_seul(&mut tx, etab, demande, acteur).await?
         {
             return Err(EntDbError::ConflitDossier(
@@ -2226,12 +2184,7 @@ impl PgEnt {
             // Frère ou sœur ajouté : le lien a pu se fermer depuis. La personne concernée principale garde son parcours : la
             // direction prépare l'extrait, et la remise exige l'arbitrage.
             let principal = *st == info.sujet_type && Some(*sid) == info.sujet_id;
-            if !principal
-                && !crate::droits_demandes::qualite_du_sujet_toujours_valable(
-                    &mut tx, etab, demande, st, *sid, jour,
-                )
-                .await?
-            {
+            if !principal && !crate::droits_demandes::qualite_du_sujet_toujours_valable(&mut tx, etab, demande, st, *sid, jour).await? {
                 return Err(EntDbError::ConflitDossier(
                     "la qualité du demandeur doit être arbitrée de nouveau",
                 ));

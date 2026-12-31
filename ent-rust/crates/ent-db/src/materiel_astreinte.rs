@@ -84,9 +84,7 @@ async fn tracer(
 
 /// Hors des heures de service : week-end, avant l'ouverture ou à partir de la fermeture.
 pub fn hors_horaires(local: NaiveDateTime, debut: NaiveTime, fin: NaiveTime) -> bool {
-    matches!(local.weekday(), Weekday::Sat | Weekday::Sun)
-        || local.time() < debut
-        || local.time() >= fin
+    matches!(local.weekday(), Weekday::Sat | Weekday::Sun) || local.time() < debut || local.time() >= fin
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -179,10 +177,7 @@ async fn avertir(
     maintenant: DateTime<Utc>,
 ) -> Result<(), EntDbError> {
     // Envoi immédiat, sans heures calmes : une alerte de sécurité n'attend pas.
-    let mut cibles = vec![
-        ("push".to_string(), maintenant, false),
-        ("email".to_string(), maintenant, false),
-    ];
+    let mut cibles = vec![("push".to_string(), maintenant, false), ("email".to_string(), maintenant, false)];
     if sms {
         cibles.push(("sms".to_string(), maintenant, false));
     }
@@ -211,11 +206,7 @@ async fn avertir(
 }
 
 /// Lieu ou, à défaut, catégorie du bien : jamais la description.
-async fn lieu_de(
-    c: &mut PgConnection,
-    etab: Uuid,
-    intervention: Uuid,
-) -> Result<String, EntDbError> {
+async fn lieu_de(c: &mut PgConnection, etab: Uuid, intervention: Uuid) -> Result<String, EntDbError> {
     sqlx::query_scalar(
         "SELECT coalesce(i.lieu_libelle, b.lieu_libelle, b.categorie, 'lieu non précisé') FROM ent_materiel_intervention i
            LEFT JOIN ent_materiel_bien b ON b.etablissement_id = i.etablissement_id AND b.id = i.bien_id
@@ -280,8 +271,7 @@ pub(crate) async fn alerter(
     } else {
         "heures_ouvrees"
     };
-    let relais_apres =
-        de_garde.map(|_| maintenant + chrono::Duration::minutes(i64::from(r.relais_minutes)));
+    let relais_apres = de_garde.map(|_| maintenant + chrono::Duration::minutes(i64::from(r.relais_minutes)));
     let ins = sqlx::query(
         "INSERT INTO ent_astreinte_appel (id, etablissement_id, intervention_id, agent_user_id, motif, envoye_le, relais_apres)
          VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (etablissement_id, intervention_id) DO NOTHING",
@@ -302,36 +292,13 @@ pub(crate) async fn alerter(
     let lieu = lieu_de(c, etab, intervention).await?;
     match de_garde {
         Some(u) => {
-            let corps =
-                format!("Signalement de sécurité : {lieu}. Ouvrez ScolIA et accusez réception.");
-            avertir(
-                c,
-                etab,
-                u,
-                "Astreinte : sécurité",
-                &corps,
-                intervention,
-                1,
-                r.sms_astreinte,
-                maintenant,
-            )
-            .await?;
+            let corps = format!("Signalement de sécurité : {lieu}. Ouvrez ScolIA et accusez réception.");
+            avertir(c, etab, u, "Astreinte : sécurité", &corps, intervention, 1, r.sms_astreinte, maintenant).await?;
         }
         None => {
             let corps = format!("Signalement de sécurité : {lieu}. {NUMEROS_URGENCE}.");
             for u in directions(c, etab).await? {
-                avertir(
-                    c,
-                    etab,
-                    u,
-                    "Signalement de sécurité",
-                    &corps,
-                    intervention,
-                    2,
-                    r.sms_astreinte,
-                    maintenant,
-                )
-                .await?;
+                avertir(c, etab, u, "Signalement de sécurité", &corps, intervention, 2, r.sms_astreinte, maintenant).await?;
             }
         }
     }
@@ -340,12 +307,7 @@ pub(crate) async fn alerter(
 
 impl PgEnt {
     /// Alerte (si la demande est de sécurité). Appelée à l'ouverture d'une demande et par la veille.
-    pub async fn materiel_astreinte_alerter(
-        &self,
-        etab: Uuid,
-        intervention: Uuid,
-        maintenant: DateTime<Utc>,
-    ) -> Result<(), EntDbError> {
+    pub async fn materiel_astreinte_alerter(&self, etab: Uuid, intervention: Uuid, maintenant: DateTime<Utc>) -> Result<(), EntDbError> {
         let mut t = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         alerter(&mut t, etab, intervention, maintenant).await?;
         t.commit().await.map_err(db)?;
@@ -353,11 +315,7 @@ impl PgEnt {
     }
 
     /// Relaie à la direction les appels restés sans accusé après le délai. Retourne leur nombre.
-    pub async fn materiel_astreinte_relais(
-        &self,
-        etab: Uuid,
-        maintenant: DateTime<Utc>,
-    ) -> Result<u32, EntDbError> {
+    pub async fn materiel_astreinte_relais(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<u32, EntDbError> {
         let mut t = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let echus: Vec<Uuid> = sqlx::query_scalar(
             "UPDATE ent_astreinte_appel SET relais_le = $2 WHERE etablissement_id = $1 AND accuse_le IS NULL
@@ -375,18 +333,7 @@ impl PgEnt {
                 let lieu = lieu_de(&mut t, etab, *i).await?;
                 let corps = format!("Sans réponse de l'astreinte : {lieu}. {NUMEROS_URGENCE}.");
                 for u in &dirs {
-                    avertir(
-                        &mut t,
-                        etab,
-                        *u,
-                        "Astreinte sans réponse",
-                        &corps,
-                        *i,
-                        3,
-                        sms,
-                        maintenant,
-                    )
-                    .await?;
+                    avertir(&mut t, etab, *u, "Astreinte sans réponse", &corps, *i, 3, sms, maintenant).await?;
                 }
                 tracer(&mut t, etab, None, "relais", Some(*i), None).await?;
             }
@@ -396,11 +343,7 @@ impl PgEnt {
     }
 
     /// Accusé de réception par l'agent appelé ou un gestionnaire : arrête le relais. Idempotent.
-    pub async fn materiel_astreinte_accuser(
-        &self,
-        a: &Acteur<'_>,
-        intervention: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn materiel_astreinte_accuser(&self, a: &Acteur<'_>, intervention: Uuid) -> Result<(), EntDbError> {
         let gerer = match self.materiel_gerer(a).await {
             Ok(()) => true,
             Err(EntDbError::Forbidden) => false,
@@ -427,25 +370,14 @@ impl PgEnt {
                 .execute(&mut *t)
                 .await
                 .map_err(db)?;
-            tracer(
-                &mut t,
-                a.etablissement_id,
-                Some(a.user_id),
-                "accuse",
-                Some(intervention),
-                None,
-            )
-            .await?;
+            tracer(&mut t, a.etablissement_id, Some(a.user_id), "accuse", Some(intervention), None).await?;
         }
         t.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Appels récents : les miens (agent d'astreinte), tous pour un gestionnaire.
-    pub async fn materiel_astreinte_appels(
-        &self,
-        a: &Acteur<'_>,
-    ) -> Result<Vec<AppelVue>, EntDbError> {
+    pub async fn materiel_astreinte_appels(&self, a: &Acteur<'_>) -> Result<Vec<AppelVue>, EntDbError> {
         let gerer = self.materiel_signaler(a).await?;
         let mut t = tx(self, a).await?;
         let l = sqlx::query_as::<_, AppelVue>(
@@ -468,10 +400,7 @@ impl PgEnt {
     }
 
     /// Ce que l'écran affiche avant le bouton d'envoi.
-    pub async fn materiel_astreinte_consignes(
-        &self,
-        a: &Acteur<'_>,
-    ) -> Result<Consignes, EntDbError> {
+    pub async fn materiel_astreinte_consignes(&self, a: &Acteur<'_>) -> Result<Consignes, EntDbError> {
         self.materiel_signaler(a).await?;
         let mut t = tx(self, a).await?;
         let r: Reglages = reglages_de(&mut t, a.etablissement_id).await?;
@@ -493,10 +422,7 @@ impl PgEnt {
         })
     }
 
-    pub async fn materiel_astreinte_reglages(
-        &self,
-        a: &Acteur<'_>,
-    ) -> Result<Reglages, EntDbError> {
+    pub async fn materiel_astreinte_reglages(&self, a: &Acteur<'_>) -> Result<Reglages, EntDbError> {
         self.materiel_gerer(a).await?;
         let mut t = tx(self, a).await?;
         let r = reglages_de(&mut t, a.etablissement_id).await?;
@@ -505,11 +431,7 @@ impl PgEnt {
     }
 
     /// La direction règle tout ; un autre gestionnaire ne change que les numéros utiles.
-    pub async fn materiel_astreinte_reglages_definir(
-        &self,
-        a: &Acteur<'_>,
-        s: Reglages,
-    ) -> Result<Reglages, EntDbError> {
+    pub async fn materiel_astreinte_reglages_definir(&self, a: &Acteur<'_>, s: Reglages) -> Result<Reglages, EntDbError> {
         self.materiel_gerer(a).await?;
         if !(5..=60).contains(&s.relais_minutes) || s.heure_debut > s.heure_fin {
             return Err(invalide());
@@ -517,12 +439,7 @@ impl PgEnt {
         let numeros = texte_opt(s.numeros_utiles.as_deref(), 500)?;
         let mut t = tx(self, a).await?;
         let avant = reglages_de(&mut t, a.etablissement_id).await?;
-        if a.role != "direction"
-            && (Reglages {
-                numeros_utiles: avant.numeros_utiles.clone(),
-                ..s.clone()
-            }) != avant
-        {
+        if a.role != "direction" && (Reglages { numeros_utiles: avant.numeros_utiles.clone(), ..s.clone() }) != avant {
             return Err(interdit());
         }
         sqlx::query(
@@ -542,15 +459,7 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        tracer(
-            &mut t,
-            a.etablissement_id,
-            Some(a.user_id),
-            "reglage",
-            None,
-            None,
-        )
-        .await?;
+        tracer(&mut t, a.etablissement_id, Some(a.user_id), "reglage", None, None).await?;
         let r = reglages_de(&mut t, a.etablissement_id).await?;
         t.commit().await.map_err(db)?;
         Ok(r)
@@ -570,10 +479,7 @@ impl PgEnt {
         Ok(l)
     }
 
-    pub async fn materiel_astreinte_agents(
-        &self,
-        a: &Acteur<'_>,
-    ) -> Result<Vec<AgentChoix>, EntDbError> {
+    pub async fn materiel_astreinte_agents(&self, a: &Acteur<'_>) -> Result<Vec<AgentChoix>, EntDbError> {
         self.materiel_gerer(a).await?;
         let mut t = tx(self, a).await?;
         let l = sqlx::query_as::<_, AgentChoix>(
@@ -590,11 +496,7 @@ impl PgEnt {
         Ok(l)
     }
 
-    pub async fn materiel_astreinte_declarer(
-        &self,
-        a: &Acteur<'_>,
-        s: SemaineSaisie,
-    ) -> Result<SemaineVue, EntDbError> {
+    pub async fn materiel_astreinte_declarer(&self, a: &Acteur<'_>, s: SemaineSaisie) -> Result<SemaineVue, EntDbError> {
         self.materiel_gerer(a).await?;
         let tel = texte_opt(s.telephone_service.as_deref(), 40)?;
         if s.fin < s.debut || (s.fin - s.debut).num_days() > 13 {
@@ -631,9 +533,7 @@ impl PgEnt {
         .map_err(db)?;
         if chevauche {
             if !s.remplacer {
-                return Err(crate::personnels::conflit(
-                    "Quelqu'un est déjà d'astreinte sur cette période.",
-                ));
+                return Err(crate::personnels::conflit("Quelqu'un est déjà d'astreinte sur cette période."));
             }
             sqlx::query("UPDATE ent_astreinte_semaine SET annulee_le = now() WHERE etablissement_id = $1 AND annulee_le IS NULL AND debut <= $3 AND fin >= $2")
                 .bind(a.etablissement_id)
@@ -655,32 +555,18 @@ impl PgEnt {
             .execute(&mut *t)
             .await
             .map_err(db)?;
-        tracer(
-            &mut t,
-            a.etablissement_id,
-            Some(a.user_id),
-            "astreinte",
-            Some(id),
-            None,
-        )
-        .await?;
-        let v = sqlx::query_as::<_, SemaineVue>(&format!(
-            "{SELECT_SEMAINE} WHERE s.etablissement_id = $1 AND s.id = $2"
-        ))
-        .bind(a.etablissement_id)
-        .bind(id)
-        .fetch_one(&mut *t)
-        .await
-        .map_err(db)?;
+        tracer(&mut t, a.etablissement_id, Some(a.user_id), "astreinte", Some(id), None).await?;
+        let v = sqlx::query_as::<_, SemaineVue>(&format!("{SELECT_SEMAINE} WHERE s.etablissement_id = $1 AND s.id = $2"))
+            .bind(a.etablissement_id)
+            .bind(id)
+            .fetch_one(&mut *t)
+            .await
+            .map_err(db)?;
         t.commit().await.map_err(db)?;
         Ok(v)
     }
 
-    pub async fn materiel_astreinte_annuler(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn materiel_astreinte_annuler(&self, a: &Acteur<'_>, id: Uuid) -> Result<(), EntDbError> {
         self.materiel_gerer(a).await?;
         let mut t = tx(self, a).await?;
         let r = sqlx::query("UPDATE ent_astreinte_semaine SET annulee_le = now() WHERE etablissement_id = $1 AND id = $2 AND annulee_le IS NULL")
@@ -692,25 +578,13 @@ impl PgEnt {
         if r.rows_affected() == 0 {
             return Err(introuvable());
         }
-        tracer(
-            &mut t,
-            a.etablissement_id,
-            Some(a.user_id),
-            "astreinte",
-            Some(id),
-            Some("annulee"),
-        )
-        .await?;
+        tracer(&mut t, a.etablissement_id, Some(a.user_id), "astreinte", Some(id), Some("annulee")).await?;
         t.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// S-4419 : demandes ouvertes au même endroit depuis 7 jours (doublon probable). Jamais la description.
-    pub async fn materiel_demandes_proches(
-        &self,
-        a: &Acteur<'_>,
-        lieu: &str,
-    ) -> Result<Vec<DemandeProche>, EntDbError> {
+    pub async fn materiel_demandes_proches(&self, a: &Acteur<'_>, lieu: &str) -> Result<Vec<DemandeProche>, EntDbError> {
         self.materiel_signaler(a).await?;
         let lieu = texte(lieu, 120)?;
         let mut t = tx(self, a).await?;
@@ -734,12 +608,9 @@ impl PgEnt {
     pub async fn materiel_veille_tache(&self) -> Result<u32, EntDbError> {
         let borne = crate::service::etablissements_du_test();
         let mut total = 0;
-        for etab in crate::tenant_tx::etablissements_systeme(
-            self.pool(),
-            crate::tenant_tx::ContexteSysteme::JobPlanifie("materiel_veille"),
-        )
-        .await
-        .map_err(crate::notifications::db)?
+        for etab in crate::tenant_tx::etablissements_systeme(self.pool(), crate::tenant_tx::ContexteSysteme::JobPlanifie("materiel_veille"))
+            .await
+            .map_err(crate::notifications::db)?
         {
             if borne.as_ref().is_some_and(|b| !b.contains(&etab)) {
                 continue;
@@ -752,11 +623,7 @@ impl PgEnt {
         Ok(total)
     }
 
-    async fn materiel_veille_etab(
-        &self,
-        etab: Uuid,
-        maintenant: DateTime<Utc>,
-    ) -> Result<u32, EntDbError> {
+    async fn materiel_veille_etab(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<u32, EntDbError> {
         let mut t = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let oubliees: Vec<Uuid> = sqlx::query_scalar(
             "SELECT i.id FROM ent_materiel_intervention i WHERE i.etablissement_id = $1 AND i.nature = 'securite' AND i.etat = 'ouverte'
@@ -770,8 +637,7 @@ impl PgEnt {
         .map_err(db)?;
         t.commit().await.map_err(db)?;
         for i in &oubliees {
-            self.materiel_astreinte_alerter(etab, *i, maintenant)
-                .await?;
+            self.materiel_astreinte_alerter(etab, *i, maintenant).await?;
         }
         let relais = self.materiel_astreinte_relais(etab, maintenant).await?;
         Ok(oubliees.len() as u32 + relais)

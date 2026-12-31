@@ -132,14 +132,12 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let eleve = mon_eleve_majeur_tx(&mut tx, etab, user).await?;
-        sqlx::query(
-            "SELECT 1 FROM ent_eleve_lien WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
-        )
-        .bind(etab)
-        .bind(lien)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        sqlx::query("SELECT 1 FROM ent_eleve_lien WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+            .bind(etab)
+            .bind(lien)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         let parent = parents_tx(&mut tx, etab, eleve, user)
             .await?
             .into_iter()

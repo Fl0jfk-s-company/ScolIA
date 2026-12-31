@@ -299,19 +299,13 @@ async fn un_plan_avance_sur_l_etat_reel_de_la_carte() {
         .await
         .unwrap();
     let p = ent.ia_plan_lire(etab, cpe, "cpe", plan).await.unwrap();
-    assert_eq!(
-        (p.etapes[0].etat.as_str(), p.prochaine),
-        ("executee", Some(2))
-    );
+    assert_eq!((p.etapes[0].etat.as_str(), p.prochaine), ("executee", Some(2)));
     // Abandonner la carte de la 2e arrête la suite.
     let carte = ent
         .ia_plan_preparer_etape(etab, cpe, "cpe", plan, 2, brouillons[1].clone())
         .await
         .unwrap();
-    assert_eq!(
-        ent.ia_plans_en_cours(etab, cpe, "cpe").await.unwrap().len(),
-        1
-    );
+    assert_eq!(ent.ia_plans_en_cours(etab, cpe, "cpe").await.unwrap().len(), 1);
     // Arrêter depuis le plan annule aussi la carte : elle n'est plus confirmable.
     ent.ia_plan_etape(etab, cpe, "cpe", plan, 2, "abandonnee")
         .await
@@ -320,11 +314,7 @@ async fn un_plan_avance_sur_l_etat_reel_de_la_carte() {
         .ia_brouillon_confirmer(etab, cpe, "cpe", carte, true)
         .await
         .is_err());
-    assert!(ent
-        .ia_plans_en_cours(etab, cpe, "cpe")
-        .await
-        .unwrap()
-        .is_empty());
+    assert!(ent.ia_plans_en_cours(etab, cpe, "cpe").await.unwrap().is_empty());
     let p = ent.ia_plan_lire(etab, cpe, "cpe", plan).await.unwrap();
     let etats: Vec<&str> = p.etapes.iter().map(|e| e.etat.as_str()).collect();
     assert_eq!(etats, ["executee", "abandonnee", "abandonnee"]);

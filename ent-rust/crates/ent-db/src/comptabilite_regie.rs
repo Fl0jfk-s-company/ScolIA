@@ -116,12 +116,7 @@ struct RegieLigne {
 
 /// Séparation des tâches : le gestionnaire ne se désigne pas régisseur et ne manie pas sa propre régie (argent, plafonds, clôture).
 /// Un second compte du même individu ne vaut pas une autre personne.
-async fn pas_soi_meme(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    actor: Uuid,
-    regisseur: Uuid,
-) -> Result<(), EntDbError> {
+async fn pas_soi_meme(conn: &mut PgConnection, etab: Uuid, actor: Uuid, regisseur: Uuid) -> Result<(), EntDbError> {
     if crate::individu::meme_individu(conn, etab, regisseur, actor).await? {
         return Err(refus(
             "séparation des tâches : une autre personne habilitée doit agir sur la régie dont vous êtes régisseur",
@@ -1504,8 +1499,7 @@ impl PgEnt {
         if a.gere
             && !proprietaire
             && (crate::individu::meme_individu(&mut tx, etab, d.saisi_par_user_id, actor).await?
-                || crate::individu::meme_individu(&mut tx, etab, r.regisseur_user_id, actor)
-                    .await?)
+                || crate::individu::meme_individu(&mut tx, etab, r.regisseur_user_id, actor).await?)
         {
             return Err(conflit(
                 "personne n'annule sa propre dépense en tant que comptable (séparation des tâches)",

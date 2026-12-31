@@ -35,10 +35,7 @@ use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use crate::documents::*;
-use crate::documents_natures::{
-    est_majeur, qualite_exigee, titulaires_destinataires, vue_titulaires, VUE_ARGENT, VUE_DEFENSE,
-    VUE_DOCUMENTS, VUE_FAMILLE,
-};
+use crate::documents_natures::{est_majeur, qualite_exigee, titulaires_destinataires, vue_titulaires, VUE_ARGENT, VUE_DEFENSE, VUE_DOCUMENTS, VUE_FAMILLE};
 use crate::documents_repo::{journaliser, publier, texte, DocumentLu};
 use crate::documents_zip::EcrivainZip;
 use crate::notifications::{notifier_personne, EnvoiAPlanifier};
@@ -862,15 +859,7 @@ impl PgEnt {
         let jour = jour_etab(&mut tx, a.etablissement_id).await?;
         let mut sortie = Vec::new();
         if let Some(e) = doc.eleve_id {
-            for t in titulaires_destinataires(
-                &mut tx,
-                a.etablissement_id,
-                e,
-                jour,
-                vue_coffre(&doc.nature_code, domaine),
-            )
-            .await?
-            {
+            for t in titulaires_destinataires(&mut tx, a.etablissement_id, e, jour, vue_coffre(&doc.nature_code, domaine)).await? {
                 if let (Some(p), Some(nom)) = (t.personne_id, t.nom) {
                     sortie.push(DestinatairePossible {
                         genre: "personne",
@@ -1371,19 +1360,14 @@ async fn destinataire_valable(
                 } else {
                     // Un payeur garde ses documents financiers, un titulaire sa convocation, malgré une interdiction (D-342).
                     let vue = vue_coffre(&doc.nature_code, dom);
-                    if !liens_de(&mut *conn, vue, etab, &[p], jour)
-                        .await?
-                        .contains(&(p, e))
-                    {
+                    if !liens_de(&mut *conn, vue, etab, &[p], jour).await?.contains(&(p, e)) {
                         if vue == VUE_ARGENT {
                             return non("cette personne ne paie pas pour cet élève : un document financier s'adresse au payeur");
                         }
                         return non("cette personne ne peut pas recevoir ce document : autorité parentale absente, lien suspendu ou interdiction en cours");
                     }
                     if doc.nature_code == COURRIER_VIE_SCOLAIRE.code
-                        && !liens_vie_scolaire(&mut *conn, etab, &[p])
-                            .await?
-                            .contains(&(p, e))
+                        && !liens_vie_scolaire(&mut *conn, etab, &[p]).await?.contains(&(p, e))
                     {
                         return non("cette personne n'a pas accès à la vie scolaire de l'élève");
                     }

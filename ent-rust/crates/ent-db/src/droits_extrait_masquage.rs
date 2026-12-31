@@ -112,14 +112,7 @@ const IDENTITE_RESPONSABLE: &[&str] = &[
 ];
 
 /// Qui a déclaré, déposé, demandé ou signé : la ligne porte ses mots et ses coordonnées, pas seulement sa référence.
-const DECLARANTS: &[&str] = &[
-    "declarant",
-    "deposant",
-    "demandeur",
-    "signataire",
-    "repondant",
-    "payeur",
-];
+const DECLARANTS: &[&str] = &["declarant", "deposant", "demandeur", "signataire", "repondant", "payeur"];
 
 /// Désigne une personne ou un compte, sous n'importe quel nom de colonne (10-01 : une liste fermée laissait passer les
 /// colonnes nouvelles).
@@ -322,12 +315,7 @@ fn marquer_section(
             let mut ligne_autre_parent = false;
             // Un responsable saisi au dossier d'inscription : sa ligne est marquée dès qu'elle n'est pas celle du
             // demandeur, **y compris sans fiche rapprochée** (E1).
-            if eleve
-                && matches!(
-                    t.nom.as_str(),
-                    "ent_inscription_responsable" | "ent_inscription_declaration_responsable"
-                )
-            {
+            if eleve && matches!(t.nom.as_str(), "ent_inscription_responsable" | "ent_inscription_declaration_responsable") {
                 let fiche = l
                     .valeurs
                     .iter()
@@ -376,10 +364,7 @@ fn marquer_section(
                     .and_then(|(_, v)| uuid_de(v));
                 if saisie_par.is_none() || saisie_par != f.dem_compte {
                     for (c, v) in &l.valeurs {
-                        if matches!(c.as_str(), "contact_email" | "signature" | "reponses")
-                            && !v.is_empty()
-                            && v != "[]"
-                        {
+                        if matches!(c.as_str(), "contact_email" | "signature" | "reponses") && !v.is_empty() && v != "[]" {
                             marque(Some(c), "autre_parent");
                         }
                     }
@@ -1506,14 +1491,7 @@ mod tests {
         };
         let m = marquer(&contenu(vec![t]), &f);
         let colonnes: Vec<&str> = m.iter().filter_map(|x| x.colonne.as_deref()).collect();
-        assert_eq!(
-            colonnes,
-            [
-                "destination_libelle",
-                "destination_uai",
-                "etablissement_accueil"
-            ]
-        );
+        assert_eq!(colonnes, ["destination_libelle", "destination_uai", "etablissement_accueil"]);
     }
 
     /// L'e-mail, la signature et les réponses saisis par l'autre parent ne partent pas tels quels.
@@ -1540,16 +1518,10 @@ mod tests {
         };
         let m = marquer(&contenu(vec![t.clone()]), &f);
         for colonne in ["contact_email", "reponses", "signature"] {
-            assert!(
-                m.iter().any(|x| x.colonne.as_deref() == Some(colonne)),
-                "{colonne} : {m:?}"
-            );
+            assert!(m.iter().any(|x| x.colonne.as_deref() == Some(colonne)), "{colonne} : {m:?}");
         }
         // Celui qui a saisi la demande relit ses propres réponses.
-        let f = Faits {
-            dem_compte: Some(mere),
-            ..Faits::default()
-        };
+        let f = Faits { dem_compte: Some(mere), ..Faits::default() };
         assert!(marquer(&contenu(vec![t]), &f).is_empty());
     }
 

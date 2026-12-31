@@ -157,10 +157,7 @@ pub fn lignes_pdf(c: &ContenuExtrait, reference: &str, version: i32) -> Vec<Stri
             .map(|s| s.fournisseur.as_str())
             .collect();
         if !manquantes.is_empty() {
-            l.push(format!(
-                "Sections non assemblées : {}.",
-                manquantes.join(", ")
-            ));
+            l.push(format!("Sections non assemblées : {}.", manquantes.join(", ")));
         }
     }
     l.push("Destinataires des données".into());
@@ -612,13 +609,7 @@ impl PgEnt {
         tx.commit().await?;
         // Le défi est brûlé d'abord : sans passkey récente du gestionnaire, rien n'est remis.
         self.defi_consommer(
-            etab,
-            acteur,
-            Some(extrait),
-            "remettre",
-            defi,
-            credential,
-            maintenant,
+            etab, acteur, Some(extrait), "remettre", defi, credential, maintenant,
         )
         .await?;
         let jours = self.droits_reglage_extrait_jours(etab).await?;
@@ -807,9 +798,7 @@ impl PgEnt {
         if resultat.is_err() {
             for c in &posees {
                 if let Err(e) = self.objet_supprimer(c).await {
-                    tracing::warn!(
-                        "remise d'un extrait RGPD annulée : objet scellé non supprimé ({e})"
-                    );
+                    tracing::warn!("remise d'un extrait RGPD annulée : objet scellé non supprimé ({e})");
                 }
             }
         }
@@ -890,9 +879,7 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(non_trouve)?;
         // Qualité perdue depuis la remise : 404 neutre.
-        if !crate::droits_demandes::qualite_toujours_valable(&mut tx, etab, demande, extrait, jour)
-            .await?
-        {
+        if !crate::droits_demandes::qualite_toujours_valable(&mut tx, etab, demande, extrait, jour).await? {
             return Err(non_trouve());
         }
         let intention = "Je télécharge l'extrait des données personnelles qui me concernent.";
@@ -1282,10 +1269,7 @@ impl PgEnt {
                 })
             })
             .collect();
-        Ok(Some((
-            serde_json::Value::Array(elems),
-            serde_json::Value::Array(refus),
-        )))
+        Ok(Some((serde_json::Value::Array(elems), serde_json::Value::Array(refus))))
     }
 
     /// **Renvoi tracé** (RGP-156, RGP-159, RGP-316) : rectification vers le socle propriétaire, retrait de
@@ -1405,8 +1389,7 @@ async fn exiger_remettable(
         ));
     }
     // La qualité a pu se dégrader depuis la vérification (lien fermé, interdiction, protection).
-    if !crate::droits_demandes::qualite_toujours_valable(conn, etab, demande, extrait, jour).await?
-    {
+    if !crate::droits_demandes::qualite_toujours_valable(conn, etab, demande, extrait, jour).await? {
         return Err(EntDbError::ConflitDossier(
             "la qualité du demandeur doit être arbitrée de nouveau",
         ));

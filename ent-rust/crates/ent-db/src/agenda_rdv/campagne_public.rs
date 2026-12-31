@@ -19,12 +19,7 @@ use crate::tenant_tx::TenantTx;
 const JOURS_COURS: i64 = 60;
 
 /// Professeurs d'une classe : services, emploi du temps et équipe d'école (premier degré).
-async fn profs_de_classe(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    classe: Uuid,
-    jour: NaiveDate,
-) -> Result<Vec<Uuid>, EntDbError> {
+async fn profs_de_classe(conn: &mut PgConnection, etab: Uuid, classe: Uuid, jour: NaiveDate) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT DISTINCT u FROM (
             SELECT s.prof_user_id AS u FROM ent_edt_seance s
@@ -52,12 +47,7 @@ async fn profs_de_classe(
 }
 
 /// Élèves présents des classes des hôtes, sans aucun rendez-vous actif dans la campagne.
-async fn sans_rdv(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    campagne: Uuid,
-    jour: NaiveDate,
-) -> Result<Vec<EleveSansRdv>, EntDbError> {
+async fn sans_rdv(conn: &mut PgConnection, etab: Uuid, campagne: Uuid, jour: NaiveDate) -> Result<Vec<EleveSansRdv>, EntDbError> {
     let hotes: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM ent_agenda_campagne_hote WHERE etablissement_id = $1 AND campagne_id = $2")
         .bind(etab)
         .bind(campagne)
@@ -104,14 +94,7 @@ async fn sans_rdv(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(lignes
-        .into_iter()
-        .map(|(eleve_id, nom, classe)| EleveSansRdv {
-            eleve_id,
-            nom,
-            classe,
-        })
-        .collect())
+    Ok(lignes.into_iter().map(|(eleve_id, nom, classe)| EleveSansRdv { eleve_id, nom, classe }).collect())
 }
 
 impl PgEnt {
@@ -129,27 +112,15 @@ impl PgEnt {
         let profs = profs_de_classe(&mut tx, e, h.classe_id, jour).await?;
         tx.commit().await.map_err(db)?;
         if profs.is_empty() {
-            return Err(EntDbError::ConflitDossier(
-                "aucun professeur trouvé pour cette classe à l'emploi du temps",
-            ));
+            return Err(EntDbError::ConflitDossier("aucun professeur trouvé pour cette classe à l'emploi du temps"));
         }
         for user_id in profs {
             let r = self
-                .agenda_campagne_ajouter_hote(
-                    a,
-                    id,
-                    ent_types::agenda::AjouterHoteCampagne {
-                        user_id,
-                        salle_id: None,
-                        modalite: h.modalite.clone(),
-                    },
-                )
+                .agenda_campagne_ajouter_hote(a, id, ent_types::agenda::AjouterHoteCampagne { user_id, salle_id: None, modalite: h.modalite.clone() })
                 .await;
             match r {
                 // Déjà hôte, ou compte qui n'est plus du personnel : on passe au suivant.
-                Ok(_)
-                | Err(EntDbError::ConflitDossier("cet hôte fait déjà partie de la campagne"))
-                | Err(EntDbError::Domain(domain_eleve::DomainError::NotFound)) => {}
+                Ok(_) | Err(EntDbError::ConflitDossier("cet hôte fait déjà partie de la campagne")) | Err(EntDbError::Domain(domain_eleve::DomainError::NotFound)) => {}
                 Err(err) => return Err(err),
             }
         }
@@ -157,11 +128,7 @@ impl PgEnt {
     }
 
     /// Élèves des classes des hôtes dont aucun rendez-vous n'est pris. Les fiches protégées restent invisibles.
-    pub async fn agenda_campagne_sans_rdv(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<Vec<EleveSansRdv>, EntDbError> {
+    pub async fn agenda_campagne_sans_rdv(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<EleveSansRdv>, EntDbError> {
         self.campagne_droit(a).await?;
         let e = a.etablissement_id;
         let jour = self.aujourdhui_etablissement(e).await?;
@@ -169,25 +136,18 @@ impl PgEnt {
         self.agenda_campagne_lire(a, id).await?;
         let mut l = sans_rdv(&mut tx, e, id, jour).await?;
         tx.commit().await.map_err(db)?;
-        self.retirer_eleves_caches(e, a.user_id, a.role, &mut l, |x| x.eleve_id)
-            .await?;
+        self.retirer_eleves_caches(e, a.user_id, a.role, &mut l, |x| x.eleve_id).await?;
         Ok(l)
     }
 
     /// Écrit aux responsables des élèves sans rendez-vous (campagne ouverte ; une fois par jour au plus). Rend le
     /// nombre de personnes prévenues.
-    pub async fn agenda_campagne_relancer(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<usize, EntDbError> {
+    pub async fn agenda_campagne_relancer(&self, a: &Acteur<'_>, id: Uuid) -> Result<usize, EntDbError> {
         self.campagne_droit(a).await?;
         let e = a.etablissement_id;
         let campagne = self.agenda_campagne_lire(a, id).await?;
         if campagne.statut != "ouverte" {
-            return Err(EntDbError::ConflitDossier(
-                "la campagne n'est pas ouverte : rien à proposer aux familles",
-            ));
+            return Err(EntDbError::ConflitDossier("la campagne n'est pas ouverte : rien à proposer aux familles"));
         }
         let jour = self.aujourdhui_etablissement(e).await?;
         let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
@@ -206,10 +166,7 @@ impl PgEnt {
                 actor_user_id: Some(a.user_id.to_string()),
             })
             .await?;
-        let corps = format!(
-            "La prise de rendez-vous « {} » est ouverte et vous n'en avez pas encore pris.",
-            campagne.nom
-        );
+        let corps = format!("La prise de rendez-vous « {} » est ouverte et vous n'en avez pas encore pris.", campagne.nom);
         let mut n = 0;
         for x in eleves {
             let inv = responsables_a_inviter(&mut tx, e, x.eleve_id, None).await?;

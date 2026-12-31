@@ -794,9 +794,7 @@ impl PgEnt {
         .map_err(db)?;
         let commensal = match existante {
             Some((_, false)) => {
-                return Err(invalide(
-                    "votre accès au self est suspendu : voyez la restauration",
-                ))
+                return Err(invalide("votre accès au self est suspendu : voyez la restauration"))
             }
             Some((id, true)) => id,
             None => {

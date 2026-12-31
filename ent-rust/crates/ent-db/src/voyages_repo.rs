@@ -71,35 +71,23 @@ pub(crate) fn texte_opt(v: Option<&str>, max: usize) -> Result<Option<String>, E
 ///   conservé est le libellé du code, complété du texte saisi s'il y en a un ;
 /// * `autre` : un texte est obligatoire ;
 /// * pas de code : un texte seul vaut `autre` (comme avant le lot V2a).
-pub(crate) fn contournement_motif(
-    code: Option<&str>,
-    texte_saisi: Option<&str>,
-) -> Result<(&'static str, String), EntDbError> {
+pub(crate) fn contournement_motif(code: Option<&str>, texte_saisi: Option<&str>) -> Result<(&'static str, String), EntDbError> {
     let t = texte_opt(texte_saisi, 1000)?;
-    let (code, libelle): (&'static str, &str) = match code.map(str::trim).filter(|c| !c.is_empty())
-    {
+    let (code, libelle): (&'static str, &str) = match code.map(str::trim).filter(|c| !c.is_empty()) {
         Some("transport_en_commun") => ("transport_en_commun", "Transport en commun"),
         Some("a_pied") => ("a_pied", "À pied"),
         Some("vehicule_etablissement") => ("vehicule_etablissement", "Véhicule de l'établissement"),
         Some("autre") | None => ("autre", ""),
-        Some(_) => {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Motif de contournement inconnu.",
-            ))
-        }
+        Some(_) => return Err(refus(RefusMetier::Invalide, "Motif de contournement inconnu.")),
     };
     if code == "autre" {
         let t = t.ok_or_else(|| refus(RefusMetier::Invalide, "Un motif est obligatoire."))?;
         return Ok((code, t));
     }
-    Ok((
-        code,
-        match t {
-            Some(x) => format!("{libelle} — {x}"),
-            None => libelle.to_string(),
-        },
-    ))
+    Ok((code, match t {
+        Some(x) => format!("{libelle} — {x}"),
+        None => libelle.to_string(),
+    }))
 }
 
 // ───────────────────────── Types ─────────────────────────
@@ -735,10 +723,7 @@ fn commandes_disponibles(s: &SortieLigne, acces: &Acces) -> Vec<CommandeDispo> {
 }
 
 impl PgEnt {
-    pub(crate) async fn voyages_droits(
-        &self,
-        a: &Acteur<'_>,
-    ) -> Result<HashSet<Action>, EntDbError> {
+    pub(crate) async fn voyages_droits(&self, a: &Acteur<'_>) -> Result<HashSet<Action>, EntDbError> {
         let droits = self
             .droits_effectifs(a.etablissement_id, a.user_id, a.role)
             .await?;
@@ -758,10 +743,7 @@ impl PgEnt {
     }
 }
 
-pub(crate) async fn personne_de(
-    conn: &mut PgConnection,
-    a: &Acteur<'_>,
-) -> Result<Option<Uuid>, EntDbError> {
+pub(crate) async fn personne_de(conn: &mut PgConnection, a: &Acteur<'_>) -> Result<Option<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2 AND fusionnee_dans IS NULL",
     )
@@ -1217,11 +1199,7 @@ async fn poser_publics(
 
 /// La direction accepte les classes, groupes et élèves du dossier : elle seule ouvre leur santé à l'encadrement (S7).
 /// Rend le nombre d'élèves qui attendaient.
-async fn accepter_eleves_et_classes(
-    conn: &mut PgConnection,
-    a: &Acteur<'_>,
-    sortie: Uuid,
-) -> Result<u64, EntDbError> {
+async fn accepter_eleves_et_classes(conn: &mut PgConnection, a: &Acteur<'_>, sortie: Uuid) -> Result<u64, EntDbError> {
     sqlx::query("UPDATE ent_sortie_public SET valide_direction = true WHERE etablissement_id = $1 AND sortie_id = $2 AND NOT valide_direction")
         .bind(a.etablissement_id)
         .bind(sortie)
@@ -1379,10 +1357,7 @@ impl PgEnt {
             &v,
         )
         .await?;
-        let valide = self
-            .voyages_droits(a)
-            .await?
-            .contains(&Action::VoyagesValider);
+        let valide = self.voyages_droits(a).await?.contains(&Action::VoyagesValider);
         poser_publics(&mut t, a, s.id, &saisie.classes, &saisie.groupes, valide).await?;
         journaliser(
             &mut t,
@@ -1453,10 +1428,7 @@ impl PgEnt {
             )
         })?;
         verifier_publics(&mut t, a, &serie.modele.classes, &serie.modele.groupes).await?;
-        let valide = self
-            .voyages_droits(a)
-            .await?
-            .contains(&Action::VoyagesValider);
+        let valide = self.voyages_droits(a).await?.contains(&Action::VoyagesValider);
         let serie_id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_sortie_serie (id, etablissement_id, libelle, jour_semaine, heure_debut, heure_fin, du, au, cree_par_user_id)
@@ -1585,8 +1557,7 @@ impl PgEnt {
         version: i32,
         saisie: SortieSaisie,
     ) -> Result<SortieLigne, EntDbError> {
-        self.voyage_modifier_a(a, id, version, saisie, Utc::now())
-            .await
+        self.voyage_modifier_a(a, id, version, saisie, Utc::now()).await
     }
 
     /// Comme [`Self::voyage_modifier`], l'horloge en paramètre (F-e : testable à instant fixe).
@@ -1721,13 +1692,8 @@ impl PgEnt {
             ),
             (
                 "inscription_limite",
-                s.inscription_limite
-                    .map(|d| d.to_string())
-                    .unwrap_or_default(),
-                saisie
-                    .inscription_limite
-                    .map(|d| d.to_string())
-                    .unwrap_or_default(),
+                s.inscription_limite.map(|d| d.to_string()).unwrap_or_default(),
+                saisie.inscription_limite.map(|d| d.to_string()).unwrap_or_default(),
             ),
             (
                 "paiement_modalites",
@@ -1737,13 +1703,7 @@ impl PgEnt {
         ];
         // Un changement de pays (ou de destination) rend la déclaration Ariane à refaire.
         let declaration_retiree = (s.pays != v.pays || s.destination != saisie.destination)
-            && crate::voyages_ariane::retirer_pour_changement(
-                &mut t,
-                a.etablissement_id,
-                id,
-                a.user_id,
-            )
-            .await?;
+            && crate::voyages_ariane::retirer_pour_changement(&mut t, a.etablissement_id, id, a.user_id).await?;
         let reset_liste = s.liste_confirmee_le.is_some()
             && (publics_changent
                 || (declaration_retiree && saisie.destination == "etranger")
@@ -1797,15 +1757,7 @@ impl PgEnt {
         .fetch_one(&mut *t)
         .await
         .map_err(db)?;
-        poser_publics(
-            &mut t,
-            a,
-            id,
-            &saisie.classes,
-            &saisie.groupes,
-            acces.a(Action::VoyagesValider),
-        )
-        .await?;
+        poser_publics(&mut t, a, id, &saisie.classes, &saisie.groupes, acces.a(Action::VoyagesValider)).await?;
         // V3 (D-069, règle 2) : des dates modifiées déplacent les nuits retirées de l'internat, dans cette transaction.
         if s.debut != saisie.debut || s.fin != saisie.fin || etat_apres != s.etat {
             crate::voyages_argent_v3::internat_resynchroniser(&mut t, a, id, maintenant).await?;
@@ -1885,8 +1837,7 @@ impl PgEnt {
         .await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
-        self.absences_mission_actualiser(a.etablissement_id, a.user_id, a.role, id)
-            .await;
+        self.absences_mission_actualiser(a.etablissement_id, a.user_id, a.role, id).await;
         Ok(maj)
     }
 }
@@ -1930,10 +1881,8 @@ impl PgEnt {
                 ));
             }
         }
-        if matches!(
-            cmd,
-            Commande::Autoriser | Commande::ValiderBudget | Commande::SignerDevis
-        ) && p.version.is_none()
+        if matches!(cmd, Commande::Autoriser | Commande::ValiderBudget | Commande::SignerDevis)
+            && p.version.is_none()
         {
             return Err(refus(
                 RefusMetier::Invalide,
@@ -2044,8 +1993,7 @@ impl PgEnt {
                 if !acces.a(Action::VoyagesAutoriser) {
                     return Err(interdit());
                 }
-                let evs =
-                    crate::voyages_prestataires_repo::signer_devis(self, &mut t, a, &s, &p).await?;
+                let evs = crate::voyages_prestataires_repo::signer_devis(self, &mut t, a, &s, &p).await?;
                 extra.extend(evs);
                 signature_faite = true;
                 etat = if ctx.a_budget() {
@@ -2063,8 +2011,7 @@ impl PgEnt {
                     if !acces.a(Action::VoyagesAutoriser) {
                         return Err(interdit());
                     }
-                    let (code, libelle) =
-                        contournement_motif(p.motif_code.as_deref(), motif.as_deref())?;
+                    let (code, libelle) = contournement_motif(p.motif_code.as_deref(), motif.as_deref())?;
                     contournement_code = Some(code);
                     contournement = Some(libelle);
                 } else {
@@ -2250,23 +2197,16 @@ impl PgEnt {
         .await?;
         // Clôture, refus ou annulation : le conducteur et son téléphone sont effacés (NJ-28).
         if est_terminal(&etat) {
-            crate::voyages_prestataires_repo::effacer_contacts_chauffeur(
-                &mut t,
-                a.etablissement_id,
-                id,
-            )
-            .await?;
+            crate::voyages_prestataires_repo::effacer_contacts_chauffeur(&mut t, a.etablissement_id, id).await?;
         }
         t.commit().await.map_err(db)?;
         extra.push(ev);
         self.diffuser_apres_commit(&extra);
         if signature_faite {
-            self.voyages_envois_apres_signature(a.etablissement_id)
-                .await;
+            self.voyages_envois_apres_signature(a.etablissement_id).await;
         }
         if evenement == "voyages.annulee" {
-            self.absences_mission_retirer(a.etablissement_id, a.user_id, a.role, id)
-                .await;
+            self.absences_mission_retirer(a.etablissement_id, a.user_id, a.role, id).await;
         }
         Ok(maj)
     }
@@ -2528,9 +2468,7 @@ impl PgEnt {
             .await
             .map_err(db)?
         };
-        let profil = self
-            .profil_champs_conn(&mut t, a.etablissement_id, a.user_id, a.role)
-            .await?;
+        let profil = self.profil_champs_conn(&mut t, a.etablissement_id, a.user_id, a.role).await?;
         let mut out = Vec::new();
         for (c, g, libelle) in cibles {
             let mut eleves = sqlx::query_as::<_, Candidat>(
@@ -2556,9 +2494,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
             let ids: Vec<Uuid> = eleves.iter().map(|e| e.eleve_id).collect();
-            let caches = self
-                .proteges_caches_conn(&mut t, a.etablissement_id, a.role, &profil, &ids)
-                .await?;
+            let caches = self.proteges_caches_conn(&mut t, a.etablissement_id, a.role, &profil, &ids).await?;
             eleves.retain(|e| !caches.contains(&e.eleve_id));
             out.push(CandidatsClasse {
                 classe_id: c,
@@ -2632,12 +2568,8 @@ impl PgEnt {
         .into_iter()
         .collect();
         // Un élève sous confidentialité renforcée est introuvable pour un tiers : il est refusé comme un inconnu.
-        let profil = self
-            .profil_champs_conn(&mut t, a.etablissement_id, a.user_id, a.role)
-            .await?;
-        let caches = self
-            .proteges_caches_conn(&mut t, a.etablissement_id, a.role, &profil, &eleves)
-            .await?;
+        let profil = self.profil_champs_conn(&mut t, a.etablissement_id, a.user_id, a.role).await?;
+        let caches = self.proteges_caches_conn(&mut t, a.etablissement_id, a.role, &profil, &eleves).await?;
         // Ajouté par le seul porteur : inscrit, mais sa santé reste fermée hors des classes validées par la direction.
         let accepte = acces.a(Action::VoyagesParticipants) || acces.a(Action::VoyagesValider);
         let mut res = ResultatAjout {
@@ -2664,8 +2596,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
             // Éloignement de la vie scolaire (13/D9) : pas deux élèves à séparer sur la même sortie.
-            if !matches!(&existant, Some((_, etat)) if !matches!(etat.as_str(), "desiste" | "retire"))
-            {
+            if !matches!(&existant, Some((_, etat)) if !matches!(etat.as_str(), "desiste" | "retire")) {
                 let inscrits: Vec<Uuid> = sqlx::query_scalar(
                     "SELECT eleve_id FROM ent_sortie_participant
                       WHERE etablissement_id = $1 AND sortie_id = $2 AND etat NOT IN ('desiste', 'retire')",
@@ -2675,16 +2606,7 @@ impl PgEnt {
                 .fetch_all(&mut *t)
                 .await
                 .map_err(db)?;
-                if crate::eloignements::eloignes_parmi(
-                    &mut t,
-                    a.etablissement_id,
-                    e,
-                    &inscrits,
-                    "sortie",
-                )
-                .await?
-                    > 0
-                {
+                if crate::eloignements::eloignes_parmi(&mut t, a.etablissement_id, e, &inscrits, "sortie").await? > 0 {
                     res.refuses.push(e);
                     continue;
                 }
@@ -2751,11 +2673,7 @@ impl PgEnt {
 
     /// La direction accepte les élèves et les classes ajoutés par le porteur depuis la validation : leur santé s'ouvre à
     /// l'encadrement (audit du 2026-12-22, 03-02). Rend le nombre d'élèves qui attendaient. Tracé au journal.
-    pub async fn voyage_participants_accepter(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<u64, EntDbError> {
+    pub async fn voyage_participants_accepter(&self, a: &Acteur<'_>, id: Uuid) -> Result<u64, EntDbError> {
         let mut t = tx(self, a).await?;
         crate::voyages_argent_repo::verrou_sortie(&mut t, id).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
@@ -2763,20 +2681,14 @@ impl PgEnt {
             return Err(interdit());
         }
         if matches!(s.etat.as_str(), "brouillon" | "soumise") {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Validez d'abord la pédagogie de la sortie.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Validez d'abord la pédagogie de la sortie."));
         }
         let n = accepter_eleves_et_classes(&mut t, a, id).await?;
         journaliser(
             &mut t,
             a,
             id,
-            Fait {
-                apres: Some(format!("{n} élève(s) accepté(s)")),
-                ..Fait::simple("participants_acceptes")
-            },
+            Fait { apres: Some(format!("{n} élève(s) accepté(s)")), ..Fait::simple("participants_acceptes") },
         )
         .await?;
         t.commit().await.map_err(db)?;
@@ -2793,15 +2705,8 @@ impl PgEnt {
         motif_code: &str,
         motif_texte: Option<&str>,
     ) -> Result<(), EntDbError> {
-        self.voyage_participant_desister_a(
-            a,
-            id,
-            participant_id,
-            motif_code,
-            motif_texte,
-            Utc::now(),
-        )
-        .await
+        self.voyage_participant_desister_a(a, id, participant_id, motif_code, motif_texte, Utc::now())
+            .await
     }
 
     /// Horloge en paramètre (F-e).
@@ -2837,15 +2742,8 @@ impl PgEnt {
         motif_code: &str,
         motif_texte: Option<&str>,
     ) -> Result<(), EntDbError> {
-        self.voyage_participant_retirer_a(
-            a,
-            id,
-            participant_id,
-            motif_code,
-            motif_texte,
-            Utc::now(),
-        )
-        .await
+        self.voyage_participant_retirer_a(a, id, participant_id, motif_code, motif_texte, Utc::now())
+            .await
     }
 
     /// Horloge en paramètre (F-e).
@@ -2926,15 +2824,7 @@ impl PgEnt {
         // avoir est PROPOSÉ à chaque payeur ayant versé (jamais une écriture comptable). Refusé si un avoir a déjà
         // été retenu pour lui.
         if crate::voyages_argent_repo::ETATS_PAYANTS.contains(&actuel.as_str()) {
-            crate::voyages_argent_repo::avant_depart_participant(
-                &mut t,
-                a,
-                &s,
-                participant_id,
-                vers,
-                motif_code,
-            )
-            .await?;
+            crate::voyages_argent_repo::avant_depart_participant(&mut t, a, &s, participant_id, vers, motif_code).await?;
         }
         sqlx::query(
             "UPDATE ent_sortie_participant SET etat = $2, rang_attente = NULL, modifie_le = now() WHERE id = $1 AND etablissement_id = $3",
@@ -3081,18 +2971,7 @@ async fn fait_participant(
     motif_code: Option<&str>,
     motif_texte: Option<&str>,
 ) -> Result<(), EntDbError> {
-    fait_participant_a(
-        conn,
-        a,
-        participant,
-        type_fait,
-        avant,
-        apres,
-        motif_code,
-        motif_texte,
-        Utc::now(),
-    )
-    .await
+    fait_participant_a(conn, a, participant, type_fait, avant, apres, motif_code, motif_texte, Utc::now()).await
 }
 
 /// Fait daté d'un participant, instant passé en paramètre (F4).
@@ -3322,8 +3201,7 @@ impl PgEnt {
         .map_err(db)?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
-        self.absences_mission_actualiser(a.etablissement_id, a.user_id, a.role, id)
-            .await;
+        self.absences_mission_actualiser(a.etablissement_id, a.user_id, a.role, id).await;
         Ok(v)
     }
 
@@ -3370,8 +3248,7 @@ impl PgEnt {
         let ev = publier(&mut t, a, "voyages.encadrant_retire", id, json!({})).await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
-        self.absences_mission_actualiser(a.etablissement_id, a.user_id, a.role, id)
-            .await;
+        self.absences_mission_actualiser(a.etablissement_id, a.user_id, a.role, id).await;
         Ok(())
     }
 }

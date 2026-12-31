@@ -262,11 +262,7 @@ pub fn causes_classees(causes: &[CauseNonRepas]) -> Vec<CauseNonRepas> {
 
 /// Le service est ouvert un jour si ce jour figure dans ses jours d'ouverture et n'est pas une fermeture
 /// (calendrier du socle 5 : vacances, jour férié, fermeture exceptionnelle).
-pub fn service_ouvert_le(
-    jours_ouverture: JoursMasque,
-    jour: NaiveDate,
-    fermetures: &[NaiveDate],
-) -> bool {
+pub fn service_ouvert_le(jours_ouverture: JoursMasque, jour: NaiveDate, fermetures: &[NaiveDate]) -> bool {
     jours_ouverture.actif_le(jour) && !fermetures.contains(&jour)
 }
 
@@ -274,11 +270,7 @@ pub fn service_ouvert_le(
 pub fn calculer_droit(e: &EntreeDroit) -> Droit {
     let causes = causes_classees(&e.causes);
     if !e.service_ouvert {
-        return Droit {
-            statut: StatutDroit::Rien,
-            cause_principale: Some(CauseNonRepas::Fermeture),
-            causes,
-        };
+        return Droit { statut: StatutDroit::Rien, cause_principale: Some(CauseNonRepas::Fermeture), causes };
     }
     let du = match e.formule {
         Some(FormuleCode::Forfait) => e.jour_inscrit,
@@ -287,41 +279,20 @@ pub fn calculer_droit(e: &EntreeDroit) -> Droit {
     };
     if du {
         return match causes.first().copied() {
-            Some(c) => Droit {
-                statut: StatutDroit::NonDu,
-                cause_principale: Some(c),
-                causes,
-            },
-            None => Droit {
-                statut: StatutDroit::Du,
-                cause_principale: None,
-                causes,
-            },
+            Some(c) => Droit { statut: StatutDroit::NonDu, cause_principale: Some(c), causes },
+            None => Droit { statut: StatutDroit::Du, cause_principale: None, causes },
         };
     }
-    let statut = if e.a_passe {
-        StatutDroit::HorsDroit
-    } else {
-        StatutDroit::Rien
-    };
-    Droit {
-        statut,
-        cause_principale: None,
-        causes,
-    }
+    let statut = if e.a_passe { StatutDroit::HorsDroit } else { StatutDroit::Rien };
+    Droit { statut, cause_principale: None, causes }
 }
 
 /// Phrase fixe de la famille (§8.3) : « pourquoi ce repas est-il compté ou non ? ». Aucun motif saisi.
 pub fn expliquer_droit(d: &Droit) -> String {
     match d.statut {
-        StatutDroit::Du => {
-            "Repas compté : il est prévu à votre inscription et rien ne l'annule.".into()
-        }
+        StatutDroit::Du => "Repas compté : il est prévu à votre inscription et rien ne l'annule.".into(),
         StatutDroit::NonDu => {
-            let c = d
-                .cause_principale
-                .map(CauseNonRepas::libelle)
-                .unwrap_or("autre cause");
+            let c = d.cause_principale.map(CauseNonRepas::libelle).unwrap_or("autre cause");
             let autres = d.causes.len().saturating_sub(1);
             if autres == 0 {
                 format!("Repas non compté : {c}.")
@@ -329,9 +300,7 @@ pub fn expliquer_droit(d: &Droit) -> String {
                 format!("Repas non compté : {c} (et {autres} autre(s) cause(s)).")
             }
         }
-        StatutDroit::HorsDroit => {
-            "Repas pris sans réservation ni inscription : compté au passage.".into()
-        }
+        StatutDroit::HorsDroit => "Repas pris sans réservation ni inscription : compté au passage.".into(),
         StatutDroit::Rien => match d.cause_principale {
             Some(CauseNonRepas::Fermeture) => "Pas de service ce jour-là.".into(),
             _ => "Aucun repas prévu ce jour-là.".into(),
@@ -341,16 +310,8 @@ pub fn expliquer_droit(d: &Droit) -> String {
 
 /// Heure limite d'une réservation (ou de son annulation) : la veille ou le jour même, à l'heure du service
 /// (par défaut le jour même à 9 h 30), heure de Paris.
-pub fn limite_reservation(
-    jour: NaiveDate,
-    heure: Option<NaiveTime>,
-    veille: bool,
-) -> NaiveDateTime {
-    let j = if veille {
-        jour - Duration::days(1)
-    } else {
-        jour
-    };
+pub fn limite_reservation(jour: NaiveDate, heure: Option<NaiveTime>, veille: bool) -> NaiveDateTime {
+    let j = if veille { jour - Duration::days(1) } else { jour };
     // Sans heure réglée : la veille à 18 h, ou le jour même à l'heure par défaut.
     let defaut = if veille {
         NaiveTime::from_hms_opt(18, 0, 0).unwrap_or_else(crate::repas_r0::heure_limite_defaut)
@@ -396,12 +357,7 @@ mod tests {
     #[test]
     fn la_cause_la_plus_forte_l_emporte_et_toutes_sont_gardees() {
         let mut e = forfait();
-        e.causes = vec![
-            C::AbsenceAnnoncee,
-            C::Exclusion,
-            C::AbsenceAnnoncee,
-            C::Stage,
-        ];
+        e.causes = vec![C::AbsenceAnnoncee, C::Exclusion, C::AbsenceAnnoncee, C::Stage];
         let d = calculer_droit(&e);
         assert_eq!(d.cause_principale, Some(C::Exclusion));
         assert_eq!(d.causes, vec![C::Exclusion, C::Stage, C::AbsenceAnnoncee]);
@@ -470,11 +426,7 @@ mod tests {
         assert_eq!(C::parse("panier_fourni"), Some(C::PanierFamille));
         assert_eq!(C::parse("texte libre"), None);
         let forces: std::collections::HashSet<u8> = C::TOUTES.iter().map(|c| c.force()).collect();
-        assert_eq!(
-            forces.len(),
-            C::TOUTES.len(),
-            "forces distinctes : l'ordre ne dépend pas de l'ordre d'arrivée"
-        );
+        assert_eq!(forces.len(), C::TOUTES.len(), "forces distinctes : l'ordre ne dépend pas de l'ordre d'arrivée");
         for s in SourceNonRepas::TOUTES {
             assert_eq!(SourceNonRepas::parse(s.as_str()), Some(s));
         }

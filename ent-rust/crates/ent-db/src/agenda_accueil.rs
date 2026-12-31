@@ -95,9 +95,7 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        for (rdv_id, arrivee, hd, hf, restreint, nature, statut, lieu, hote, eleve, attendus) in
-            rows
-        {
+        for (rdv_id, arrivee, hd, hf, restreint, nature, statut, lieu, hote, eleve, attendus) in rows {
             // Sans responsable attendu (élève ou collègue seuls), l'accueil n'a personne à recevoir.
             let Some(attendus) = attendus else { continue };
             let libelle = if restreint {
@@ -195,18 +193,9 @@ impl PgEnt {
 
 impl PgEnt {
     /// AGD-336 : la personne attendue est là. L'hôte est prévenu dans l'application ; noter deux fois ne renvoie rien.
-    pub async fn agenda_accueil_arrivee(
-        &self,
-        a: &Acteur<'_>,
-        rdv: uuid::Uuid,
-    ) -> Result<(), EntDbError> {
-        self.exiger_action_etab(
-            a.etablissement_id,
-            a.user_id,
-            a.role,
-            Action::AccueilVisiteurs,
-        )
-        .await?;
+    pub async fn agenda_accueil_arrivee(&self, a: &Acteur<'_>, rdv: uuid::Uuid) -> Result<(), EntDbError> {
+        self.exiger_action_etab(a.etablissement_id, a.user_id, a.role, Action::AccueilVisiteurs)
+            .await?;
         let etab = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let ligne: Option<(uuid::Uuid, bool, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
@@ -232,25 +221,16 @@ impl PgEnt {
             return if deja {
                 Ok(())
             } else {
-                Err(EntDbError::SaisieInvalide(
-                    "Ce rendez-vous n'attend personne aujourd'hui.",
-                ))
+                Err(EntDbError::SaisieInvalide("Ce rendez-vous n'attend personne aujourd'hui."))
             };
         };
-        let heure: String = sqlx::query_scalar(&format!(
-            "SELECT to_char($2 AT TIME ZONE {}, 'HH24:MI')",
-            tz_sql("$1")
-        ))
-        .bind(etab)
-        .bind(debut)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
-        let qui = if restreint {
-            "Une personne attendue"
-        } else {
-            "La personne attendue"
-        };
+        let heure: String = sqlx::query_scalar(&format!("SELECT to_char($2 AT TIME ZONE {}, 'HH24:MI')", tz_sql("$1")))
+            .bind(etab)
+            .bind(debut)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        let qui = if restreint { "Une personne attendue" } else { "La personne attendue" };
         crate::notifications::notifier_personne(
             &mut tx,
             crate::notifications::EnvoiAPlanifier {

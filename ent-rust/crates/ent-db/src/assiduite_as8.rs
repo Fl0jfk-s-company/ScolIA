@@ -17,8 +17,8 @@
 //!   cercle vie scolaire et direction) ; l'alerte d'inaptitude de plus de trois mois et le reflet du socle 34 attendent le
 //!   lot S2 de la santé ; la portée « activité » (natation) se pose pour l'instant comme un cours ou une matière.
 
-use chrono::NaiveDate;
 use ent_db_noyau::creneaux_courants;
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -59,9 +59,7 @@ pub(crate) async fn inaptitudes_eps_tx(
     jour: NaiveDate,
     eleves: &[Uuid],
 ) -> Result<Vec<SituationAsd>, EntDbError> {
-    let Some(creneau_id) = creneau_id else {
-        return Ok(Vec::new());
-    };
+    let Some(creneau_id) = creneau_id else { return Ok(Vec::new()) };
     let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT DISTINCT ON (i.eleve_id) i.id, i.eleve_id
            FROM ent_san_inaptitude i

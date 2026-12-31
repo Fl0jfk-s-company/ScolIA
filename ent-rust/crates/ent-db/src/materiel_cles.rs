@@ -153,8 +153,7 @@ impl PgEnt {
     pub async fn cles_tableau(&self, a: &Acteur<'_>) -> Result<TableauClesDto, EntDbError> {
         self.materiel_gerer(a).await?;
         let mut t = tx(self, a).await?;
-        crate::materiel_pilotage::materiel_pilotage_tracer(&mut t, a, "cles_tableau", None, None)
-            .await?;
+        crate::materiel_pilotage::materiel_pilotage_tracer(&mut t, a, "cles_tableau", None, None).await?;
         let cles = sqlx::query_as::<_, LigneCle>(
             "SELECT b.id, b.etiquette, b.libelle, k.type_cle, b.etat,
                     ARRAY(SELECT s.code FROM ent_materiel_cles_ouvre o JOIN ent_materiel_cles_serrure s
@@ -379,9 +378,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if type_actuel.as_deref() == Some("passe_general")
-                && reglage(&mut t, a.etablissement_id)
-                    .await?
-                    .passe_general_direction
+                && reglage(&mut t, a.etablissement_id).await?.passe_general_direction
             {
                 return Err(interdit());
             }
@@ -844,8 +841,7 @@ impl PgEnt {
     pub async fn casiers_tableau(&self, a: &Acteur<'_>) -> Result<TableauCasiersDto, EntDbError> {
         self.casiers_droit(a).await?;
         let mut t = tx(self, a).await?;
-        crate::materiel_pilotage::materiel_pilotage_tracer(&mut t, a, "casiers", None, None)
-            .await?;
+        crate::materiel_pilotage::materiel_pilotage_tracer(&mut t, a, "casiers", None, None).await?;
         let lignes = sqlx::query_as::<_, LigneCasier>(
             "SELECT c.id, c.numero, c.lieu_libelle, c.public, c.fermeture, c.etat, c.code_a_changer, c.version,
                     x.id AS attribution_id, x.eleve_id,
@@ -1161,14 +1157,12 @@ impl PgEnt {
     ) -> Result<LotCasiersDto, EntDbError> {
         self.casiers_droit(a).await?;
         let mut t = tx(self, a).await?;
-        let classe_ici: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM ent_classe WHERE etablissement_id = $1 AND id = $2)",
-        )
-        .bind(a.etablissement_id)
-        .bind(classe_id)
-        .fetch_one(&mut *t)
-        .await
-        .map_err(db)?;
+        let classe_ici: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_classe WHERE etablissement_id = $1 AND id = $2)")
+            .bind(a.etablissement_id)
+            .bind(classe_id)
+            .fetch_one(&mut *t)
+            .await
+            .map_err(db)?;
         if !classe_ici {
             return Err(crate::sante_s1::introuvable());
         }

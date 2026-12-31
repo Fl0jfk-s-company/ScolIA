@@ -19,12 +19,8 @@ struct Cibles {
 
 impl PgEnt {
     async fn avis_exiger(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self
-            .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesValider)
-            .await?
-            || self
-                .a_droit_abs(etab, actor, role, Action::EdtGerer)
-                .await?
+        if self.a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesValider).await?
+            || self.a_droit_abs(etab, actor, role, Action::EdtGerer).await?
         {
             Ok(())
         } else {
@@ -40,11 +36,7 @@ impl PgEnt {
         engagements: &[EngagementTouche],
     ) -> Result<Cibles, EntDbError> {
         let refs = |genre: &str| -> Vec<Uuid> {
-            engagements
-                .iter()
-                .filter(|e| e.genre == genre && !e.maintenu)
-                .map(|e| e.reference_id)
-                .collect()
+            engagements.iter().filter(|e| e.genre == genre && !e.maintenu).map(|e| e.reference_id).collect()
         };
         let rencontres = refs("rencontre");
         let rdv = refs("rendez_vous");
@@ -102,24 +94,12 @@ impl PgEnt {
         .fetch_one(&mut *conn)
         .await
         .map_err(db)?;
-        let nouvelles = comptes
-            .into_iter()
-            .filter(|c| !prevenus.contains(&c.0))
-            .collect();
-        Ok(Cibles {
-            nouvelles,
-            deja: prevenus.len() as i64,
-            confidentiels,
-        })
+        let nouvelles = comptes.into_iter().filter(|c| !prevenus.contains(&c.0)).collect();
+        Ok(Cibles { nouvelles, deja: prevenus.len() as i64, confidentiels })
     }
 
     /// Texte proposé : le nom et la date du rendez-vous, jamais la nature, le motif ni la durée de l'absence.
-    async fn avis_texte(
-        &self,
-        conn: &mut PgConnection,
-        etab: Uuid,
-        absence_id: Uuid,
-    ) -> Result<(String, String), EntDbError> {
+    async fn avis_texte(&self, conn: &mut PgConnection, etab: Uuid, absence_id: Uuid) -> Result<(String, String), EntDbError> {
         let nom: String = sqlx::query_scalar(
             "SELECT trim(concat_ws(' ', p.prenom, p.nom))
                FROM ent_absp_absence a
@@ -151,13 +131,9 @@ impl PgEnt {
         absence_id: Uuid,
     ) -> Result<AvisFamillesApercu, EntDbError> {
         self.avis_exiger(etab, actor, role).await?;
-        let engagements = self
-            .engagements_absence_for_actor(etab, actor, role, absence_id)
-            .await?;
+        let engagements = self.engagements_absence_for_actor(etab, actor, role, absence_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let c = self
-            .avis_cibles(&mut tx, etab, absence_id, &engagements)
-            .await?;
+        let c = self.avis_cibles(&mut tx, etab, absence_id, &engagements).await?;
         let (titre, corps) = self.avis_texte(&mut tx, etab, absence_id).await?;
         Ok(AvisFamillesApercu {
             titre,
@@ -180,37 +156,25 @@ impl PgEnt {
         self.avis_exiger(etab, actor, role).await?;
         let titre = corps.titre.trim();
         let texte = corps.corps.trim();
-        if !(3..=120).contains(&titre.chars().count())
-            || !(10..=1500).contains(&texte.chars().count())
-        {
-            return Err(invalide(
-                "titre de 3 à 120 caractères et message de 10 à 1500 caractères",
-            ));
+        if !(3..=120).contains(&titre.chars().count()) || !(10..=1500).contains(&texte.chars().count()) {
+            return Err(invalide("titre de 3 à 120 caractères et message de 10 à 1500 caractères"));
         }
         // R-AP41 : aucun motif de santé ni assimilé ne part vers les familles.
         if mot_exclu(titre).or_else(|| mot_exclu(texte)).is_some() {
-            return Err(invalide(
-                "retirez du message tout motif d'absence (santé, grossesse, grève…)",
-            ));
+            return Err(invalide("retirez du message tout motif d'absence (santé, grossesse, grève…)"));
         }
-        let engagements = self
-            .engagements_absence_for_actor(etab, actor, role, absence_id)
-            .await?;
+        let engagements = self.engagements_absence_for_actor(etab, actor, role, absence_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let c = self
-            .avis_cibles(&mut tx, etab, absence_id, &engagements)
-            .await?;
+        let c = self.avis_cibles(&mut tx, etab, absence_id, &engagements).await?;
         if c.nouvelles.is_empty() {
             return Err(EntDbError::ConflitDossier("aucune famille à prévenir"));
         }
-        let agent: Uuid = sqlx::query_scalar(
-            "SELECT agent_id FROM ent_absp_absence WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(absence_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let agent: Uuid = sqlx::query_scalar("SELECT agent_id FROM ent_absp_absence WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(absence_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         let evt = evenement(
             &mut tx,
             etab,
@@ -222,11 +186,7 @@ impl PgEnt {
         )
         .await?;
         for (user, jours) in &c.nouvelles {
-            let jours = jours
-                .iter()
-                .map(|j| j.format("%d/%m").to_string())
-                .collect::<Vec<_>>()
-                .join(" et ");
+            let jours = jours.iter().map(|j| j.format("%d/%m").to_string()).collect::<Vec<_>>().join(" et ");
             let (titre, texte) = (titre.replace(JOUR, &jours), texte.replace(JOUR, &jours));
             // Deux validations simultanées : la seconde n'ajoute rien.
             let ajoute = sqlx::query(
@@ -267,7 +227,6 @@ impl PgEnt {
             .await?;
         }
         tx.commit().await.map_err(db)?;
-        self.avis_familles_absence_for_actor(etab, actor, role, absence_id)
-            .await
+        self.avis_familles_absence_for_actor(etab, actor, role, absence_id).await
     }
 }

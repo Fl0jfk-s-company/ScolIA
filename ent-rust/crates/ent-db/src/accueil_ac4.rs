@@ -23,24 +23,12 @@ use ent_types::accueil::*;
 use serde_json::json;
 use uuid::Uuid;
 
-pub const KINDS_ALERTE: [&str; 5] = [
-    "incendie",
-    "intrusion",
-    "confinement",
-    "evacuation",
-    "autre",
-];
+pub const KINDS_ALERTE: [&str; 5] = ["incendie", "intrusion", "confinement", "evacuation", "autre"];
 
 type LigneAlerte = (Uuid, String, bool, DateTime<Utc>, Option<DateTime<Utc>>);
 
 fn en_dto(l: LigneAlerte) -> AlerteDto {
-    AlerteDto {
-        id: l.0,
-        kind: l.1,
-        exercice: l.2,
-        declenchee_le: l.3,
-        levee_le: l.4,
-    }
+    AlerteDto { id: l.0, kind: l.1, exercice: l.2, declenchee_le: l.3, levee_le: l.4 }
 }
 
 impl PgEnt {
@@ -53,8 +41,7 @@ impl PgEnt {
         b: &AlerteSaisieDto,
         maintenant: DateTime<Utc>,
     ) -> Result<AlerteDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilAlerte)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilAlerte).await?;
         if !KINDS_ALERTE.contains(&b.kind.as_str()) {
             return Err(refus("nature d'alerte inconnue"));
         }
@@ -102,13 +89,7 @@ impl PgEnt {
         .await?;
         prevenir_personnels(&mut tx, etab, id, &b.kind, b.exercice, false, maintenant).await?;
         tx.commit().await.map_err(db)?;
-        Ok(AlerteDto {
-            id,
-            kind: b.kind.clone(),
-            exercice: b.exercice,
-            declenchee_le: maintenant,
-            levee_le: None,
-        })
+        Ok(AlerteDto { id, kind: b.kind.clone(), exercice: b.exercice, declenchee_le: maintenant, levee_le: None })
     }
 
     /// Après le déclenchement : l'auteur confirme que c'est bien lui (voir `confirmer_alerte_partie`). Une alerte
@@ -134,19 +115,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let Some(le) = le else {
-            return Err(DomainError::NotFound.into());
-        };
+        let Some(le) = le else { return Err(DomainError::NotFound.into()) };
         self.confirmer_alerte_partie(
-            etab,
-            actor,
-            role,
-            alerte_id,
-            le,
-            saisie,
-            maintenant,
-            "alerte_confirmee",
-            "Alerte de mise en sûreté confirmée par son auteur",
+            etab, actor, role, alerte_id, le, saisie, maintenant,
+            "alerte_confirmee", "Alerte de mise en sûreté confirmée par son auteur",
         )
         .await
     }
@@ -160,8 +132,7 @@ impl PgEnt {
         alerte_id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<AlerteDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilAlerte)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilAlerte).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Option<LigneAlerte> = sqlx::query_as(
             "SELECT id, kind, exercice, declenchee_le, levee_le FROM ent_accueil_alerte \
@@ -214,8 +185,7 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<Option<AlerteDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilAlerte)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilAlerte).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Option<LigneAlerte> = sqlx::query_as(
             "SELECT id, kind, exercice, declenchee_le, levee_le FROM ent_accueil_alerte \
@@ -237,8 +207,7 @@ impl PgEnt {
         b: &PointageSaisieDto,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilAlerte)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilAlerte).await?;
         if !matches!(b.statut.as_str(), "en_securite" | "manquant") {
             return Err(refus("statut de pointage inconnu"));
         }
@@ -289,8 +258,7 @@ impl PgEnt {
         role: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<PresentsAlerteDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilAlerte)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilAlerte).await?;
         let zones = self.presents_par_zone_ppms_a(etab, maintenant).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Option<LigneAlerte> = sqlx::query_as(
@@ -337,17 +305,8 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let en_securite = |e: &Uuid| pointes.iter().any(|(p, s)| p == e && s == "en_securite");
-        let mut a_chercher: Vec<Uuid> = en_classe
-            .iter()
-            .map(|(e,)| *e)
-            .filter(|e| !en_securite(e))
-            .collect();
-        a_chercher.extend(
-            pointes
-                .iter()
-                .filter(|(_, s)| s == "manquant")
-                .map(|(e, _)| *e),
-        );
+        let mut a_chercher: Vec<Uuid> = en_classe.iter().map(|(e,)| *e).filter(|e| !en_securite(e)).collect();
+        a_chercher.extend(pointes.iter().filter(|(_, s)| s == "manquant").map(|(e, _)| *e));
         let mut internes = 0i32;
         for z in &zones {
             internes += (z.presents.len() + z.a_chercher.len() + z.infirmerie.len()) as i32;

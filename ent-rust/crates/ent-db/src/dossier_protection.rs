@@ -43,8 +43,7 @@ fn motif_code_ok(s: &str, max: usize) -> bool {
     !s.is_empty()
         && s.len() <= max
         && s.chars().next().is_some_and(|c| c.is_ascii_lowercase())
-        && s.chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
 impl ReserveDeclaree {
@@ -58,15 +57,11 @@ impl ReserveDeclaree {
         let langue = opt(&self.langue).map(|l| l.to_lowercase());
         if let Some(l) = &langue {
             let (base, region) = l.split_once('-').unwrap_or((l.as_str(), ""));
-            let base_ok =
-                (2..=3).contains(&base.len()) && base.chars().all(|c| c.is_ascii_lowercase());
+            let base_ok = (2..=3).contains(&base.len()) && base.chars().all(|c| c.is_ascii_lowercase());
             let region_ok = region.is_empty()
-                || ((2..=8).contains(&region.len())
-                    && region.chars().all(|c| c.is_ascii_alphanumeric()));
+                || ((2..=8).contains(&region.len()) && region.chars().all(|c| c.is_ascii_alphanumeric()));
             if !base_ok || !region_ok {
-                return Err(invalide(
-                    "langue : code de langue invalide (ex. fr, ar, prs)",
-                ));
+                return Err(invalide("langue : code de langue invalide (ex. fr, ar, prs)"));
             }
         }
         let organisme = opt(&self.organisme);
@@ -79,9 +74,7 @@ impl ReserveDeclaree {
         }
         let reference = opt(&self.ne_pas_solliciter_ref);
         if reference.as_ref().is_some_and(|r| r.chars().count() > 200) {
-            return Err(invalide(
-                "référence de protection trop longue (200 caractères au plus)",
-            ));
+            return Err(invalide("référence de protection trop longue (200 caractères au plus)"));
         }
         if reference.is_some() && !self.ne_pas_solliciter {
             return Err(invalide(
@@ -430,8 +423,7 @@ impl PgEnt {
     ) -> Result<Vec<LienEnAttenteEleve>, EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
-        self.dossier_exiger_eleve(etab, actor, role, eleve_id)
-            .await?;
+        self.dossier_exiger_eleve(etab, actor, role, eleve_id).await?;
         let rows: Vec<(Uuid, Uuid, String, Option<String>, bool, String, String, DateTime<Utc>)> =
             sqlx::query_as(
                 "SELECT a.id, p.id, p.nom, p.prenom, (p.user_id IS NOT NULL), a.lien, a.source, a.created_at
@@ -502,27 +494,23 @@ impl PgEnt {
         Ok(AlertesProtection {
             adresses_a_traiter: adresses
                 .into_iter()
-                .map(
-                    |(id, personne_id, nom, prenom, origine, created_at)| AdresseParquee {
-                        id,
-                        personne_id,
-                        nom,
-                        prenom,
-                        origine,
-                        created_at,
-                    },
-                )
+                .map(|(id, personne_id, nom, prenom, origine, created_at)| AdresseParquee {
+                    id,
+                    personne_id,
+                    nom,
+                    prenom,
+                    origine,
+                    created_at,
+                })
                 .collect(),
             ne_pas_solliciter_a_confirmer: nps
                 .into_iter()
-                .map(
-                    |(personne_id, nom, prenom, declaree_le)| ProtectionADeclarer {
-                        personne_id,
-                        nom,
-                        prenom,
-                        declaree_le,
-                    },
-                )
+                .map(|(personne_id, nom, prenom, declaree_le)| ProtectionADeclarer {
+                    personne_id,
+                    nom,
+                    prenom,
+                    declaree_le,
+                })
                 .collect(),
         })
     }
@@ -539,8 +527,7 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::LiensSuspendre)
             .await?;
-        self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id)
-            .await?;
+        self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id).await?;
         let reserve = ReserveDeclaree {
             ne_pas_solliciter: actif,
             ne_pas_solliciter_ref: reference,
@@ -615,11 +602,7 @@ impl PgEnt {
             &mut tx,
             etab,
             None,
-            if actif {
-                "ne_pas_solliciter_pose"
-            } else {
-                "ne_pas_solliciter_leve"
-            },
+            if actif { "ne_pas_solliciter_pose" } else { "ne_pas_solliciter_leve" },
             if actif {
                 "« Ne pas solliciter » confirmé par la direction"
             } else {
@@ -655,8 +638,7 @@ impl PgEnt {
         .map_err(db)?;
         let (personne_id, scellee) = row.ok_or(EntDbError::Domain(DomainError::NotFound))?;
         // R-A18 : un agent lié à un élève de cette personne ne lit pas son adresse protégée.
-        self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id)
-            .await?;
+        self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id).await?;
         let adresse = coffre()
             .ouvrir(TABLE_ADRESSE, "adresse", alerte_id, &scellee)
             .map_err(EntDbError::Domain)?;
@@ -739,10 +721,8 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        self.exiger_pas_de_conflit(etab, actor, role, eleve_attente)
-            .await?;
-        self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id)
-            .await?;
+        self.exiger_pas_de_conflit(etab, actor, role, eleve_attente).await?;
+        self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id).await?;
         self.exiger_confirmation_ne_pas_solliciter(
             &mut tx,
             etab,
@@ -815,9 +795,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         if !connu {
-            return Err(invalide(
-                "fuseau horaire inconnu (nom IANA attendu, ex. Indian/Reunion)",
-            ));
+            return Err(invalide("fuseau horaire inconnu (nom IANA attendu, ex. Indian/Reunion)"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(

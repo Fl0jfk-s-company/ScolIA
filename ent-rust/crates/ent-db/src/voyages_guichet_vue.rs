@@ -17,9 +17,7 @@ use uuid::Uuid;
 use crate::ref_commun::{db, introuvable, Acteur};
 use crate::service::{EntDbError, PgEnt};
 use crate::voyages_exigences::DESACCORD;
-use crate::voyages_exigences_repo::{
-    eleve_du_participant, garde_participants, signataires_qualifies,
-};
+use crate::voyages_exigences_repo::{eleve_du_participant, garde_participants, signataires_qualifies};
 use crate::voyages_repo::{charger_avec_acces, interdit, tx};
 
 /// Désaccord déclaré, en attente de la décision motivée de la direction.
@@ -52,23 +50,13 @@ pub struct SignatairesParticipant {
 
 impl PgEnt {
     /// Désaccords **en attente** de décision (direction seule). Un désaccord déjà tranché n'y figure plus.
-    pub async fn voyage_desaccords_en_attente(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<Vec<DesaccordEnAttente>, EntDbError> {
+    pub async fn voyage_desaccords_en_attente(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<DesaccordEnAttente>, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !acces.a(Action::VoyagesAutoriser) {
-            return if acces.detail() {
-                Err(interdit())
-            } else {
-                Err(introuvable())
-            };
+            return if acces.detail() { Err(interdit()) } else { Err(introuvable()) };
         }
-        let lignes =
-            crate::voyages_repo::liste_participants(&mut t, a, &s, &["inscrit", "pret", "bloque"])
-                .await?;
+        let lignes = crate::voyages_repo::liste_participants(&mut t, a, &s, &["inscrit", "pret", "bloque"]).await?;
         let mut out = Vec::new();
         for p in lignes {
             let r: Option<(DateTime<Utc>, Option<String>)> = sqlx::query_as(
@@ -104,25 +92,15 @@ impl PgEnt {
     }
 
     /// Signataires possibles de chaque élève de la sortie, pour le guichet papier (gestion des participants).
-    pub async fn voyage_signataires(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<Vec<SignatairesParticipant>, EntDbError> {
+    pub async fn voyage_signataires(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<SignatairesParticipant>, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         garde_participants(&acces)?;
-        let lignes =
-            crate::voyages_repo::liste_participants(&mut t, a, &s, &["inscrit", "pret", "bloque"])
-                .await?;
+        let lignes = crate::voyages_repo::liste_participants(&mut t, a, &s, &["inscrit", "pret", "bloque"]).await?;
         let mut out = Vec::new();
         for p in lignes {
-            let (eleve, majeur) =
-                eleve_du_participant(&mut t, a.etablissement_id, id, p.id).await?;
-            let ids: Vec<Uuid> = signataires_qualifies(&mut t, a.etablissement_id, eleve, majeur)
-                .await?
-                .into_iter()
-                .collect();
+            let (eleve, majeur) = eleve_du_participant(&mut t, a.etablissement_id, id, p.id).await?;
+            let ids: Vec<Uuid> = signataires_qualifies(&mut t, a.etablissement_id, eleve, majeur).await?.into_iter().collect();
             let mut signataires: Vec<SignataireVue> = sqlx::query_as(
                 "SELECT id AS personne_id, nom, prenom FROM ent_personne
                   WHERE etablissement_id = $1 AND id = ANY($2) ORDER BY nom, prenom",
@@ -133,13 +111,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
             signataires.dedup_by_key(|x| x.personne_id);
-            out.push(SignatairesParticipant {
-                participant_id: p.id,
-                nom: p.nom,
-                prenom: p.prenom,
-                classe: p.classe,
-                signataires,
-            });
+            out.push(SignatairesParticipant { participant_id: p.id, nom: p.nom, prenom: p.prenom, classe: p.classe, signataires });
         }
         t.commit().await.map_err(db)?;
         Ok(out)

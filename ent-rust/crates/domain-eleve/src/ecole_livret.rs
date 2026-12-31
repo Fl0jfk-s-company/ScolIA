@@ -4,12 +4,7 @@ use crate::ecole::cycle_niveau;
 
 /// `BF` : bilan de fin de cycle (GS, CE2) ou de sortie de l'école (CM2), remis à la famille comme les autres périodes.
 pub const PERIODES: [&str; 6] = ["T1", "T2", "T3", "S1", "S2", "BF"];
-pub const MAITRISES: [&str; 4] = [
-    "non_atteints",
-    "partiellement_atteints",
-    "atteints",
-    "depasses",
-];
+pub const MAITRISES: [&str; 4] = ["non_atteints", "partiellement_atteints", "atteints", "depasses"];
 pub const APPRECIATION_MAX: usize = 600;
 
 pub fn periode_connue(p: &str) -> bool {
@@ -23,13 +18,7 @@ pub fn maitrise_connue(m: &str) -> bool {
 /// cycles 2 et 3 (disciplines). Le cycle se déduit du niveau, jamais d'une saisie.
 pub fn domaines_livret(cycle: u8) -> &'static [&'static str] {
     match cycle {
-        1 => &[
-            "langage",
-            "eps",
-            "arts",
-            "mathematiques",
-            "explorer_le_monde",
-        ],
+        1 => &["langage", "eps", "arts", "mathematiques", "explorer_le_monde"],
         2 | 3 => &[
             "francais",
             "mathematiques",

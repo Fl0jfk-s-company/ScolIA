@@ -15,9 +15,9 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
 use domain_eleve::brouillon::{Parametre, Valeur};
+use ent_db::ia_exclusion::DemandePar;
 use ent_db::ia_commandes::{CibleMessage, IssueConfirmation};
 use ent_db::ia_conversations::{AuteurMessage, ConversationResume, PreferenceIa};
-use ent_db::ia_exclusion::DemandePar;
 use ent_db::ia_journal::{FiltreJournal, LigneJournalIa};
 use ent_db::ia_repo::{IaReglageModif, MesureIa};
 use ent_ia::{Decision, Mode, NiveauConfirmation, Profil, Refus};
@@ -52,10 +52,7 @@ pub fn routes() -> Router<AppState> {
         .route("/ia/plans", get(plans_en_cours).post(plan_creer))
         .route("/ia/plans/{id}", get(plan_lire))
         .route("/ia/plans/{id}/etapes/{rang}", post(plan_etape))
-        .route(
-            "/ia/plans/{id}/etapes/{rang}/preparer",
-            post(plan_preparer_etape),
-        )
+        .route("/ia/plans/{id}/etapes/{rang}/preparer", post(plan_preparer_etape))
         .route("/ia/file", get(file_lister))
         .route(
             "/ia/exclusions/{eleve_id}",
@@ -401,26 +398,17 @@ fn suivie(mut r: Json<ReponseTacheIaDto>, journal: uuid::Uuid) -> Json<ReponseTa
 
 /// Compréhension déterministe (lot CH6a) : rien n'est exécuté ni envoyé à un modèle ; le client ouvre l'écran reconnu ou
 /// lance la tâche sans modèle, qui relit les droits.
-async fn comprendre_demande(
-    se: EntSession,
-    Json(b): Json<DemandeComprisBody>,
-) -> Res<Json<ComprisDto>> {
+async fn comprendre_demande(se: EntSession, Json(b): Json<DemandeComprisBody>) -> Res<Json<ComprisDto>> {
     use ent_ia::comprehension::{comprendre, CritereEleves, Intention};
     profil_de(&se)?;
     let compris = |genre: &str, code: Option<&str>, classe: Option<String>| {
-        Json(ComprisDto {
-            genre: genre.into(),
-            code: code.map(Into::into),
-            classe,
-        })
+        Json(ComprisDto { genre: genre.into(), code: code.map(Into::into), classe })
     };
     Ok(match comprendre(&b.demande) {
         Intention::Navigation { destination } => compris("navigation", Some(destination), None),
         Intention::QuestionFrequente { tache } => compris("question", Some(tache), None),
         Intention::CommandeDirecte { commande } => compris("commande", Some(commande), None),
-        Intention::CommandeReserveeEcran { commande } => {
-            compris("commande_ecran", Some(commande), None)
-        }
+        Intention::CommandeReserveeEcran { commande } => compris("commande_ecran", Some(commande), None),
         Intention::Filtre(f) => {
             let code = match f.critere {
                 CritereEleves::AbsentsAujourdhui => "absents_aujourdhui",
@@ -475,10 +463,8 @@ async fn lancer_tache(
         ));
     }
     let corps = corps.map(|c| c.0).unwrap_or_default();
-    let consigne = consigne_texte(corps.intention.as_deref()).ok_or((
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "Demande inconnue sur ce texte.".to_string(),
-    ))?;
+    let consigne = consigne_texte(corps.intention.as_deref())
+        .ok_or((StatusCode::UNPROCESSABLE_ENTITY, "Demande inconnue sur ce texte.".to_string()))?;
     let saisie = corps.texte.trim();
     if saisie.is_empty() {
         return Err((
@@ -724,10 +710,7 @@ async fn conversation_lire(
 
 /// Une conversation n'affiche que du texte : les exemples joints à « je peux répondre à » y sont écrits à la suite.
 fn texte_de_conversation(r: ent_db::ReponseCopilote) -> String {
-    let exemples: Vec<&str> = r.donnees["capacites"]
-        .as_array()
-        .map(|v| v.iter().filter_map(|x| x.as_str()).collect())
-        .unwrap_or_default();
+    let exemples: Vec<&str> = r.donnees["capacites"].as_array().map(|v| v.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
     if exemples.is_empty() {
         r.reponse
     } else {
@@ -988,10 +971,7 @@ const FIL_CARACTERES_MAX: usize = 12_000;
 
 /// Les messages du fil (du plus ancien au plus récent) prêts pour le modèle, et `true` si une partie n'y est pas. Chaque
 /// correspondant garde le même numéro : à plusieurs, le résumé ne mélange pas qui a dit quoi.
-fn extraits_du_fil<'a>(
-    moi: uuid::Uuid,
-    messages: impl Iterator<Item = (uuid::Uuid, &'a str)>,
-) -> (Vec<String>, bool) {
+fn extraits_du_fil<'a>(moi: uuid::Uuid, messages: impl Iterator<Item = (uuid::Uuid, &'a str)>) -> (Vec<String>, bool) {
     let mut autres: Vec<uuid::Uuid> = Vec::new();
     let mut omis = false;
     let mut tous = Vec::new();
@@ -1030,8 +1010,7 @@ async fn resumer_fil(
     Path(id): Path<uuid::Uuid>,
 ) -> Res<Json<ReponseTacheIaDto>> {
     let profil = profil_de(&se)?;
-    let t = ent_ia::tache("messagerie.fil_resumer")
-        .ok_or((StatusCode::NOT_FOUND, "tâche inconnue".to_string()))?;
+    let t = ent_ia::tache("messagerie.fil_resumer").ok_or((StatusCode::NOT_FOUND, "tâche inconnue".to_string()))?;
     let decision = s
         .ent
         .ia_decider(se.etablissement_id, se.user_id, &se.role, profil, t.code)
@@ -1049,32 +1028,20 @@ async fn resumer_fil(
     messages.sort_by_key(|m| m.message.created_at);
     let (extraits, omis) = extraits_du_fil(
         se.user_id,
-        messages
-            .iter()
-            .map(|m| (m.message.auteur_user_id, m.message.corps.as_str())),
+        messages.iter().map(|m| (m.message.auteur_user_id, m.message.corps.as_str())),
     );
     if extraits.is_empty() {
-        return Err((
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "Ce fil ne contient aucun message à résumer.".into(),
-        ));
+        return Err((StatusCode::UNPROCESSABLE_ENTITY, "Ce fil ne contient aucun message à résumer.".into()));
     }
     // Le fil lui-même peut être confidentiel (infirmerie, psychologue, assistante sociale) ou concerner un élève « hors IA »,
     // même si aucun mot ni aucun nom ne le dit.
-    let refus = if s
-        .ent
-        .ia_fil_hors_ia(se.etablissement_id, fil.id)
-        .await
-        .map_err(map_db)?
-    {
+    let refus = if s.ent.ia_fil_hors_ia(se.etablissement_id, fil.id).await.map_err(map_db)? {
         Some("Ce fil est confidentiel, ou l'élève concerné est marqué « hors IA » : rien n'a été envoyé à l'assistant.")
     } else if extraits
         .iter()
         .any(|x| ent_ia::parle_de_sante(x) || ent_db::question_besoins_particuliers(x))
     {
-        Some(
-            "Ce fil parle de santé ou de besoins particuliers : rien n'a été envoyé à l'assistant.",
-        )
+        Some("Ce fil parle de santé ou de besoins particuliers : rien n'a été envoyé à l'assistant.")
     } else {
         None
     };
@@ -1085,10 +1052,7 @@ async fn resumer_fil(
             t.code,
             ent_db::ia_journal::DecisionJournal::RefuseSensibilite,
         );
-        s.ent
-            .ia_tracer_entree(se.etablissement_id, &e)
-            .await
-            .map_err(map_db)?;
+        s.ent.ia_tracer_entree(se.etablissement_id, &e).await.map_err(map_db)?;
         return Err((StatusCode::UNPROCESSABLE_ENTITY, motif.into()));
     }
     let demande = Demande {
@@ -1347,13 +1311,7 @@ async fn exclusion_poser(
         _ => return Err((StatusCode::BAD_REQUEST, "demandeur inconnu".to_owned())),
     };
     s.ent
-        .ia_exclusion_poser(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            eleve,
-            demandee_par,
-        )
+        .ia_exclusion_poser(se.etablissement_id, se.user_id, &se.role, eleve, demandee_par)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -1562,14 +1520,7 @@ async fn plan_preparer_etape(
         .collect::<Result<Vec<_>, _>>()?;
     let brouillon_id = s
         .ent
-        .ia_plan_preparer_etape(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            id,
-            rang,
-            parametres,
-        )
+        .ia_plan_preparer_etape(se.etablissement_id, se.user_id, &se.role, id, rang, parametres)
         .await
         .map_err(map_db)?;
     Ok(Json(CarteEtapeDto { brouillon_id }))
@@ -2346,22 +2297,9 @@ mod tests_fil {
     #[test]
     fn chaque_correspondant_garde_son_numero() {
         let (moi, a, b) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
-        let l = [
-            (a, "Bonjour"),
-            (moi, "Merci"),
-            (b, "D'accord"),
-            (a, "À lundi"),
-        ];
+        let l = [(a, "Bonjour"), (moi, "Merci"), (b, "D'accord"), (a, "À lundi")];
         let (x, omis) = extraits_du_fil(moi, l.into_iter());
-        assert_eq!(
-            x,
-            [
-                "Correspondant 1 : Bonjour",
-                "Moi : Merci",
-                "Correspondant 2 : D'accord",
-                "Correspondant 1 : À lundi"
-            ]
-        );
+        assert_eq!(x, ["Correspondant 1 : Bonjour", "Moi : Merci", "Correspondant 2 : D'accord", "Correspondant 1 : À lundi"]);
         assert!(!omis);
     }
 
@@ -2370,10 +2308,7 @@ mod tests_fil {
         let moi = Uuid::from_u128(1);
         let long = "é".repeat(TEXTE_MAX);
         let mut l = vec![(moi, "le premier")];
-        l.extend(std::iter::repeat_n(
-            (moi, long.as_str()),
-            FIL_CARACTERES_MAX / TEXTE_MAX,
-        ));
+        l.extend(std::iter::repeat_n((moi, long.as_str()), FIL_CARACTERES_MAX / TEXTE_MAX));
         l.push((moi, "le dernier"));
         let (x, omis) = extraits_du_fil(moi, l.into_iter());
         assert!(omis);

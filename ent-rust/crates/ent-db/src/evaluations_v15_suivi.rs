@@ -38,30 +38,15 @@ const NON_OUVERTS: &str = "
                           AND (r.user_id IS NULL OR r.user_id = d.user_id))
      ORDER BY e.nom, e.prenom, d.qualite";
 
-type Ligne = (
-    Uuid,
-    Uuid,
-    String,
-    String,
-    Option<DateTime<Utc>>,
-    String,
-    Uuid,
-    Option<String>,
-);
+type Ligne = (Uuid, Uuid, String, String, Option<DateTime<Utc>>, String, Uuid, Option<String>);
 
-async fn bulletin_publie(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    bulletin: Uuid,
-) -> Result<Uuid, EntDbError> {
-    let b: Option<(Uuid, String)> = sqlx::query_as(
-        "SELECT eleve_id, statut FROM ent_bulletin WHERE etablissement_id = $1 AND id = $2",
-    )
-    .bind(etab)
-    .bind(bulletin)
-    .fetch_optional(&mut *conn)
-    .await
-    .map_err(db)?;
+async fn bulletin_publie(conn: &mut PgConnection, etab: Uuid, bulletin: Uuid) -> Result<Uuid, EntDbError> {
+    let b: Option<(Uuid, String)> = sqlx::query_as("SELECT eleve_id, statut FROM ent_bulletin WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(bulletin)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
     let (eleve, statut) = b.ok_or_else(introuvable)?;
     if statut != "publie" {
         return Err(conflit("seul un bulletin publié se distribue"));
@@ -70,28 +55,13 @@ async fn bulletin_publie(
 }
 
 impl PgEnt {
-    async fn v15_eleves_de(
-        &self,
-        etab: Uuid,
-        classe: Uuid,
-        periode: Uuid,
-    ) -> Result<Vec<Uuid>, EntDbError> {
+    async fn v15_eleves_de(&self, etab: Uuid, classe: Uuid, periode: Uuid) -> Result<Vec<Uuid>, EntDbError> {
         let p = self.eva_periode(etab, periode).await?;
-        Ok(self
-            .eva_effectif(etab, Some(classe), None, p.date_debut, p.date_fin)
-            .await?
-            .into_iter()
-            .map(|e| e.0)
-            .collect())
+        Ok(self.eva_effectif(etab, Some(classe), None, p.date_debut, p.date_fin).await?.into_iter().map(|e| e.0).collect())
     }
 
     /// Première ouverture par un destinataire figé ; sans effet pour toute autre personne.
-    pub(crate) async fn v15_noter_ouverture(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        bulletin: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub(crate) async fn v15_noter_ouverture(&self, etab: Uuid, user: Uuid, bulletin: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO eva_v15_ouverture (etablissement_id, bulletin_id, user_id)
@@ -109,12 +79,7 @@ impl PgEnt {
     }
 
     /// Même trace quand le bulletin est lu depuis le dossier de l'élève (même fichier).
-    pub(crate) async fn v15_noter_ouverture_document(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        document: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub(crate) async fn v15_noter_ouverture_document(&self, etab: Uuid, user: Uuid, document: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO eva_v15_ouverture (etablissement_id, bulletin_id, user_id)
@@ -148,30 +113,11 @@ impl PgEnt {
         self.v15_exiger_secretariat(etab, acteur, role).await?;
         let ids = self.v15_eleves_de(etab, classe, periode).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let rows: Vec<Ligne> = sqlx::query_as(NON_OUVERTS)
-            .bind(etab)
-            .bind(&ids)
-            .bind(periode)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let rows: Vec<Ligne> = sqlx::query_as(NON_OUVERTS).bind(etab).bind(&ids).bind(periode).fetch_all(&mut *tx).await.map_err(db)?;
         let mut lignes = Vec::new();
         let mut masques = 0u32;
-        for (
-            bulletin_id,
-            eleve_id,
-            nom,
-            prenom,
-            publie_le,
-            qualite,
-            destinataire_user_id,
-            destinataire,
-        ) in rows
-        {
-            if self
-                .eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve_id)
-                .await?
-            {
+        for (bulletin_id, eleve_id, nom, prenom, publie_le, qualite, destinataire_user_id, destinataire) in rows {
+            if self.eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve_id).await? {
                 masques += 1;
                 continue;
             }
@@ -211,26 +157,14 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let rows: Vec<Ligne> = sqlx::query_as(NON_OUVERTS)
-            .bind(etab)
-            .bind(&ids)
-            .bind(periode)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let rows: Vec<Ligne> = sqlx::query_as(NON_OUVERTS).bind(etab).bind(&ids).bind(periode).fetch_all(&mut *tx).await.map_err(db)?;
         let mut relances = 0u32;
         for (bulletin_id, eleve, _, _, publie_le, qualite, user, _) in rows {
             if publie_le.is_none_or(|p| maintenant - p < Duration::days(DELAI_RELANCE_JOURS)) {
                 continue;
             }
-            let role_dest = if qualite == "eleve" {
-                Role::Eleve
-            } else {
-                Role::Parent
-            };
-            if !famille_peut_lire_bulletins(&mut tx, etab, user, role_dest, eleve, maintenant)
-                .await?
-            {
+            let role_dest = if qualite == "eleve" { Role::Eleve } else { Role::Parent };
+            if !famille_peut_lire_bulletins(&mut tx, etab, user, role_dest, eleve, maintenant).await? {
                 continue;
             }
             let recente: bool = sqlx::query_scalar(
@@ -300,10 +234,7 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let eleve = bulletin_publie(&mut tx, etab, bulletin).await?;
-        if self
-            .eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve)
-            .await?
-        {
+        if self.eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve).await? {
             return Err(introuvable());
         }
         let (jour, publie, destinataire): (NaiveDate, Option<NaiveDate>, bool) = sqlx::query_as(
@@ -324,9 +255,7 @@ impl PgEnt {
             return Err(refus("la date de remise ne peut pas être à venir"));
         }
         if publie.is_some_and(|p| remis_le < p) {
-            return Err(refus(
-                "la date de remise ne peut pas précéder la publication",
-            ));
+            return Err(refus("la date de remise ne peut pas précéder la publication"));
         }
         if !destinataire {
             return Err(refus("cette personne n'est pas destinataire du bulletin"));
@@ -361,10 +290,7 @@ impl PgEnt {
         self.v15_exiger_secretariat(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let eleve = bulletin_publie(&mut tx, etab, bulletin).await?;
-        if self
-            .eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve)
-            .await?
-        {
+        if self.eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve).await? {
             return Err(introuvable());
         }
         let ajoutes = figer_destinataires(&mut tx, etab, bulletin, eleve, maintenant).await?;

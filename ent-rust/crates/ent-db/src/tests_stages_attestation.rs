@@ -146,14 +146,12 @@ async fn attestation_signee_contestee_puis_semaines_et_accueil() {
     let arret = |du: Option<chrono::NaiveDate>| {
         let pool = pool.clone();
         async move {
-            sqlx::query(
-                "DELETE FROM ent_stage_arret WHERE etablissement_id = $1 AND stage_id = $2",
-            )
-            .bind(etab)
-            .bind(stage)
-            .execute(&pool)
-            .await
-            .unwrap();
+            sqlx::query("DELETE FROM ent_stage_arret WHERE etablissement_id = $1 AND stage_id = $2")
+                .bind(etab)
+                .bind(stage)
+                .execute(&pool)
+                .await
+                .unwrap();
             if let Some(du) = du {
                 sqlx::query(
                     "INSERT INTO ent_stage_arret (id, etablissement_id, stage_id, type, du, motif_code, etat_avant, decide_par)
@@ -174,14 +172,13 @@ async fn attestation_signee_contestee_puis_semaines_et_accueil() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    let mut tx = crate::tenant_tx::TenantTx::begin(&pool, etab)
-        .await
-        .unwrap();
+    let mut tx = crate::tenant_tx::TenantTx::begin(&pool, etab).await.unwrap();
     let prevus: Vec<_> = (0..5).map(|n| du + chrono::Duration::days(n)).collect();
     arret(Some(prevus[2])).await;
-    let (retires, ouvert) = crate::stages_attestation::jours_retires(&mut tx, etab, stage, &prevus)
-        .await
-        .unwrap();
+    let (retires, ouvert) =
+        crate::stages_attestation::jours_retires(&mut tx, etab, stage, &prevus)
+            .await
+            .unwrap();
     assert_eq!((retires.len(), ouvert), (3, Some(prevus[2])));
     tx.commit().await.unwrap();
     // Rompu dès le premier jour : rien à attester.

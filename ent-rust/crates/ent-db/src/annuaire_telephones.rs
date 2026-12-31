@@ -13,19 +13,9 @@ use crate::tenant_tx::TenantTx;
 
 /// Au-delà, ce n'est plus un annuaire d'établissement.
 const ENTREES_MAX: i64 = 1000;
-const COLONNES: &str =
-    "id, libelle, categorie, poste, ligne_directe, portable, synonymes, agent_id";
+const COLONNES: &str = "id, libelle, categorie, poste, ligne_directe, portable, synonymes, agent_id";
 
-type Ligne = (
-    Uuid,
-    String,
-    String,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<Uuid>,
-);
+type Ligne = (Uuid, String, String, Option<String>, Option<String>, Option<String>, Option<String>, Option<Uuid>);
 
 fn dto(l: Ligne) -> NumeroDto {
     NumeroDto {
@@ -44,14 +34,8 @@ fn numero(v: &Option<String>, max: usize) -> Result<Option<String>, &'static str
     let Some(n) = v.as_deref().map(str::trim).filter(|n| !n.is_empty()) else {
         return Ok(None);
     };
-    if n.chars().count() > max
-        || !n
-            .chars()
-            .all(|c| c.is_ascii_digit() || " +.-()".contains(c))
-    {
-        return Err(
-            "Un numéro ne contient que des chiffres, des espaces, « + », « . » ou des parenthèses.",
-        );
+    if n.chars().count() > max || !n.chars().all(|c| c.is_ascii_digit() || " +.-()".contains(c)) {
+        return Err("Un numéro ne contient que des chiffres, des espaces, « + », « . » ou des parenthèses.");
     }
     Ok(Some(n.to_string()))
 }
@@ -66,12 +50,7 @@ fn normaliser(b: &EnregistrerNumeroBody) -> Result<EnregistrerNumeroBody, &'stat
         c @ ("urgence" | "service" | "personne") => c,
         _ => return Err("Catégorie inconnue : urgence, service ou personne."),
     };
-    let synonymes = b
-        .synonymes
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
+    let synonymes = b.synonymes.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
     if synonymes.as_ref().is_some_and(|s| s.chars().count() > 300) {
         return Err("Mots de recherche : 300 caractères au plus.");
     }
@@ -91,12 +70,7 @@ fn normaliser(b: &EnregistrerNumeroBody) -> Result<EnregistrerNumeroBody, &'stat
 }
 
 /// Ajoute, ou met à jour l'entrée `id` ; rend `false` s'il n'y a rien à mettre à jour.
-async fn ecrire(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Option<Uuid>,
-    b: &EnregistrerNumeroBody,
-) -> Result<bool, sqlx::Error> {
+async fn ecrire(conn: &mut PgConnection, etab: Uuid, id: Option<Uuid>, b: &EnregistrerNumeroBody) -> Result<bool, sqlx::Error> {
     let sql = match id {
         Some(_) => "UPDATE ent_annuaire_tel SET libelle = $3, categorie = $4, poste = $5, ligne_directe = $6,
                            portable = $7, synonymes = $8, agent_id = $9, maj_le = now()
@@ -140,20 +114,10 @@ struct Colonnes {
 impl Colonnes {
     /// Complète la ligne lue avec ce que le tableau ne dit pas. Le rattachement à un agent survit toujours.
     fn completer(&self, b: EnregistrerNumeroBody, existant: &NumeroDto) -> EnregistrerNumeroBody {
-        let garder = |lue: bool, v: Option<String>, ancien: &Option<String>| {
-            if lue {
-                v
-            } else {
-                ancien.clone()
-            }
-        };
+        let garder = |lue: bool, v: Option<String>, ancien: &Option<String>| if lue { v } else { ancien.clone() };
         EnregistrerNumeroBody {
             // Une case de catégorie vide ne rétrograde pas un numéro d'urgence.
-            categorie: if self.categorie && !b.categorie.is_empty() {
-                b.categorie
-            } else {
-                existant.categorie.clone()
-            },
+            categorie: if self.categorie && !b.categorie.is_empty() { b.categorie } else { existant.categorie.clone() },
             poste: garder(self.poste, b.poste, &existant.poste),
             ligne_directe: garder(self.ligne, b.ligne_directe, &existant.ligne_directe),
             portable: garder(self.portable, b.portable, &existant.portable),
@@ -166,25 +130,12 @@ impl Colonnes {
 
 /// Lit le tableau collé : la première ligne nomme les colonnes (« libelle » ou « nom » obligatoire).
 fn lire(contenu: &str) -> Result<(Colonnes, Vec<(usize, EnregistrerNumeroBody)>), &'static str> {
-    let mut lignes = contenu
-        .trim_start_matches('\u{feff}')
-        .lines()
-        .enumerate()
-        .filter(|(_, l)| !l.trim().is_empty());
-    let (_, entete) = lignes
-        .next()
-        .ok_or("Collez le tableau, avec sa ligne de titres.")?;
-    let sep = ['\t', ';', ',']
-        .into_iter()
-        .find(|s| entete.contains(*s))
-        .unwrap_or(';');
-    let titres: Vec<String> = cellules(entete, sep)
-        .iter()
-        .map(|t| sans_accents(t))
-        .collect();
+    let mut lignes = contenu.trim_start_matches('\u{feff}').lines().enumerate().filter(|(_, l)| !l.trim().is_empty());
+    let (_, entete) = lignes.next().ok_or("Collez le tableau, avec sa ligne de titres.")?;
+    let sep = ['\t', ';', ','].into_iter().find(|s| entete.contains(*s)).unwrap_or(';');
+    let titres: Vec<String> = cellules(entete, sep).iter().map(|t| sans_accents(t)).collect();
     let colonne = |noms: &[&str]| titres.iter().position(|t| noms.contains(&t.as_str()));
-    let libelle = colonne(&["libelle", "nom", "service", "qui"])
-        .ok_or("La première ligne doit contenir une colonne « Libellé » ou « Nom ».")?;
+    let libelle = colonne(&["libelle", "nom", "service", "qui"]).ok_or("La première ligne doit contenir une colonne « Libellé » ou « Nom ».")?;
     let categorie = colonne(&["categorie", "type"]);
     let poste = colonne(&["poste", "poste interne"]);
     let ligne = colonne(&["ligne directe", "ligne", "telephone", "tel", "fixe"]);
@@ -225,17 +176,9 @@ fn lire(contenu: &str) -> Result<(Colonnes, Vec<(usize, EnregistrerNumeroBody)>)
 }
 
 impl PgEnt {
-    pub async fn numeros_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<Vec<NumeroDto>, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::PersonnelsAnnuaire)
-            .await?;
-        let gere = self
-            .a_action_etablissement(etab, actor, role, Action::PersonnelsGerer)
-            .await?;
+    pub async fn numeros_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<NumeroDto>, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::PersonnelsAnnuaire).await?;
+        let gere = self.a_action_etablissement(etab, actor, role, Action::PersonnelsGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Le numéro d'une personne partie n'est plus proposé aux collègues ; qui tient la liste le voit encore.
         let l: Vec<Ligne> = sqlx::query_as(&format!(
@@ -261,26 +204,20 @@ impl PgEnt {
         id: Option<Uuid>,
         body: &EnregistrerNumeroBody,
     ) -> Result<Vec<NumeroDto>, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer)
-            .await?;
+        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer).await?;
         let b = normaliser(body).map_err(invalide)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if id.is_none() {
-            let n: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM ent_annuaire_tel WHERE etablissement_id = $1",
-            )
-            .bind(etab)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+            let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_annuaire_tel WHERE etablissement_id = $1")
+                .bind(etab)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
             if n >= ENTREES_MAX {
                 return Err(invalide("L'annuaire est plein (1000 entrées)."));
             }
         }
-        if !ecrire(&mut tx, etab, id, &b)
-            .await
-            .map_err(refus_ecriture)?
-        {
+        if !ecrire(&mut tx, etab, id, &b).await.map_err(refus_ecriture)? {
             return Err(introuvable());
         }
         tx.commit().await.map_err(db)?;
@@ -294,8 +231,7 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<Vec<NumeroDto>, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer)
-            .await?;
+        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("DELETE FROM ent_annuaire_tel WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -319,8 +255,7 @@ impl PgEnt {
         role: &str,
         body: &ImportNumerosBody,
     ) -> Result<ImportNumerosResultat, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer)
-            .await?;
+        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer).await?;
         let (colonnes, lignes) = lire(&body.contenu).map_err(invalide)?;
         let mut r = ImportNumerosResultat::default();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -345,9 +280,7 @@ impl PgEnt {
                     continue;
                 }
             };
-            ecrire(&mut tx, etab, existant.as_ref().map(|e| e.id), &b)
-                .await
-                .map_err(refus_ecriture)?;
+            ecrire(&mut tx, etab, existant.as_ref().map(|e| e.id), &b).await.map_err(refus_ecriture)?;
             if existant.is_some() {
                 r.mis_a_jour += 1;
             } else {
@@ -365,23 +298,11 @@ mod tests {
 
     #[test]
     fn lit_un_tableau_et_refuse_les_numeros_douteux() {
-        let (_, v) =
-            lire("Libellé\tPoste\tPortable\tMots\nVie scolaire\t214\t\tCPE, absences\n").unwrap();
+        let (_, v) = lire("Libellé\tPoste\tPortable\tMots\nVie scolaire\t214\t\tCPE, absences\n").unwrap();
         let b = normaliser(&v[0].1).unwrap();
-        assert_eq!(
-            (b.libelle.as_str(), b.categorie.as_str(), b.poste.as_deref()),
-            ("Vie scolaire", "service", Some("214"))
-        );
-        assert!(normaliser(&EnregistrerNumeroBody {
-            libelle: "X".into(),
-            ..Default::default()
-        })
-        .is_err());
-        let douteux = EnregistrerNumeroBody {
-            libelle: "X".into(),
-            poste: Some("appeler Jo".into()),
-            ..Default::default()
-        };
+        assert_eq!((b.libelle.as_str(), b.categorie.as_str(), b.poste.as_deref()), ("Vie scolaire", "service", Some("214")));
+        assert!(normaliser(&EnregistrerNumeroBody { libelle: "X".into(), ..Default::default() }).is_err());
+        let douteux = EnregistrerNumeroBody { libelle: "X".into(), poste: Some("appeler Jo".into()), ..Default::default() };
         assert!(normaliser(&douteux).is_err());
         assert!(lire("Poste\n12").is_err());
     }

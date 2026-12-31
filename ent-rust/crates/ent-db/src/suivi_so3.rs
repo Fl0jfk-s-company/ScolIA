@@ -14,8 +14,8 @@
 //! * Chaque lecture et chaque geste sont tracés dans `ent_sui_acces`, dans la même transaction (R-SOC17).
 //! * Droits : `suivi.preoccupation.signaler` (tout le personnel), `suivi.preoccupation.traiter` (psychologue, infirmière, cellule).
 
-use crate::internat_nuit::{conflit, db, refus};
 use crate::notif_modules::{notifier_comptes, Avis};
+use crate::internat_nuit::{conflit, db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::suivi_so2::PositionCellule;
 use crate::tenant_tx::TenantTx;
@@ -103,11 +103,7 @@ pub(crate) enum Voie {
 }
 
 /// Un membre parti (accès fermé, suspendu ou échu) ne compte plus comme lecteur, même resté inscrit au cercle.
-async fn acces_ouvert(
-    conn: &mut sqlx::PgConnection,
-    etab: Uuid,
-    user: Uuid,
-) -> Result<bool, EntDbError> {
+async fn acces_ouvert(conn: &mut sqlx::PgConnection, etab: Uuid, user: Uuid) -> Result<bool, EntDbError> {
     sqlx::query_scalar("SELECT ent_acces_ouvert($1, $2)")
         .bind(user)
         .bind(etab)
@@ -335,13 +331,7 @@ impl PgEnt {
             }
         }
         let (destinataire_cercle, destinataire_agent_id) = self
-            .pre_destinataire_effectif(
-                tx,
-                etab,
-                eleve_id,
-                destinataire_cercle,
-                destinataire_agent_id,
-            )
+            .pre_destinataire_effectif(tx, etab, eleve_id, destinataire_cercle, destinataire_agent_id)
             .await?;
         let scelle = self
             .infirmerie_repo()
@@ -376,30 +366,18 @@ impl PgEnt {
         )
         .await?;
         let lecteurs = self
-            .pre_lecteurs(
-                tx,
-                etab,
-                eleve_id,
-                acteur,
-                destinataire_cercle,
-                destinataire_agent_id,
-            )
+            .pre_lecteurs(tx, etab, eleve_id, acteur, destinataire_cercle, destinataire_agent_id)
             .await?;
         let personne_prevenue = if danger_immediat {
-            let avis =
-                crate::structure_etab::structure::booleen(tx, etab, "suivi.avis_danger_immediat")
-                    .await?
-                    && !lecteurs.is_empty();
+            let avis = crate::structure_etab::structure::booleen(tx, etab, "suivi.avis_danger_immediat").await?
+                && !lecteurs.is_empty();
             if avis {
                 Self::pre_avertir(tx, etab, id, &lecteurs).await?;
             }
             avis
         } else {
             !lecteurs.is_empty()
-                || !self
-                    .pre_lecteurs(tx, etab, eleve_id, acteur, "protection", None)
-                    .await?
-                    .is_empty()
+                || !self.pre_lecteurs(tx, etab, eleve_id, acteur, "protection", None).await?.is_empty()
         };
         Ok(personne_prevenue)
     }
@@ -434,12 +412,8 @@ impl PgEnt {
         let mut libres = Vec::new();
         for (a, user) in &membres {
             if acces_ouvert(&mut *conn, etab, *user).await?
-                && !Self::eleves_proches(&mut *conn, etab, *user)
-                    .await?
-                    .contains(&eleve_id)
-                && !Self::ip_position(&mut *conn, etab, *user, jour)
-                    .await?
-                    .bloque
+                && !Self::eleves_proches(&mut *conn, etab, *user).await?.contains(&eleve_id)
+                && !Self::ip_position(&mut *conn, etab, *user, jour).await?.bloque
             {
                 libres.push(*a);
             }
@@ -447,8 +421,7 @@ impl PgEnt {
         if libres.is_empty() && !membres.is_empty() {
             return Ok(("protection", None));
         }
-        let nomme_empeche =
-            agent.is_some_and(|n| membres.iter().any(|(a, _)| *a == n) && !libres.contains(&n));
+        let nomme_empeche = agent.is_some_and(|n| membres.iter().any(|(a, _)| *a == n) && !libres.contains(&n));
         Ok((cercle, if nomme_empeche { None } else { agent }))
     }
 
@@ -485,12 +458,8 @@ impl PgEnt {
         let mut comptes = Vec::new();
         for (user, role) in membres {
             if user == acteur
-                || Self::eleves_proches(&mut *conn, etab, user)
-                    .await?
-                    .contains(&eleve_id)
-                || Self::ip_position(&mut *conn, etab, user, jour)
-                    .await?
-                    .bloque
+                || Self::eleves_proches(&mut *conn, etab, user).await?.contains(&eleve_id)
+                || Self::ip_position(&mut *conn, etab, user, jour).await?.bloque
                 || !self
                     .a_action_etablissement_conn(
                         conn,

@@ -145,34 +145,19 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         "/signature-stage/{jeton}" | "/signature-stage/{jeton}/pdf" => {
             r("STAGE_LIEN_LIRE", Some(Quota::new(60, 300)), None, None)
         }
-        "/signature-stage/{jeton}/code" => {
-            r("STAGE_LIEN_CODE", Some(Quota::new(10, 900)), None, None)
-        }
+        "/signature-stage/{jeton}/code" => r("STAGE_LIEN_CODE", Some(Quota::new(10, 900)), None, None),
         "/signature-stage/{jeton}/signature" => {
             r("STAGE_LIEN_SIGNER", Some(Quota::new(30, 900)), None, None)
         }
-        "/signature-stage/{jeton}/papier" => {
-            r("STAGE_LIEN_PAPIER", Some(Quota::new(10, 900)), None, None)
-        }
+        "/signature-stage/{jeton}/papier" => r("STAGE_LIEN_PAPIER", Some(Quota::new(10, 900)), None, None),
         "/suivi-stage/{jeton}" => r("STAGE_SUIVI_LIRE", Some(Quota::new(60, 300)), None, None),
-        "/suivi-stage/{jeton}/attestation" | "/suivi-stage/{jeton}/attestation/pdf" => r(
-            "STAGE_ATTESTATION_LIRE",
-            Some(Quota::new(60, 300)),
-            None,
-            None,
-        ),
-        "/suivi-stage/{jeton}/attestation/code" => r(
-            "STAGE_ATTESTATION_CODE",
-            Some(Quota::new(10, 900)),
-            None,
-            None,
-        ),
-        "/suivi-stage/{jeton}/attestation/signature" => r(
-            "STAGE_ATTESTATION_SIGNER",
-            Some(Quota::new(30, 900)),
-            None,
-            None,
-        ),
+        "/suivi-stage/{jeton}/attestation" | "/suivi-stage/{jeton}/attestation/pdf" => {
+            r("STAGE_ATTESTATION_LIRE", Some(Quota::new(60, 300)), None, None)
+        }
+        "/suivi-stage/{jeton}/attestation/code" => r("STAGE_ATTESTATION_CODE", Some(Quota::new(10, 900)), None, None),
+        "/suivi-stage/{jeton}/attestation/signature" => {
+            r("STAGE_ATTESTATION_SIGNER", Some(Quota::new(30, 900)), None, None)
+        }
         "/suivi-stage/{jeton}/signalements" | "/suivi-stage/{jeton}/evaluation" => {
             r("STAGE_SUIVI_ECRIRE", Some(Quota::new(30, 900)), None, None)
         }
@@ -241,9 +226,7 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         ),
         // Rendez-vous d'inscription et portes ouvertes : lectures publiques larges ; la prise d'un créneau envoie
         // un courriel (seau par IP, et par adresse quand elle est saisie) ; les liens portent 256 bits.
-        "/rdv-inscription/directions"
-        | "/rdv-inscription/directions/{code}/creneaux"
-        | "/portes-ouvertes" => r(
+        "/rdv-inscription/directions" | "/rdv-inscription/directions/{code}/creneaux" | "/portes-ouvertes" => r(
             "ACCUEIL_PUBLIC_LECTURE",
             Some(Quota::new(240, 900)),
             None,
@@ -281,9 +264,7 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             None,
             None,
         ),
-        "/preinscription/rendez-vous" => {
-            r("RDV_INSCRIPTION", Some(Quota::new(60, 900)), None, None)
-        }
+        "/preinscription/rendez-vous" => r("RDV_INSCRIPTION", Some(Quota::new(60, 900)), None, None),
         "/portes-ouvertes/inscriptions" => r(
             "PORTES_OUVERTES",
             Some(Quota::new(20, 900)),
@@ -318,60 +299,15 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         ),
         // Accords des responsables sans compte (socle 3, I4) : lien à usage unique + code à six chiffres ; le jeton
         // du lien est l'identifiant du seau, le code est de plus limité par demande (cinq essais, en base).
-        "/accords/{id}/consulter" => r(
-            "ACCORD_CONSULTER",
-            Some(Quota::new(30, 900)),
-            Some(Quota::new(20, 900)),
-            Some("jeton"),
-        ),
-        "/accords/{id}/code" => r(
-            "ACCORD_CODE",
-            Some(Quota::new(10, 900)),
-            Some(Quota::new(5, 900)),
-            Some("jeton"),
-        ),
-        "/accords/{id}/repondre" => r(
-            "ACCORD_REPONDRE",
-            Some(Quota::new(20, 900)),
-            Some(Quota::new(10, 900)),
-            Some("jeton"),
-        ),
-        "/orientation/lien/{id}/consulter" => r(
-            "ORIENTATION_LIEN_CONSULTER",
-            Some(Quota::new(30, 900)),
-            Some(Quota::new(20, 900)),
-            Some("jeton"),
-        ),
-        "/orientation/lien/{id}/code" => r(
-            "ORIENTATION_LIEN_CODE",
-            Some(Quota::new(10, 900)),
-            Some(Quota::new(5, 900)),
-            Some("jeton"),
-        ),
-        "/orientation/lien/{id}/fiche" => r(
-            "ORIENTATION_LIEN_FICHE",
-            Some(Quota::new(40, 900)),
-            Some(Quota::new(20, 900)),
-            Some("jeton"),
-        ),
-        "/orientation/lien-externe/{id}/consulter" => r(
-            "ORI_LIEN_EXT_CONSULTER",
-            Some(Quota::new(30, 900)),
-            Some(Quota::new(20, 900)),
-            Some("jeton"),
-        ),
-        "/orientation/lien-externe/{id}/intervenant" => r(
-            "ORI_LIEN_EXT_INTERVENANT",
-            Some(Quota::new(20, 900)),
-            Some(Quota::new(10, 900)),
-            Some("jeton"),
-        ),
-        "/orientation/lien-externe/{id}/devenir" => r(
-            "ORI_LIEN_EXT_DEVENIR",
-            Some(Quota::new(20, 900)),
-            Some(Quota::new(10, 900)),
-            Some("jeton"),
-        ),
+        "/accords/{id}/consulter" => r("ACCORD_CONSULTER", Some(Quota::new(30, 900)), Some(Quota::new(20, 900)), Some("jeton")),
+        "/accords/{id}/code" => r("ACCORD_CODE", Some(Quota::new(10, 900)), Some(Quota::new(5, 900)), Some("jeton")),
+        "/accords/{id}/repondre" => r("ACCORD_REPONDRE", Some(Quota::new(20, 900)), Some(Quota::new(10, 900)), Some("jeton")),
+        "/orientation/lien/{id}/consulter" => r("ORIENTATION_LIEN_CONSULTER", Some(Quota::new(30, 900)), Some(Quota::new(20, 900)), Some("jeton")),
+        "/orientation/lien/{id}/code" => r("ORIENTATION_LIEN_CODE", Some(Quota::new(10, 900)), Some(Quota::new(5, 900)), Some("jeton")),
+        "/orientation/lien/{id}/fiche" => r("ORIENTATION_LIEN_FICHE", Some(Quota::new(40, 900)), Some(Quota::new(20, 900)), Some("jeton")),
+        "/orientation/lien-externe/{id}/consulter" => r("ORI_LIEN_EXT_CONSULTER", Some(Quota::new(30, 900)), Some(Quota::new(20, 900)), Some("jeton")),
+        "/orientation/lien-externe/{id}/intervenant" => r("ORI_LIEN_EXT_INTERVENANT", Some(Quota::new(20, 900)), Some(Quota::new(10, 900)), Some("jeton")),
+        "/orientation/lien-externe/{id}/devenir" => r("ORI_LIEN_EXT_DEVENIR", Some(Quota::new(20, 900)), Some(Quota::new(10, 900)), Some("jeton")),
         "/auth/oidc/{slug}/start" => r("OIDC_START", Some(Quota::new(30, 300)), None, None),
         "/auth/oidc/{slug}/lier" => r("OIDC_LIER", Some(Quota::new(30, 300)), None, None),
         "/auth/oidc/lier/terminer" => r("OIDC_LIER_FIN", Some(Quota::new(60, 60)), None, None),
@@ -380,9 +316,7 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         "/auth/oidc/public" => r("OIDC_PUBLIC", Some(Quota::new(300, 60)), None, None),
         "/auth/oidc/complete" => r("OIDC_COMPLETE", Some(Quota::new(120, 60)), None, None),
         // Flux d'agenda à jeton : relus périodiquement, souvent par les mêmes serveurs de calendrier.
-        "/cahier/c3/calendrier/{jeton}" => {
-            r("CDT_CALENDRIER", Some(Quota::new(600, 60)), None, None)
-        }
+        "/cahier/c3/calendrier/{jeton}" => r("CDT_CALENDRIER", Some(Quota::new(600, 60)), None, None),
         "/edt/abonnements/flux/{jeton}" => r("EDT_FLUX", Some(Quota::new(600, 60)), None, None),
         "/edt/hall/{jeton}" => r("EDT_HALL", Some(Quota::new(600, 60)), None, None),
         "/agenda/abonnements/flux/{jeton}" => {
@@ -408,39 +342,15 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         "/verifier/{code}" => r("VERIFIER_CODE", Some(Quota::new(30, 300)), None, None),
         "/verifier" => r("VERIFIER_DEPOT", Some(Quota::new(10, 300)), None, None),
         // Maître d'apprentissage (socle 51, PBA9) : jeton de 256 bits dans l'adresse ; seau par IP.
-        "/apprentissage/maitre/{jeton}" => {
-            r("MAITRE_ACCUEIL", Some(Quota::new(60, 300)), None, None)
-        }
-        "/apprentissage/maitre/{jeton}/assiduite" => {
-            r("MAITRE_ASSIDUITE", Some(Quota::new(60, 300)), None, None)
-        }
-        "/apprentissage/maitre/{jeton}/informations" => {
-            r("MAITRE_INFORMATIONS", Some(Quota::new(60, 300)), None, None)
-        }
-        "/apprentissage/maitre/{jeton}/attestations" => {
-            r("MAITRE_ATTESTATION", Some(Quota::new(10, 300)), None, None)
-        }
-        "/apprentissage/maitre/{jeton}/livret" => {
-            r("MAITRE_LIVRET", Some(Quota::new(60, 300)), None, None)
-        }
-        "/apprentissage/maitre/{jeton}/visites" => {
-            r("MAITRE_VISITES", Some(Quota::new(60, 300)), None, None)
-        }
-        "/apprentissage/maitre/{jeton}/visites/{id}/confirmer" => r(
-            "MAITRE_VISITE_CONFIRMER",
-            Some(Quota::new(30, 300)),
-            None,
-            None,
-        ),
-        "/apprentissage/maitre/{jeton}/entretiens" => {
-            r("MAITRE_ENTRETIENS", Some(Quota::new(60, 300)), None, None)
-        }
-        "/apprentissage/maitre/{jeton}/entretiens/{id}/signer" => r(
-            "MAITRE_ENTRETIEN_SIGNER",
-            Some(Quota::new(30, 300)),
-            None,
-            None,
-        ),
+        "/apprentissage/maitre/{jeton}" => r("MAITRE_ACCUEIL", Some(Quota::new(60, 300)), None, None),
+        "/apprentissage/maitre/{jeton}/assiduite" => r("MAITRE_ASSIDUITE", Some(Quota::new(60, 300)), None, None),
+        "/apprentissage/maitre/{jeton}/informations" => r("MAITRE_INFORMATIONS", Some(Quota::new(60, 300)), None, None),
+        "/apprentissage/maitre/{jeton}/attestations" => r("MAITRE_ATTESTATION", Some(Quota::new(10, 300)), None, None),
+        "/apprentissage/maitre/{jeton}/livret" => r("MAITRE_LIVRET", Some(Quota::new(60, 300)), None, None),
+        "/apprentissage/maitre/{jeton}/visites" => r("MAITRE_VISITES", Some(Quota::new(60, 300)), None, None),
+        "/apprentissage/maitre/{jeton}/visites/{id}/confirmer" => r("MAITRE_VISITE_CONFIRMER", Some(Quota::new(30, 300)), None, None),
+        "/apprentissage/maitre/{jeton}/entretiens" => r("MAITRE_ENTRETIENS", Some(Quota::new(60, 300)), None, None),
+        "/apprentissage/maitre/{jeton}/entretiens/{id}/signer" => r("MAITRE_ENTRETIEN_SIGNER", Some(Quota::new(30, 300)), None, None),
         // Écran du hall (socle 17, AN12) : relu chaque minute par quelques appareils, souvent derrière une même IP.
         "/affichage/flux" => r("ECRAN_HALL", Some(Quota::new(300, 900)), None, None),
         _ => return None,
@@ -478,8 +388,7 @@ pub fn identifiant_limite(champ: &str, id: &str) -> String {
         ent_db::droits_demandes::normaliser_contact(id)
     } else if champ == "code" {
         // Le code d'une lettre s'écrit avec ou sans tirets : un seul seau.
-        ent_types::activation_lettre::code_lettre_propre(id)
-            .unwrap_or_else(|| id.trim().to_uppercase())
+        ent_types::activation_lettre::code_lettre_propre(id).unwrap_or_else(|| id.trim().to_uppercase())
     } else {
         id.to_string()
     }
@@ -570,17 +479,10 @@ mod tests_pf2 {
     #[test]
     fn le_seau_d_un_contact_porte_sur_le_contact_normalise() {
         let a = identifiant_limite("contact", "Marie.Durand@Exemple.fr");
-        for v in [
-            " marie.durand@exemple.fr ",
-            "marie.durand+rgpd@exemple.fr",
-            "MARIE.DURAND+x@EXEMPLE.FR",
-        ] {
+        for v in [" marie.durand@exemple.fr ", "marie.durand+rgpd@exemple.fr", "MARIE.DURAND+x@EXEMPLE.FR"] {
             assert_eq!(identifiant_limite("contact", v), a, "{v}");
         }
-        assert_eq!(
-            identifiant_limite("contact", "+33 6 12 34 56 78"),
-            identifiant_limite("contact", "06.12.34.56.78")
-        );
+        assert_eq!(identifiant_limite("contact", "+33 6 12 34 56 78"), identifiant_limite("contact", "06.12.34.56.78"));
         // Les autres champs ne sont pas touchés.
         assert_eq!(identifiant_limite("email", " A@B.fr "), " A@B.fr ");
     }

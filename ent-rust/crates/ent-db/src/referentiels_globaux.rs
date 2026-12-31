@@ -89,17 +89,14 @@ pub fn lire_csv(texte: &str) -> (Vec<String>, Vec<Vec<String>>) {
     if lignes.is_empty() {
         return (vec![], vec![]);
     }
-    let entete = lignes
-        .remove(0)
-        .into_iter()
-        .map(|c| c.to_uppercase())
-        .collect();
+    let entete = lignes.remove(0).into_iter().map(|c| c.to_uppercase()).collect();
     lignes.retain(|l| l.iter().any(|c| !c.is_empty()));
     (entete, lignes)
 }
 
 fn colonne(entete: &[String], noms: &[&str]) -> Option<usize> {
-    noms.iter().find_map(|n| entete.iter().position(|e| e == n))
+    noms.iter()
+        .find_map(|n| entete.iter().position(|e| e == n))
 }
 
 fn champ(ligne: &[String], i: Option<usize>) -> String {
@@ -154,7 +151,10 @@ pub fn lire_communes(texte: &str) -> Result<Vec<(Commune, NaiveDate)>, EntDbErro
 /// Fichier des pays de l'INSEE : `v_pays_territoire_AAAA.csv` ou `v_pays_AAAA.csv`.
 pub fn lire_pays(texte: &str) -> Result<Vec<Pays>, EntDbError> {
     let (e, lignes) = lire_csv(texte);
-    let (code, libelle) = (colonne(&e, &["COG"]), colonne(&e, &["LIBCOG", "LIBELLE"]));
+    let (code, libelle) = (
+        colonne(&e, &["COG"]),
+        colonne(&e, &["LIBCOG", "LIBELLE"]),
+    );
     if code.is_none() || libelle.is_none() {
         return Err(refus(
             "ce n'est pas un fichier des pays de l'INSEE (colonnes COG et LIBCOG attendues)",
@@ -233,12 +233,10 @@ impl PgEnt {
         .bind(referentiel)
         .bind(version.trim())
         .bind(source.trim())
-        .bind(
-            Sha256::digest(fichier.as_bytes())
-                .iter()
-                .map(|o| format!("{o:02x}"))
-                .collect::<String>(),
-        )
+        .bind(Sha256::digest(fichier.as_bytes())
+            .iter()
+            .map(|o| format!("{o:02x}"))
+            .collect::<String>())
         .bind(i32::try_from(lignes).unwrap_or(i32::MAX))
         .execute(t)
         .await
@@ -280,15 +278,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        Self::noter_version(
-            &mut t,
-            "cog_communes",
-            version,
-            source,
-            fichier,
-            communes.len(),
-        )
-        .await?;
+        Self::noter_version(&mut t, "cog_communes", version, source, fichier, communes.len()).await?;
         t.commit().await.map_err(db)?;
         Ok(communes.len())
     }
@@ -421,9 +411,7 @@ impl PgEnt {
             Some((n, reste)) if n.chars().next().is_some_and(|c| c.is_ascii_digit()) => {
                 let reste = reste.trim_start();
                 match reste.split_once(' ') {
-                    Some((s, r))
-                        if ["bis", "ter", "quater"].contains(&s.to_lowercase().as_str()) =>
-                    {
+                    Some((s, r)) if ["bis", "ter", "quater"].contains(&s.to_lowercase().as_str()) => {
                         (format!("{n} {s}"), r.to_string())
                     }
                     _ => (n.to_string(), reste.to_string()),
@@ -471,14 +459,12 @@ impl PgEnt {
         .await
         .map_err(db)?;
         Ok(r.into_iter()
-            .map(
-                |(referentiel, version, source, lignes)| VersionReferentiel {
-                    referentiel,
-                    version,
-                    source,
-                    lignes,
-                },
-            )
+            .map(|(referentiel, version, source, lignes)| VersionReferentiel {
+                referentiel,
+                version,
+                source,
+                lignes,
+            })
             .collect())
     }
 }

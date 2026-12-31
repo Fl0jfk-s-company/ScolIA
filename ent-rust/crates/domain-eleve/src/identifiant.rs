@@ -194,9 +194,8 @@ pub fn normaliser_valeur(
     brut: &str,
 ) -> Result<String, ErreurIdentifiant> {
     match systeme {
-        SystemeIdentifiant::Ine => normalize_ine(brut).map_err(|_| {
-            ErreurIdentifiant::Invalide("INE invalide (9 à 16 caractères alphanumériques)")
-        }),
+        SystemeIdentifiant::Ine => normalize_ine(brut)
+            .map_err(|_| ErreurIdentifiant::Invalide("INE invalide (9 à 16 caractères alphanumériques)")),
         _ => {
             let v = brut.trim();
             if v.is_empty() || v.chars().count() > 64 {
@@ -221,9 +220,7 @@ pub fn motif_valide(motif: Option<&str>) -> Result<String, ErreurIdentifiant> {
         return Err(ErreurIdentifiant::Invalide("un motif est obligatoire"));
     }
     if m.chars().count() > 500 {
-        return Err(ErreurIdentifiant::Invalide(
-            "motif trop long (500 caractères)",
-        ));
+        return Err(ErreurIdentifiant::Invalide("motif trop long (500 caractères)"));
     }
     Ok(m.to_string())
 }
@@ -270,14 +267,8 @@ mod tests {
         assert_eq!(ImportAaf.statut_initial(), StatutIdentifiant::Confirme);
         assert_eq!(RetourBee.statut_initial(), StatutIdentifiant::Confirme);
         assert_eq!(Badge.statut_initial(), StatutIdentifiant::Confirme);
-        assert_eq!(
-            AncienEtablissement.statut_initial(),
-            StatutIdentifiant::AVerifier
-        );
-        assert_eq!(
-            RepriseLogiciel.statut_initial(),
-            StatutIdentifiant::AVerifier
-        );
+        assert_eq!(AncienEtablissement.statut_initial(), StatutIdentifiant::AVerifier);
+        assert_eq!(RepriseLogiciel.statut_initial(), StatutIdentifiant::AVerifier);
         assert_eq!(DocumentFamille.statut_initial(), StatutIdentifiant::Declare);
         assert_eq!(Saisie.statut_initial(), StatutIdentifiant::Declare);
     }
@@ -291,13 +282,7 @@ mod tests {
         for st in ["declare", "a_verifier", "confirme", "conteste", "revoque"] {
             assert_eq!(StatutIdentifiant::parse(st).unwrap().code(), st);
         }
-        for p in [
-            "saisie",
-            "import_aaf",
-            "retour_bee",
-            "reprise_logiciel",
-            "badge",
-        ] {
+        for p in ["saisie", "import_aaf", "retour_bee", "reprise_logiciel", "badge"] {
             assert_eq!(ProvenanceIdentifiant::parse(p).unwrap().code(), p);
         }
     }

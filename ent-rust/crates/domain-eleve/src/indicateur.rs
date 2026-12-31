@@ -33,9 +33,7 @@ impl Gravite {
     }
 
     pub fn parse(s: &str) -> Option<Self> {
-        [Self::Alerte, Self::Attention, Self::Information]
-            .into_iter()
-            .find(|g| g.code() == s)
+        [Self::Alerte, Self::Attention, Self::Information].into_iter().find(|g| g.code() == s)
     }
 }
 
@@ -140,11 +138,7 @@ pub const CATALOGUE_INDICATEURS: &[DefIndicateur] = &[
         icone: "calendrier",
         gravite: Gravite::Information,
         actions_requises: &["eleves.lire"],
-        evenements: &[
-            "eleve.majeur",
-            "eleve.identity_changed",
-            "eleve.capacite_changee",
-        ],
+        evenements: &["eleve.majeur", "eleve.identity_changed", "eleve.capacite_changee"],
         depend_du_temps: true,
         module_sante: false,
     },
@@ -383,23 +377,10 @@ mod tests {
     #[test]
     fn les_codes_du_catalogue_sont_uniques_et_leurs_domaines_ont_un_contrat() {
         let codes: BTreeSet<_> = CATALOGUE_INDICATEURS.iter().map(|d| d.code).collect();
-        assert_eq!(
-            codes.len(),
-            CATALOGUE_INDICATEURS.len(),
-            "code de pastille en double"
-        );
+        assert_eq!(codes.len(), CATALOGUE_INDICATEURS.len(), "code de pastille en double");
         for d in CATALOGUE_INDICATEURS {
-            assert!(
-                contrat_tuile(d.domaine).is_some(),
-                "{} : domaine {} sans contrat de tuile",
-                d.code,
-                d.domaine
-            );
-            assert!(
-                !d.actions_requises.is_empty(),
-                "{} : une pastille sans action serait publique",
-                d.code
-            );
+            assert!(contrat_tuile(d.domaine).is_some(), "{} : domaine {} sans contrat de tuile", d.code, d.domaine);
+            assert!(!d.actions_requises.is_empty(), "{} : une pastille sans action serait publique", d.code);
             assert!(!d.libelle.is_empty() && !d.icone.is_empty());
         }
     }
@@ -424,42 +405,24 @@ mod tests {
         }
         let ecoutes: BTreeSet<&str> = EVENEMENTS_ECOUTES.iter().copied().collect();
         assert_eq!(ecoutes, attendus);
-        assert_eq!(
-            EVENEMENTS_ECOUTES.len(),
-            ecoutes.len(),
-            "événement écouté deux fois"
-        );
+        assert_eq!(EVENEMENTS_ECOUTES.len(), ecoutes.len(), "événement écouté deux fois");
     }
 
     #[test]
     fn un_evenement_de_fiche_recalcule_les_pastilles_qui_en_dependent() {
-        let codes = |t: &str| {
-            indicateurs_de_l_evenement(t)
-                .into_iter()
-                .map(|d| d.code)
-                .collect::<Vec<_>>()
-        };
+        let codes = |t: &str| indicateurs_de_l_evenement(t).into_iter().map(|d| d.code).collect::<Vec<_>>();
         assert!(codes("eleve.sortie").contains(&"sans_ine"));
         assert!(codes("eleve.sortie").contains(&"interne"));
         assert!(codes("eleve.fusionne").contains(&"pai_actif"));
         assert_eq!(codes("infirmerie.pai"), ["pai_actif", "protocole"]);
         assert_eq!(codes("eleve.regime_changed"), ["interne"]);
-        assert_eq!(
-            codes("scolarite.modalite_changee"),
-            ["modalite_particuliere"]
-        );
+        assert_eq!(codes("scolarite.modalite_changee"), ["modalite_particuliere"]);
         assert!(codes("eleve.inconnu").is_empty());
     }
 
     #[test]
     fn les_pastilles_r_e9_sont_au_catalogue() {
-        for code in [
-            "protocole",
-            "nouvel_arrivant",
-            "arrive_en_cours_annee",
-            "majorite_proche",
-            "modalite_particuliere",
-        ] {
+        for code in ["protocole", "nouvel_arrivant", "arrive_en_cours_annee", "majorite_proche", "modalite_particuliere"] {
             assert!(indicateur(code).is_some(), "{code} absente du catalogue");
         }
     }
@@ -469,21 +432,12 @@ mod tests {
     #[test]
     fn la_pastille_protocole_est_neutre_et_n_ouvre_pas_la_sante() {
         let p = indicateur("protocole").unwrap();
-        assert!(
-            !p.actions_requises.contains(&"sante.lire"),
-            "le PAI reste réservé à sante.lire"
-        );
-        assert_eq!(
-            p.domaine, "classe",
-            "elle s'affiche dans la tuile « vie de classe », pas dans celle de la santé"
-        );
+        assert!(!p.actions_requises.contains(&"sante.lire"), "le PAI reste réservé à sante.lire");
+        assert_eq!(p.domaine, "classe", "elle s'affiche dans la tuile « vie de classe », pas dans celle de la santé");
         assert!(p.module_sante, "sans module santé, pas de pastille");
         assert!(p.libelle.contains("infirmerie"));
         for mot in ["PAI", "allerg", "asthme", "diab", "épilep", "traitement"] {
-            assert!(
-                !p.libelle.contains(mot),
-                "le libellé ne doit rien révéler : {mot}"
-            );
+            assert!(!p.libelle.contains(mot), "le libellé ne doit rien révéler : {mot}");
         }
         assert!(indicateur("pai_actif").unwrap().module_sante);
     }
@@ -492,10 +446,7 @@ mod tests {
     fn gravite_ordonnee_alerte_d_abord() {
         let mut v = vec![Gravite::Information, Gravite::Alerte, Gravite::Attention];
         v.sort();
-        assert_eq!(
-            v,
-            [Gravite::Alerte, Gravite::Attention, Gravite::Information]
-        );
+        assert_eq!(v, [Gravite::Alerte, Gravite::Attention, Gravite::Information]);
         assert_eq!(Gravite::parse("attention"), Some(Gravite::Attention));
         assert_eq!(Gravite::parse("x"), None);
     }

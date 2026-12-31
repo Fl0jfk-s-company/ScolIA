@@ -77,9 +77,7 @@ pub fn plus_longue_chaine(mut cdd: Vec<(NaiveDate, NaiveDate)>) -> (usize, i64) 
 }
 
 /// Alerte de requalification d'une chaîne, si un seuil [NV] est atteint.
-pub fn alerte_requalification(
-    cdd: Vec<(NaiveDate, NaiveDate)>,
-) -> Option<(&'static str, usize, i64)> {
+pub fn alerte_requalification(cdd: Vec<(NaiveDate, NaiveDate)>) -> Option<(&'static str, usize, i64)> {
     let (n, jours) = plus_longue_chaine(cdd);
     if n >= SEUIL_CHAINE_CDD {
         Some(("chaine_cdd", n, jours))
@@ -91,10 +89,7 @@ pub fn alerte_requalification(
 }
 
 fn hacher(secret: &str) -> String {
-    Sha256::digest(secret.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    Sha256::digest(secret.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 impl PgEnt {
@@ -109,8 +104,7 @@ impl PgEnt {
         s: &OuvrirPosteBody,
         maintenant: DateTime<Utc>,
     ) -> Result<PosteDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhRecruter)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RhRecruter).await?;
         let intitule = s.intitule.trim();
         if intitule.chars().count() < 3 || !texte_valide(intitule, 120) {
             return Err(refus("intitulé de 3 à 120 caractères"));
@@ -138,17 +132,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_detail(
-            &mut tx,
-            etab,
-            actor,
-            "poste_ouvert",
-            None,
-            Some(id),
-            Some(&s.type_contrat),
-            maintenant,
-        )
-        .await?;
+        journaliser_detail(&mut tx, etab, actor, "poste_ouvert", None, Some(id), Some(&s.type_contrat), maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(PosteDto {
             id,
@@ -170,8 +154,7 @@ impl PgEnt {
         le: NaiveDate,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhRecruter)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RhRecruter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE ent_rh_poste SET ferme_le = $3 WHERE etablissement_id = $1 AND id = $2 AND ferme_le IS NULL AND ouvert_le <= $3",
@@ -184,34 +167,16 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected();
         if n == 0 {
-            return Err(conflit(
-                "poste introuvable, déjà fermé ou fermé avant son ouverture",
-            ));
+            return Err(conflit("poste introuvable, déjà fermé ou fermé avant son ouverture"));
         }
-        journaliser_detail(
-            &mut tx,
-            etab,
-            actor,
-            "poste_ferme",
-            None,
-            Some(poste),
-            None,
-            maintenant,
-        )
-        .await?;
+        journaliser_detail(&mut tx, etab, actor, "poste_ferme", None, Some(poste), None, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Postes de l'établissement (`rh.recruter`).
-    pub async fn rh_postes_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<Vec<PosteDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhRecruter)
-            .await?;
+    pub async fn rh_postes_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<PosteDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::RhRecruter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, String, i32, NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
             "SELECT id, intitule, type_contrat, quotite_bps, ouvert_le, ferme_le FROM ent_rh_poste WHERE etablissement_id = $1 ORDER BY ouvert_le DESC, id",
@@ -222,16 +187,7 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(
-                |(id, intitule, type_contrat, quotite_bps, ouvert_le, ferme_le)| PosteDto {
-                    id,
-                    intitule,
-                    type_contrat,
-                    quotite_bps,
-                    ouvert_le,
-                    ferme_le,
-                },
-            )
+            .map(|(id, intitule, type_contrat, quotite_bps, ouvert_le, ferme_le)| PosteDto { id, intitule, type_contrat, quotite_bps, ouvert_le, ferme_le })
             .collect())
     }
 
@@ -245,27 +201,18 @@ impl PgEnt {
         s: &EnregistrerCandidatBody,
         maintenant: DateTime<Utc>,
     ) -> Result<CandidatDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhRecruter)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RhRecruter).await?;
         let (nom, prenom) = (s.nom.trim(), s.prenom.trim());
         if !texte_valide(nom, 100) || !texte_valide(prenom, 100) {
             return Err(refus("nom et prénom de 1 à 100 caractères"));
         }
-        let contact = s
-            .contact
-            .as_deref()
-            .map(str::trim)
-            .filter(|c| !c.is_empty());
+        let contact = s.contact.as_deref().map(str::trim).filter(|c| !c.is_empty());
         if contact.is_some_and(|c| c.chars().count() < 3 || !texte_valide(c, 160)) {
             return Err(refus("contact de 3 à 160 caractères"));
         }
-        let purger = s
-            .purger_le
-            .unwrap_or_else(|| s.recu_le + Duration::days(365));
+        let purger = s.purger_le.unwrap_or_else(|| s.recu_le + Duration::days(365));
         if purger <= s.recu_le || purger > s.recu_le + Duration::days(731) {
-            return Err(refus(
-                "la purge a lieu après la réception, deux ans au plus",
-            ));
+            return Err(refus("la purge a lieu après la réception, deux ans au plus"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ferme: Option<Option<NaiveDate>> = sqlx::query_scalar(
@@ -299,17 +246,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_detail(
-            &mut tx,
-            etab,
-            actor,
-            "candidat_recu",
-            None,
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        journaliser_detail(&mut tx, etab, actor, "candidat_recu", None, Some(id), None, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(CandidatDto {
             id,
@@ -333,8 +270,7 @@ impl PgEnt {
         s: &DeciderCandidatBody,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhRecruter)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RhRecruter).await?;
         let statut = if s.retenu { "retenu" } else { "non_retenu" };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
@@ -353,41 +289,16 @@ impl PgEnt {
         if n == 0 {
             return Err(conflit("candidature introuvable ou déjà décidée"));
         }
-        journaliser_detail(
-            &mut tx,
-            etab,
-            actor,
-            "candidat_decide",
-            None,
-            Some(candidat),
-            Some(statut),
-            maintenant,
-        )
-        .await?;
+        journaliser_detail(&mut tx, etab, actor, "candidat_decide", None, Some(candidat), Some(statut), maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Candidats d'un poste (`rh.recruter`).
-    pub async fn rh_candidats_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        poste: Uuid,
-    ) -> Result<Vec<CandidatDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhRecruter)
-            .await?;
+    pub async fn rh_candidats_a(&self, etab: Uuid, actor: Uuid, role: &str, poste: Uuid) -> Result<Vec<CandidatDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::RhRecruter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l: Vec<(
-            Uuid,
-            String,
-            String,
-            Option<String>,
-            String,
-            NaiveDate,
-            NaiveDate,
-        )> = sqlx::query_as(
+        let l: Vec<(Uuid, String, String, Option<String>, String, NaiveDate, NaiveDate)> = sqlx::query_as(
             "SELECT id, nom, prenom, contact, statut, recu_le, purger_le FROM ent_rh_candidat \
               WHERE etablissement_id = $1 AND poste_id = $2 ORDER BY recu_le, id",
         )
@@ -398,18 +309,7 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(
-                |(id, nom, prenom, contact, statut, recu_le, purger_le)| CandidatDto {
-                    id,
-                    poste_id: poste,
-                    nom,
-                    prenom,
-                    contact,
-                    statut,
-                    recu_le,
-                    purger_le,
-                },
-            )
+            .map(|(id, nom, prenom, contact, statut, recu_le, purger_le)| CandidatDto { id, poste_id: poste, nom, prenom, contact, statut, recu_le, purger_le })
             .collect())
     }
 
@@ -422,30 +322,17 @@ impl PgEnt {
         au: NaiveDate,
         maintenant: DateTime<Utc>,
     ) -> Result<i64, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhRecruter)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RhRecruter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let n = sqlx::query(
-            "DELETE FROM ent_rh_candidat WHERE etablissement_id = $1 AND purger_le <= $2",
-        )
-        .bind(etab)
-        .bind(au)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?
-        .rows_affected() as i64;
+        let n = sqlx::query("DELETE FROM ent_rh_candidat WHERE etablissement_id = $1 AND purger_le <= $2")
+            .bind(etab)
+            .bind(au)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?
+            .rows_affected() as i64;
         if n > 0 {
-            journaliser_detail(
-                &mut tx,
-                etab,
-                actor,
-                "candidats_purges",
-                None,
-                None,
-                None,
-                maintenant,
-            )
-            .await?;
+            journaliser_detail(&mut tx, etab, actor, "candidats_purges", None, None, None, maintenant).await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(n)
@@ -463,18 +350,11 @@ impl PgEnt {
         s: &AttesterDpaeBody,
         maintenant: DateTime<Utc>,
     ) -> Result<DpaeDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhDossierGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RhDossierGerer).await?;
         let r = s.accuse_ref.trim();
-        let ok = r.len() >= 3
-            && r.len() <= 40
-            && r.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
-            && r.chars()
-                .all(|c| c.is_ascii_alphanumeric() || " ._/-".contains(c));
+        let ok = r.len() >= 3 && r.len() <= 40 && r.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) && r.chars().all(|c| c.is_ascii_alphanumeric() || " ._/-".contains(c));
         if !ok {
-            return Err(refus(
-                "référence d'accusé de 3 à 40 caractères (lettres, chiffres, espace . _ / -)",
-            ));
+            return Err(refus("référence d'accusé de 3 à 40 caractères (lettres, chiffres, espace . _ / -)"));
         }
         if s.deposee_le > domain_eleve::horloge::date_paris(maintenant) {
             return Err(refus("la DPAE ne peut pas être déposée dans le futur"));
@@ -505,24 +385,9 @@ impl PgEnt {
             sqlx::Error::Database(ref d) if d.code().as_deref() == Some("23505") => conflit("la DPAE de ce contrat est déjà attestée"),
             e => db(e),
         })?;
-        journaliser_detail(
-            &mut tx,
-            etab,
-            actor,
-            "dpae_attestee",
-            Some(salarie),
-            Some(contrat),
-            None,
-            maintenant,
-        )
-        .await?;
+        journaliser_detail(&mut tx, etab, actor, "dpae_attestee", Some(salarie), Some(contrat), None, maintenant).await?;
         tx.commit().await.map_err(db)?;
-        Ok(DpaeDto {
-            contrat_id: contrat,
-            deposee_le: s.deposee_le,
-            accuse_ref: r.to_string(),
-            tardive: s.deposee_le > du,
-        })
+        Ok(DpaeDto { contrat_id: contrat, deposee_le: s.deposee_le, accuse_ref: r.to_string(), tardive: s.deposee_le > du })
     }
 
     /// Contrats signés qui commencent au plus tard `au` sans DPAE attestée (`rh.dossier.gerer` ou `rh.dossier.lire`).
@@ -533,13 +398,8 @@ impl PgEnt {
         role: &str,
         au: NaiveDate,
     ) -> Result<Vec<DpaeManquanteDto>, EntDbError> {
-        if self
-            .fin_exiger(etab, actor, role, Action::RhDossierGerer)
-            .await
-            .is_err()
-        {
-            self.fin_exiger(etab, actor, role, Action::RhDossierLire)
-                .await?;
+        if self.fin_exiger(etab, actor, role, Action::RhDossierGerer).await.is_err() {
+            self.fin_exiger(etab, actor, role, Action::RhDossierLire).await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, NaiveDate)> = sqlx::query_as(
@@ -554,13 +414,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(|(contrat_id, salarie_id, du)| DpaeManquanteDto {
-                contrat_id,
-                salarie_id,
-                du,
-            })
-            .collect())
+        Ok(l.into_iter().map(|(contrat_id, salarie_id, du)| DpaeManquanteDto { contrat_id, salarie_id, du }).collect())
     }
 
     // ───────────────────────── Titres de séjour ─────────────────────────
@@ -575,8 +429,7 @@ impl PgEnt {
         s: &SaisirTitreSejourBody,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhDossierGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RhDossierGerer).await?;
         if !TYPES_TITRE.contains(&s.type_titre.as_str()) {
             return Err(refus("type de titre inconnu"));
         }
@@ -603,17 +456,7 @@ impl PgEnt {
             sqlx::Error::Database(ref d) if d.code().as_deref() == Some("23503") => introuvable(),
             e => db(e),
         })?;
-        journaliser_detail(
-            &mut tx,
-            etab,
-            actor,
-            "titre_sejour_saisi",
-            Some(salarie),
-            Some(id),
-            Some(&s.type_titre),
-            maintenant,
-        )
-        .await?;
+        journaliser_detail(&mut tx, etab, actor, "titre_sejour_saisi", Some(salarie), Some(id), Some(&s.type_titre), maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -627,13 +470,8 @@ impl PgEnt {
         role: &str,
         au: NaiveDate,
     ) -> Result<Vec<TitreSejourDto>, EntDbError> {
-        if self
-            .fin_exiger(etab, actor, role, Action::RhDossierGerer)
-            .await
-            .is_err()
-        {
-            self.fin_exiger(etab, actor, role, Action::RhDossierLire)
-                .await?;
+        if self.fin_exiger(etab, actor, role, Action::RhDossierGerer).await.is_err() {
+            self.fin_exiger(etab, actor, role, Action::RhDossierLire).await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, String, NaiveDate, NaiveDate)> = sqlx::query_as(
@@ -655,15 +493,7 @@ impl PgEnt {
                     31..=90 => "j90",
                     _ => return None,
                 };
-                Some(TitreSejourDto {
-                    id,
-                    salarie_id,
-                    type_titre,
-                    valable_du,
-                    expire_le,
-                    jours_restants: jours,
-                    palier: palier.into(),
-                })
+                Some(TitreSejourDto { id, salarie_id, type_titre, valable_du, expire_le, jours_restants: jours, palier: palier.into() })
             })
             .collect();
         r.sort_by_key(|t| (t.expire_le, t.salarie_id));
@@ -680,13 +510,8 @@ impl PgEnt {
         role: &str,
         au: NaiveDate,
     ) -> Result<Vec<AlerteRequalificationDto>, EntDbError> {
-        if self
-            .fin_exiger(etab, actor, role, Action::RhDossierGerer)
-            .await
-            .is_err()
-        {
-            self.fin_exiger(etab, actor, role, Action::RhDossierLire)
-                .await?;
+        if self.fin_exiger(etab, actor, role, Action::RhDossierGerer).await.is_err() {
+            self.fin_exiger(etab, actor, role, Action::RhDossierLire).await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, NaiveDate, NaiveDate)> = sqlx::query_as(
@@ -730,11 +555,8 @@ impl PgEnt {
         au: NaiveDate,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<RegistreLigneDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhRegistreLire)
-            .await?;
-        let limite = au
-            .checked_sub_months(Months::new(60))
-            .unwrap_or(NaiveDate::MIN);
+        self.fin_exiger(etab, actor, role, Action::RhRegistreLire).await?;
+        let limite = au.checked_sub_months(Months::new(60)).unwrap_or(NaiveDate::MIN);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, String, String, Option<String>, String, NaiveDate, Option<NaiveDate>, String)> = sqlx::query_as(
             "SELECT c.id, c.salarie_id, s.matricule, p.nom, p.prenom, c.type_contrat, c.du, COALESCE(c.fin_le, c.au), c.etat \
@@ -751,42 +573,20 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_detail(
-            &mut tx,
-            etab,
-            actor,
-            "registre_lu",
-            None,
-            None,
-            None,
-            maintenant,
-        )
-        .await?;
+        journaliser_detail(&mut tx, etab, actor, "registre_lu", None, None, None, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(
-                |(
-                    contrat_id,
-                    salarie_id,
-                    matricule,
-                    nom,
-                    prenom,
-                    type_contrat,
-                    entree_le,
-                    sortie_le,
-                    etat,
-                )| RegistreLigneDto {
-                    contrat_id,
-                    salarie_id,
-                    matricule,
-                    nom,
-                    prenom,
-                    type_contrat,
-                    entree_le,
-                    sortie_le,
-                    etat,
-                },
-            )
+            .map(|(contrat_id, salarie_id, matricule, nom, prenom, type_contrat, entree_le, sortie_le, etat)| RegistreLigneDto {
+                contrat_id,
+                salarie_id,
+                matricule,
+                nom,
+                prenom,
+                type_contrat,
+                entree_le,
+                sortie_le,
+                etat,
+            })
             .collect())
     }
 
@@ -803,8 +603,7 @@ impl PgEnt {
         jours: i64,
         maintenant: DateTime<Utc>,
     ) -> Result<LienEmbaucheDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhDossierGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RhDossierGerer).await?;
         if !(1..=30).contains(&jours) {
             return Err(refus("validité du lien de 1 à 30 jours"));
         }
@@ -840,33 +639,14 @@ impl PgEnt {
             sqlx::Error::Database(ref d) if d.code().as_deref() == Some("23503") => introuvable(),
             e => db(e),
         })?;
-        journaliser_detail(
-            &mut tx,
-            etab,
-            actor,
-            "lien_embauche_cree",
-            Some(salarie),
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        journaliser_detail(&mut tx, etab, actor, "lien_embauche_cree", Some(salarie), Some(id), None, maintenant).await?;
         tx.commit().await.map_err(db)?;
-        Ok(LienEmbaucheDto {
-            id,
-            salarie_id: salarie,
-            jeton,
-            expire_le: expire,
-        })
+        Ok(LienEmbaucheDto { id, salarie_id: salarie, jeton, expire_le: expire })
     }
 
     /// Consomme un lien d'embauche (usage unique) et rend le salarié concerné. Tout échec (jeton mal formé, inconnu, expiré, déjà
     /// utilisé) rend le même refus : aucun indice sur l'existence du lien.
-    pub async fn rh_utiliser_lien_embauche_a(
-        &self,
-        jeton: &str,
-        maintenant: DateTime<Utc>,
-    ) -> Result<(Uuid, Uuid), EntDbError> {
+    pub async fn rh_utiliser_lien_embauche_a(&self, jeton: &str, maintenant: DateTime<Utc>) -> Result<(Uuid, Uuid), EntDbError> {
         let invalide = || refus("lien invalide, expiré ou déjà utilisé");
         let (e, secret) = jeton.split_once('.').ok_or_else(invalide)?;
         let etab = Uuid::parse_str(e).map_err(|_| invalide())?;
@@ -887,17 +667,7 @@ impl PgEnt {
         .map_err(db)?;
         let (id, salarie, emetteur) = r.ok_or_else(invalide)?;
         // Le candidat n'a pas de compte : l'ouverture est journalisée au nom de l'émetteur du lien.
-        journaliser_detail(
-            &mut tx,
-            etab,
-            emetteur,
-            "lien_embauche_utilise",
-            Some(salarie),
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        journaliser_detail(&mut tx, etab, emetteur, "lien_embauche_utilise", Some(salarie), Some(id), None, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok((etab, salarie))
     }
@@ -914,40 +684,18 @@ mod tests {
     #[test]
     fn chaine_de_cdd() {
         // Trois CDD successifs : alerte (seuil [NV]).
-        let v = vec![
-            (d(1, 1), d(1, 31)),
-            (d(2, 1), d(2, 28)),
-            (d(3, 5), d(3, 31)),
-        ];
+        let v = vec![(d(1, 1), d(1, 31)), (d(2, 1), d(2, 28)), (d(3, 5), d(3, 31))];
         assert_eq!(alerte_requalification(v).map(|a| a.0), Some("chaine_cdd"));
         // Deux CDD distants de plus de 31 jours : pas une chaîne.
         let v = vec![(d(1, 1), d(1, 31)), (d(4, 1), d(4, 30))];
         assert_eq!(alerte_requalification(v), None);
         // Deux CDD qui cumulent plus de 18 mois : alerte de durée.
-        let long = vec![
-            (
-                NaiveDate::from_ymd_opt(2024, 9, 1).unwrap(),
-                NaiveDate::from_ymd_opt(2025, 6, 30).unwrap(),
-            ),
-            (
-                NaiveDate::from_ymd_opt(2025, 7, 1).unwrap(),
-                NaiveDate::from_ymd_opt(2026, 3, 31).unwrap(),
-            ),
-        ];
-        assert_eq!(
-            alerte_requalification(long).map(|a| a.0),
-            Some("duree_cumulee")
-        );
+        let long = vec![(NaiveDate::from_ymd_opt(2024, 9, 1).unwrap(), NaiveDate::from_ymd_opt(2025, 6, 30).unwrap()), (NaiveDate::from_ymd_opt(2025, 7, 1).unwrap(), NaiveDate::from_ymd_opt(2026, 3, 31).unwrap())];
+        assert_eq!(alerte_requalification(long).map(|a| a.0), Some("duree_cumulee"));
         // Un seul CDD, même long : aucune alerte ici (la durée maximale d'un contrat relève de RH2a).
         assert_eq!(alerte_requalification(vec![(d(1, 1), d(12, 31))]), None);
         // La chaîne la plus longue gagne, quel que soit l'ordre d'entrée.
-        let v = vec![
-            (d(8, 1), d(8, 31)),
-            (d(1, 1), d(1, 31)),
-            (d(2, 1), d(2, 28)),
-            (d(3, 1), d(3, 31)),
-            (d(3, 1), d(3, 31)),
-        ];
+        let v = vec![(d(8, 1), d(8, 31)), (d(1, 1), d(1, 31)), (d(2, 1), d(2, 28)), (d(3, 1), d(3, 31)), (d(3, 1), d(3, 31))];
         assert_eq!(plus_longue_chaine(v).0, 4);
     }
 

@@ -496,12 +496,7 @@ pub(crate) async fn journaliser(
 }
 
 /// Verrouille le dossier, contrôle la version et renvoie son état.
-pub(crate) async fn verrouiller(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-    version: i32,
-) -> R<String> {
+pub(crate) async fn verrouiller(conn: &mut PgConnection, etab: Uuid, id: Uuid, version: i32) -> R<String> {
     let r: Option<(String, i32)> = sqlx::query_as(
         "SELECT etat, version FROM ent_stage WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
     )
@@ -738,8 +733,7 @@ impl PgEnt {
             )
             .collect();
         // Un élève protégé n'apparaît pas aux tiers, même au personnel des stages.
-        self.retirer_eleves_caches(etab, acteur, role, &mut dossiers, |d| d.eleve_id)
-            .await?;
+        self.retirer_eleves_caches(etab, acteur, role, &mut dossiers, |d| d.eleve_id).await?;
         Ok(dossiers)
     }
 
@@ -792,8 +786,7 @@ impl PgEnt {
         let mut tx = tenant(self.pool(), etab).await?;
         let dossier = charger(&mut tx, etab, id).await?;
         // Vaut aussi pour la convention et son PDF, qui passent par cette lecture.
-        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, dossier.eleve_id)
-            .await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, dossier.eleve_id).await?;
         Ok(dossier)
     }
 
@@ -1229,16 +1222,8 @@ impl PgEnt {
     /// `a_corriger` (motif obligatoire), `annule` (motif obligatoire).
     /// STG-227 : un stage annulé par erreur se rétablit, par la direction, dans les sept jours. Il reprend son état d'avant ;
     /// une convention annulée ne revient pas : le dossier repart alors de la préparation.
-    pub async fn stages_retablir_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        version: i32,
-    ) -> R<StageDto> {
-        self.exiger_stage(etab, acteur, role, Action::StagesPreparer)
-            .await?;
+    pub async fn stages_retablir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, version: i32) -> R<StageDto> {
+        self.exiger_stage(etab, acteur, role, Action::StagesPreparer).await?;
         if role != "direction" {
             return Err(EntDbError::Forbidden);
         }
@@ -1258,9 +1243,7 @@ impl PgEnt {
             return Err(refus_stage(StageErreur::EtatStageInvalide));
         };
         let vers = match avant.as_deref() {
-            Some(
-                a @ (etat::RECHERCHE | etat::TROUVE | etat::EN_PREPARATION | etat::A_CORRIGER),
-            ) => a.to_string(),
+            Some(a @ (etat::RECHERCHE | etat::TROUVE | etat::EN_PREPARATION | etat::A_CORRIGER)) => a.to_string(),
             _ => etat::EN_PREPARATION.to_string(),
         };
         sqlx::query("UPDATE ent_stage SET etat = $3 WHERE etablissement_id = $1 AND id = $2")
@@ -1272,26 +1255,8 @@ impl PgEnt {
             .map_err(ecriture)?;
         incrementer(&mut tx, etab, id).await?;
         let personne = personne_de(&mut tx, etab, acteur).await?;
-        journaliser(
-            &mut tx,
-            etab,
-            id,
-            "retablissement",
-            Some(&courant),
-            Some(&vers),
-            None,
-            personne,
-        )
-        .await?;
-        evenement(
-            &mut tx,
-            etab,
-            EV_TRANSITION,
-            id,
-            acteur,
-            json!({ "stage_id": id, "de": courant, "vers": vers }),
-        )
-        .await?;
+        journaliser(&mut tx, etab, id, "retablissement", Some(&courant), Some(&vers), None, personne).await?;
+        evenement(&mut tx, etab, EV_TRANSITION, id, acteur, json!({ "stage_id": id, "de": courant, "vers": vers })).await?;
         let dto = charger(&mut tx, etab, id).await?;
         fin(tx).await?;
         Ok(dto)
@@ -1326,15 +1291,8 @@ impl PgEnt {
             }
             // STG-295 : le compteur de gratification est signalé au moment où le dossier s'engage.
             if d.controles.iter().any(|c| c.code == "gratification_seuil") {
-                evenement(
-                    &mut tx,
-                    etab,
-                    "stages.gratification_seuil",
-                    id,
-                    acteur,
-                    json!({ "stage_id": id }),
-                )
-                .await?;
+                evenement(&mut tx, etab, "stages.gratification_seuil", id, acteur, json!({ "stage_id": id }))
+                    .await?;
             }
         }
         sqlx::query("UPDATE ent_stage SET etat = $3 WHERE etablissement_id = $1 AND id = $2")
@@ -1347,27 +1305,16 @@ impl PgEnt {
         incrementer(&mut tx, etab, id).await?;
         // Renvoyer ou annuler un dossier dont la convention est émise : ses liens et signatures en attente tombent.
         if matches!(b.vers.as_str(), etat::A_CORRIGER | etat::ANNULE) {
-            let (eleve,): (Uuid,) = sqlx::query_as(
-                "SELECT eleve_id FROM ent_stage WHERE etablissement_id = $1 AND id = $2",
-            )
-            .bind(etab)
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(ecriture)?;
-            let a = crate::ref_commun::Acteur {
-                etablissement_id: etab,
-                user_id: acteur,
-                role,
-            };
-            crate::stages_convention::annuler_convention_tx(
-                &mut tx,
-                &a,
-                id,
-                eleve,
-                motif.as_deref().unwrap_or("dossier repris"),
-            )
-            .await?;
+            let (eleve,): (Uuid,) =
+                sqlx::query_as("SELECT eleve_id FROM ent_stage WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(ecriture)?;
+            let a = crate::ref_commun::Acteur { etablissement_id: etab, user_id: acteur, role };
+            crate::stages_convention::annuler_convention_tx(&mut tx, &a, id, eleve, motif.as_deref().unwrap_or("dossier repris"))
+                .await?;
             crate::stages_avenants::clore_avenants_tx(&mut tx, etab, id).await?;
         }
         let personne = personne_de(&mut tx, etab, acteur).await?;

@@ -25,7 +25,6 @@
 
 #![allow(clippy::type_complexity, clippy::too_many_arguments)]
 
-use crate::facturation_partage::{groupe_partage_tx, ouvertes_en_partage_tx};
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use domain_eleve::{masquer_iban, DomainError};
 use ent_auth::Action;
@@ -33,6 +32,7 @@ use ent_events::{types, AggregateKind, MetierEventDraft};
 use ent_types::finances::*;
 use serde_json::{json, Value};
 use sqlx::PgConnection;
+use crate::facturation_partage::{groupe_partage_tx, ouvertes_en_partage_tx};
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
@@ -771,8 +771,7 @@ struct ReductionAppliquee {
 impl ReductionAppliquee {
     /// Le mois commencé à cette date est-il dans la période accordée ? Un mois entamé par `du` compte.
     fn couvre(&self, mois: NaiveDate) -> bool {
-        self.du.is_none_or(|d| mois >= d.with_day(1).unwrap_or(d))
-            && self.au.is_none_or(|a| mois <= a)
+        self.du.is_none_or(|d| mois >= d.with_day(1).unwrap_or(d)) && self.au.is_none_or(|a| mois <= a)
     }
 }
 
@@ -1304,8 +1303,7 @@ pub(crate) async fn lignes_annuelles(
     };
     // La facture d'une année prend le niveau et le régime de cette année-là, pas ceux de la
     // classe actuelle : une famille réinscrite en juin paie la classe de septembre.
-    let (niveau_annee, regime_annee) =
-        niveau_et_regime_de_l_annee(conn, etab, eleve_id, annee).await?;
+    let (niveau_annee, regime_annee) = niveau_et_regime_de_l_annee(conn, etab, eleve_id, annee).await?;
     if niveau_annee.is_some() {
         eleve.niveau = niveau_annee;
     }
@@ -1402,8 +1400,7 @@ pub(crate) async fn lignes_annuelles(
         }
         mois_tarifes.push((premier, calcul::fin_de_mois(an, mo), cle));
     }
-    crate::finances_ajustements::appliquer_forcages(conn, etab, annee, eleve_id, &mut cache)
-        .await?;
+    crate::finances_ajustements::appliquer_forcages(conn, etab, annee, eleve_id, &mut cache).await?;
     let articles: Vec<(Uuid, String, String, Option<NaiveDate>)> = sqlx::query_as(
         // un article vendu au repas est facturé sur les passages d'une période (`finances_repas`), jamais à l'année
         "SELECT id, libelle, categorie, retire_a_partir_du FROM ent_fin_article
@@ -1893,14 +1890,12 @@ pub(crate) async fn lignes_annuelles(
                 let rang = rangs.get(foyer).copied().unwrap_or(1);
                 let fratrie = reductions
                     .iter()
-                    .filter(|r| {
-                        r.nature == "fratrie" && r.rang_min.is_some_and(|m| rang >= m as i64)
-                    })
+                    .filter(|r| r.nature == "fratrie" && r.rang_min.is_some_and(|m| rang >= m as i64))
                     .filter(|r| r.categories.contains(art_categorie))
                     .max_by_key(|r| r.taux_bps);
-                let individuelles = reductions.iter().filter(|r| {
-                    r.nature != "fratrie" && r.beneficiaire && r.categories.contains(art_categorie)
-                });
+                let individuelles = reductions
+                    .iter()
+                    .filter(|r| r.nature != "fratrie" && r.beneficiaire && r.categories.contains(art_categorie));
                 let part_bps = parts.iter().find(|p| p.0 == *foyer).map_or(10_000, |p| p.1);
                 // Plafond du cumul (F8) : les réductions, dans l'ordre fratrie puis individuelles, s'arrêtent à la limite.
                 let mut reste_reductions = calcul::remise_haute(part, plafond_reductions);
@@ -1913,9 +1908,8 @@ pub(crate) async fn lignes_annuelles(
                         Some(annuel) => {
                             let mut total = 0;
                             for m in &couverts {
-                                let du_mois =
-                                    calcul::proportion(annuel, *m as i64 + 1, cal.nb_mois as i64)
-                                        - calcul::proportion(annuel, *m as i64, cal.nb_mois as i64);
+                                let du_mois = calcul::proportion(annuel, *m as i64 + 1, cal.nb_mois as i64)
+                                    - calcul::proportion(annuel, *m as i64, cal.nb_mois as i64);
                                 let du_mois = calcul::proportion(du_mois, part_bps, 10_000);
                                 let pris = montants_pris.entry((r.id, *foyer, *m)).or_insert(0);
                                 let ici = (du_mois - *pris).min(reste_reductions - total).max(0);
@@ -1924,9 +1918,7 @@ pub(crate) async fn lignes_annuelles(
                             }
                             total
                         }
-                        None if couverts.len() == nb_mois_run => {
-                            calcul::remise_haute(part, r.taux_bps)
-                        }
+                        None if couverts.len() == nb_mois_run => calcul::remise_haute(part, r.taux_bps),
                         None => calcul::remise_haute(
                             calcul::proportion(part, couverts.len() as i64, nb_mois_run as i64),
                             r.taux_bps,
@@ -2002,12 +1994,7 @@ pub(crate) async fn lignes_annuelles(
         let parts_cat = ["restauration", "internat", "toutes"]
             .iter()
             .find_map(|c| parts_par_cat.get(*c).filter(|v| !v.is_empty()));
-        let rang_famille = parts_cat.and_then(|v| {
-            v.iter()
-                .filter(|p| p.type_debiteur != "organisme")
-                .map(|p| p.rang)
-                .min()
-        });
+        let rang_famille = parts_cat.and_then(|v| v.iter().filter(|p| p.type_debiteur != "organisme").map(|p| p.rang).min());
         let parts_bourse: Vec<(Uuid, i64)> = parts_cat
             .map(|v| {
                 v.iter()
@@ -2048,7 +2035,11 @@ pub(crate) async fn lignes_annuelles(
             .await?;
         }
         let ambigue = parts_bourse.len() > 1;
-        let bourses: Vec<(Uuid, String, i64)> = if ambigue { Vec::new() } else { bourses };
+        let bourses: Vec<(Uuid, String, i64)> = if ambigue {
+            Vec::new()
+        } else {
+            bourses
+        };
         // Bourse réattribuée après émission (dossier annulé puis réaccordé) : la clé change, mais ce qui est déjà déduit
         // au titre d'un dossier disparu ne se déduit pas une seconde fois.
         let actuelles: Vec<Uuid> = bourses.iter().map(|b| b.0).collect();
@@ -3051,10 +3042,7 @@ pub(crate) async fn annuler_lignes_annuelles_brouillon_tx(
                 .to_string(),
         ));
     }
-    Ok(Ok(retirer_lignes_annuelles_en_brouillon(
-        conn, etab, annee, eleve_id,
-    )
-    .await?))
+    Ok(Ok(retirer_lignes_annuelles_en_brouillon(conn, etab, annee, eleve_id).await?))
 }
 
 /// Retire les lignes annuelles **en brouillon** d'un élève (et les brouillons devenus vides).
@@ -3149,16 +3137,7 @@ pub(crate) async fn facturer_desistement(
             origine: l,
         })
         .collect();
-    inserer_avoirs(
-        conn,
-        etab,
-        Some(annee),
-        "désistement",
-        avoirs,
-        actor,
-        causalite,
-    )
-    .await
+    inserer_avoirs(conn, etab, Some(annee), "désistement", avoirs, actor, causalite).await
 }
 
 /// Une famille qui s'était désistée revient et le dossier est de nouveau validé. Les lignes annuelles d'origine existent toujours :
@@ -3501,9 +3480,7 @@ pub(crate) async fn suite_d_absences(
             .is_empty(),
         };
         suite = match suite {
-            Some((d0, z, premiere, contient)) if colle => {
-                Some((d0, z.max(au), premiere, contient || a == id))
-            }
+            Some((d0, z, premiere, contient)) if colle => Some((d0, z.max(au), premiere, contient || a == id)),
             Some(s) if s.3 => break,
             _ => Some((du, au, a, a == id)),
         };
@@ -3537,8 +3514,7 @@ pub(crate) async fn facturer_absence_prolongee(
     let p = params_tx(conn, etab).await?;
     // Des absences justifiées qui se suivent sans retour (week-ends et vacances compris) forment une seule période :
     // l'appel en crée une par jour, et le seuil se mesure sur la maladie entière.
-    let (debut, fin, premiere) =
-        suite_d_absences(conn, etab, eleve_id, (absence_id, debut, fin)).await?;
+    let (debut, fin, premiere) = suite_d_absences(conn, etab, eleve_id, (absence_id, debut, fin)).await?;
     if (fin - debut).num_days() + 1 < p.seuil_absence_jours as i64
         || crate::finances_remises::remise_refusee(conn, etab, eleve_id, debut, fin).await?
     {
@@ -3559,8 +3535,7 @@ pub(crate) async fn facturer_absence_prolongee(
     .await
     .map_err(db)?;
     for cle in brouillons {
-        crate::finances_auto::retirer_lignes_brouillon(conn, etab, &cle, Some(eleve_id), None)
-            .await?;
+        crate::finances_auto::retirer_lignes_brouillon(conn, etab, &cle, Some(eleve_id), None).await?;
     }
     // Jours déjà rendus par un avoir émis sur cette période : seuls les suivants restent dus.
     let rendus: HashMap<Uuid, NaiveDate> = sqlx::query_as::<_, (Uuid, NaiveDate)>(
@@ -3593,14 +3568,7 @@ pub(crate) async fn facturer_absence_prolongee(
                 };
                 matches!(c, Some("restauration") | Some("internat"))
             })
-            .map(|l| {
-                (
-                    rendus
-                        .get(&l.id)
-                        .map_or(debut, |r| debut.max(*r + Duration::days(1))),
-                    l,
-                )
-            })
+            .map(|l| (rendus.get(&l.id).map_or(debut, |r| debut.max(*r + Duration::days(1))), l))
             .filter(|(du, _)| *du <= fin)
             .map(|(du, l)| AvoirAFaire {
                 credit: credit_aux_jours(&l, du, fin),
@@ -3944,10 +3912,7 @@ pub(crate) async fn mandats_de_l_acteur(
     foyer: Uuid,
     user: Uuid,
 ) -> Result<Vec<(Uuid, bool)>, EntDbError> {
-    let seul = comptes_payeurs(conn, etab, foyer)
-        .await?
-        .iter()
-        .all(|p| *p == user);
+    let seul = comptes_payeurs(conn, etab, foyer).await?.iter().all(|p| *p == user);
     sqlx::query_as(
         "SELECT id, statut = 'actif' FROM ent_fac_sepa_mandat
           WHERE etablissement_id = $1 AND foyer_id = $2
@@ -4098,9 +4063,7 @@ impl PgEnt {
             return Err(invalide("seuils hors bornes"));
         }
         if !(0..=365).contains(&p.delai_echeance_famille_jours) {
-            return Err(invalide(
-                "délai d'échéance des familles entre 0 et 365 jours",
-            ));
+            return Err(invalide("délai d'échéance des familles entre 0 et 365 jours"));
         }
         if b.crediteur_nom.is_some() {
             p.crediteur_nom = opt_texte(&b.crediteur_nom, 70)?;
@@ -4682,8 +4645,7 @@ impl PgEnt {
         // Une réduction fratrie s'applique d'elle-même à toutes les familles : c'est une décision de la direction. Les autres ne
         // valent qu'une fois accordées, sous le seuil de l'établissement (voir `accorder_reduction_for_actor`).
         if b.nature == "fratrie" {
-            self.fin_exiger(etab, actor, role, Action::FacturationVoter)
-                .await?;
+            self.fin_exiger(etab, actor, role, Action::FacturationVoter).await?;
         }
         let annee = annee_valide(&b.annee_scolaire)?;
         let code = texte(&b.code, 30, "code obligatoire (30 caractères)")?;
@@ -4701,9 +4663,7 @@ impl PgEnt {
         };
         match b.montant_centimes {
             Some(m) if !(1..=10_000_000).contains(&m) || b.taux_bps != 0 => {
-                return Err(invalide(
-                    "un montant annuel entre 0,01 € et 100 000 €, sans taux",
-                ));
+                return Err(invalide("un montant annuel entre 0,01 € et 100 000 €, sans taux"));
             }
             Some(_) if b.nature == "fratrie" => {
                 return Err(invalide("la réduction fratrie se règle en pourcentage"));
@@ -4831,15 +4791,8 @@ impl PgEnt {
         .await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(
-                etab,
-                Some(actor),
-                role,
-                Chemin::Finances,
-                "reduction.retirer",
-                "reduction",
-            )
-            .eleve(eleve),
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "reduction.retirer", "reduction")
+                .eleve(eleve),
         )
         .await?;
         tx.commit().await.map_err(db)
@@ -4902,8 +4855,7 @@ impl PgEnt {
         .rows_affected();
         if !direction && posee > 0 {
             let baisse =
-                crate::finances_ajustements::baisse_des_reductions(&mut tx, etab, &annee, eleve)
-                    .await?;
+                crate::finances_ajustements::baisse_des_reductions(&mut tx, etab, &annee, eleve).await?;
             crate::finances_ajustements::exiger_sous_le_seuil(&mut tx, etab, baisse).await?;
         }
         publier_finance(
@@ -5244,8 +5196,7 @@ impl PgEnt {
         role: &str,
         eleve: Uuid,
     ) -> Result<Vec<ConsommationDejaDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
         let mut tx = self.fin_tx(etab).await?;
         let rows: Vec<(String, Option<chrono::NaiveDate>, Option<chrono::NaiveDate>, i64, i64, String)> = sqlx::query_as(
             "SELECT l.libelle, l.periode_debut, l.periode_fin,
@@ -5263,18 +5214,14 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(
-                |(libelle, periode_debut, periode_fin, total_centimes, nb_foyers, statut)| {
-                    ConsommationDejaDto {
-                        libelle,
-                        periode_debut,
-                        periode_fin,
-                        total_centimes,
-                        nb_foyers,
-                        statut,
-                    }
-                },
-            )
+            .map(|(libelle, periode_debut, periode_fin, total_centimes, nb_foyers, statut)| ConsommationDejaDto {
+                libelle,
+                periode_debut,
+                periode_fin,
+                total_centimes,
+                nb_foyers,
+                statut,
+            })
             .collect())
     }
 
@@ -5599,8 +5546,7 @@ impl PgEnt {
         if f.type_piece != "facture" || f.statut == "brouillon" {
             return Err(conflit("un avoir porte sur une facture émise"));
         }
-        crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, f.foyer_id)
-            .await?;
+        crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, f.foyer_id).await?;
         verrou_foyer(&mut tx, etab, f.foyer_id).await?;
         let lignes: Vec<LigneExistante> = sqlx::query_as(&format!(
             "{SELECT_LIGNE_EXISTANTE} WHERE l.etablissement_id = $1 AND l.facture_id = $2 ORDER BY l.id"
@@ -5624,9 +5570,7 @@ impl PgEnt {
             if choisies.iter().any(|c| c.0 == i) {
                 return Err(invalide("une ligne ne figure qu'une fois"));
             }
-            if l.montant_centimes <= 0
-                || l.montant_centimes > lignes[i].total - lignes[i].deja_credite
-            {
+            if l.montant_centimes <= 0 || l.montant_centimes > lignes[i].total - lignes[i].deja_credite {
                 return Err(invalide(
                     "montant d'une ligne entre 0,01 € et ce qui lui reste",
                 ));
@@ -5634,9 +5578,7 @@ impl PgEnt {
             choisies.push((i, l.montant_centimes));
         }
         if !choisies.is_empty() && b.montant_centimes.is_some() {
-            return Err(invalide(
-                "donnez un montant global ou des montants par ligne",
-            ));
+            return Err(invalide("donnez un montant global ou des montants par ligne"));
         }
         let montant = if choisies.is_empty() {
             b.montant_centimes.unwrap_or(restant)
@@ -5818,21 +5760,10 @@ impl PgEnt {
         );
         foyers.sort();
         foyers.dedup();
-        let payes: Vec<Uuid> = foyers
-            .iter()
-            .copied()
-            .filter(|f| !partages.contains(f))
-            .collect();
-        let par_enfant =
-            crate::finances_famille_vue::totaux_par_enfant(&mut tx, etab, &payes).await?;
-        let releve_informatif = crate::finances_famille_vue::releve_informatif(
-            &mut tx,
-            etab,
-            user,
-            &foyers,
-            aujourd_hui(),
-        )
-        .await?;
+        let payes: Vec<Uuid> = foyers.iter().copied().filter(|f| !partages.contains(f)).collect();
+        let par_enfant = crate::finances_famille_vue::totaux_par_enfant(&mut tx, etab, &payes).await?;
+        let releve_informatif =
+            crate::finances_famille_vue::releve_informatif(&mut tx, etab, user, &foyers, aujourd_hui()).await?;
         let mut comptes = Vec::new();
         for f in foyers {
             let lecteur = partages.contains(&f).then_some(user);
@@ -5840,13 +5771,10 @@ impl PgEnt {
             if lecteur.is_none() {
                 // Compte à plusieurs payeurs ou resté sans payeur : chacun ne voit que son propre mandat (IBAN, titulaire).
                 let miens = mandats_de_l_acteur(&mut tx, etab, f, user).await?;
-                compte
-                    .mandats
-                    .retain(|m| miens.iter().any(|(id, _)| *id == m.id));
+                compte.mandats.retain(|m| miens.iter().any(|(id, _)| *id == m.id));
                 // Chacun ne lit que son propre solde comptable ; le partage en lecture n'en montre aucun.
                 compte.soldes_comptabilite =
-                    crate::finances_cohabitation::soldes_externes(&mut tx, etab, f, Some(user))
-                        .await?;
+                    crate::finances_cohabitation::soldes_externes(&mut tx, etab, f, Some(user)).await?;
             }
             comptes.push(compte);
         }
@@ -5854,8 +5782,7 @@ impl PgEnt {
         // Un payeur de plusieurs foyers lit son solde comptable une seule fois, pas sous chacun de ses comptes.
         let mut vus = std::collections::HashSet::new();
         for c in &mut comptes {
-            c.soldes_comptabilite
-                .retain(|s| vus.insert((s.payeur.clone(), s.au)));
+            c.soldes_comptabilite.retain(|s| vus.insert((s.payeur.clone(), s.au)));
         }
         Ok(EspaceFamilleFinancesDto {
             par_enfant,
@@ -5954,39 +5881,26 @@ impl PgEnt {
         eleve: Uuid,
         date: NaiveDate,
     ) -> Result<ApercuSortieDto, EntDbError> {
-        if self
-            .fin_exiger(etab, actor, role, Action::ElevesGerer)
-            .await
-            .is_err()
-        {
-            self.fin_exiger(etab, actor, role, Action::FacturationLire)
-                .await?;
+        if self.fin_exiger(etab, actor, role, Action::ElevesGerer).await.is_err() {
+            self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
         }
         let mut tx = self.fin_tx(etab).await?;
-        let (existe,): (bool,) = sqlx::query_as(
-            "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
-        )
-        .bind(etab)
-        .bind(eleve)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let (existe,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         if !existe {
             return Err(introuvable());
         }
-        let mut r = ApercuSortieDto {
-            date_sortie: date,
-            ..Default::default()
-        };
+        let mut r = ApercuSortieDto { date_sortie: date, ..Default::default() };
         for annee in annees_facturees(&mut tx, etab, eleve).await? {
             for l in lignes_eleve_annee(&mut tx, etab, eleve, &annee).await? {
                 let credit = credit_au_mois(&l, date);
                 if credit > 0 {
                     r.total_credit_centimes += credit;
-                    r.avoirs.push(ApercuAvoirDto {
-                        libelle: l.libelle,
-                        credit_centimes: credit,
-                    });
+                    r.avoirs.push(ApercuAvoirDto { libelle: l.libelle, credit_centimes: credit });
                 }
             }
         }
@@ -6013,22 +5927,18 @@ impl PgEnt {
         eleve: Uuid,
         date: NaiveDate,
     ) -> Result<ArretPrelevementsDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
         let mut tx = self.fin_tx(etab).await?;
-        let (existe,): (bool,) = sqlx::query_as(
-            "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
-        )
-        .bind(etab)
-        .bind(eleve)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let (existe,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         if !existe {
             return Err(introuvable());
         }
-        let r =
-            arreter_prelevements_depart_tx(&mut tx, etab, eleve, date, Some(actor), role).await?;
+        let r = arreter_prelevements_depart_tx(&mut tx, etab, eleve, date, Some(actor), role).await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
     }
@@ -6041,8 +5951,7 @@ impl PgEnt {
         role: &str,
         eleve: Uuid,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
         let mut tx = self.fin_tx(etab).await?;
         let n = sqlx::query(
             "DELETE FROM ent_fin_arret_prelevement a WHERE a.etablissement_id = $1
@@ -6060,16 +5969,9 @@ impl PgEnt {
         }
         journaliser_tx(
             &mut tx,
-            &Acte::new(
-                etab,
-                Some(actor),
-                role,
-                Chemin::Finances,
-                "prelevements.reprise_depart",
-                "prelevement",
-            )
-            .eleve(eleve)
-            .detail(&format!("arrêt levé sur {n} facture(s)")),
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "prelevements.reprise_depart", "prelevement")
+                .eleve(eleve)
+                .detail(&format!("arrêt levé sur {n} facture(s)")),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -6684,18 +6586,15 @@ impl PgEnt {
         };
         let params = params_tx(&mut tx, etab).await?;
         // Mêmes règles que la préparation des prélèvements : mode du compte, mandat utilisable, rien ne suspend.
-        let suspendu: Option<String> =
-            sqlx::query_scalar("SELECT public.ent_pay_prelevement_suspendu($1, $2)")
-                .bind(etab)
-                .bind(foyer)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
+        let suspendu: Option<String> = sqlx::query_scalar("SELECT public.ent_pay_prelevement_suspendu($1, $2)")
+            .bind(etab)
+            .bind(foyer)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         let preleve = suspendu.is_none()
             && mode_paiement(&mut tx, etab, foyer).await? != "manuel"
-            && crate::facturation_comptes_eleve::mandat_a_prelever(&mut tx, etab, foyer)
-                .await?
-                .is_ok();
+            && crate::facturation_comptes_eleve::mandat_a_prelever(&mut tx, etab, foyer).await?.is_ok();
         let rempli = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
         Ok(domain_eleve::MentionsFacture {
             original: false,
@@ -6800,10 +6699,7 @@ async fn compte_filtre_tx(
         Some(user) => {
             let ids: Vec<Uuid> = factures.iter().map(|f| f.id).collect();
             let ouvertes = ouvertes_en_partage_tx(conn, etab, user, &ids).await?;
-            factures
-                .into_iter()
-                .filter(|f| ouvertes.contains(&f.id))
-                .collect()
+            factures.into_iter().filter(|f| ouvertes.contains(&f.id)).collect()
         }
         None => factures,
     };
@@ -7175,13 +7071,11 @@ async fn ventilation_tx(
     .map_err(db)?;
     Ok(lus
         .into_iter()
-        .map(
-            |(axe, cle, montant_centimes, montant_precedent_centimes)| VentilationGenerationDto {
-                axe,
-                cle,
-                montant_centimes,
-                montant_precedent_centimes,
-            },
-        )
+        .map(|(axe, cle, montant_centimes, montant_precedent_centimes)| VentilationGenerationDto {
+            axe,
+            cle,
+            montant_centimes,
+            montant_precedent_centimes,
+        })
         .collect())
 }

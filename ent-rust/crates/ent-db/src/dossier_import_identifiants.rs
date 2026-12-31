@@ -17,22 +17,8 @@ use super::*;
 use crate::identifiants::AjoutIdentifiant;
 use crate::imports::decouper_ligne;
 
-const SYSTEMES_PERSONNE: [&str; 4] = [
-    "siecle_personne",
-    "onde_responsable",
-    "aaf_jointure",
-    "ancien_logiciel",
-];
-const COLONNES: [&str; 8] = [
-    "type",
-    "id",
-    "nom",
-    "prenom",
-    "date_naissance",
-    "email",
-    "systeme",
-    "valeur",
-];
+const SYSTEMES_PERSONNE: [&str; 4] = ["siecle_personne", "onde_responsable", "aaf_jointure", "ancien_logiciel"];
+const COLONNES: [&str; 8] = ["type", "id", "nom", "prenom", "date_naissance", "email", "systeme", "valeur"];
 const LIGNES_MAX: usize = 2000;
 const TAILLE_MAX: usize = 512 * 1024;
 
@@ -62,10 +48,7 @@ fn lire_fichier(contenu: &str) -> Result<Vec<(u32, BTreeMap<&'static str, String
         .trim_start_matches('\u{feff}')
         .lines()
         .zip(1u32..)
-        .filter(|(l, _)| {
-            !l.trim_matches(|c: char| c == ';' || c.is_whitespace())
-                .is_empty()
-        });
+        .filter(|(l, _)| !l.trim_matches(|c: char| c == ';' || c.is_whitespace()).is_empty());
     let Some((entete, _)) = lignes.next() else {
         return Err(invalide("fichier vide"));
     };
@@ -77,22 +60,15 @@ fn lire_fichier(contenu: &str) -> Result<Vec<(u32, BTreeMap<&'static str, String
             continue;
         }
         let Some(connue) = COLONNES.iter().copied().find(|x| *x == c) else {
-            return Err(invalide(
-                "colonne inconnue : type;id;nom;prenom;date_naissance;email;systeme;valeur",
-            ));
+            return Err(invalide("colonne inconnue : type;id;nom;prenom;date_naissance;email;systeme;valeur"));
         };
         if colonnes.contains(&Some(connue)) {
             return Err(invalide("colonne présente deux fois dans l'en-tête"));
         }
         colonnes.push(Some(connue));
     }
-    if ["type", "systeme", "valeur"]
-        .iter()
-        .any(|o| !colonnes.contains(&Some(*o)))
-    {
-        return Err(invalide(
-            "en-tête incomplet : type, systeme et valeur sont obligatoires",
-        ));
+    if ["type", "systeme", "valeur"].iter().any(|o| !colonnes.contains(&Some(*o))) {
+        return Err(invalide("en-tête incomplet : type, systeme et valeur sont obligatoires"));
     }
     let mut out = Vec::new();
     for (ligne, n) in lignes {
@@ -126,13 +102,7 @@ fn empreinte(lignes: &[Analyse]) -> String {
             Some(Ecrit::Eleve(id, _)) | Some(Ecrit::Personne(id, _)) => id.to_string(),
             None => String::new(),
         };
-        for p in [
-            &a.vue.ligne.to_string(),
-            &a.vue.statut,
-            &cible,
-            &a.vue.systeme,
-            &a.vue.valeur,
-        ] {
+        for p in [&a.vue.ligne.to_string(), &a.vue.statut, &cible, &a.vue.systeme, &a.vue.valeur] {
             h.update(p.as_bytes());
             h.update([0]);
         }
@@ -141,22 +111,11 @@ fn empreinte(lignes: &[Analyse]) -> String {
 }
 
 impl PgEnt {
-    async fn droits_import(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<Droits, EntDbError> {
+    async fn droits_import(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Droits, EntDbError> {
         let d = Droits {
-            eleves: self
-                .a_action_etablissement(etab, actor, role, Action::ElevesIdentifiantsGerer)
-                .await?,
-            badges: self
-                .a_action_etablissement(etab, actor, role, Action::ElevesBadgeGerer)
-                .await?,
-            personnes: self
-                .a_action_etablissement(etab, actor, role, Action::PersonnesIdentifiantsGerer)
-                .await?,
+            eleves: self.a_action_etablissement(etab, actor, role, Action::ElevesIdentifiantsGerer).await?,
+            badges: self.a_action_etablissement(etab, actor, role, Action::ElevesBadgeGerer).await?,
+            personnes: self.a_action_etablissement(etab, actor, role, Action::PersonnesIdentifiantsGerer).await?,
         };
         if !d.eleves && !d.personnes {
             return Err(EntDbError::Forbidden);
@@ -181,19 +140,13 @@ impl PgEnt {
         let naissance = match m.get("date_naissance") {
             Some(v) => match date_saisie(v) {
                 Some(d) => Some(d),
-                None => {
-                    return Ok(Err(
-                        "date de naissance illisible (AAAA-MM-JJ ou JJ/MM/AAAA)",
-                    ))
-                }
+                None => return Ok(Err("date de naissance illisible (AAAA-MM-JJ ou JJ/MM/AAAA)")),
             },
             None => None,
         };
         let (nom, prenom) = (m.get("nom"), m.get("prenom"));
         if id.is_none() && (nom.is_none() || prenom.is_none() || naissance.is_none()) {
-            return Ok(Err(
-                "désigner l'élève par id, ou par nom, prenom et date_naissance",
-            ));
+            return Ok(Err("désigner l'élève par id, ou par nom, prenom et date_naissance"));
         }
         let trouves: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT id, nom, prenom FROM ent_eleve
@@ -214,11 +167,7 @@ impl PgEnt {
         // Un élève protégé n'existe pas pour un tiers : ni trouvé, ni compté parmi les homonymes.
         let mut visibles = Vec::new();
         for t in trouves {
-            if self
-                .exiger_eleve_visible(etab, actor, role, t.0)
-                .await
-                .is_ok()
-            {
+            if self.exiger_eleve_visible(etab, actor, role, t.0).await.is_ok() {
                 visibles.push(t);
             }
         }
@@ -243,9 +192,7 @@ impl PgEnt {
         };
         let (nom, prenom, email) = (m.get("nom"), m.get("prenom"), m.get("email"));
         if id.is_none() && email.is_none() && (nom.is_none() || prenom.is_none()) {
-            return Ok(Err(
-                "désigner la personne par id, par email, ou par nom et prenom",
-            ));
+            return Ok(Err("désigner la personne par id, par email, ou par nom et prenom"));
         }
         let trouves: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
             "SELECT id, nom, prenom FROM ent_personne
@@ -267,12 +214,7 @@ impl PgEnt {
         .map_err(db)?;
         Ok(match trouves.as_slice() {
             [] => Err("personne introuvable"),
-            [(id, nom, prenom)] => Ok((
-                *id,
-                format!("{} {nom}", prenom.clone().unwrap_or_default())
-                    .trim()
-                    .to_string(),
-            )),
+            [(id, nom, prenom)] => Ok((*id, format!("{} {nom}", prenom.clone().unwrap_or_default()).trim().to_string())),
             _ => Err("plusieurs personnes correspondent : préciser la colonne id ou email"),
         })
     }
@@ -294,28 +236,13 @@ impl PgEnt {
             let mut vue = LigneImportIdentifiantDto {
                 ligne: numero,
                 statut: "erreur".to_string(),
-                cible: ["nom", "prenom"]
-                    .iter()
-                    .filter_map(|c| m.get(c).cloned())
-                    .collect::<Vec<_>>()
-                    .join(" "),
+                cible: ["nom", "prenom"].iter().filter_map(|c| m.get(c).cloned()).collect::<Vec<_>>().join(" "),
                 systeme: m.get("systeme").cloned().unwrap_or_default(),
                 valeur: m.get("valeur").cloned().unwrap_or_default(),
                 message: None,
             };
             let mut ecrit = None;
-            let r = self
-                .analyser_ligne(
-                    etab,
-                    actor,
-                    role,
-                    &droits,
-                    &m,
-                    &mut vue,
-                    &mut cibles,
-                    &mut valeurs,
-                )
-                .await?;
+            let r = self.analyser_ligne(etab, actor, role, &droits, &m, &mut vue, &mut cibles, &mut valeurs).await?;
             match r {
                 Ok(e) => ecrit = e,
                 Err(msg) => vue.message = Some(msg),
@@ -369,19 +296,12 @@ impl PgEnt {
             vue.cible = nom;
             vue.systeme = s.code().to_string();
             vue.valeur = valeur.clone();
-            if self
-                .exiger_pas_de_conflit(etab, actor, role, eleve)
-                .await
-                .is_err()
-            {
+            if self.exiger_pas_de_conflit(etab, actor, role, eleve).await.is_err() {
                 refuser!("conflit d'intérêts : à faire par un collègue");
             }
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             if let Some(champ) = domain_eleve::champ_catalogue_du_systeme(s) {
-                if Self::exiger_champs_modifiables(&mut tx, etab, &[champ])
-                    .await
-                    .is_err()
-                {
+                if Self::exiger_champs_modifiables(&mut tx, etab, &[champ]).await.is_err() {
                     refuser!("champ géré par une source externe ou verrouillé");
                 }
             }
@@ -404,28 +324,21 @@ impl PgEnt {
             if un_seul && actifs.iter().any(|(_, st)| st == "confirme") {
                 refuser!("une valeur confirmée existe : elle n'est pas remplacée");
             }
-            let collision: Option<Uuid> =
-                sqlx::query_scalar("SELECT ent_eleve_identifiant_collision($1,$2,$3,$4)")
-                    .bind(etab)
-                    .bind(eleve)
-                    .bind(s.code())
-                    .bind(&valeur)
-                    .fetch_one(&mut *tx)
-                    .await
-                    .map_err(db)?;
+            let collision: Option<Uuid> = sqlx::query_scalar("SELECT ent_eleve_identifiant_collision($1,$2,$3,$4)")
+                .bind(etab)
+                .bind(eleve)
+                .bind(s.code())
+                .bind(&valeur)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
             if collision.is_some() {
                 refuser!("valeur déjà portée par un autre élève");
             }
-            if un_seul
-                && cibles
-                    .insert((eleve, s.code().to_string()), valeur.clone())
-                    .is_some()
-            {
+            if un_seul && cibles.insert((eleve, s.code().to_string()), valeur.clone()).is_some() {
                 refuser!("autre ligne du fichier pour le même élève et le même système");
             }
-            if s.unique_par_etablissement()
-                && !valeurs.insert((true, s.code().to_string(), valeur.to_lowercase()))
-            {
+            if s.unique_par_etablissement() && !valeurs.insert((true, s.code().to_string(), valeur.to_lowercase())) {
                 refuser!("valeur présente deux fois dans le fichier");
             }
             let remplace = un_seul && actifs.iter().any(|(_, st)| st != "conteste");
@@ -451,11 +364,7 @@ impl PgEnt {
             };
             vue.cible = nom;
             vue.systeme = systeme.clone();
-            if self
-                .exiger_pas_de_conflit_personne(etab, actor, role, personne)
-                .await
-                .is_err()
-            {
+            if self.exiger_pas_de_conflit_personne(etab, actor, role, personne).await.is_err() {
                 refuser!("conflit d'intérêts : à faire par un collègue");
             }
             let existants: Vec<(Uuid, String)> = sqlx::query_as(
@@ -480,10 +389,7 @@ impl PgEnt {
             if !existants.is_empty() {
                 refuser!("identifiant déjà attribué à une autre personne");
             }
-            if cibles
-                .insert((personne, systeme.clone()), valeur.clone())
-                .is_some()
-            {
+            if cibles.insert((personne, systeme.clone()), valeur.clone()).is_some() {
                 refuser!("autre ligne du fichier pour la même personne et le même système");
             }
             if !valeurs.insert((false, systeme.clone(), valeur.clone())) {
@@ -526,15 +432,9 @@ impl PgEnt {
     ) -> Result<ResultatImportIdentifiantsDto, EntDbError> {
         let lignes = self.analyser_import(etab, actor, role, contenu).await?;
         if empreinte(&lignes) != relue {
-            return Err(EntDbError::ConflitDossier(
-                "les données ont changé depuis l'aperçu : le relire",
-            ));
+            return Err(EntDbError::ConflitDossier("les données ont changé depuis l'aperçu : le relire"));
         }
-        let mut r = ResultatImportIdentifiantsDto {
-            ajoutes: 0,
-            remplaces: 0,
-            ignorees: 0,
-        };
+        let mut r = ResultatImportIdentifiantsDto { ajoutes: 0, remplaces: 0, ignorees: 0 };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         for a in &lignes {
             match &a.ecrit {
@@ -562,25 +462,14 @@ impl PgEnt {
                     )
                     .await?;
                     if ecrit.collision {
-                        return Err(EntDbError::ConflitDossier(
-                            "les données ont changé depuis l'aperçu : le relire",
-                        ));
+                        return Err(EntDbError::ConflitDossier("les données ont changé depuis l'aperçu : le relire"));
                     }
                 }
                 Some(Ecrit::Personne(personne, systeme)) => {
-                    if !identifiants_personnes::inserer_identifiant_tx(
-                        &mut tx,
-                        etab,
-                        *personne,
-                        systeme,
-                        &a.vue.valeur,
-                        actor,
-                    )
-                    .await?
+                    if !identifiants_personnes::inserer_identifiant_tx(&mut tx, etab, *personne, systeme, &a.vue.valeur, actor)
+                        .await?
                     {
-                        return Err(EntDbError::ConflitDossier(
-                            "les données ont changé depuis l'aperçu : le relire",
-                        ));
+                        return Err(EntDbError::ConflitDossier("les données ont changé depuis l'aperçu : le relire"));
                     }
                     journal_tx(
                         &mut tx,
@@ -612,8 +501,7 @@ mod tests {
 
     #[test]
     fn lecture_du_fichier() {
-        let l = lire_fichier("\u{feff}type;nom;systeme;valeur;\n\neleve;Dupont;INE;1234;\n;;;;\n")
-            .unwrap();
+        let l = lire_fichier("\u{feff}type;nom;systeme;valeur;\n\neleve;Dupont;INE;1234;\n;;;;\n").unwrap();
         assert_eq!(l.len(), 1);
         assert_eq!(l[0].0, 3);
         assert_eq!(l[0].1.get("valeur").map(String::as_str), Some("1234"));

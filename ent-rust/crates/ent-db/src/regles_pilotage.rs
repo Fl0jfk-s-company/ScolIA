@@ -69,14 +69,8 @@ pub(crate) fn phrase(r: &Regle) -> String {
         .conditions
         .iter()
         .map(|c| {
-            let libelle = fait_declare(&c.fait)
-                .map_or(c.fait.as_str(), |d| d.libelle)
-                .to_lowercase()
-                .replace(" sur la fenêtre", "");
-            let fenetre = c
-                .fenetre_jours
-                .map(|n| format!(" sur {n} jours"))
-                .unwrap_or_default();
+            let libelle = fait_declare(&c.fait).map_or(c.fait.as_str(), |d| d.libelle).to_lowercase().replace(" sur la fenêtre", "");
+            let fenetre = c.fenetre_jours.map(|n| format!(" sur {n} jours")).unwrap_or_default();
             let comparaison = match c.operateur {
                 Operateur::SupEgal => "au moins ",
                 Operateur::Sup => "plus de ",
@@ -95,22 +89,13 @@ pub(crate) fn phrase(r: &Regle) -> String {
         Population::Regime(n) => format!("le régime {n}"),
         Population::Internes => "les internes".to_string(),
     };
-    let effets = r
-        .effets
-        .iter()
-        .map(|e| format!("une tâche « {} » pour la direction", e.titre))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let effets = r.effets.iter().map(|e| format!("une tâche « {} » pour la direction", e.titre)).collect::<Vec<_>>().join(", ");
     let periode = match r.une_fois_par {
         PeriodeLimite::Jour => "jour",
         PeriodeLimite::Semaine => "semaine",
         PeriodeLimite::Mois => "mois",
     };
-    let si = if conditions.is_empty() {
-        String::new()
-    } else {
-        format!(", si {conditions}")
-    };
+    let si = if conditions.is_empty() { String::new() } else { format!(", si {conditions}") };
     format!("Pour {population}{si} : créer {effets}. Au plus une fois par élève et par {periode} ; ce qui a déjà donné une tâche n'est pas recompté.")
 }
 
@@ -150,11 +135,7 @@ pub(crate) async fn faits_du_jour(
                 f = f.avec("eleve.niveau", None, Valeur::Code(n));
             }
             if let Some(g) = r.get::<Option<String>, _>("regime") {
-                f = f.avec(
-                    "eleve.interne",
-                    None,
-                    Valeur::Booleen(g.to_lowercase().starts_with("intern")),
-                );
+                f = f.avec("eleve.interne", None, Valeur::Booleen(g.to_lowercase().starts_with("intern")));
                 f = f.avec("eleve.regime", None, Valeur::Code(g));
             }
             (r.get::<Uuid, _>("id"), f)
@@ -209,11 +190,7 @@ pub(crate) async fn faits_du_jour(
 }
 
 /// Dernier jour (heure de l'établissement) où la version a agi, par élève.
-async fn derniers_effets(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    version: Uuid,
-) -> Result<HashMap<Uuid, NaiveDate>, EntDbError> {
+async fn derniers_effets(conn: &mut PgConnection, etab: Uuid, version: Uuid) -> Result<HashMap<Uuid, NaiveDate>, EntDbError> {
     let l: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
         "SELECT cible_id, max(ent_aujourdhui_etab(etablissement_id, cree_le)) FROM ent_auto_regle_execution
           WHERE etablissement_id = $1 AND version_id = $2 AND resultat = 'effets_produits' AND cree_le >= now() - interval '367 days'
@@ -228,12 +205,7 @@ async fn derniers_effets(
 }
 
 /// Élèves mis à part d'une règle à la date.
-async fn exclus(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    regle: Uuid,
-    jour: NaiveDate,
-) -> Result<HashSet<Uuid>, EntDbError> {
+async fn exclus(conn: &mut PgConnection, etab: Uuid, regle: Uuid, jour: NaiveDate) -> Result<HashSet<Uuid>, EntDbError> {
     let l: Vec<Uuid> = sqlx::query_scalar(
         "SELECT eleve_id FROM ent_auto_regle_exclusion WHERE etablissement_id = $1 AND regle_id = $2 AND (jusqu_au IS NULL OR jusqu_au >= $3)",
     )
@@ -246,11 +218,7 @@ async fn exclus(
     Ok(l.into_iter().collect())
 }
 
-async fn gel_en_cours(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    jour: NaiveDate,
-) -> Result<Option<GelReglesDto>, EntDbError> {
+async fn gel_en_cours(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Option<GelReglesDto>, EntDbError> {
     let l: Option<(String, NaiveDate, bool, bool, bool)> = sqlx::query_as(
         "SELECT motif, jusqu_au, gel_relances, gel_rappels, gel_resumes FROM ent_auto_gel
           WHERE etablissement_id = $1 AND leve_le IS NULL AND jusqu_au >= $2 ORDER BY jusqu_au DESC LIMIT 1",
@@ -260,21 +228,12 @@ async fn gel_en_cours(
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(l.map(
-        |(motif, jusqu_au, relances, rappels, resumes)| GelReglesDto {
-            motif,
-            jusqu_au,
-            relances,
-            rappels,
-            resumes,
-        },
-    ))
+    Ok(l.map(|(motif, jusqu_au, relances, rappels, resumes)| GelReglesDto { motif, jusqu_au, relances, rappels, resumes }))
 }
 
 /// Famille d'un envoi automatique, pour la suspension générale : `relances`, `rappels`, `resumes`, ou aucune (tout le
 /// reste part toujours).
-const FAMILLE_ENVOI: &str =
-    "CASE WHEN e.kind LIKE '%relance%' OR e.kind = 'cdi.pret_en_retard' THEN 'relances'
+const FAMILLE_ENVOI: &str = "CASE WHEN e.kind LIKE '%relance%' OR e.kind = 'cdi.pret_en_retard' THEN 'relances'
       WHEN e.kind LIKE '%rappel%' THEN 'rappels'
       WHEN e.kind LIKE '%resume%' OR e.kind = 'bilan_cycle' THEN 'resumes' END";
 
@@ -302,10 +261,7 @@ pub(crate) async fn retenir_envois_geles(
     Ok(r.rows_affected())
 }
 
-async fn envois_retenus(
-    conn: &mut PgConnection,
-    etab: Uuid,
-) -> Result<EnvoisRetenusDto, EntDbError> {
+async fn envois_retenus(conn: &mut PgConnection, etab: Uuid) -> Result<EnvoisRetenusDto, EntDbError> {
     let (relances, rappels, resumes): (i64, i64, i64) = sqlx::query_as(&format!(
         "SELECT count(*) FILTER (WHERE ({FAMILLE_ENVOI}) = 'relances'),
                 count(*) FILTER (WHERE ({FAMILLE_ENVOI}) = 'rappels'),
@@ -316,46 +272,25 @@ async fn envois_retenus(
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(EnvoisRetenusDto {
-        relances,
-        rappels,
-        resumes,
-    })
+    Ok(EnvoisRetenusDto { relances, rappels, resumes })
 }
 
-async fn noms(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    ids: &[Uuid],
-) -> Result<HashMap<Uuid, String>, EntDbError> {
-    let l: Vec<(Uuid, String, String)> = sqlx::query_as(
-        "SELECT id, prenom, nom FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)",
-    )
-    .bind(etab)
-    .bind(ids)
-    .fetch_all(&mut *conn)
-    .await
-    .map_err(db)?;
-    Ok(l.into_iter()
-        .map(|(id, p, n)| (id, format!("{p} {n}")))
-        .collect())
+async fn noms(conn: &mut PgConnection, etab: Uuid, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, EntDbError> {
+    let l: Vec<(Uuid, String, String)> =
+        sqlx::query_as("SELECT id, prenom, nom FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)")
+            .bind(etab)
+            .bind(ids)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+    Ok(l.into_iter().map(|(id, p, n)| (id, format!("{p} {n}"))).collect())
 }
 
 impl PgEnt {
-    pub async fn regles_page(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<PageReglesDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AutomatismesLire)
-            .await?;
-        let peut_creer = self
-            .a_action_etablissement(etab, actor, role, Action::AutomatismesCreer)
-            .await?;
-        let peut_valider = self
-            .a_action_etablissement(etab, actor, role, Action::AutomatismesValider)
-            .await?;
+    pub async fn regles_page(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<PageReglesDto, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesLire).await?;
+        let peut_creer = self.a_action_etablissement(etab, actor, role, Action::AutomatismesCreer).await?;
+        let peut_valider = self.a_action_etablissement(etab, actor, role, Action::AutomatismesValider).await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Une règle montre sa version active ou suspendue, sinon son dernier brouillon.
@@ -429,31 +364,16 @@ impl PgEnt {
     }
 
     /// Crée un brouillon à partir d'une recette. Il ne fait rien tant qu'une autre personne ne l'a pas validé.
-    pub async fn regle_depuis_recette(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        b: &NouvelleRegleBody,
-    ) -> Result<Uuid, EntDbError> {
-        let r = RECETTES
-            .iter()
-            .find(|r| r.code == b.recette)
-            .ok_or_else(introuvable)?;
+    pub async fn regle_depuis_recette(&self, etab: Uuid, actor: Uuid, role: &str, b: &NouvelleRegleBody) -> Result<Uuid, EntDbError> {
+        let r = RECETTES.iter().find(|r| r.code == b.recette).ok_or_else(introuvable)?;
         if !(1..=1000).contains(&b.seuil) || !(1..=366).contains(&b.jours) {
             return Err(invalide("Seuil de 1 à 1000, période de 1 à 366 jours."));
         }
         // Le code exact du niveau : une règle sur un niveau inconnu ne s'appliquerait jamais, sans que personne le voie.
-        let niveau: Option<String> = match b
-            .niveau
-            .as_deref()
-            .map(str::trim)
-            .filter(|n| !n.is_empty())
-        {
+        let niveau: Option<String> = match b.niveau.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
             None => None,
             Some(n) => {
-                self.exiger_personnels(etab, actor, role, Action::AutomatismesCreer)
-                    .await?;
+                self.exiger_personnels(etab, actor, role, Action::AutomatismesCreer).await?;
                 let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
                 let code: Option<String> = sqlx::query_scalar(
                     "SELECT code FROM (SELECT code FROM ent_niveau WHERE etablissement_id = $1
@@ -473,32 +393,14 @@ impl PgEnt {
             Some("information") => CodeEffet::InformationInterne,
             Some(_) => return Err(invalide("Effet inconnu.")),
         };
-        let titre_effet = b
-            .titre
-            .as_deref()
-            .map(str::trim)
-            .filter(|t| !t.is_empty())
-            .unwrap_or(r.tache);
-        let mut conditions = vec![Condition {
-            fait: r.fait.into(),
-            operateur: Operateur::SupEgal,
-            valeur: Valeur::Entier(b.seuil),
-            fenetre_jours: Some(b.jours),
-        }];
+        let titre_effet = b.titre.as_deref().map(str::trim).filter(|t| !t.is_empty()).unwrap_or(r.tache);
+        let mut conditions = vec![Condition { fait: r.fait.into(), operateur: Operateur::SupEgal, valeur: Valeur::Entier(b.seuil), fenetre_jours: Some(b.jours) }];
         if let Some(c) = &b.et_aussi {
-            let autre = RECETTES
-                .iter()
-                .find(|x| x.code == c.recette && x.code != r.code)
-                .ok_or_else(|| invalide("Seconde condition inconnue."))?;
+            let autre = RECETTES.iter().find(|x| x.code == c.recette && x.code != r.code).ok_or_else(|| invalide("Seconde condition inconnue."))?;
             if !(1..=1000).contains(&c.seuil) || !(1..=366).contains(&c.jours) {
                 return Err(invalide("Seuil de 1 à 1000, période de 1 à 366 jours."));
             }
-            conditions.push(Condition {
-                fait: autre.fait.into(),
-                operateur: Operateur::SupEgal,
-                valeur: Valeur::Entier(c.seuil),
-                fenetre_jours: Some(c.jours),
-            });
+            conditions.push(Condition { fait: autre.fait.into(), operateur: Operateur::SupEgal, valeur: Valeur::Entier(c.seuil), fenetre_jours: Some(c.jours) });
         }
         let regle = Regle {
             declencheur: r.declencheur.into(),
@@ -519,26 +421,13 @@ impl PgEnt {
             Some(n) => format!("{} ({n})", r.titre),
             None => r.titre.to_string(),
         };
-        Ok(self
-            .creer_regle_for_actor(etab, actor, role, &titre, &regle)
-            .await?
-            .0)
+        Ok(self.creer_regle_for_actor(etab, actor, role, &titre, &regle).await?.0)
     }
 
     /// Rejoue la version sur les quatre dernières semaines, sans rien écrire.
-    pub async fn regle_simuler(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        version: Uuid,
-    ) -> Result<SimulationRegleDto, EntDbError> {
-        if !self
-            .a_action_etablissement(etab, actor, role, Action::AutomatismesCreer)
-            .await?
-            && !self
-                .a_action_etablissement(etab, actor, role, Action::AutomatismesValider)
-                .await?
+    pub async fn regle_simuler(&self, etab: Uuid, actor: Uuid, role: &str, version: Uuid) -> Result<SimulationRegleDto, EntDbError> {
+        if !self.a_action_etablissement(etab, actor, role, Action::AutomatismesCreer).await?
+            && !self.a_action_etablissement(etab, actor, role, Action::AutomatismesValider).await?
         {
             return Err(EntDbError::Forbidden);
         }
@@ -551,8 +440,7 @@ impl PgEnt {
         let (mut total, mut pic) = (0u32, 0u32);
         for recul in (0..JOURS_SIMULES).rev() {
             let jour = aujourdhui - Duration::days(recul);
-            let ouvre = crate::discipline_d2::est_ouvre(jour)
-                && crate::assiduite_as6::jour_de_cours(&mut tx, etab, jour).await?;
+            let ouvre = crate::discipline_d2::est_ouvre(jour) && crate::assiduite_as6::jour_de_cours(&mut tx, etab, jour).await?;
             if regle.jours_ouvres_seulement && !ouvre {
                 continue;
             }
@@ -590,52 +478,25 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let mut eleves: Vec<EleveSimuleDto> = par_eleve
             .into_iter()
-            .map(|(id, fois)| EleveSimuleDto {
-                eleve_id: id,
-                nom: noms.get(&id).cloned().unwrap_or_default(),
-                fois,
-            })
+            .map(|(id, fois)| EleveSimuleDto { eleve_id: id, nom: noms.get(&id).cloned().unwrap_or_default(), fois })
             .collect();
         // Fiches cachées à cette personne : comptées, jamais nommées.
-        self.retirer_eleves_caches(etab, actor, role, &mut eleves, |e| e.eleve_id)
-            .await?;
+        self.retirer_eleves_caches(etab, actor, role, &mut eleves, |e| e.eleve_id).await?;
         eleves.sort_by(|a, b| b.fois.cmp(&a.fois).then_with(|| a.nom.cmp(&b.nom)));
         let mut avertissements = Vec::new();
         if total > 20 * JOURS_SIMULES as u32 * 5 / 7 {
-            avertissements.push(
-                "Plus de 20 tâches par jour de classe en moyenne : relevez le seuil.".to_string(),
-            );
+            avertissements.push("Plus de 20 tâches par jour de classe en moyenne : relevez le seuil.".to_string());
         }
         if total == 0 {
-            avertissements.push(
-                "Aucune tâche sur quatre semaines : vérifiez le seuil ou la période.".to_string(),
-            );
+            avertissements.push("Aucune tâche sur quatre semaines : vérifiez le seuil ou la période.".to_string());
         }
-        Ok(SimulationRegleDto {
-            jours: JOURS_SIMULES as u32,
-            taches: total,
-            eleves,
-            pic_par_jour: pic,
-            avertissements,
-        })
+        Ok(SimulationRegleDto { jours: JOURS_SIMULES as u32, taches: total, eleves, pic_par_jour: pic, avertissements })
     }
 
     /// Suspend ou reprend une règle active (la validation d'origine reste).
-    pub async fn regle_suspendre(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        version: Uuid,
-        suspendre: bool,
-    ) -> Result<(), EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AutomatismesValider)
-            .await?;
-        let (depuis, vers) = if suspendre {
-            ("active", "suspendue")
-        } else {
-            ("suspendue", "active")
-        };
+    pub async fn regle_suspendre(&self, etab: Uuid, actor: Uuid, role: &str, version: Uuid, suspendre: bool) -> Result<(), EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesValider).await?;
+        let (depuis, vers) = if suspendre { ("active", "suspendue") } else { ("suspendue", "active") };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_auto_regle_version SET etat = $4 WHERE etablissement_id = $1 AND id = $2 AND etat = $3")
             .bind(etab)
@@ -654,15 +515,8 @@ impl PgEnt {
     }
 
     /// Retire une règle : ses versions sont archivées, son journal reste.
-    pub async fn regle_archiver(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        regle: Uuid,
-    ) -> Result<(), EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AutomatismesCreer)
-            .await?;
+    pub async fn regle_archiver(&self, etab: Uuid, actor: Uuid, role: &str, regle: Uuid) -> Result<(), EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesCreer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_auto_regle_version SET etat = 'archivee' WHERE etablissement_id = $1 AND regle_id = $2 AND etat <> 'archivee'")
             .bind(etab)
@@ -679,15 +533,8 @@ impl PgEnt {
     }
 
     /// Ce que la règle a réellement produit (200 dernières tâches), avec le « pourquoi ».
-    pub async fn regle_journal(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        regle: Uuid,
-    ) -> Result<Vec<ExecutionRegleDto>, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AutomatismesValider)
-            .await?;
+    pub async fn regle_journal(&self, etab: Uuid, actor: Uuid, role: &str, regle: Uuid) -> Result<Vec<ExecutionRegleDto>, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesValider).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, chrono::DateTime<Utc>, String)> = sqlx::query_as(
             "SELECT x.cible_id, x.cree_le, x.pourquoi FROM ent_auto_regle_execution x
@@ -705,27 +552,14 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let mut lignes: Vec<ExecutionRegleDto> = l
             .into_iter()
-            .map(|(eleve_id, le, pourquoi)| ExecutionRegleDto {
-                eleve_id,
-                nom: noms.get(&eleve_id).cloned().unwrap_or_default(),
-                le,
-                pourquoi,
-            })
+            .map(|(eleve_id, le, pourquoi)| ExecutionRegleDto { eleve_id, nom: noms.get(&eleve_id).cloned().unwrap_or_default(), le, pourquoi })
             .collect();
-        self.retirer_eleves_caches(etab, actor, role, &mut lignes, |x| x.eleve_id)
-            .await?;
+        self.retirer_eleves_caches(etab, actor, role, &mut lignes, |x| x.eleve_id).await?;
         Ok(lignes)
     }
 
-    pub async fn regle_exclusions(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        regle: Uuid,
-    ) -> Result<Vec<ExclusionRegleDto>, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AutomatismesValider)
-            .await?;
+    pub async fn regle_exclusions(&self, etab: Uuid, actor: Uuid, role: &str, regle: Uuid) -> Result<Vec<ExclusionRegleDto>, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesValider).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, Option<NaiveDate>)> = sqlx::query_as(
             "SELECT eleve_id, jusqu_au FROM ent_auto_regle_exclusion WHERE etablissement_id = $1 AND regle_id = $2 ORDER BY ajoute_le DESC",
@@ -740,30 +574,15 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let mut lignes: Vec<ExclusionRegleDto> = l
             .into_iter()
-            .map(|(eleve_id, jusqu_au)| ExclusionRegleDto {
-                eleve_id,
-                nom: noms.get(&eleve_id).cloned().unwrap_or_default(),
-                jusqu_au,
-            })
+            .map(|(eleve_id, jusqu_au)| ExclusionRegleDto { eleve_id, nom: noms.get(&eleve_id).cloned().unwrap_or_default(), jusqu_au })
             .collect();
-        self.retirer_eleves_caches(etab, actor, role, &mut lignes, |x| x.eleve_id)
-            .await?;
+        self.retirer_eleves_caches(etab, actor, role, &mut lignes, |x| x.eleve_id).await?;
         Ok(lignes)
     }
 
     /// Met un élève à part d'une règle (correction à la main), ou le remet (`exclure = false`).
-    pub async fn regle_exclure(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        regle: Uuid,
-        eleve: Uuid,
-        jusqu_au: Option<NaiveDate>,
-        exclure: bool,
-    ) -> Result<(), EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AutomatismesValider)
-            .await?;
+    pub async fn regle_exclure(&self, etab: Uuid, actor: Uuid, role: &str, regle: Uuid, eleve: Uuid, jusqu_au: Option<NaiveDate>, exclure: bool) -> Result<(), EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesValider).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let connus: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_auto_regle WHERE etablissement_id = $1 AND id = $2)
@@ -806,15 +625,8 @@ impl PgEnt {
     }
 
     /// Suspend toutes les règles pour `jours` jours (14 au plus), ou lève la suspension (`None`).
-    pub async fn regles_geler(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        gel: Option<&GelReglesBody>,
-    ) -> Result<(), EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AutomatismesValider)
-            .await?;
+    pub async fn regles_geler(&self, etab: Uuid, actor: Uuid, role: &str, gel: Option<&GelReglesBody>) -> Result<(), EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesValider).await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query("UPDATE ent_auto_gel SET leve_le = now(), leve_par = $2 WHERE etablissement_id = $1 AND leve_le IS NULL")
@@ -824,10 +636,7 @@ impl PgEnt {
             .await
             .map_err(ecriture)?;
         if let Some(g) = gel {
-            if !(1..=14).contains(&g.jours)
-                || !["deuil", "evenement_grave", "greve", "fermeture", "autre"]
-                    .contains(&g.motif.as_str())
-            {
+            if !(1..=14).contains(&g.jours) || !["deuil", "evenement_grave", "greve", "fermeture", "autre"].contains(&g.motif.as_str()) {
                 return Err(invalide("Motif de la liste et durée de 1 à 14 jours."));
             }
             sqlx::query(
@@ -852,21 +661,12 @@ impl PgEnt {
 
     /// Décide du sort des envois retenus : `liberer` (ils repartent au prochain passage) ou `abandonner`. Refusé tant
     /// que la suspension est en cours, sauf pour les abandonner.
-    pub async fn regles_envois_retenus(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        liberer: bool,
-    ) -> Result<u64, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AutomatismesValider)
-            .await?;
+    pub async fn regles_envois_retenus(&self, etab: Uuid, actor: Uuid, role: &str, liberer: bool) -> Result<u64, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesValider).await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if liberer && gel_en_cours(&mut tx, etab, jour).await?.is_some() {
-            return Err(conflit(
-                "La suspension est en cours : levez-la avant de libérer les envois.",
-            ));
+            return Err(conflit("La suspension est en cours : levez-la avant de libérer les envois."));
         }
         let statut = if liberer { "en_attente" } else { "annule" };
         let r = sqlx::query(
@@ -883,9 +683,7 @@ impl PgEnt {
     }
 
     pub async fn regles_balayer_partout(&self) -> Result<usize, EntDbError> {
-        let etabs =
-            etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("regles_balayage"))
-                .await?;
+        let etabs = etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("regles_balayage")).await?;
         let mut n = 0;
         for etab in etabs {
             match self.regles_balayer(etab).await {
@@ -903,24 +701,17 @@ impl PgEnt {
         self.regles_balayer_au(etab, jour).await
     }
 
-    pub(crate) async fn regles_balayer_au(
-        &self,
-        etab: Uuid,
-        jour: NaiveDate,
-    ) -> Result<usize, EntDbError> {
+    pub(crate) async fn regles_balayer_au(&self, etab: Uuid, jour: NaiveDate) -> Result<usize, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let versions: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM ent_auto_regle_version WHERE etablissement_id = $1 AND etat = 'active'",
-        )
-        .bind(etab)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
+        let versions: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM ent_auto_regle_version WHERE etablissement_id = $1 AND etat = 'active'")
+            .bind(etab)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
         if versions.is_empty() || gel_en_cours(&mut tx, etab, jour).await?.is_some() {
             return Ok(0);
         }
-        let ouvre = crate::discipline_d2::est_ouvre(jour)
-            && crate::assiduite_as6::jour_de_cours(&mut tx, etab, jour).await?;
+        let ouvre = crate::discipline_d2::est_ouvre(jour) && crate::assiduite_as6::jour_de_cours(&mut tx, etab, jour).await?;
         let mut a_executer = Vec::new();
         for v in versions {
             let (regle, _, regle_id) = charger_regle(&mut tx, etab, v).await?;
@@ -932,15 +723,7 @@ impl PgEnt {
             for (eleve, faits) in faits_du_jour(&mut tx, etab, &regle, jour, &derniers).await? {
                 let d = evaluer(
                     &regle,
-                    &Contexte {
-                        declencheur: &regle.declencheur,
-                        jour,
-                        jour_ouvre: ouvre,
-                        gel: false,
-                        deja_fait_periode: false,
-                        effets_du_jour: 0,
-                        faits: &faits,
-                    },
+                    &Contexte { declencheur: &regle.declencheur, jour, jour_ouvre: ouvre, gel: false, deja_fait_periode: false, effets_du_jour: 0, faits: &faits },
                 );
                 if d.resultat == Resultat::EffetsProduits && !hors.contains(&eleve) {
                     a_executer.push((v, eleve, regle.declencheur.clone(), faits));
@@ -959,14 +742,7 @@ impl PgEnt {
         let mut periodes = HashMap::new();
         for (v, ..) in &a_executer {
             if !periodes.contains_key(v) {
-                periodes.insert(
-                    *v,
-                    charger_regle(&mut tx, etab, *v)
-                        .await?
-                        .0
-                        .une_fois_par
-                        .cle(jour),
-                );
+                periodes.insert(*v, charger_regle(&mut tx, etab, *v).await?.0.une_fois_par.cle(jour));
             }
         }
         tx.commit().await.map_err(db)?;
@@ -977,9 +753,7 @@ impl PgEnt {
             if pleines.contains(&v) || faites.contains(&(v, eleve, periodes[&v].clone())) {
                 continue;
             }
-            let e = self
-                .executer_regle(etab, v, eleve, &declencheur, jour, ouvre, false, &faits)
-                .await?;
+            let e = self.executer_regle(etab, v, eleve, &declencheur, jour, ouvre, false, &faits).await?;
             if e.decision.resultat == Resultat::Plafond {
                 pleines.insert(v);
             }

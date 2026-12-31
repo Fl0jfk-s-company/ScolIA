@@ -33,62 +33,29 @@ pub fn routes() -> Router<AppState> {
         .route("/accueil/visites/{id}/depart", post(depart))
         .route("/accueil/acces-refuses", get(refuses).post(refuser_acces))
         .route("/accueil/acces-refuses/{id}/lever", post(lever_refus))
-        .route(
-            "/accueil/acces-temporaires",
-            get(temporaires).post(creer_temporaire),
-        )
-        .route(
-            "/accueil/acces-temporaires/{id}/clore",
-            post(clore_temporaire),
-        )
+        .route("/accueil/acces-temporaires", get(temporaires).post(creer_temporaire))
+        .route("/accueil/acces-temporaires/{id}/clore", post(clore_temporaire))
         .route("/accueil/posture", get(posture).put(regler_posture))
         .route("/accueil/pilotage", get(pilotage))
         .route("/accueil/appelant", get(appelant))
-        .route(
-            "/accueil/alerte",
-            get(alerte_ouverte).post(declencher_alerte),
-        )
+        .route("/accueil/alerte", get(alerte_ouverte).post(declencher_alerte))
         .route("/accueil/alerte/{id}/lever", post(lever_alerte))
         .route("/accueil/alerte/{id}/confirmer", post(confirmer_alerte))
         .route("/accueil/alerte/presents", get(presents_alerte))
         .route("/accueil/alerte/pointages", post(pointer_alerte))
-        .route(
-            "/accueil/alerte/signalements",
-            get(dangers).post(signaler_danger),
-        )
-        .route(
-            "/accueil/alerte/signalements/{id}/traiter",
-            post(traiter_danger),
-        )
-        .route(
-            "/accueil/alerte/{id}/decisions",
-            get(decisions).post(noter_decision),
-        )
-        .route(
-            "/accueil/alerte/reglage",
-            get(reglage_alerte).put(regler_alerte),
-        )
+        .route("/accueil/alerte/signalements", get(dangers).post(signaler_danger))
+        .route("/accueil/alerte/signalements/{id}/traiter", post(traiter_danger))
+        .route("/accueil/alerte/{id}/decisions", get(decisions).post(noter_decision))
+        .route("/accueil/alerte/reglage", get(reglage_alerte).put(regler_alerte))
         .route("/accueil/ppms", get(ppms).post(creer_ppms))
-        .route(
-            "/accueil/ppms/{id}",
-            axum::routing::put(modifier_ppms).delete(supprimer_ppms),
-        )
+        .route("/accueil/ppms/{id}", axum::routing::put(modifier_ppms).delete(supprimer_ppms))
         .route("/accueil/main-courante", get(mc_jour).post(mc_noter))
         .route("/accueil/main-courante/a-suivre", get(mc_a_suivre))
         .route("/accueil/main-courante/historique", get(mc_historique))
-        .route(
-            "/accueil/main-courante/reglage",
-            get(mc_reglage).put(mc_regler),
-        )
+        .route("/accueil/main-courante/reglage", get(mc_reglage).put(mc_regler))
         .route("/accueil/main-courante/csv", get(mc_csv))
-        .route(
-            "/accueil/main-courante/{id}/qualification",
-            post(mc_qualifier),
-        )
-        .route(
-            "/accueil/main-courante/{id}/faits-etablissement",
-            get(mc_recapitulatif),
-        )
+        .route("/accueil/main-courante/{id}/qualification", post(mc_qualifier))
+        .route("/accueil/main-courante/{id}/faits-etablissement", get(mc_recapitulatif))
         .route("/accueil/main-courante/{id}/correction", post(mc_corriger))
         .route("/accueil/main-courante/{id}/suite", post(mc_suivre))
 }
@@ -280,24 +247,13 @@ async fn confirmer_alerte(
 ) -> Res<StatusCode> {
     let confirmee = s
         .ent
-        .confirmer_alerte_a(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            id,
-            b.confirmation.as_deref(),
-            Utc::now(),
-        )
+        .confirmer_alerte_a(se.etablissement_id, se.user_id, &se.role, id, b.confirmation.as_deref(), Utc::now())
         .await
         .map_err(map_db)?;
     reponse_confirmation(confirmee)
 }
 
-async fn lever_alerte(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<AlerteDto>> {
+async fn lever_alerte(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<AlerteDto>> {
     Ok(Json(
         s.ent
             .lever_alerte_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
@@ -306,10 +262,7 @@ async fn lever_alerte(
     ))
 }
 
-async fn alerte_ouverte(
-    State(s): State<AppState>,
-    se: EntSession,
-) -> Res<axum::response::Response> {
+async fn alerte_ouverte(State(s): State<AppState>, se: EntSession) -> Res<axum::response::Response> {
     let a = s
         .ent
         .alerte_ouverte_a(se.etablissement_id, se.user_id, &se.role)
@@ -372,14 +325,7 @@ async fn noter_decision(
     Json(b): Json<DecisionSaisieDto>,
 ) -> Res<StatusCode> {
     s.ent
-        .noter_decision_a(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            id,
-            &b,
-            Utc::now(),
-        )
+        .noter_decision_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now())
         .await
         .map_err(map_db)?;
     Ok(StatusCode::CREATED)
@@ -443,14 +389,7 @@ async fn lever_refus(
     Json(b): Json<LeveeAccesDto>,
 ) -> Res<StatusCode> {
     s.ent
-        .lever_acces_refuse_a(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            id,
-            &b,
-            Utc::now(),
-        )
+        .lever_acces_refuse_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now())
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -477,11 +416,7 @@ async fn creer_temporaire(
     Ok(StatusCode::CREATED)
 }
 
-async fn clore_temporaire(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<StatusCode> {
+async fn clore_temporaire(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
     s.ent
         .clore_acces_temporaire_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
         .await
@@ -497,11 +432,7 @@ async fn posture(State(s): State<AppState>, se: EntSession) -> Res<Json<PostureD
         .map_err(map_db)
 }
 
-async fn regler_posture(
-    State(s): State<AppState>,
-    se: EntSession,
-    Json(b): Json<PostureDto>,
-) -> Res<StatusCode> {
+async fn regler_posture(State(s): State<AppState>, se: EntSession, Json(b): Json<PostureDto>) -> Res<StatusCode> {
     s.ent
         .regler_posture_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now())
         .await
@@ -514,30 +445,16 @@ struct Numero {
     numero: String,
 }
 
-async fn appelant(
-    State(s): State<AppState>,
-    se: EntSession,
-    Query(q): Query<Numero>,
-) -> Res<axum::response::Response> {
+async fn appelant(State(s): State<AppState>, se: EntSession, Query(q): Query<Numero>) -> Res<axum::response::Response> {
     let v = s
         .ent
-        .reconnaitre_appelant_a(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            &q.numero,
-            Utc::now(),
-        )
+        .reconnaitre_appelant_a(se.etablissement_id, se.user_id, &se.role, &q.numero, Utc::now())
         .await
         .map_err(map_db)?;
     Ok(sans_cache(v))
 }
 
-async fn pilotage(
-    State(s): State<AppState>,
-    se: EntSession,
-    Query(p): Query<Periode>,
-) -> Res<Json<Vec<PilotageLigneDto>>> {
+async fn pilotage(State(s): State<AppState>, se: EntSession, Query(p): Query<Periode>) -> Res<Json<Vec<PilotageLigneDto>>> {
     s.ent
         .pilotage_accueil_a(se.etablissement_id, se.user_id, &se.role, p.du, p.au)
         .await
@@ -551,14 +468,7 @@ async fn creer_ppms(
     Json(b): Json<PpmsSaisieDto>,
 ) -> Res<StatusCode> {
     s.ent
-        .ppms_enregistrer_a(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            None,
-            &b,
-            Utc::now(),
-        )
+        .ppms_enregistrer_a(se.etablissement_id, se.user_id, &se.role, None, &b, Utc::now())
         .await
         .map_err(map_db)?;
     Ok(StatusCode::CREATED)
@@ -571,14 +481,7 @@ async fn modifier_ppms(
     Json(b): Json<PpmsSaisieDto>,
 ) -> Res<StatusCode> {
     s.ent
-        .ppms_enregistrer_a(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            Some(id),
-            &b,
-            Utc::now(),
-        )
+        .ppms_enregistrer_a(se.etablissement_id, se.user_id, &se.role, Some(id), &b, Utc::now())
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -597,10 +500,7 @@ async fn supprimer_ppms(
         .ok_or((StatusCode::NOT_FOUND, "élément introuvable".into()))
 }
 
-async fn presents_alerte(
-    State(s): State<AppState>,
-    se: EntSession,
-) -> Res<axum::response::Response> {
+async fn presents_alerte(State(s): State<AppState>, se: EntSession) -> Res<axum::response::Response> {
     let p = s
         .ent
         .presents_alerte_a(se.etablissement_id, se.user_id, &se.role, Utc::now())
@@ -653,14 +553,7 @@ async fn mc_corriger(
 ) -> Res<(StatusCode, Json<McEntreeDto>)> {
     let e = s
         .ent
-        .corriger_main_courante_a(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            id,
-            &b,
-            Utc::now(),
-        )
+        .corriger_main_courante_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now())
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(e)))
@@ -674,14 +567,7 @@ async fn mc_suivre(
 ) -> Res<(StatusCode, Json<McEntreeDto>)> {
     let e = s
         .ent
-        .suivre_main_courante_a(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            id,
-            &b,
-            Utc::now(),
-        )
+        .suivre_main_courante_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now())
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(e)))
@@ -716,30 +602,16 @@ async fn mc_historique(
     Ok(sans_cache(e))
 }
 
-async fn mc_csv(
-    State(s): State<AppState>,
-    se: EntSession,
-    Query(p): Query<Periode>,
-) -> Res<axum::response::Response> {
+async fn mc_csv(State(s): State<AppState>, se: EntSession, Query(p): Query<Periode>) -> Res<axum::response::Response> {
     let csv = s
         .ent
-        .main_courante_csv_a(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            p.du,
-            p.au,
-            Utc::now(),
-        )
+        .main_courante_csv_a(se.etablissement_id, se.user_id, &se.role, p.du, p.au, Utc::now())
         .await
         .map_err(map_db)?;
     Ok((
         [
             (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
-            (
-                header::CONTENT_DISPOSITION,
-                "attachment; filename=\"main-courante.csv\"",
-            ),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"main-courante.csv\""),
             (header::CACHE_CONTROL, "no-store"),
         ],
         csv,
@@ -754,14 +626,7 @@ async fn mc_qualifier(
     Json(b): Json<McQualificationDto>,
 ) -> Res<StatusCode> {
     s.ent
-        .qualifier_main_courante_a(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            id,
-            &b,
-            Utc::now(),
-        )
+        .qualifier_main_courante_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now())
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)

@@ -636,18 +636,8 @@ impl PgEnt {
         } else {
             Vec::new()
         };
-        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
-            .await
-            .map_err(db)?;
-        type Ligne = (
-            Uuid,
-            String,
-            String,
-            NaiveDate,
-            NaiveDate,
-            bool,
-            Option<String>,
-        );
+        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        type Ligne = (Uuid, String, String, NaiveDate, NaiveDate, bool, Option<String>);
         let lignes: Vec<Ligne> = sqlx::query_as(
             "SELECT p.id, b.etiquette, b.libelle, p.debut, p.retour_prevu,
                     p.retour_prevu < ent_aujourdhui_etab($1),
@@ -669,19 +659,9 @@ impl PgEnt {
         t.commit().await.map_err(db)?;
         Ok(lignes
             .into_iter()
-            .map(
-                |(id, etiquette, libelle, debut, retour_prevu, en_retard, enfant)| {
-                    ent_types::materiel::MonPretDto {
-                        id,
-                        etiquette,
-                        libelle,
-                        debut,
-                        retour_prevu,
-                        en_retard,
-                        enfant,
-                    }
-                },
-            )
+            .map(|(id, etiquette, libelle, debut, retour_prevu, en_retard, enfant)| {
+                ent_types::materiel::MonPretDto { id, etiquette, libelle, debut, retour_prevu, en_retard, enfant }
+            })
             .collect())
     }
 
@@ -813,11 +793,7 @@ impl PgEnt {
     }
 
     /// RSM-175 : « toujours en panne ». Le demandeur (ou un gestionnaire) rouvre une demande résolue depuis 30 jours au plus.
-    pub async fn materiel_intervention_rouvrir(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<InterventionVue, EntDbError> {
+    pub async fn materiel_intervention_rouvrir(&self, a: &Acteur<'_>, id: Uuid) -> Result<InterventionVue, EntDbError> {
         let gerer = self.materiel_signaler(a).await?;
         let mut t = tx(self, a).await?;
         let (etat, demandeur, bien): (String, Uuid, Option<Uuid>) = sqlx::query_as(
@@ -859,14 +835,7 @@ impl PgEnt {
             .execute(&mut *t)
             .await
             .map_err(db)?;
-        suivre(
-            &mut t,
-            a,
-            id,
-            "ouverte",
-            Some("Rouverte : le problème persiste."),
-        )
-        .await?;
+        suivre(&mut t, a, id, "ouverte", Some("Rouverte : le problème persiste.")).await?;
         crate::materiel_astreinte::alerter(&mut t, a.etablissement_id, id, Utc::now()).await?;
         let v = intervention(&mut t, a, id).await?;
         t.commit().await.map_err(db)?;

@@ -115,8 +115,5 @@ async fn heures_de_service_pas_par_un_second_compte() {
             },
         )
         .await;
-    assert!(
-        matches!(r, Err(EntDbError::Refus(RefusMetier::Interdit, _))),
-        "{r:?}"
-    );
+    assert!(matches!(r, Err(EntDbError::Refus(RefusMetier::Interdit, _))), "{r:?}");
 }

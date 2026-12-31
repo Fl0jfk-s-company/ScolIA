@@ -29,58 +29,18 @@ pub const KIND_ECHEANCE: &str = "securite_locaux.echeance";
 
 /// Type de vérification : code, libellé, périodicité par défaut (mois), organisme agréé requis.
 pub const TYPES_CONTROLE: [(&str, &str, i32, bool); 15] = [
-    (
-        "extincteurs",
-        "Extincteurs et robinets d'incendie",
-        12,
-        false,
-    ),
-    (
-        "alarme_ssi",
-        "Alarme et système de sécurité incendie (entretien annuel)",
-        12,
-        false,
-    ),
-    (
-        "ssi_triennale",
-        "Système de sécurité incendie A ou B (vérification triennale)",
-        36,
-        true,
-    ),
+    ("extincteurs", "Extincteurs et robinets d'incendie", 12, false),
+    ("alarme_ssi", "Alarme et système de sécurité incendie (entretien annuel)", 12, false),
+    ("ssi_triennale", "Système de sécurité incendie A ou B (vérification triennale)", 36, true),
     ("desenfumage", "Désenfumage", 12, false),
     ("electricite", "Installations électriques", 12, false),
     ("eclairage_securite", "Éclairage de sécurité", 12, false),
     ("gaz", "Installations de gaz", 12, false),
-    (
-        "chauffage_ventilation",
-        "Chauffage et ventilation",
-        12,
-        false,
-    ),
-    (
-        "cuisson_hottes",
-        "Appareils de cuisson et hottes",
-        12,
-        false,
-    ),
-    (
-        "ascenseur",
-        "Ascenseur (vérification quinquennale)",
-        60,
-        true,
-    ),
-    (
-        "portes_automatiques",
-        "Portes et portails automatiques",
-        6,
-        false,
-    ),
-    (
-        "equipements_sportifs",
-        "Équipements sportifs (buts, agrès)",
-        12,
-        false,
-    ),
+    ("chauffage_ventilation", "Chauffage et ventilation", 12, false),
+    ("cuisson_hottes", "Appareils de cuisson et hottes", 12, false),
+    ("ascenseur", "Ascenseur (vérification quinquennale)", 60, true),
+    ("portes_automatiques", "Portes et portails automatiques", 6, false),
+    ("equipements_sportifs", "Équipements sportifs (buts, agrès)", 12, false),
     ("aires_jeux", "Aires de jeux", 12, false),
     ("vehicule", "Véhicule de l'établissement", 12, false),
     ("autre", "Autre vérification", 12, false),
@@ -107,8 +67,7 @@ pub mod regles {
     }
 
     pub fn plus_mois(d: NaiveDate, mois: i32) -> NaiveDate {
-        d.checked_add_months(Months::new(mois.max(0) as u32))
-            .unwrap_or(d)
+        d.checked_add_months(Months::new(mois.max(0) as u32)).unwrap_or(d)
     }
 
     /// `depasse`, `proche` (dans les `rappel` jours) ou `a_jour`.
@@ -123,13 +82,8 @@ pub mod regles {
     }
 }
 
-const REGLAGE_DEFAUT: SecuReglageDto = SecuReglageDto {
-    categorie_erp: None,
-    hebergement: false,
-    commission_mois: None,
-    exercices_par_an: 3,
-    rappel_jours: 30,
-};
+const REGLAGE_DEFAUT: SecuReglageDto =
+    SecuReglageDto { categorie_erp: None, hebergement: false, commission_mois: None, exercices_par_an: 3, rappel_jours: 30 };
 
 #[derive(FromRow)]
 struct LigneControle {
@@ -151,11 +105,7 @@ struct LigneControle {
 
 impl LigneControle {
     fn vers(self, jour: NaiveDate, rappel: i32) -> SecuControleDto {
-        let etat = if self.actif {
-            regles::etat_echeance(self.prochaine_le, jour, rappel)
-        } else {
-            "a_jour"
-        };
+        let etat = if self.actif { regles::etat_echeance(self.prochaine_le, jour, rappel) } else { "a_jour" };
         SecuControleDto {
             id: self.id,
             type_controle: self.type_controle,
@@ -224,11 +174,7 @@ fn prescription(l: LignePrescription, jour: NaiveDate, moi: Uuid) -> SecuPrescri
 }
 
 async fn jour_etab(c: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
-    sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
-        .bind(etab)
-        .fetch_one(c)
-        .await
-        .map_err(db)
+    sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(c).await.map_err(db)
 }
 
 async fn reglage_tx(c: &mut PgConnection, etab: Uuid) -> Result<SecuReglageDto, EntDbError> {
@@ -240,26 +186,12 @@ async fn reglage_tx(c: &mut PgConnection, etab: Uuid) -> Result<SecuReglageDto, 
     .fetch_optional(c)
     .await
     .map_err(db)?;
-    Ok(l.map_or(
-        REGLAGE_DEFAUT,
-        |(categorie_erp, hebergement, commission_mois, exercices_par_an, rappel_jours)| {
-            SecuReglageDto {
-                categorie_erp,
-                hebergement,
-                commission_mois,
-                exercices_par_an,
-                rappel_jours,
-            }
-        },
-    ))
+    Ok(l.map_or(REGLAGE_DEFAUT, |(categorie_erp, hebergement, commission_mois, exercices_par_an, rappel_jours)| {
+        SecuReglageDto { categorie_erp, hebergement, commission_mois, exercices_par_an, rappel_jours }
+    }))
 }
 
-async fn controles_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-    jour: NaiveDate,
-    rappel: i32,
-) -> Result<Vec<SecuControleDto>, EntDbError> {
+async fn controles_tx(c: &mut PgConnection, etab: Uuid, jour: NaiveDate, rappel: i32) -> Result<Vec<SecuControleDto>, EntDbError> {
     let l = sqlx::query_as::<_, LigneControle>(&format!(
         "{SELECT_CONTROLE} WHERE c.etablissement_id = $1 ORDER BY c.actif DESC, c.prochaine_le, c.libelle LIMIT 1000"
     ))
@@ -270,29 +202,18 @@ async fn controles_tx(
     Ok(l.into_iter().map(|x| x.vers(jour, rappel)).collect())
 }
 
-async fn controle_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-    jour: NaiveDate,
-    rappel: i32,
-) -> Result<SecuControleDto, EntDbError> {
-    sqlx::query_as::<_, LigneControle>(&format!(
-        "{SELECT_CONTROLE} WHERE c.etablissement_id = $1 AND c.id = $2"
-    ))
-    .bind(etab)
-    .bind(id)
-    .fetch_optional(c)
-    .await
-    .map_err(db)?
-    .map(|x| x.vers(jour, rappel))
-    .ok_or_else(introuvable)
+async fn controle_tx(c: &mut PgConnection, etab: Uuid, id: Uuid, jour: NaiveDate, rappel: i32) -> Result<SecuControleDto, EntDbError> {
+    sqlx::query_as::<_, LigneControle>(&format!("{SELECT_CONTROLE} WHERE c.etablissement_id = $1 AND c.id = $2"))
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(c)
+        .await
+        .map_err(db)?
+        .map(|x| x.vers(jour, rappel))
+        .ok_or_else(introuvable)
 }
 
-async fn verifications_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-) -> Result<Vec<SecuVerificationDto>, EntDbError> {
+async fn verifications_tx(c: &mut PgConnection, etab: Uuid) -> Result<Vec<SecuVerificationDto>, EntDbError> {
     let l: Vec<(Uuid, Uuid, String, NaiveDate, Option<String>, String, Option<String>, NaiveDate)> = sqlx::query_as(
         "SELECT v.id, v.controle_id, c.libelle, v.realisee_le, v.organisme, v.resultat, v.rapport_ref, v.prochaine_le \
            FROM ent_materiel_securite_passage v \
@@ -304,36 +225,13 @@ async fn verifications_tx(
     .await
     .map_err(db)?;
     Ok(l.into_iter()
-        .map(
-            |(
-                id,
-                controle_id,
-                controle_libelle,
-                realisee_le,
-                organisme,
-                resultat,
-                rapport_ref,
-                prochaine_le,
-            )| {
-                SecuVerificationDto {
-                    id,
-                    controle_id,
-                    controle_libelle,
-                    realisee_le,
-                    organisme,
-                    resultat,
-                    rapport_ref,
-                    prochaine_le,
-                }
-            },
-        )
+        .map(|(id, controle_id, controle_libelle, realisee_le, organisme, resultat, rapport_ref, prochaine_le)| {
+            SecuVerificationDto { id, controle_id, controle_libelle, realisee_le, organisme, resultat, rapport_ref, prochaine_le }
+        })
         .collect())
 }
 
-async fn commissions_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-) -> Result<Vec<SecuCommissionDto>, EntDbError> {
+async fn commissions_tx(c: &mut PgConnection, etab: Uuid) -> Result<Vec<SecuCommissionDto>, EntDbError> {
     let l: Vec<(Uuid, NaiveDate, String, String, Option<String>)> = sqlx::query_as(
         "SELECT id, passee_le, type_visite, avis, pv_ref FROM ent_materiel_securite_commission \
           WHERE etablissement_id = $1 ORDER BY passee_le DESC, saisie_le DESC LIMIT 200",
@@ -343,15 +241,7 @@ async fn commissions_tx(
     .await
     .map_err(db)?;
     Ok(l.into_iter()
-        .map(
-            |(id, passee_le, type_visite, avis, pv_ref)| SecuCommissionDto {
-                id,
-                passee_le,
-                type_visite,
-                avis,
-                pv_ref,
-            },
-        )
+        .map(|(id, passee_le, type_visite, avis, pv_ref)| SecuCommissionDto { id, passee_le, type_visite, avis, pv_ref })
         .collect())
 }
 
@@ -385,25 +275,20 @@ async fn entrees_tx(c: &mut PgConnection, etab: Uuid) -> Result<Vec<SecuEntreeDt
     .await
     .map_err(db)?;
     Ok(l.into_iter()
-        .map(
-            |(id, rubrique, date, libelle, detail, entreprise, motif_annulation)| SecuEntreeDto {
-                id,
-                rubrique,
-                date,
-                libelle,
-                detail,
-                entreprise,
-                motif_annulation,
-            },
-        )
+        .map(|(id, rubrique, date, libelle, detail, entreprise, motif_annulation)| SecuEntreeDto {
+            id,
+            rubrique,
+            date,
+            libelle,
+            detail,
+            entreprise,
+            motif_annulation,
+        })
         .collect())
 }
 
 /// Exercices du registre, de l'accueil (socle 14) et de l'internat (socle 41), les plus récents d'abord.
-async fn exercices_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-) -> Result<Vec<SecuExerciceDto>, EntDbError> {
+async fn exercices_tx(c: &mut PgConnection, etab: Uuid) -> Result<Vec<SecuExerciceDto>, EntDbError> {
     let l: Vec<(NaiveDate, String, String, bool)> = sqlx::query_as(
         "SELECT r.date_fait, 'registre', r.libelle, false FROM ent_materiel_securite_registre r \
           WHERE r.etablissement_id = $1 AND r.rubrique = 'exercice' AND r.annule_le IS NULL \
@@ -425,22 +310,11 @@ async fn exercices_tx(
     .fetch_all(c)
     .await
     .map_err(db)?;
-    Ok(l.into_iter()
-        .map(|(date, origine, libelle, de_nuit)| SecuExerciceDto {
-            date,
-            origine,
-            libelle,
-            de_nuit,
-        })
-        .collect())
+    Ok(l.into_iter().map(|(date, origine, libelle, de_nuit)| SecuExerciceDto { date, origine, libelle, de_nuit }).collect())
 }
 
 /// Année scolaire du jour : identifiant, rentrée, fin.
-async fn annee_tx(
-    c: &mut PgConnection,
-    etab: Uuid,
-    jour: NaiveDate,
-) -> Result<Option<(Uuid, NaiveDate, NaiveDate)>, EntDbError> {
+async fn annee_tx(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Option<(Uuid, NaiveDate, NaiveDate)>, EntDbError> {
     sqlx::query_as(
         "SELECT id, date_debut, date_fin FROM ent_annee_scolaire \
           WHERE etablissement_id = $1 AND date_debut <= $2 AND date_fin >= $2 ORDER BY courante DESC, date_debut DESC, id LIMIT 1",
@@ -452,19 +326,10 @@ async fn annee_tx(
     .map_err(db)
 }
 
-fn obligation(
-    ex: &[SecuExerciceDto],
-    rentree: NaiveDate,
-    fin: NaiveDate,
-    jour: NaiveDate,
-    attendus: i32,
-) -> SecuObligationExercicesDto {
+fn obligation(ex: &[SecuExerciceDto], rentree: NaiveDate, fin: NaiveDate, jour: NaiveDate, attendus: i32) -> SecuObligationExercicesDto {
     // Jours distincts : une évacuation saisie au registre et déclenchée à l'accueil le même jour n'en fait qu'une.
-    let jours: std::collections::BTreeSet<NaiveDate> = ex
-        .iter()
-        .filter(|e| !e.de_nuit && e.date >= rentree && e.date <= fin && e.date <= jour)
-        .map(|e| e.date)
-        .collect();
+    let jours: std::collections::BTreeSet<NaiveDate> =
+        ex.iter().filter(|e| !e.de_nuit && e.date >= rentree && e.date <= fin && e.date <= jour).map(|e| e.date).collect();
     let echeance_premier = regles::plus_mois(rentree, 1);
     let premier_mois = if jours.iter().any(|d| *d <= echeance_premier) {
         "fait"
@@ -498,9 +363,7 @@ async fn commission_etat_tx(
     .fetch_one(c)
     .await
     .map_err(db)?;
-    let mois = r
-        .commission_mois
-        .or_else(|| regles::commission_mois(r.categorie_erp, r.hebergement));
+    let mois = r.commission_mois.or_else(|| regles::commission_mois(r.categorie_erp, r.hebergement));
     let prochaine = periodique.zip(mois).map(|(d, m)| regles::plus_mois(d, m));
     Ok((derniere, avis, prochaine))
 }
@@ -522,18 +385,11 @@ async fn tableau_tx(c: &mut PgConnection, etab: Uuid) -> Result<SecuTableauDto, 
     .fetch_one(&mut *c)
     .await
     .map_err(db)?;
-    let (commission_derniere, commission_avis, commission_prochaine) =
-        commission_etat_tx(c, etab, &reglage).await?;
+    let (commission_derniere, commission_avis, commission_prochaine) = commission_etat_tx(c, etab, &reglage).await?;
     let exercices = match annee_tx(c, etab, jour).await? {
         Some((_, rentree, fin)) => {
             let ex = exercices_tx(c, etab).await?;
-            Some(obligation(
-                &ex,
-                rentree,
-                fin,
-                jour,
-                reglage.exercices_par_an,
-            ))
+            Some(obligation(&ex, rentree, fin, jour, reglage.exercices_par_an))
         }
         None => None,
     };
@@ -560,11 +416,7 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn securite_regler(
-        &self,
-        a: &Acteur<'_>,
-        s: SecuReglageDto,
-    ) -> Result<SecuReglageDto, EntDbError> {
+    pub async fn securite_regler(&self, a: &Acteur<'_>, s: SecuReglageDto) -> Result<SecuReglageDto, EntDbError> {
         self.materiel_gerer(a).await?;
         if s.categorie_erp.is_some_and(|c| !(1..=5).contains(&c))
             || s.commission_mois.is_some_and(|m| !(6..=120).contains(&m))
@@ -594,10 +446,7 @@ impl PgEnt {
         Ok(s)
     }
 
-    pub async fn securite_controles(
-        &self,
-        a: &Acteur<'_>,
-    ) -> Result<Vec<SecuControleDto>, EntDbError> {
+    pub async fn securite_controles(&self, a: &Acteur<'_>) -> Result<Vec<SecuControleDto>, EntDbError> {
         self.materiel_gerer(a).await?;
         let mut t = tx(self, a).await?;
         let jour = jour_etab(&mut t, a.etablissement_id).await?;
@@ -607,22 +456,13 @@ impl PgEnt {
         Ok(l)
     }
 
-    pub async fn securite_controle_creer(
-        &self,
-        a: &Acteur<'_>,
-        s: SecuControleSaisieDto,
-    ) -> Result<SecuControleDto, EntDbError> {
+    pub async fn securite_controle_creer(&self, a: &Acteur<'_>, s: SecuControleSaisieDto) -> Result<SecuControleDto, EntDbError> {
         self.materiel_gerer(a).await?;
-        let (_, _, mois_defaut, organisme_defaut) = *TYPES_CONTROLE
-            .iter()
-            .find(|t| t.0 == s.type_controle)
-            .ok_or_else(invalide)?;
+        let (_, _, mois_defaut, organisme_defaut) =
+            *TYPES_CONTROLE.iter().find(|t| t.0 == s.type_controle).ok_or_else(invalide)?;
         let libelle = texte(&s.libelle, 160)?;
         let mois = s.periodicite_mois.unwrap_or(mois_defaut);
-        if !(1..=120).contains(&mois)
-            || !["etablissement", "collectivite", "organisme_gestion"]
-                .contains(&s.commandee_par.as_str())
-        {
+        if !(1..=120).contains(&mois) || !["etablissement", "collectivite", "organisme_gestion"].contains(&s.commandee_par.as_str()) {
             return Err(invalide());
         }
         let mut t = tx(self, a).await?;
@@ -642,10 +482,7 @@ impl PgEnt {
             }
         }
         // Sans date connue : à faire dès maintenant.
-        let prochaine = s
-            .prochaine_le
-            .or_else(|| s.derniere_le.map(|d| regles::plus_mois(d, mois)))
-            .unwrap_or(jour);
+        let prochaine = s.prochaine_le.or_else(|| s.derniere_le.map(|d| regles::plus_mois(d, mois))).unwrap_or(jour);
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_materiel_securite_controle (id, etablissement_id, type_controle, libelle, batiment_id, periodicite_mois, \
@@ -681,8 +518,7 @@ impl PgEnt {
         self.materiel_gerer(a).await?;
         let suivi = texte_opt(s.suivi.as_deref(), 500)?;
         if !(1..=120).contains(&s.periodicite_mois)
-            || !["etablissement", "collectivite", "organisme_gestion"]
-                .contains(&s.commandee_par.as_str())
+            || !["etablissement", "collectivite", "organisme_gestion"].contains(&s.commandee_par.as_str())
         {
             return Err(invalide());
         }
@@ -788,10 +624,7 @@ impl PgEnt {
         })
     }
 
-    pub async fn securite_verifications(
-        &self,
-        a: &Acteur<'_>,
-    ) -> Result<Vec<SecuVerificationDto>, EntDbError> {
+    pub async fn securite_verifications(&self, a: &Acteur<'_>) -> Result<Vec<SecuVerificationDto>, EntDbError> {
         self.materiel_gerer(a).await?;
         let mut t = tx(self, a).await?;
         let l = verifications_tx(&mut t, a.etablissement_id).await?;
@@ -799,10 +632,7 @@ impl PgEnt {
         Ok(l)
     }
 
-    pub async fn securite_commissions(
-        &self,
-        a: &Acteur<'_>,
-    ) -> Result<Vec<SecuCommissionDto>, EntDbError> {
+    pub async fn securite_commissions(&self, a: &Acteur<'_>) -> Result<Vec<SecuCommissionDto>, EntDbError> {
         self.materiel_gerer(a).await?;
         let mut t = tx(self, a).await?;
         let l = commissions_tx(&mut t, a.etablissement_id).await?;
@@ -842,20 +672,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         t.commit().await.map_err(db)?;
-        Ok(SecuCommissionDto {
-            id,
-            passee_le: s.passee_le,
-            type_visite: s.type_visite,
-            avis: s.avis,
-            pv_ref: pv,
-        })
+        Ok(SecuCommissionDto { id, passee_le: s.passee_le, type_visite: s.type_visite, avis: s.avis, pv_ref: pv })
     }
 
     /// Toutes les prescriptions pour un gestionnaire ; les siennes pour les autres personnels.
-    pub async fn securite_prescriptions(
-        &self,
-        a: &Acteur<'_>,
-    ) -> Result<Vec<SecuPrescriptionDto>, EntDbError> {
+    pub async fn securite_prescriptions(&self, a: &Acteur<'_>) -> Result<Vec<SecuPrescriptionDto>, EntDbError> {
         let gerer = self.materiel_signaler(a).await?;
         let mut t = tx(self, a).await?;
         let jour = jour_etab(&mut t, a.etablissement_id).await?;
@@ -922,14 +743,12 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let jour = jour_etab(&mut t, a.etablissement_id).await?;
-        let l = sqlx::query_as::<_, LignePrescription>(&format!(
-            "{SELECT_PRESCRIPTION} WHERE p.etablissement_id = $1 AND p.id = $2"
-        ))
-        .bind(a.etablissement_id)
-        .bind(id)
-        .fetch_one(&mut *t)
-        .await
-        .map_err(db)?;
+        let l = sqlx::query_as::<_, LignePrescription>(&format!("{SELECT_PRESCRIPTION} WHERE p.etablissement_id = $1 AND p.id = $2"))
+            .bind(a.etablissement_id)
+            .bind(id)
+            .fetch_one(&mut *t)
+            .await
+            .map_err(db)?;
         t.commit().await.map_err(db)?;
         Ok(prescription(l, jour, a.user_id))
     }
@@ -973,27 +792,19 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        let l = sqlx::query_as::<_, LignePrescription>(&format!(
-            "{SELECT_PRESCRIPTION} WHERE p.etablissement_id = $1 AND p.id = $2"
-        ))
-        .bind(a.etablissement_id)
-        .bind(id)
-        .fetch_one(&mut *t)
-        .await
-        .map_err(db)?;
+        let l = sqlx::query_as::<_, LignePrescription>(&format!("{SELECT_PRESCRIPTION} WHERE p.etablissement_id = $1 AND p.id = $2"))
+            .bind(a.etablissement_id)
+            .bind(id)
+            .fetch_one(&mut *t)
+            .await
+            .map_err(db)?;
         t.commit().await.map_err(db)?;
         Ok(prescription(l, jour, a.user_id))
     }
 
-    pub async fn securite_entree_creer(
-        &self,
-        a: &Acteur<'_>,
-        s: SecuEntreeSaisieDto,
-    ) -> Result<SecuEntreeDto, EntDbError> {
+    pub async fn securite_entree_creer(&self, a: &Acteur<'_>, s: SecuEntreeSaisieDto) -> Result<SecuEntreeDto, EntDbError> {
         self.materiel_gerer(a).await?;
-        if !["travaux", "personnel_securite", "consignes", "exercice"]
-            .contains(&s.rubrique.as_str())
-        {
+        if !["travaux", "personnel_securite", "consignes", "exercice"].contains(&s.rubrique.as_str()) {
             return Err(invalide());
         }
         let libelle = texte(&s.libelle, 200)?;
@@ -1024,24 +835,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         t.commit().await.map_err(db)?;
-        Ok(SecuEntreeDto {
-            id,
-            rubrique: s.rubrique,
-            date: s.date,
-            libelle,
-            detail,
-            entreprise,
-            motif_annulation: None,
-        })
+        Ok(SecuEntreeDto { id, rubrique: s.rubrique, date: s.date, libelle, detail, entreprise, motif_annulation: None })
     }
 
     /// Une écriture erronée s'annule avec un motif ; elle reste lisible.
-    pub async fn securite_entree_annuler(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        s: SecuAnnulationDto,
-    ) -> Result<(), EntDbError> {
+    pub async fn securite_entree_annuler(&self, a: &Acteur<'_>, id: Uuid, s: SecuAnnulationDto) -> Result<(), EntDbError> {
         self.materiel_gerer(a).await?;
         let motif = texte(&s.motif, 300)?;
         let mut t = tx(self, a).await?;
@@ -1087,10 +885,7 @@ impl PgEnt {
     }
 
     /// Les personnels à qui confier une prescription.
-    pub async fn securite_responsables(
-        &self,
-        a: &Acteur<'_>,
-    ) -> Result<Vec<SecuPersonneDto>, EntDbError> {
+    pub async fn securite_responsables(&self, a: &Acteur<'_>) -> Result<Vec<SecuPersonneDto>, EntDbError> {
         self.materiel_gerer(a).await?;
         let mut t = tx(self, a).await?;
         let l: Vec<(Uuid, String)> = sqlx::query_as(
@@ -1104,18 +899,12 @@ impl PgEnt {
         .await
         .map_err(db)?;
         t.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(|(user_id, nom)| SecuPersonneDto { user_id, nom })
-            .collect())
+        Ok(l.into_iter().map(|(user_id, nom)| SecuPersonneDto { user_id, nom }).collect())
     }
 
     /// Inscrit un danger grave et imminent (tout le personnel). Ne remplace pas la procédure d'alerte et de retrait.
     /// Les gestionnaires sont prévenus aussitôt.
-    pub async fn securite_dgi_signaler(
-        &self,
-        a: &Acteur<'_>,
-        s: SecuDgiSaisieDto,
-    ) -> Result<SecuDgiDto, EntDbError> {
+    pub async fn securite_dgi_signaler(&self, a: &Acteur<'_>, s: SecuDgiSaisieDto) -> Result<SecuDgiDto, EntDbError> {
         self.materiel_signaler(a).await?;
         let lieu = texte(&s.lieu, 160)?;
         let description = texte(&s.description, 1000)?;
@@ -1140,9 +929,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let jour = jour_etab(&mut t, a.etablissement_id).await?;
-        let gestionnaires = self
-            .securite_gestionnaires(&mut t, a.etablissement_id, jour)
-            .await?;
+        let gestionnaires = self.securite_gestionnaires(&mut t, a.etablissement_id, jour).await?;
         notifier_comptes(
             &mut t,
             &Avis {
@@ -1158,16 +945,7 @@ impl PgEnt {
         )
         .await?;
         t.commit().await.map_err(db)?;
-        Ok(SecuDgiDto {
-            id,
-            numero,
-            signale_le,
-            lieu,
-            description,
-            signale_par_nom: nom,
-            mesures: None,
-            clos_le: None,
-        })
+        Ok(SecuDgiDto { id, numero, signale_le, lieu, description, signale_par_nom: nom, mesures: None, clos_le: None })
     }
 
     /// Le registre des dangers graves et imminents (accès restreint aux gestionnaires).
@@ -1187,30 +965,21 @@ impl PgEnt {
         .map_err(db)?;
         t.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(
-                |(id, numero, signale_le, lieu, description, signale_par_nom, mesures, clos_le)| {
-                    SecuDgiDto {
-                        id,
-                        numero,
-                        signale_le,
-                        lieu,
-                        description,
-                        signale_par_nom,
-                        mesures,
-                        clos_le,
-                    }
-                },
-            )
+            .map(|(id, numero, signale_le, lieu, description, signale_par_nom, mesures, clos_le)| SecuDgiDto {
+                id,
+                numero,
+                signale_le,
+                lieu,
+                description,
+                signale_par_nom,
+                mesures,
+                clos_le,
+            })
             .collect())
     }
 
     /// Mesures prises et clôture d'un danger (un danger clos ne se modifie plus).
-    pub async fn securite_dgi_suivre(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        s: SecuDgiSuiviDto,
-    ) -> Result<(), EntDbError> {
+    pub async fn securite_dgi_suivre(&self, a: &Acteur<'_>, id: Uuid, s: SecuDgiSuiviDto) -> Result<(), EntDbError> {
         self.materiel_gerer(a).await?;
         let mesures = texte(&s.mesures, 2000)?;
         let mut t = tx(self, a).await?;
@@ -1236,12 +1005,7 @@ impl PgEnt {
     }
 
     /// Comptes du personnel qui portent le droit de gérer les lieux sur tout l'établissement.
-    async fn securite_gestionnaires(
-        &self,
-        c: &mut PgConnection,
-        etab: Uuid,
-        jour: NaiveDate,
-    ) -> Result<Vec<Uuid>, EntDbError> {
+    async fn securite_gestionnaires(&self, c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Vec<Uuid>, EntDbError> {
         let membres: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT m.user_id, m.role FROM ent_membership m WHERE m.etablissement_id = $1 AND m.role NOT IN ('parent', 'eleve') \
                 AND COALESCE(m.etat, 'ouvert') = 'ouvert' AND (m.date_fin IS NULL OR m.date_fin >= $2)",
@@ -1254,10 +1018,7 @@ impl PgEnt {
         let mut out = Vec::new();
         for (u, role) in membres {
             let droits = self.droits_effectifs_conn(&mut *c, etab, u, &role).await?;
-            if droits
-                .iter()
-                .any(|d| d.action == Action::AgendaLieuxGerer && d.portee == Portee::Etablissement)
-            {
+            if droits.iter().any(|d| d.action == Action::AgendaLieuxGerer && d.portee == Portee::Etablissement) {
                 out.push(u);
             }
         }
@@ -1266,14 +1027,8 @@ impl PgEnt {
 
     /// Rappels d'un établissement au jour donné. Idempotent : une notification par échéance et par palier.
     /// Rend le nombre d'échéances signalées (déjà signalées comprises).
-    pub(crate) async fn securite_rappels_a(
-        &self,
-        etab: Uuid,
-        jour: NaiveDate,
-    ) -> Result<usize, EntDbError> {
-        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
-            .await
-            .map_err(db)?;
+    pub(crate) async fn securite_rappels_a(&self, etab: Uuid, jour: NaiveDate) -> Result<usize, EntDbError> {
+        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = reglage_tx(&mut t, etab).await?;
         let limite = jour + Duration::days(r.rappel_jours as i64);
         // (clé, objet, texte, responsable)
@@ -1281,10 +1036,7 @@ impl PgEnt {
         let palier = |d: NaiveDate| if d < jour { "depasse" } else { "proche" };
         let phrase = |d: NaiveDate, quoi: String| {
             if d < jour {
-                format!(
-                    "{quoi} : échéance dépassée depuis le {}.",
-                    d.format("%d/%m/%Y")
-                )
+                format!("{quoi} : échéance dépassée depuis le {}.", d.format("%d/%m/%Y"))
             } else {
                 format!("{quoi} : à faire avant le {}.", d.format("%d/%m/%Y"))
             }
@@ -1329,10 +1081,7 @@ impl PgEnt {
                 avis.push((
                     format!("secu:commission:{etab}:{d}:{}", palier(d)),
                     etab,
-                    phrase(
-                        d,
-                        "Visite de la commission de sécurité attendue".to_string(),
-                    ),
+                    phrase(d, "Visite de la commission de sécurité attendue".to_string()),
                     None,
                 ));
             }
@@ -1345,10 +1094,7 @@ impl PgEnt {
                 avis.push((
                     format!("secu:exercice:{etab}:{annee}:premier:{}", o.premier_mois),
                     annee,
-                    phrase(
-                        o.echeance_premier,
-                        "Premier exercice d'évacuation de l'année".to_string(),
-                    ),
+                    phrase(o.echeance_premier, "Premier exercice d'évacuation de l'année".to_string()),
                     None,
                 ));
             }
@@ -1357,12 +1103,7 @@ impl PgEnt {
                 avis.push((
                     format!("secu:exercice:{etab}:{annee}:annuel"),
                     annee,
-                    format!(
-                        "Exercices d'évacuation : {} sur {} cette année, à compléter avant le {}.",
-                        o.faits,
-                        o.attendus,
-                        fin.format("%d/%m/%Y")
-                    ),
+                    format!("Exercices d'évacuation : {} sur {} cette année, à compléter avant le {}.", o.faits, o.attendus, fin.format("%d/%m/%Y")),
                     None,
                 ));
             }
@@ -1409,9 +1150,7 @@ impl PgEnt {
             let jour = self.jour_etablissement(etab).await?;
             match self.securite_rappels_a(etab, jour).await {
                 Ok(n) => total += n,
-                Err(e) => {
-                    tracing::warn!(error = %e, "rappels de sécurité des locaux non exécutés pour un établissement")
-                }
+                Err(e) => tracing::warn!(error = %e, "rappels de sécurité des locaux non exécutés pour un établissement"),
             }
         }
         Ok(total)

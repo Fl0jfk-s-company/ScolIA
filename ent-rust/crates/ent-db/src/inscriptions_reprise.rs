@@ -103,9 +103,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if deja {
-            return Err(conflit(
-                "une campagne de cette nature existe déjà pour l'année suivante",
-            ));
+            return Err(conflit("une campagne de cette nature existe déjà pour l'année suivante"));
         }
         let annee_id = inscriptions_modele::resoudre_annee_tx(&mut tx, etab, &apres).await?;
         sqlx::query(

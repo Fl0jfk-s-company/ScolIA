@@ -20,20 +20,12 @@ fn administre(role: &str) -> bool {
 
 fn heure(s: &str) -> Result<NaiveTime, EntDbError> {
     let s = s.trim().replace('h', ":");
-    let s = if s.ends_with(':') {
-        format!("{s}00")
-    } else {
-        s
-    };
+    let s = if s.ends_with(':') { format!("{s}00") } else { s };
     NaiveTime::parse_from_str(&s, "%H:%M").map_err(|_| refus("heure attendue au format 9:30"))
 }
 
 /// Découpe une plage en créneaux de `duree` minutes ; un reste trop court est ignoré.
-fn decouper(
-    debut: NaiveTime,
-    fin: NaiveTime,
-    duree: Option<i32>,
-) -> Result<Vec<(NaiveTime, NaiveTime)>, EntDbError> {
+fn decouper(debut: NaiveTime, fin: NaiveTime, duree: Option<i32>) -> Result<Vec<(NaiveTime, NaiveTime)>, EntDbError> {
     if fin <= debut {
         return Err(refus("la fin doit être après le début"));
     }
@@ -58,12 +50,7 @@ fn decouper(
 }
 
 /// L'élève du compte, ou les enfants dont le responsable suit la scolarité avec l'autorité parentale.
-async fn mes_eleves(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    acteur: Uuid,
-    role: &str,
-) -> Result<Vec<Uuid>, EntDbError> {
+async fn mes_eleves(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<Uuid>, EntDbError> {
     let requete = match Role::parse(role) {
         Some(Role::Eleve) => "SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2",
         Some(Role::Parent) => {
@@ -97,11 +84,7 @@ const CAMPAGNE: &str = "SELECT id, titre, description, min_choix, max_choix, lim
     FROM ent_spe_campagne WHERE etablissement_id = $1";
 
 /// (élève, nom, classe) des élèves actuellement dans les classes de la campagne.
-async fn concernes(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    campagne: Uuid,
-) -> Result<Vec<(Uuid, String, String)>, EntDbError> {
+async fn concernes(conn: &mut PgConnection, etab: Uuid, campagne: Uuid) -> Result<Vec<(Uuid, String, String)>, EntDbError> {
     sqlx::query_as(
         "SELECT DISTINCT e.id, e.nom || ' ' || e.prenom, c.code
            FROM ent_spe_classe s
@@ -129,11 +112,7 @@ async fn agir_pour(
     campagne: Uuid,
     eleve: Uuid,
 ) -> Result<Campagne, EntDbError> {
-    if !administre(role)
-        && !mes_eleves(&mut *conn, etab, acteur, role)
-            .await?
-            .contains(&eleve)
-    {
+    if !administre(role) && !mes_eleves(&mut *conn, etab, acteur, role).await?.contains(&eleve) {
         return Err(EntDbError::Forbidden);
     }
     let c: Campagne = sqlx::query_as(&format!("{CAMPAGNE} AND id = $2 FOR UPDATE"))
@@ -143,11 +122,7 @@ async fn agir_pour(
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-    if !concernes(&mut *conn, etab, campagne)
-        .await?
-        .iter()
-        .any(|x| x.0 == eleve)
-    {
+    if !concernes(&mut *conn, etab, campagne).await?.iter().any(|x| x.0 == eleve) {
         return Err(refus("cet élève n'est pas concerné par la campagne"));
     }
     if !administre(role) && !c.ouverte {
@@ -156,12 +131,7 @@ async fn agir_pour(
     Ok(c)
 }
 
-async fn est_valide(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    campagne: Uuid,
-    eleve: Uuid,
-) -> Result<bool, EntDbError> {
+async fn est_valide(conn: &mut PgConnection, etab: Uuid, campagne: Uuid, eleve: Uuid) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_spe_validation WHERE etablissement_id = $1 AND campagne_id = $2 AND eleve_id = $3)",
     )
@@ -176,12 +146,7 @@ async fn est_valide(
 impl PgEnt {
     /// Gestion : tout. Autres personnels : les campagnes, avec les inscrits de leurs seuls créneaux. Élèves et
     /// familles : les campagnes publiées qui concernent les leurs.
-    pub async fn specialites_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<EcranSpeDto, EntDbError> {
+    pub async fn specialites_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<EcranSpeDto, EntDbError> {
         let r = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let admin = administre(role);
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -197,18 +162,13 @@ impl PgEnt {
                 continue;
             }
             let tous = concernes(&mut tx, etab, c.id).await?;
-            let visibles: Vec<_> = tous
-                .into_iter()
-                .filter(|x| admin || miens.contains(&x.0))
-                .collect();
+            let visibles: Vec<_> = tous.into_iter().filter(|x| admin || miens.contains(&x.0)).collect();
             if !r.is_staff() && visibles.is_empty() {
                 continue;
             }
             // Élèves protégés : invisibles au personnel qui n'a pas le droit de les voir, et comptés.
             let ids: Vec<Uuid> = visibles.iter().map(|x| x.0).collect();
-            let caches = self
-                .eleves_caches_au_tiers(etab, acteur, role, &ids)
-                .await?;
+            let caches = self.eleves_caches_au_tiers(etab, acteur, role, &ids).await?;
             let choix: Vec<(Uuid, Uuid, String, Uuid)> = sqlx::query_as(
                 "SELECT ch.eleve_id, ch.creneau_id, e.nom || ' ' || e.prenom, coalesce(cr.animateur_id, '00000000-0000-0000-0000-000000000000'::uuid)
                    FROM ent_spe_choix ch
@@ -250,9 +210,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
             let inscrits_ids: Vec<Uuid> = choix.iter().map(|x| x.0).collect();
-            let inscrits_caches = self
-                .eleves_caches_au_tiers(etab, acteur, role, &inscrits_ids)
-                .await?;
+            let inscrits_caches = self.eleves_caches_au_tiers(etab, acteur, role, &inscrits_ids).await?;
             vues.push(CampagneSpeDto {
                 masques: caches.len(),
                 id: c.id,
@@ -265,45 +223,38 @@ impl PgEnt {
                 ouverte: c.ouverte,
                 classes: classes
                     .into_iter()
-                    .map(|(classe_id, code)| ClasseTrvDto {
-                        classe_id,
-                        code,
-                        niveau: None,
-                    })
+                    .map(|(classe_id, code)| ClasseTrvDto { classe_id, code, niveau: None })
                     .collect(),
                 creneaux: creneaux
                     .into_iter()
-                    .map(
-                        |(id, specialite, anim, animateur, salle, jour, debut, fin, places)| {
-                            let inscrits: Vec<&(Uuid, Uuid, String, Uuid)> =
-                                choix.iter().filter(|x| x.1 == id).collect();
-                            CreneauSpeDto {
-                                id,
-                                specialite,
-                                animateur,
-                                salle,
-                                jour,
-                                debut: debut.format("%H:%M").to_string(),
-                                fin: fin.format("%H:%M").to_string(),
-                                places,
-                                pris: inscrits.len() as i64,
-                                inscrits: if admin || (r.is_staff() && anim == Some(acteur)) {
-                                    let mut noms: Vec<String> = inscrits
-                                        .iter()
-                                        .filter(|x| !inscrits_caches.contains(&x.0))
-                                        .map(|x| x.2.clone())
-                                        .collect();
-                                    let n = inscrits.len() - noms.len();
-                                    if n > 0 {
-                                        noms.push(format!("{n} élève(s) non affiché(s)"));
-                                    }
-                                    noms
-                                } else {
-                                    vec![]
-                                },
-                            }
-                        },
-                    )
+                    .map(|(id, specialite, anim, animateur, salle, jour, debut, fin, places)| {
+                        let inscrits: Vec<&(Uuid, Uuid, String, Uuid)> = choix.iter().filter(|x| x.1 == id).collect();
+                        CreneauSpeDto {
+                            id,
+                            specialite,
+                            animateur,
+                            salle,
+                            jour,
+                            debut: debut.format("%H:%M").to_string(),
+                            fin: fin.format("%H:%M").to_string(),
+                            places,
+                            pris: inscrits.len() as i64,
+                            inscrits: if admin || (r.is_staff() && anim == Some(acteur)) {
+                                let mut noms: Vec<String> = inscrits
+                                    .iter()
+                                    .filter(|x| !inscrits_caches.contains(&x.0))
+                                    .map(|x| x.2.clone())
+                                    .collect();
+                                let n = inscrits.len() - noms.len();
+                                if n > 0 {
+                                    noms.push(format!("{n} élève(s) non affiché(s)"));
+                                }
+                                noms
+                            } else {
+                                vec![]
+                            },
+                        }
+                    })
                     .collect(),
                 eleves: visibles
                     .into_iter()
@@ -312,11 +263,7 @@ impl PgEnt {
                         eleve_id,
                         nom,
                         classe,
-                        choisis: choix
-                            .iter()
-                            .filter(|x| x.0 == eleve_id)
-                            .map(|x| x.1)
-                            .collect(),
+                        choisis: choix.iter().filter(|x| x.0 == eleve_id).map(|x| x.1).collect(),
                         valide: valides.contains(&eleve_id),
                     })
                     .collect(),
@@ -341,29 +288,14 @@ impl PgEnt {
             .await
             .map_err(db)?;
             (
-                classes
-                    .into_iter()
-                    .map(|(classe_id, code)| ClasseTrvDto {
-                        classe_id,
-                        code,
-                        niveau: None,
-                    })
-                    .collect(),
-                personnels
-                    .into_iter()
-                    .map(|(user_id, nom)| PersonneTrvDto { user_id, nom })
-                    .collect(),
+                classes.into_iter().map(|(classe_id, code)| ClasseTrvDto { classe_id, code, niveau: None }).collect(),
+                personnels.into_iter().map(|(user_id, nom)| PersonneTrvDto { user_id, nom }).collect(),
             )
         } else {
             (vec![], vec![])
         };
         tx.commit().await.map_err(db)?;
-        Ok(EcranSpeDto {
-            administre: admin,
-            campagnes: vues,
-            classes,
-            personnels,
-        })
+        Ok(EcranSpeDto { administre: admin, campagnes: vues, classes, personnels })
     }
 
     pub async fn enregistrer_campagne_spe_for_actor(
@@ -378,14 +310,10 @@ impl PgEnt {
         }
         let titre = b.titre.trim();
         if titre.is_empty() || titre.chars().count() > 160 || b.description.chars().count() > 2000 {
-            return Err(refus(
-                "titre obligatoire (160 caractères), présentation de 2 000 caractères au plus",
-            ));
+            return Err(refus("titre obligatoire (160 caractères), présentation de 2 000 caractères au plus"));
         }
         if !(1..=20).contains(&b.min_choix) || !(b.min_choix..=20).contains(&b.max_choix) {
-            return Err(refus(
-                "choix attendus entre 1 et 20, le maximum au moins égal au minimum",
-            ));
+            return Err(refus("choix attendus entre 1 et 20, le maximum au moins égal au minimum"));
         }
         if !["brouillon", "ouverte", "close"].contains(&b.etat.as_str()) {
             return Err(refus("état inconnu"));
@@ -458,14 +386,12 @@ impl PgEnt {
         }
         let plages = decouper(heure(&b.debut)?, heure(&b.fin)?, b.duree_min)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let existe: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM ent_spe_campagne WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
-        )
-        .bind(etab)
-        .bind(campagne)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let existe: Option<Uuid> = sqlx::query_scalar("SELECT id FROM ent_spe_campagne WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+            .bind(etab)
+            .bind(campagne)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         existe.ok_or_else(introuvable)?;
         if let Some(u) = b.animateur_id {
             let ok: bool = sqlx::query_scalar(
@@ -477,9 +403,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if !ok {
-                return Err(refus(
-                    "l'animateur doit être un personnel de l'établissement",
-                ));
+                return Err(refus("l'animateur doit être un personnel de l'établissement"));
             }
         }
         for (debut, fin) in &plages {
@@ -526,18 +450,14 @@ impl PgEnt {
             .await
             .map_err(db)?
             .ok_or_else(introuvable)?;
-        let inscrits: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM ent_spe_choix WHERE etablissement_id = $1 AND creneau_id = $2",
-        )
-        .bind(etab)
-        .bind(creneau)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let inscrits: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_spe_choix WHERE etablissement_id = $1 AND creneau_id = $2")
+            .bind(etab)
+            .bind(creneau)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         if inscrits > 0 && !forcer {
-            return Err(refus(
-                "des élèves sont inscrits sur ce créneau : confirmez pour les en retirer",
-            ));
+            return Err(refus("des élèves sont inscrits sur ce créneau : confirmez pour les en retirer"));
         }
         if inscrits > 0 {
             let eleves: Vec<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM ent_spe_choix WHERE etablissement_id = $1 AND creneau_id = $2")
@@ -547,17 +467,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             for e in eleves {
-                tracer(
-                    &mut tx,
-                    etab,
-                    acteur,
-                    "specialites",
-                    campagne,
-                    Some(e),
-                    "creneau_supprime",
-                    "",
-                )
-                .await?;
+                tracer(&mut tx, etab, acteur, "specialites", campagne, Some(e), "creneau_supprime", "").await?;
             }
         }
         sqlx::query(
@@ -587,8 +497,7 @@ impl PgEnt {
         b: &ChoixSpeBody,
     ) -> Result<(), EntDbError> {
         if administre(role) {
-            self.exiger_eleve_visible(etab, acteur, role, b.eleve_id)
-                .await?;
+            self.exiger_eleve_visible(etab, acteur, role, b.eleve_id).await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let (campagne, specialite, jour, debut, fin, places): (Uuid, String, NaiveDate, NaiveTime, NaiveTime, i16) = sqlx::query_as(
@@ -602,15 +511,9 @@ impl PgEnt {
         .ok_or_else(introuvable)?;
         let c = agir_pour(&mut tx, etab, acteur, role, campagne, b.eleve_id).await?;
         if est_valide(&mut tx, etab, campagne, b.eleve_id).await? {
-            return Err(refus(
-                "les choix sont validés : rouvrez-les avant de les changer",
-            ));
+            return Err(refus("les choix sont validés : rouvrez-les avant de les changer"));
         }
-        let cle = specialite
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase();
+        let cle = specialite.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
         let actuels: Vec<(Uuid, String, NaiveDate, NaiveTime, NaiveTime)> = sqlx::query_as(
             "SELECT cr.id, ch.specialite_cle, cr.jour, cr.debut, cr.fin FROM ent_spe_choix ch
                JOIN ent_spe_creneau cr ON cr.etablissement_id = ch.etablissement_id AND cr.id = ch.creneau_id
@@ -623,29 +526,20 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if actuels.iter().any(|x| x.1 == cle) {
-            return Err(refus(
-                "cette spécialité est déjà choisie : elle ne se prend qu'une fois",
-            ));
+            return Err(refus("cette spécialité est déjà choisie : elle ne se prend qu'une fois"));
         }
-        if actuels
-            .iter()
-            .any(|x| x.2 == jour && debut < x.4 && x.3 < fin)
-        {
+        if actuels.iter().any(|x| x.2 == jour && debut < x.4 && x.3 < fin) {
             return Err(refus("ce créneau en chevauche un déjà choisi"));
         }
         if actuels.len() >= c.max_choix as usize {
-            return Err(refus(
-                "le nombre de choix est atteint : retirez-en un pour en changer",
-            ));
+            return Err(refus("le nombre de choix est atteint : retirez-en un pour en changer"));
         }
-        let pris: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM ent_spe_choix WHERE etablissement_id = $1 AND creneau_id = $2",
-        )
-        .bind(etab)
-        .bind(b.creneau_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let pris: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_spe_choix WHERE etablissement_id = $1 AND creneau_id = $2")
+            .bind(etab)
+            .bind(b.creneau_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         if pris >= i64::from(places) {
             return Err(refus("ce créneau est complet"));
         }
@@ -663,17 +557,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if administre(role) {
-            tracer(
-                &mut tx,
-                etab,
-                acteur,
-                "specialites",
-                campagne,
-                Some(b.eleve_id),
-                "choix_ajoute",
-                &specialite,
-            )
-            .await?;
+            tracer(&mut tx, etab, acteur, "specialites", campagne, Some(b.eleve_id), "choix_ajoute", &specialite).await?;
         }
         tx.commit().await.map_err(db)
     }
@@ -687,24 +571,19 @@ impl PgEnt {
         b: &ChoixSpeBody,
     ) -> Result<(), EntDbError> {
         if administre(role) {
-            self.exiger_eleve_visible(etab, acteur, role, b.eleve_id)
-                .await?;
+            self.exiger_eleve_visible(etab, acteur, role, b.eleve_id).await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let campagne: Uuid = sqlx::query_scalar(
-            "SELECT campagne_id FROM ent_spe_creneau WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(b.creneau_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)?;
+        let campagne: Uuid = sqlx::query_scalar("SELECT campagne_id FROM ent_spe_creneau WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(b.creneau_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
         agir_pour(&mut tx, etab, acteur, role, campagne, b.eleve_id).await?;
         if !administre(role) && est_valide(&mut tx, etab, campagne, b.eleve_id).await? {
-            return Err(refus(
-                "les choix sont validés : rouvrez-les avant de les changer",
-            ));
+            return Err(refus("les choix sont validés : rouvrez-les avant de les changer"));
         }
         sqlx::query("DELETE FROM ent_spe_validation WHERE etablissement_id = $1 AND campagne_id = $2 AND eleve_id = $3")
             .bind(etab)
@@ -725,17 +604,7 @@ impl PgEnt {
             return Err(introuvable());
         }
         if administre(role) {
-            tracer(
-                &mut tx,
-                etab,
-                acteur,
-                "specialites",
-                campagne,
-                Some(b.eleve_id),
-                "choix_retire",
-                "",
-            )
-            .await?;
+            tracer(&mut tx, etab, acteur, "specialites", campagne, Some(b.eleve_id), "choix_retire", "").await?;
         }
         tx.commit().await.map_err(db)
     }
@@ -750,8 +619,7 @@ impl PgEnt {
         b: &ValidationSpeBody,
     ) -> Result<(), EntDbError> {
         if administre(role) {
-            self.exiger_eleve_visible(etab, acteur, role, b.eleve_id)
-                .await?;
+            self.exiger_eleve_visible(etab, acteur, role, b.eleve_id).await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let c = agir_pour(&mut tx, etab, acteur, role, campagne, b.eleve_id).await?;
@@ -787,22 +655,8 @@ impl PgEnt {
                 .map_err(db)?;
         }
         if administre(role) {
-            let action = if b.valider {
-                "choix_valides"
-            } else {
-                "choix_rouverts"
-            };
-            tracer(
-                &mut tx,
-                etab,
-                acteur,
-                "specialites",
-                campagne,
-                Some(b.eleve_id),
-                action,
-                "",
-            )
-            .await?;
+            let action = if b.valider { "choix_valides" } else { "choix_rouverts" };
+            tracer(&mut tx, etab, acteur, "specialites", campagne, Some(b.eleve_id), action, "").await?;
         }
         tx.commit().await.map_err(db)
     }
@@ -815,10 +669,7 @@ mod tests {
     #[test]
     fn horaires_lus_et_plage_decoupee() {
         let (a, b) = (heure("9h30").unwrap(), heure("11:00").unwrap());
-        assert_eq!(
-            heure("9h").unwrap(),
-            NaiveTime::from_hms_opt(9, 0, 0).unwrap()
-        );
+        assert_eq!(heure("9h").unwrap(), NaiveTime::from_hms_opt(9, 0, 0).unwrap());
         assert_eq!(decouper(a, b, Some(40)).unwrap().len(), 2);
         assert_eq!(decouper(a, b, None).unwrap(), vec![(a, b)]);
         assert!(decouper(b, a, None).is_err());

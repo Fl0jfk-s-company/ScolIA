@@ -51,10 +51,7 @@ pub const CIBLES: [(&str, &str); 5] = [
 /// Motifs codés d'un refus ou d'une annulation (jamais de texte libre : la commission ne lit ni revenus ni santé).
 pub const MOTIFS: [(&str, &str); 8] = [
     ("situation_familiale", "Situation familiale"),
-    (
-        "ressources_insuffisantes",
-        "Ressources insuffisantes du foyer",
-    ),
+    ("ressources_insuffisantes", "Ressources insuffisantes du foyer"),
     ("plafond_du_fonds", "Plafond du fonds atteint"),
     ("hors_conditions", "Hors des conditions du fonds"),
     ("pieces_manquantes", "Pièces manquantes"),
@@ -72,11 +69,7 @@ pub fn nature_libelle(nature: &str) -> &'static str {
 }
 
 pub fn cible_libelle(cible: &str) -> &'static str {
-    CIBLES
-        .iter()
-        .find(|(k, _)| *k == cible)
-        .map(|(_, l)| *l)
-        .unwrap_or("Autre dépense")
+    CIBLES.iter().find(|(k, _)| *k == cible).map(|(_, l)| *l).unwrap_or("Autre dépense")
 }
 
 pub fn motif_libelle(code: Option<&str>) -> Option<&'static str> {
@@ -87,10 +80,7 @@ fn motif_obligatoire(code: &str) -> Result<String, EntDbError> {
     if MOTIFS.iter().any(|(k, _)| *k == code.trim()) {
         Ok(code.trim().to_string())
     } else {
-        Err(refus(
-            RefusMetier::Invalide,
-            "motif codé obligatoire et connu",
-        ))
+        Err(refus(RefusMetier::Invalide, "motif codé obligatoire et connu"))
     }
 }
 
@@ -291,13 +281,7 @@ pub struct DemandeFondsFamilleVue {
 }
 
 impl PgEnt {
-    pub async fn bourses_fonds_creer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        cmd: CreerFonds,
-    ) -> Result<FondsVue, EntDbError> {
+    pub async fn bourses_fonds_creer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: CreerFonds) -> Result<FondsVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let libelle = cmd.libelle.trim().to_string();
         if !annee_scolaire_valide(&cmd.annee_scolaire)
@@ -305,10 +289,7 @@ impl PgEnt {
             || !texte_ligne(&libelle, 1, LIBELLE_MAX)
             || !(1..=PLAFOND_MAX).contains(&cmd.plafond_annuel_centimes)
         {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "année, nature, libellé ou plafond du fonds invalides",
-            ));
+            return Err(refus(RefusMetier::Invalide, "année, nature, libellé ou plafond du fonds invalides"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = Uuid::new_v4();
@@ -327,22 +308,14 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if r.rows_affected() == 0 {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "ce fonds existe déjà pour cette année",
-            ));
+            return Err(refus(RefusMetier::Conflit, "ce fonds existe déjà pour cette année"));
         }
         let vue = b5_fonds(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(vue)
     }
 
-    pub async fn bourses_fonds_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<FondsVue>, EntDbError> {
+    pub async fn bourses_fonds_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<FondsVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query("SELECT id FROM brs_fonds WHERE etablissement_id = $1 ORDER BY annee_scolaire DESC, nature")
@@ -359,27 +332,18 @@ impl PgEnt {
     }
 
     /// Change le plafond annuel ; la base refuse de descendre sous le total déjà accordé.
-    pub async fn bourses_fonds_plafond_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        cmd: AjusterPlafond,
-    ) -> Result<FondsVue, EntDbError> {
+    pub async fn bourses_fonds_plafond_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: AjusterPlafond) -> Result<FondsVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         if !(1..=PLAFOND_MAX).contains(&cmd.plafond_annuel_centimes) {
             return Err(refus(RefusMetier::Invalide, "plafond hors bornes"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let cur = sqlx::query(
-            "SELECT id FROM brs_fonds WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
-        )
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let cur = sqlx::query("SELECT id FROM brs_fonds WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+            .bind(etab)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         if cur.is_none() {
             return Err(introuvable());
         }
@@ -392,10 +356,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if cmd.plafond_annuel_centimes < engage {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "le plafond ne peut pas descendre sous les aides déjà accordées",
-            ));
+            return Err(refus(RefusMetier::Conflit, "le plafond ne peut pas descendre sous les aides déjà accordées"));
         }
         sqlx::query("UPDATE brs_fonds SET plafond_annuel_centimes = $3 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -412,46 +373,25 @@ impl PgEnt {
     /// Enregistre une délibération du conseil d'administration pour un fonds (ajout seul). Le plafond voté doit être positif ; il
     /// n'a pas à égaler le plafond du fonds, mais le fonds des cantines n'accorde que si la dernière délibération le couvre.
     /// Une séance future est refusée.
-    pub async fn bourses_fonds_deliberation_enregistrer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        fonds: Uuid,
-        cmd: EnregistrerDeliberation,
-    ) -> Result<DeliberationVue, EntDbError> {
+    pub async fn bourses_fonds_deliberation_enregistrer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, fonds: Uuid, cmd: EnregistrerDeliberation) -> Result<DeliberationVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let numero = cmd.numero.trim().to_string();
-        if !texte_ligne(&numero, 1, NUMERO_MAX)
-            || !(1..=PLAFOND_MAX).contains(&cmd.plafond_vote_centimes)
-        {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "numéro de délibération ou plafond voté invalides",
-            ));
+        if !texte_ligne(&numero, 1, NUMERO_MAX) || !(1..=PLAFOND_MAX).contains(&cmd.plafond_vote_centimes) {
+            return Err(refus(RefusMetier::Invalide, "numéro de délibération ou plafond voté invalides"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let existe: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT id FROM brs_fonds WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
-        )
-        .bind(etab)
-        .bind(fonds)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let existe: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM brs_fonds WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+            .bind(etab)
+            .bind(fonds)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         if existe.is_none() {
             return Err(introuvable());
         }
-        let aujourdhui: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
-            .bind(etab)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let aujourdhui: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(&mut *tx).await.map_err(db)?;
         if cmd.seance_le > aujourdhui {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "date de séance dans le futur : la délibération a eu lieu au plus tard aujourd'hui",
-            ));
+            return Err(refus(RefusMetier::Invalide, "date de séance dans le futur : la délibération a eu lieu au plus tard aujourd'hui"));
         }
         let id = Uuid::new_v4();
         let r = sqlx::query(
@@ -469,10 +409,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if r.rows_affected() == 0 {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "ce numéro de délibération est déjà enregistré pour ce fonds",
-            ));
+            return Err(refus(RefusMetier::Conflit, "ce numéro de délibération est déjà enregistré pour ce fonds"));
         }
         let vue = b5_deliberation(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
@@ -480,22 +417,15 @@ impl PgEnt {
     }
 
     /// Délibérations d'un fonds, de la plus récente à la plus ancienne.
-    pub async fn bourses_fonds_deliberations_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        fonds: Uuid,
-    ) -> Result<Vec<DeliberationVue>, EntDbError> {
+    pub async fn bourses_fonds_deliberations_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, fonds: Uuid) -> Result<Vec<DeliberationVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let existe: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM brs_fonds WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(fonds)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let existe: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM brs_fonds WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(fonds)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         if existe.is_none() {
             return Err(introuvable());
         }
@@ -515,24 +445,15 @@ impl PgEnt {
 
     /// Désigne un compte existant de l'établissement comme membre de la commission d'un fonds (gestion seulement). Pas de compte,
     /// pas de membre : aucun compte n'est créé ici et aucun rôle n'est donné.
-    pub async fn bourses_fonds_membre_ajouter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        fonds: Uuid,
-        cmd: AjouterMembre,
-    ) -> Result<MembreCommissionVue, EntDbError> {
+    pub async fn bourses_fonds_membre_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, fonds: Uuid, cmd: AjouterMembre) -> Result<MembreCommissionVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let existe: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT id FROM brs_fonds WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
-        )
-        .bind(etab)
-        .bind(fonds)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let existe: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM brs_fonds WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+            .bind(etab)
+            .bind(fonds)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         if existe.is_none() {
             return Err(introuvable());
         }
@@ -559,10 +480,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if r.rows_affected() == 0 {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "cette personne est déjà membre de la commission de ce fonds",
-            ));
+            return Err(refus(RefusMetier::Conflit, "cette personne est déjà membre de la commission de ce fonds"));
         }
         let vue = membre_vue(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
@@ -571,25 +489,13 @@ impl PgEnt {
 
     /// Recherche par nom ou courriel (deux lettres au moins, vingt résultats au plus) parmi les comptes actifs de l'établissement,
     /// pour désigner un membre. Gestion seulement ; ne renvoie ni élève ni donnée de dossier.
-    pub async fn bourses_fonds_comptes_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        q: &str,
-    ) -> Result<Vec<CompteCandidatVue>, EntDbError> {
+    pub async fn bourses_fonds_comptes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, q: &str) -> Result<Vec<CompteCandidatVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let needle = q.trim();
         if needle.chars().count() < 2 {
             return Ok(Vec::new());
         }
-        let motif = format!(
-            "%{}%",
-            needle
-                .replace('\\', "\\\\")
-                .replace('%', "\\%")
-                .replace('_', "\\_")
-        );
+        let motif = format!("%{}%", needle.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
             "SELECT u.id, u.email, u.display_name, m.role FROM ent_user u
@@ -610,23 +516,13 @@ impl PgEnt {
             .map(|r| {
                 let nom: Option<String> = r.get("display_name");
                 let email: String = r.get("email");
-                CompteCandidatVue {
-                    user_id: r.get("id"),
-                    libelle: nom.filter(|n| !n.trim().is_empty()).unwrap_or(email),
-                    role: r.get("role"),
-                }
+                CompteCandidatVue { user_id: r.get("id"), libelle: nom.filter(|n| !n.trim().is_empty()).unwrap_or(email), role: r.get("role") }
             })
             .collect())
     }
 
     /// Retire un membre (définitif : une nouvelle désignation crée une nouvelle ligne).
-    pub async fn bourses_fonds_membre_retirer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        membre: Uuid,
-    ) -> Result<MembreCommissionVue, EntDbError> {
+    pub async fn bourses_fonds_membre_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, membre: Uuid) -> Result<MembreCommissionVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query("UPDATE brs_fonds_membre SET fin = ent_aujourdhui_etab($1), retire_par = $3 WHERE etablissement_id = $1 AND id = $2 AND fin IS NULL")
@@ -644,13 +540,7 @@ impl PgEnt {
         Ok(vue)
     }
 
-    pub async fn bourses_fonds_membres_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        fonds: Uuid,
-    ) -> Result<Vec<MembreCommissionVue>, EntDbError> {
+    pub async fn bourses_fonds_membres_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, fonds: Uuid) -> Result<Vec<MembreCommissionVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
@@ -669,11 +559,7 @@ impl PgEnt {
     }
 
     /// Fonds dont l'acteur est membre actif de la commission. Aucun droit de rôle : l'appartenance suffit, et ne donne que cela.
-    pub async fn bourses_mes_fonds_commission_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-    ) -> Result<Vec<FondsCommissionVue>, EntDbError> {
+    pub async fn bourses_mes_fonds_commission_for_actor(&self, etab: Uuid, acteur: Uuid) -> Result<Vec<FondsCommissionVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
             "SELECT f.id, f.annee_scolaire, f.nature, f.libelle FROM brs_fonds f
@@ -694,26 +580,14 @@ impl PgEnt {
             .into_iter()
             .map(|r| {
                 let nature: String = r.get("nature");
-                FondsCommissionVue {
-                    id: r.get("id"),
-                    annee_scolaire: r.get("annee_scolaire"),
-                    nature_libelle: nature_libelle(&nature).to_string(),
-                    nature,
-                    libelle: r.get("libelle"),
-                }
+                FondsCommissionVue { id: r.get("id"), annee_scolaire: r.get("annee_scolaire"), nature_libelle: nature_libelle(&nature).to_string(), nature, libelle: r.get("libelle") }
             })
             .collect())
     }
 
     /// Lecture de la commission par un **membre** (`bourses.commission_lire`) : vue pseudonymisée seule (jamais l'élève), sans export,
     /// chaque lecture inscrite au journal en ajout seul. Un non-membre, un membre retiré ou un fonds inconnu : « introuvable ».
-    pub async fn bourses_fonds_commission_membre_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        fonds: Uuid,
-        statut: Option<String>,
-    ) -> Result<Vec<DemandeCommissionVue>, EntDbError> {
+    pub async fn bourses_fonds_commission_membre_for_actor(&self, etab: Uuid, acteur: Uuid, fonds: Uuid, statut: Option<String>) -> Result<Vec<DemandeCommissionVue>, EntDbError> {
         statut_filtre(&statut)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let membre: Option<(Uuid,)> = sqlx::query_as(
@@ -755,13 +629,7 @@ impl PgEnt {
     }
 
     /// Journal des lectures de la commission (gestion) : qui, quand, combien de lignes.
-    pub async fn bourses_fonds_consultations_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        fonds: Uuid,
-    ) -> Result<Vec<ConsultationCommissionVue>, EntDbError> {
+    pub async fn bourses_fonds_consultations_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, fonds: Uuid) -> Result<Vec<ConsultationCommissionVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
@@ -776,55 +644,31 @@ impl PgEnt {
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(rows
-            .into_iter()
-            .map(|r| ConsultationCommissionVue {
-                user_id: r.get("user_id"),
-                libelle: r.get("libelle"),
-                nb_lignes: r.get("nb_lignes"),
-                cree_le: r.get("cree_le"),
-            })
-            .collect())
+        Ok(rows.into_iter().map(|r| ConsultationCommissionVue { user_id: r.get("user_id"), libelle: r.get("libelle"), nb_lignes: r.get("nb_lignes"), cree_le: r.get("cree_le") }).collect())
     }
 
-    pub async fn bourses_fonds_demande_deposer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        cmd: DeposerDemande,
-    ) -> Result<DemandeVue, EntDbError> {
+    pub async fn bourses_fonds_demande_deposer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: DeposerDemande) -> Result<DemandeVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
-        if !CIBLES.iter().any(|(k, _)| *k == cmd.cible)
-            || !(1..=MONTANT_MAX).contains(&cmd.montant_demande_centimes)
-        {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "cible ou montant de la demande invalides",
-            ));
+        if !CIBLES.iter().any(|(k, _)| *k == cmd.cible) || !(1..=MONTANT_MAX).contains(&cmd.montant_demande_centimes) {
+            return Err(refus(RefusMetier::Invalide, "cible ou montant de la demande invalides"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let fonds =
-            sqlx::query("SELECT nature FROM brs_fonds WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(cmd.fonds_id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?
-                .ok_or_else(introuvable)?;
+        let fonds = sqlx::query("SELECT nature FROM brs_fonds WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(cmd.fonds_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
         if fonds.get::<String, _>("nature") == "cantine" && cmd.cible != "restauration" {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "le fonds des cantines ne finance que la restauration",
-            ));
+            return Err(refus(RefusMetier::Invalide, "le fonds des cantines ne finance que la restauration"));
         }
-        let eleve: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(cmd.eleve_id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let eleve: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(cmd.eleve_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         if eleve.is_none() {
             return Err(introuvable());
         }
@@ -838,10 +682,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if deja.is_some() {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "une demande est déjà en attente pour cet élève dans ce fonds",
-            ));
+            return Err(refus(RefusMetier::Conflit, "une demande est déjà en attente pour cet élève dans ce fonds"));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -866,14 +707,7 @@ impl PgEnt {
     }
 
     /// Demandes d'un fonds, lues par la gestion (identité comprise).
-    pub async fn bourses_fonds_demandes_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        fonds: Uuid,
-        statut: Option<String>,
-    ) -> Result<Vec<DemandeVue>, EntDbError> {
+    pub async fn bourses_fonds_demandes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, fonds: Uuid, statut: Option<String>) -> Result<Vec<DemandeVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         statut_filtre(&statut)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -897,14 +731,7 @@ impl PgEnt {
     }
 
     /// Demandes d'un fonds telles que la **commission** les lit : référence, cible et montants, jamais l'élève.
-    pub async fn bourses_fonds_commission_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        fonds: Uuid,
-        statut: Option<String>,
-    ) -> Result<Vec<DemandeCommissionVue>, EntDbError> {
+    pub async fn bourses_fonds_commission_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, fonds: Uuid, statut: Option<String>) -> Result<Vec<DemandeCommissionVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         statut_filtre(&statut)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -924,118 +751,36 @@ impl PgEnt {
         Ok(rows.into_iter().map(commission_ligne).collect())
     }
 
-    pub async fn bourses_fonds_demande_commission_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        cmd: GesteVersion,
-    ) -> Result<DemandeVue, EntDbError> {
+    pub async fn bourses_fonds_demande_commission_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: GesteVersion) -> Result<DemandeVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
-        self.b0_sans_conflit(
-            etab,
-            acteur,
-            role,
-            "SELECT eleve_id FROM brs_fonds_demande WHERE etablissement_id = $1 AND id = $2",
-            id,
-        )
-        .await?;
-        self.b5_geste(etab, acteur, id, cmd.version, "commission", None, None)
-            .await
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM brs_fonds_demande WHERE etablissement_id = $1 AND id = $2", id).await?;
+        self.b5_geste(etab, acteur, id, cmd.version, "commission", None, None).await
     }
 
-    pub async fn bourses_fonds_demande_accorder_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        cmd: AccorderDemande,
-    ) -> Result<DemandeVue, EntDbError> {
+    pub async fn bourses_fonds_demande_accorder_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: AccorderDemande) -> Result<DemandeVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         if !(1..=MONTANT_MAX).contains(&cmd.montant_accorde_centimes) {
             return Err(refus(RefusMetier::Invalide, "montant accordé hors bornes"));
         }
-        self.b0_sans_conflit(
-            etab,
-            acteur,
-            role,
-            "SELECT eleve_id FROM brs_fonds_demande WHERE etablissement_id = $1 AND id = $2",
-            id,
-        )
-        .await?;
-        self.b5_geste(
-            etab,
-            acteur,
-            id,
-            cmd.version,
-            "accord",
-            Some(cmd.montant_accorde_centimes),
-            None,
-        )
-        .await
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM brs_fonds_demande WHERE etablissement_id = $1 AND id = $2", id).await?;
+        self.b5_geste(etab, acteur, id, cmd.version, "accord", Some(cmd.montant_accorde_centimes), None).await
     }
 
-    pub async fn bourses_fonds_demande_refuser_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        cmd: MotiverDemande,
-    ) -> Result<DemandeVue, EntDbError> {
+    pub async fn bourses_fonds_demande_refuser_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: MotiverDemande) -> Result<DemandeVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let code = motif_obligatoire(&cmd.motif_code)?;
-        self.b0_sans_conflit(
-            etab,
-            acteur,
-            role,
-            "SELECT eleve_id FROM brs_fonds_demande WHERE etablissement_id = $1 AND id = $2",
-            id,
-        )
-        .await?;
-        self.b5_geste(etab, acteur, id, cmd.version, "refus", None, Some(code))
-            .await
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM brs_fonds_demande WHERE etablissement_id = $1 AND id = $2", id).await?;
+        self.b5_geste(etab, acteur, id, cmd.version, "refus", None, Some(code)).await
     }
 
-    pub async fn bourses_fonds_demande_annuler_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        cmd: MotiverDemande,
-    ) -> Result<DemandeVue, EntDbError> {
+    pub async fn bourses_fonds_demande_annuler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: MotiverDemande) -> Result<DemandeVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let code = motif_obligatoire(&cmd.motif_code)?;
-        self.b0_sans_conflit(
-            etab,
-            acteur,
-            role,
-            "SELECT eleve_id FROM brs_fonds_demande WHERE etablissement_id = $1 AND id = $2",
-            id,
-        )
-        .await?;
-        self.b5_geste(
-            etab,
-            acteur,
-            id,
-            cmd.version,
-            "annulation",
-            None,
-            Some(code),
-        )
-        .await
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM brs_fonds_demande WHERE etablissement_id = $1 AND id = $2", id).await?;
+        self.b5_geste(etab, acteur, id, cmd.version, "annulation", None, Some(code)).await
     }
 
-    pub async fn bourses_fonds_demande_historique_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<Vec<HistoriqueDemandeVue>, EntDbError> {
+    pub async fn bourses_fonds_demande_historique_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<Vec<HistoriqueDemandeVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         b5_demande(&mut tx, etab, id).await?;
@@ -1063,16 +808,7 @@ impl PgEnt {
             .collect())
     }
 
-    async fn b5_geste(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        id: Uuid,
-        version: i32,
-        geste: &str,
-        accorde: Option<i64>,
-        motif_code: Option<String>,
-    ) -> Result<DemandeVue, EntDbError> {
+    async fn b5_geste(&self, etab: Uuid, acteur: Uuid, id: Uuid, version: i32, geste: &str, accorde: Option<i64>, motif_code: Option<String>) -> Result<DemandeVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let cur = sqlx::query("SELECT statut, version, montant_demande_centimes FROM brs_fonds_demande WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab)
@@ -1083,23 +819,14 @@ impl PgEnt {
             .ok_or_else(introuvable)?;
         let statut: String = cur.get("statut");
         if cur.get::<i32, _>("version") != version {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "la demande a changé depuis votre lecture",
-            ));
+            return Err(refus(RefusMetier::Conflit, "la demande a changé depuis votre lecture"));
         }
         let Some(suivant) = transition(&statut, geste) else {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "ce geste n'est pas permis dans l'état actuel de la demande",
-            ));
+            return Err(refus(RefusMetier::Conflit, "ce geste n'est pas permis dans l'état actuel de la demande"));
         };
         if let Some(m) = accorde {
             if m > cur.get::<i64, _>("montant_demande_centimes") {
-                return Err(refus(
-                    RefusMetier::Invalide,
-                    "le montant accordé dépasse le montant demandé",
-                ));
+                return Err(refus(RefusMetier::Invalide, "le montant accordé dépasse le montant demandé"));
             }
             // Plafond du fonds : refus net avant la garde de la base (même règle, message clair).
             let (plafond, engage): (i64, i64) = sqlx::query_as(
@@ -1115,10 +842,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if engage + m > plafond {
-                return Err(refus(
-                    RefusMetier::Conflit,
-                    "le plafond annuel du fonds serait dépassé",
-                ));
+                return Err(refus(RefusMetier::Conflit, "le plafond annuel du fonds serait dépassé"));
             }
             // Fonds des cantines : la dernière délibération du conseil d'administration doit couvrir le plafond (même règle que la base).
             let (nature, vote): (String, i64) = sqlx::query_as(
@@ -1165,12 +889,7 @@ impl PgEnt {
 }
 
 fn statut_filtre(statut: &Option<String>) -> Result<(), EntDbError> {
-    if statut.as_deref().is_some_and(|s| {
-        !matches!(
-            s,
-            "deposee" | "commission" | "accordee" | "refusee" | "annulee"
-        )
-    }) {
+    if statut.as_deref().is_some_and(|s| !matches!(s, "deposee" | "commission" | "accordee" | "refusee" | "annulee")) {
         return Err(refus(RefusMetier::Invalide, "statut inconnu"));
     }
     Ok(())
@@ -1223,21 +942,10 @@ fn commission_ligne(r: sqlx::postgres::PgRow) -> DemandeCommissionVue {
 }
 
 fn membre_ligne(r: sqlx::postgres::PgRow) -> MembreCommissionVue {
-    MembreCommissionVue {
-        id: r.get("id"),
-        fonds_id: r.get("fonds_id"),
-        user_id: r.get("user_id"),
-        libelle: r.get("libelle"),
-        debut: r.get("debut"),
-        fin: r.get("fin"),
-    }
+    MembreCommissionVue { id: r.get("id"), fonds_id: r.get("fonds_id"), user_id: r.get("user_id"), libelle: r.get("libelle"), debut: r.get("debut"), fin: r.get("fin") }
 }
 
-async fn membre_vue(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<MembreCommissionVue, EntDbError> {
+async fn membre_vue(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<MembreCommissionVue, EntDbError> {
     let r = sqlx::query(
         "SELECT b.id, b.fonds_id, b.user_id, b.debut, b.fin, COALESCE(NULLIF(btrim(u.display_name), ''), u.email, '') AS libelle
            FROM brs_fonds_membre b LEFT JOIN ent_user u ON u.id = b.user_id WHERE b.etablissement_id = $1 AND b.id = $2",
@@ -1262,11 +970,7 @@ fn deliberation_ligne(r: sqlx::postgres::PgRow) -> DeliberationVue {
     }
 }
 
-async fn b5_deliberation(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<DeliberationVue, EntDbError> {
+async fn b5_deliberation(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<DeliberationVue, EntDbError> {
     let r = sqlx::query("SELECT id, fonds_id, numero, seance_le, plafond_vote_centimes, cree_le FROM brs_fonds_deliberation WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(id)
@@ -1277,11 +981,7 @@ async fn b5_deliberation(
     Ok(deliberation_ligne(r))
 }
 
-async fn b5_demande(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<DemandeVue, EntDbError> {
+async fn b5_demande(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<DemandeVue, EntDbError> {
     let r = sqlx::query(
         "SELECT d.id, d.fonds_id, d.eleve_id, e.nom, e.prenom, d.reference, d.statut, d.cible, d.montant_demande_centimes,
                 d.montant_accorde_centimes, d.motif_code, d.version
@@ -1314,14 +1014,7 @@ async fn b5_demande(
     })
 }
 
-async fn b5_historique(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-    version: i32,
-    geste: &str,
-    acteur: Uuid,
-) -> Result<(), EntDbError> {
+async fn b5_historique(conn: &mut PgConnection, etab: Uuid, id: Uuid, version: i32, geste: &str, acteur: Uuid) -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO brs_fonds_historique (id, etablissement_id, demande_id, version, geste, statut, montant_accorde_centimes, motif_code, auteur_user_id)
          SELECT $1, etablissement_id, id, $3, $4, statut, montant_accorde_centimes, motif_code, $5
@@ -1340,12 +1033,7 @@ async fn b5_historique(
 }
 
 /// Enveloppe neutre : l'identifiant de la demande seulement. Ni élève, ni montant, ni échelon : la commission est pseudonymisée.
-async fn b5_evenement(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-    acteur: Uuid,
-) -> Result<(), EntDbError> {
+async fn b5_evenement(conn: &mut PgConnection, etab: Uuid, id: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
     conn.publier(MetierEventDraft {
         etablissement_id: etab,
         type_name: types::FONDS_DEMANDE_DECIDEE.to_string(),
@@ -1361,16 +1049,8 @@ async fn b5_evenement(
 
 impl PgEnt {
     /// Demandes au fonds des enfants de la personne connectée (parent avec autorité ou payeur, élève majeur).
-    pub async fn bourses_mes_demandes_fonds_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<DemandeFondsFamilleVue>, EntDbError> {
-        if !matches!(
-            ent_auth::Role::parse(role),
-            Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)
-        ) {
+    pub async fn bourses_mes_demandes_fonds_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<DemandeFondsFamilleVue>, EntDbError> {
+        if !matches!(ent_auth::Role::parse(role), Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)) {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1405,18 +1085,12 @@ impl PgEnt {
                     reference: r.get("reference"),
                     nature_libelle: nature_libelle(&nature).to_string(),
                     cible_libelle: cible_libelle(&cible).to_string(),
-                    etat: if matches!(statut.as_str(), "deposee" | "commission") {
-                        "en_cours".to_string()
-                    } else {
-                        statut
-                    },
+                    etat: if matches!(statut.as_str(), "deposee" | "commission") { "en_cours".to_string() } else { statut },
                     montant_demande_centimes: r.get("montant_demande_centimes"),
                     montant_accorde_centimes: r.get("montant_accorde_centimes"),
                     // Sans les montants, pas le motif réel non plus (il dit les ressources).
                     motif_libelle: match motif_libelle(motif.as_deref()) {
-                        Some(_) if !r.get::<bool, _>("visibles") => {
-                            Some("Motif communiqué par l'établissement".to_string())
-                        }
+                        Some(_) if !r.get::<bool, _>("visibles") => Some("Motif communiqué par l'établissement".to_string()),
                         l => l.map(str::to_string),
                     },
                     annee_scolaire: r.get("annee_scolaire"),
@@ -1434,11 +1108,7 @@ mod tests {
     fn les_transitions_de_la_demande_sont_fermees() {
         assert_eq!(transition("deposee", "commission"), Some("commission"));
         assert_eq!(transition("commission", "accord"), Some("accordee"));
-        assert_eq!(
-            transition("deposee", "accord"),
-            None,
-            "pas d'accord sans passage en commission"
-        );
+        assert_eq!(transition("deposee", "accord"), None, "pas d'accord sans passage en commission");
         assert_eq!(transition("deposee", "refus"), Some("refusee"));
         assert_eq!(transition("commission", "annulation"), Some("annulee"));
         assert_eq!(transition("accordee", "annulation"), None);

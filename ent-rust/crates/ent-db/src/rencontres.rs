@@ -29,13 +29,13 @@ use crate::campagnes::{eleves_de_audience, types_com};
 use crate::notifications::{db, notifier_personne, EnvoiAPlanifier};
 use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt};
-use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Duration, Utc};
 use ent_auth::Action;
 use ent_events::{AggregateKind, MetierEventDraft};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
+use crate::tenant_tx::TenantTx;
 
 fn introuvable() -> EntDbError {
     EntDbError::Domain(domain_eleve::DomainError::NotFound)
@@ -252,14 +252,8 @@ pub struct RencontreFamille {
 }
 
 impl PgEnt {
-    async fn exiger_rencontres(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<(), EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::RencontresGerer)
-            .await
+    async fn exiger_rencontres(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::RencontresGerer).await
     }
 
     pub async fn creer_rencontre(
@@ -284,9 +278,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if ok.is_none() {
-            return Err(EntDbError::SaisieInvalide(
-                "classe inconnue dans cet établissement",
-            ));
+            return Err(EntDbError::SaisieInvalide("classe inconnue dans cet établissement"));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -307,15 +299,13 @@ impl PgEnt {
     }
 
     async fn rencontre(&self, etab: Uuid, id: Uuid) -> Result<Rencontre, EntDbError> {
-        sqlx::query_as(&format!(
-            "{SELECT_RENCONTRE} WHERE r.etablissement_id = $1 AND r.id = $2"
-        ))
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)
+        sqlx::query_as(&format!("{SELECT_RENCONTRE} WHERE r.etablissement_id = $1 AND r.id = $2"))
+            .bind(etab)
+            .bind(id)
+            .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)
     }
 
     /// Rencontres de l'établissement (organisateur).
@@ -358,9 +348,7 @@ impl PgEnt {
     ) -> Result<usize, EntDbError> {
         self.exiger_rencontres(etab, acteur, role).await?;
         if !(5..=120).contains(&n.duree_minutes) || !(1..=40).contains(&n.nombre) {
-            return Err(EntDbError::SaisieInvalide(
-                "durée ou nombre de créneaux invalide",
-            ));
+            return Err(EntDbError::SaisieInvalide("durée ou nombre de créneaux invalide"));
         }
         let r = self.rencontre(etab, rencontre_id).await?;
         if r.statut == "close" {
@@ -368,9 +356,7 @@ impl PgEnt {
         }
         let profs = enseignants_de(self.pool(), etab, r.classe_id).await?;
         if !profs.iter().any(|(id, _, _)| *id == n.enseignant_user_id) {
-            return Err(EntDbError::SaisieInvalide(
-                "cet enseignant n'a pas la classe en service",
-            ));
+            return Err(EntDbError::SaisieInvalide("cet enseignant n'a pas la classe en service"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Sérialise les ajouts concurrents pour un même enseignant (chevauchements).
@@ -433,27 +419,16 @@ impl PgEnt {
         p: PlageRencontre,
     ) -> Result<usize, EntDbError> {
         self.exiger_rencontres(etab, acteur, role).await?;
-        if !(5..=120).contains(&p.duree_minutes)
-            || p.fin <= p.debut
-            || p.fin - p.debut > Duration::hours(12)
-        {
-            return Err(EntDbError::SaisieInvalide(
-                "plage ou durée de créneau invalide",
-            ));
+        if !(5..=120).contains(&p.duree_minutes) || p.fin <= p.debut || p.fin - p.debut > Duration::hours(12) {
+            return Err(EntDbError::SaisieInvalide("plage ou durée de créneau invalide"));
         }
         let r = self.rencontre(etab, rencontre_id).await?;
         if r.statut == "close" {
             return Err(EntDbError::ConflitDossier("la rencontre est close"));
         }
-        let profs: Vec<Uuid> = enseignants_de(self.pool(), etab, r.classe_id)
-            .await?
-            .into_iter()
-            .map(|p| p.0)
-            .collect();
+        let profs: Vec<Uuid> = enseignants_de(self.pool(), etab, r.classe_id).await?.into_iter().map(|p| p.0).collect();
         if profs.is_empty() {
-            return Err(EntDbError::SaisieInvalide(
-                "aucun enseignant n'a la classe en service",
-            ));
+            return Err(EntDbError::SaisieInvalide("aucun enseignant n'a la classe en service"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         for prof in &profs {
@@ -525,9 +500,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if ouverte.rows_affected() == 0 {
-            return Err(EntDbError::ConflitDossier(
-                "la rencontre est déjà ouverte ou close",
-            ));
+            return Err(EntDbError::ConflitDossier("la rencontre est déjà ouverte ou close"));
         }
         let evt = tx
             .publier(MetierEventDraft {
@@ -680,15 +653,13 @@ impl PgEnt {
         .map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(
-                |(rencontre_id, titre, classe_libelle, eleve_id, eleve_prenom)| RencontreFamille {
-                    rencontre_id,
-                    titre,
-                    classe_libelle,
-                    eleve_id,
-                    eleve_prenom,
-                },
-            )
+            .map(|(rencontre_id, titre, classe_libelle, eleve_id, eleve_prenom)| RencontreFamille {
+                rencontre_id,
+                titre,
+                classe_libelle,
+                eleve_id,
+                eleve_prenom,
+            })
             .collect())
     }
 
@@ -733,39 +704,27 @@ impl PgEnt {
         rencontre_id: Uuid,
         eleve_id: Uuid,
     ) -> Result<Vec<EnseignantCreneaux>, EntDbError> {
-        let r = self
-            .verifier_famille(etab, user_id, rencontre_id, eleve_id)
-            .await?;
+        let r = self.verifier_famille(etab, user_id, rencontre_id, eleve_id).await?;
         if r.statut != "ouverte" {
-            return Err(EntDbError::ConflitDossier(
-                "la prise de rendez-vous n'est pas ouverte",
-            ));
+            return Err(EntDbError::ConflitDossier("la prise de rendez-vous n'est pas ouverte"));
         }
         // RP1-27 : seulement les enseignants qui ont CET enfant (classe entière ou son groupe).
         let profs = enseignants_de_eleve(self.pool(), etab, r.classe_id, eleve_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let rows: Vec<(
-            Uuid,
-            Uuid,
-            DateTime<Utc>,
-            DateTime<Utc>,
-            String,
-            Option<Uuid>,
-            Option<Uuid>,
-        )> = sqlx::query_as(
-            "SELECT id, enseignant_user_id, debut, fin, statut, reserve_par_user_id, eleve_id
+        let rows: Vec<(Uuid, Uuid, DateTime<Utc>, DateTime<Utc>, String, Option<Uuid>, Option<Uuid>)> =
+            sqlx::query_as(
+                "SELECT id, enseignant_user_id, debut, fin, statut, reserve_par_user_id, eleve_id
                    FROM ent_creneau_rdv
                   WHERE etablissement_id = $1 AND rencontre_id = $2
                   ORDER BY debut",
-        )
-        .bind(etab)
-        .bind(rencontre_id)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
+            )
+            .bind(etab)
+            .bind(rencontre_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
         // RD-03 : le co-responsable du même foyer voit « déjà pris pour cet enfant » (sans nom).
-        let mut reservants_visibles: std::collections::HashMap<Uuid, bool> =
-            std::collections::HashMap::new();
+        let mut reservants_visibles: std::collections::HashMap<Uuid, bool> = std::collections::HashMap::new();
         for (_, _, _, _, statut, par, eleve) in &rows {
             if statut == "reserve" && *eleve == Some(eleve_id) {
                 if let Some(par) = par {
@@ -792,13 +751,11 @@ impl PgEnt {
                         fin: k.3,
                         etat: if k.4 == "libre" {
                             "libre"
-                        } else if k.4 == "reserve" && k.5 == Some(user_id) && k.6 == Some(eleve_id)
-                        {
+                        } else if k.4 == "reserve" && k.5 == Some(user_id) && k.6 == Some(eleve_id) {
                             "reserve_par_moi"
                         } else if k.4 == "reserve"
                             && k.6 == Some(eleve_id)
-                            && k.5
-                                .is_some_and(|par| reservants_visibles.get(&par) == Some(&true))
+                            && k.5.is_some_and(|par| reservants_visibles.get(&par) == Some(&true))
                         {
                             "reserve_pour_cet_enfant"
                         } else {
@@ -830,19 +787,14 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (rencontre_id, enseignant, debut, fin, _) = k.ok_or_else(introuvable)?;
-        let r = self
-            .verifier_famille(etab, user_id, rencontre_id, eleve_id)
-            .await?;
+        let r = self.verifier_famille(etab, user_id, rencontre_id, eleve_id).await?;
         if r.statut != "ouverte" {
-            return Err(EntDbError::ConflitDossier(
-                "la prise de rendez-vous n'est pas ouverte",
-            ));
+            return Err(EntDbError::ConflitDossier("la prise de rendez-vous n'est pas ouverte"));
         }
         // RD-02 : un créneau passé ou trop proche ne se réserve plus.
         let delai = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            crate::structure_etab::structure::entier(&mut tx, etab, "rencontres.reservation_heures")
-                .await?
+            crate::structure_etab::structure::entier(&mut tx, etab, "rencontres.reservation_heures").await?
         };
         if debut <= Utc::now() + Duration::hours(delai) {
             return Err(EntDbError::ConflitDossier(
@@ -851,9 +803,7 @@ impl PgEnt {
         }
         let profs = enseignants_de_eleve(self.pool(), etab, r.classe_id, eleve_id).await?;
         if !profs.iter().any(|(id, _, _)| *id == enseignant) {
-            return Err(EntDbError::SaisieInvalide(
-                "cet enseignant n'a pas votre enfant en classe",
-            ));
+            return Err(EntDbError::SaisieInvalide("cet enseignant n'a pas votre enfant en classe"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Un responsable ne peut être à deux endroits à la fois.
@@ -882,9 +832,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if chevauche {
-            return Err(EntDbError::ConflitDossier(
-                "vous avez déjà un rendez-vous à cette heure",
-            ));
+            return Err(EntDbError::ConflitDossier("vous avez déjà un rendez-vous à cette heure"));
         }
         let (deja,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_creneau_rdv
@@ -923,12 +871,7 @@ impl PgEnt {
             &mut tx,
             etab,
             creneau_id,
-            FaitRdv {
-                fait: "reserve",
-                par_user_id: Some(user_id),
-                motif_public: None,
-                detail: None,
-            },
+            FaitRdv { fait: "reserve", par_user_id: Some(user_id), motif_public: None, detail: None },
         )
         .await?;
         let evt = tx
@@ -942,12 +885,7 @@ impl PgEnt {
                 actor_user_id: Some(user_id.to_string()),
             })
             .await?;
-        let avis = AvisRdv {
-            kind: "rdv_pris",
-            titre: "Rendez-vous confirmé",
-            motif: None,
-            sms: false,
-        };
+        let avis = AvisRdv { kind: "rdv_pris", titre: "Rendez-vous confirmé", motif: None, sms: false };
         notifier_rdv(&mut tx, etab, creneau_id, evt.id, avis).await?;
         tx.commit().await.map_err(db)?;
         ligne_planning(self, etab, creneau_id).await
@@ -1016,16 +954,10 @@ impl PgEnt {
             }
             // RD-02 : après la rencontre, ou à moins de 2 h du rendez-vous, l'organisateur seul peut.
             if statut_rencontre == "close" {
-                return Err(EntDbError::ConflitDossier(
-                    "la rencontre est close : annulation impossible",
-                ));
+                return Err(EntDbError::ConflitDossier("la rencontre est close : annulation impossible"));
             }
             let heures = crate::structure_etab::structure::entier(
-                &mut tx,
-                etab,
-                "rendezvous.annulation_famille_heures",
-            )
-            .await?;
+                &mut tx, etab, "rendezvous.annulation_famille_heures").await?;
             if debut - Duration::hours(heures) <= Utc::now() {
                 return Err(EntDbError::ConflitDossier(
                     "le rendez-vous est trop proche pour être annulé en ligne : contactez l'établissement",
@@ -1053,11 +985,7 @@ impl PgEnt {
             etab,
             creneau_id,
             FaitRdv {
-                fait: if par_organisateur {
-                    "annule_organisateur"
-                } else {
-                    "annule_famille"
-                },
+                fait: if par_organisateur { "annule_organisateur" } else { "annule_famille" },
                 par_user_id: Some(user_id),
                 motif_public: if par_organisateur { motif } else { None },
                 detail: None,
@@ -1116,11 +1044,7 @@ impl PgEnt {
         if enseignant != user_id && !organisateur {
             return Err(introuvable());
         }
-        let (de, vers, fait) = if bloquer {
-            ("libre", "bloque", "bloque")
-        } else {
-            ("bloque", "libre", "debloque")
-        };
+        let (de, vers, fait) = if bloquer { ("libre", "bloque", "bloque") } else { ("bloque", "libre", "debloque") };
         if statut != de {
             return Err(EntDbError::ConflitDossier(if bloquer {
                 "seul un créneau libre peut être bloqué"
@@ -1128,25 +1052,18 @@ impl PgEnt {
                 "ce créneau n'est pas bloqué"
             }));
         }
-        sqlx::query(
-            "UPDATE ent_creneau_rdv SET statut = $3 WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(creneau_id)
-        .bind(vers)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        sqlx::query("UPDATE ent_creneau_rdv SET statut = $3 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(creneau_id)
+            .bind(vers)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         inscrire_fait(
             &mut tx,
             etab,
             creneau_id,
-            FaitRdv {
-                fait,
-                par_user_id: Some(user_id),
-                motif_public: None,
-                detail: None,
-            },
+            FaitRdv { fait, par_user_id: Some(user_id), motif_public: None, detail: None },
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -1183,9 +1100,7 @@ impl PgEnt {
             return Err(EntDbError::ConflitDossier("ce créneau n'est pas réservé"));
         }
         if debut > Utc::now() {
-            return Err(EntDbError::ConflitDossier(
-                "le rendez-vous n'a pas encore commencé",
-            ));
+            return Err(EntDbError::ConflitDossier("le rendez-vous n'a pas encore commencé"));
         }
         sqlx::query(
             "UPDATE ent_creneau_rdv SET presence = $3, presence_le = now()
@@ -1202,11 +1117,7 @@ impl PgEnt {
             etab,
             creneau_id,
             FaitRdv {
-                fait: if presence == "honore" {
-                    "honore"
-                } else {
-                    "non_venu"
-                },
+                fait: if presence == "honore" { "honore" } else { "non_venu" },
                 par_user_id: Some(user_id),
                 motif_public: None,
                 detail: None,
@@ -1357,9 +1268,7 @@ impl PgEnt {
         };
         let mut total = 0;
         for etab in etabs {
-            total += self
-                .emettre_rappels_rdv_etab(maintenant, horizon, etab)
-                .await?;
+            total += self.emettre_rappels_rdv_etab(maintenant, horizon, etab).await?;
         }
         Ok(total)
     }
@@ -1379,13 +1288,10 @@ impl PgEnt {
         for etab in etabs {
             let heures = {
                 let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-                crate::structure_etab::structure::entier(&mut tx, etab, "rendezvous.rappel_heures")
-                    .await?
+                crate::structure_etab::structure::entier(&mut tx, etab, "rendezvous.rappel_heures").await?
             };
             if heures > 0 {
-                total += self
-                    .emettre_rappels_rdv(maintenant, Duration::hours(heures), Some(etab))
-                    .await?;
+                total += self.emettre_rappels_rdv(maintenant, Duration::hours(heures), Some(etab)).await?;
             }
         }
         Ok(total)
@@ -1397,9 +1303,7 @@ impl PgEnt {
         horizon: Duration,
         etablissement: Uuid,
     ) -> Result<usize, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etablissement)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement).await.map_err(db)?;
         let dus: Vec<(Uuid, Uuid)> = sqlx::query_as(
             "SELECT id, etablissement_id FROM ent_creneau_rdv
               WHERE statut = 'reserve' AND rappel_envoye_le IS NULL
@@ -1416,23 +1320,14 @@ impl PgEnt {
         .map_err(db)?;
         for (id, etab) in &dus {
             // Un rappel par réservation : l'identifiant d'événement est propre à ce rappel.
-            let avis = AvisRdv {
-                kind: "rdv_rappel",
-                titre: "Rappel de rendez-vous",
-                motif: None,
-                sms: false,
-            };
+            let avis =
+                AvisRdv { kind: "rdv_rappel", titre: "Rappel de rendez-vous", motif: None, sms: false };
             notifier_rdv(&mut tx, *etab, *id, Uuid::new_v4(), avis).await?;
             inscrire_fait(
                 &mut tx,
                 *etab,
                 *id,
-                FaitRdv {
-                    fait: "rappel",
-                    par_user_id: None,
-                    motif_public: None,
-                    detail: None,
-                },
+                FaitRdv { fait: "rappel", par_user_id: None, motif_public: None, detail: None },
             )
             .await?;
             sqlx::query(
@@ -1451,22 +1346,16 @@ impl PgEnt {
     }
 }
 
-async fn ligne_planning(
-    ent: &PgEnt,
-    etab: Uuid,
-    creneau_id: Uuid,
-) -> Result<LignePlanning, EntDbError> {
+async fn ligne_planning(ent: &PgEnt, etab: Uuid, creneau_id: Uuid) -> Result<LignePlanning, EntDbError> {
     // Dans le contexte de l'établissement (RLS stricte) : lu avec `ent.pool()` nu, le créneau
     // paraissait introuvable après une écriture réussie.
-    sqlx::query_as(&format!(
-        "{SELECT_PLANNING} WHERE k.etablissement_id = $1 AND k.id = $2"
-    ))
-    .bind(etab)
-    .bind(creneau_id)
-    .fetch_optional(&mut *TenantTx::begin(ent.pool(), etab).await.map_err(db)?)
-    .await
-    .map_err(db)?
-    .ok_or_else(introuvable)
+    sqlx::query_as(&format!("{SELECT_PLANNING} WHERE k.etablissement_id = $1 AND k.id = $2"))
+        .bind(etab)
+        .bind(creneau_id)
+        .fetch_optional(&mut *TenantTx::begin(ent.pool(), etab).await.map_err(db)?)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)
 }
 
 /// Enseignants (id, nom, matières) ayant la classe en service.
@@ -1492,13 +1381,7 @@ async fn enseignants_de(
     .map_err(db)?;
     Ok(rows
         .into_iter()
-        .map(|(id, nom, m)| {
-            (
-                id,
-                nom.unwrap_or_else(|| "(enseignant)".into()),
-                m.unwrap_or_default(),
-            )
-        })
+        .map(|(id, nom, m)| (id, nom.unwrap_or_else(|| "(enseignant)".into()), m.unwrap_or_default()))
         .collect())
 }
 
@@ -1535,13 +1418,7 @@ async fn enseignants_de_eleve(
     .map_err(db)?;
     Ok(rows
         .into_iter()
-        .map(|(id, nom, m)| {
-            (
-                id,
-                nom.unwrap_or_else(|| "(enseignant)".into()),
-                m.unwrap_or_default(),
-            )
-        })
+        .map(|(id, nom, m)| (id, nom.unwrap_or_else(|| "(enseignant)".into()), m.unwrap_or_default()))
         .collect())
 }
 
@@ -1570,12 +1447,7 @@ async fn notifier_rdv(
     source_event_id: Uuid,
     avis: AvisRdv<'_>,
 ) -> Result<(), EntDbError> {
-    let AvisRdv {
-        kind,
-        titre,
-        motif,
-        sms,
-    } = avis;
+    let AvisRdv { kind, titre, motif, sms } = avis;
     let k: Option<(Uuid, String, Uuid, Option<Uuid>, Option<Uuid>, Option<String>, Option<String>)> =
         sqlx::query_as(
             "SELECT k.enseignant_user_id,
@@ -1602,11 +1474,7 @@ async fn notifier_rdv(
     let prenom = prenom.unwrap_or_else(|| "votre enfant".into());
     let cle = format!("rdv:{creneau_id}:{kind}:{source_event_id}");
     let maintenant = Utc::now();
-    let canaux_parent: &[&str] = if sms {
-        &["email", "sms", "push"]
-    } else {
-        &["email", "push"]
-    };
+    let canaux_parent: &[&str] = if sms { &["email", "sms", "push"] } else { &["email", "push"] };
     let suite_motif = motif.map(|m| format!(" Motif : {m}.")).unwrap_or_default();
     if let Some(parent) = parent {
         let corps = format!("Rendez-vous avec {prof_nom} pour {prenom}, le {quand}.{suite_motif}");

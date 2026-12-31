@@ -1187,35 +1187,20 @@ async fn appreciation_refusee_quand_la_fenetre_de_la_classe_est_fermee() {
     let ecrire = |eleve: Uuid| {
         let (ent, w) = (&ent, &w);
         async move {
-            ent.saisir_appreciation_eva_for_actor(
-                w.etab,
-                w.direction,
-                DIR,
-                &ent_types::evaluations::AppreciationBody {
-                    eleve_id: eleve,
-                    periode_id: np,
-                    matiere_id: None,
-                    texte: "Bon trimestre.".into(),
-                },
-            )
+            ent.saisir_appreciation_eva_for_actor(w.etab, w.direction, DIR, &ent_types::evaluations::AppreciationBody {
+                eleve_id: eleve,
+                periode_id: np,
+                matiere_id: None,
+                texte: "Bon trimestre.".into(),
+            })
             .await
         }
     };
     let fermee = |eleve: Uuid, par_matiere: bool| {
         let (ent, w) = (&ent, &w);
         async move {
-            let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), w.etab)
-                .await
-                .unwrap();
-            crate::note_repo::fenetre_appreciation_fermee_tx(
-                &mut tx,
-                w.etab,
-                np,
-                eleve,
-                par_matiere,
-            )
-            .await
-            .unwrap()
+            let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), w.etab).await.unwrap();
+            crate::note_repo::fenetre_appreciation_fermee_tx(&mut tx, w.etab, np, eleve, par_matiere).await.unwrap()
         }
     };
     let (a, d_) = (w.eleves_a[1], w.eleves_d[0]);

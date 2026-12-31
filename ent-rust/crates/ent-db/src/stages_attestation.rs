@@ -351,7 +351,11 @@ pub(crate) async fn jours_retires(
             .iter()
             .any(|(du, au)| du <= j && au.is_none_or(|au| *j <= au))
     }));
-    let ouvert = arrets.iter().filter(|a| a.1.is_none()).map(|a| a.0).min();
+    let ouvert = arrets
+        .iter()
+        .filter(|a| a.1.is_none())
+        .map(|a| a.0)
+        .min();
     Ok((retires, ouvert))
 }
 
@@ -420,8 +424,7 @@ async fn annuler_document_tx(
 }
 
 fn fini(etat: &str, au: Option<NaiveDate>, jour: NaiveDate) -> bool {
-    matches!(etat, "termine" | "evalue" | "clos" | "interrompu" | "rompu")
-        || au.is_some_and(|au| au <= jour)
+    matches!(etat, "termine" | "evalue" | "clos" | "interrompu" | "rompu") || au.is_some_and(|au| au <= jour)
 }
 
 impl PgEnt {

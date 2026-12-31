@@ -32,16 +32,15 @@ use chrono::{DateTime, Utc};
 use ent_auth::Action;
 use ent_events::{types, AggregateKind};
 use ent_types::inscriptions_pieces::{
-    AccordDto, AccordPapierBody, AccordPublicDto, AccordsDossierDto, DemanderAccordsBody,
-    DesaccordBody, DispenseAccordBody, LeverDesaccordBody,
+    AccordDto, AccordPapierBody, AccordPublicDto, AccordsDossierDto, DemanderAccordsBody, DesaccordBody,
+    DispenseAccordBody, LeverDesaccordBody,
 };
 use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::inscriptions::{
-    commit, conflit, dossier_tx, introuvable, invalide, publier, suivi_tx, transitionner_tx,
-    DossierRow,
+    commit, conflit, dossier_tx, introuvable, invalide, publier, suivi_tx, transitionner_tx, DossierRow,
 };
 use crate::inscriptions_etats::{etat_effectif, Cause};
 use crate::ref_commun::db;
@@ -61,12 +60,7 @@ pub const CODE_ESSAIS_MAX: i16 = 5;
 /// implémentation ici : le jour où D6 est fusionné, l'adaptateur appelle la brique et rend la preuve.
 pub trait PortSignatureAccord {
     /// Demande la signature de l'accord `accord_id` aux signataires (déclarations de la démarche).
-    fn demander_signature(
-        &self,
-        etab: Uuid,
-        accord_id: Uuid,
-        declarations: &[Uuid],
-    ) -> Result<(), String>;
+    fn demander_signature(&self, etab: Uuid, accord_id: Uuid, declarations: &[Uuid]) -> Result<(), String>;
 }
 
 /// Objet de l'accord attendu pour la nature d'un dossier (`None` : aucun accord à recueillir).
@@ -84,8 +78,7 @@ pub fn objet_de_la_nature(nature: &str) -> Option<&'static str> {
 /// moment d'écrire le message, il n'est jamais stocké.
 pub(crate) fn jeton_accord(demande_id: Uuid) -> Result<String, String> {
     let sb = ent_auth::SecretBox::from_env().map_err(|e| e.to_string())?;
-    sb.hmac_hex("accord-v1", demande_id.as_bytes())
-        .map_err(|e| e.to_string())
+    sb.hmac_hex("accord-v1", demande_id.as_bytes()).map_err(|e| e.to_string())
 }
 
 /// Code à six chiffres de l'envoi numéro `compteur` : dérivé aussi, valable tant que le compteur ne change pas.
@@ -93,9 +86,7 @@ pub(crate) fn code_accord(demande_id: Uuid, compteur: i16) -> Result<String, Str
     let sb = ent_auth::SecretBox::from_env().map_err(|e| e.to_string())?;
     let mut m = demande_id.as_bytes().to_vec();
     m.extend_from_slice(&compteur.to_be_bytes());
-    let h = sb
-        .hmac_hex("accord-code-v1", &m)
-        .map_err(|e| e.to_string())?;
+    let h = sb.hmac_hex("accord-code-v1", &m).map_err(|e| e.to_string())?;
     let n = u32::from_str_radix(&h[..8], 16).map_err(|e| e.to_string())?;
     Ok(format!("{:06}", n % 1_000_000))
 }
@@ -140,19 +131,17 @@ async fn declarations_tx(
     .map_err(db)?;
     Ok(rows
         .into_iter()
-        .map(
-            |(id, ordre, nom, email, autorite, exclusive, nps, dep, lien)| Titulaire {
-                id,
-                ordre,
-                nom,
-                email,
-                autorite,
-                exclusive,
-                ne_pas_solliciter: nps,
-                est_deposant: dep,
-                lien,
-            },
-        )
+        .map(|(id, ordre, nom, email, autorite, exclusive, nps, dep, lien)| Titulaire {
+            id,
+            ordre,
+            nom,
+            email,
+            autorite,
+            exclusive,
+            ne_pas_solliciter: nps,
+            est_deposant: dep,
+            lien,
+        })
         .collect())
 }
 
@@ -183,14 +172,8 @@ async fn titulaires_requis_tx(
     d: &DossierRow,
     toutes: &[Titulaire],
 ) -> Result<Vec<Titulaire>, EntDbError> {
-    let mut requis: Vec<Titulaire> = toutes
-        .iter()
-        .filter(|t| t.autorite == "oui")
-        .cloned()
-        .collect();
-    if requis.iter().any(|t| t.exclusive)
-        && decision_de_justice_acceptee_tx(conn, etab, d.id).await?
-    {
+    let mut requis: Vec<Titulaire> = toutes.iter().filter(|t| t.autorite == "oui").cloned().collect();
+    if requis.iter().any(|t| t.exclusive) && decision_de_justice_acceptee_tx(conn, etab, d.id).await? {
         requis.retain(|t| t.exclusive);
     }
     Ok(requis)
@@ -210,15 +193,8 @@ async fn a_confirmer_tx(
     regle: &str,
     toutes: &[Titulaire],
 ) -> Result<Vec<Titulaire>, EntDbError> {
-    let v: Vec<Titulaire> = toutes
-        .iter()
-        .filter(|t| declare_sans_autorite(t))
-        .cloned()
-        .collect();
-    if regle != "tous_les_titulaires"
-        || v.is_empty()
-        || decision_de_justice_acceptee_tx(conn, etab, d.id).await?
-    {
+    let v: Vec<Titulaire> = toutes.iter().filter(|t| declare_sans_autorite(t)).cloned().collect();
+    if regle != "tous_les_titulaires" || v.is_empty() || decision_de_justice_acceptee_tx(conn, etab, d.id).await? {
         return Ok(Vec::new());
     }
     Ok(v)
@@ -226,11 +202,9 @@ async fn a_confirmer_tx(
 
 /// Chaque déclaration « sans autorité » est confirmée (dispense sur pièce) ou sans objet (accord écrit de ce parent).
 fn confirmes(attendus: &[Titulaire], accords: &[LigneAccord]) -> bool {
-    attendus.iter().all(|t| {
-        accords
-            .iter()
-            .any(|a| a.1 == t.id && matches!(a.3.as_str(), "donne" | "dispense"))
-    })
+    attendus
+        .iter()
+        .all(|t| accords.iter().any(|a| a.1 == t.id && matches!(a.3.as_str(), "donne" | "dispense")))
 }
 
 /// Marque « à ne pas solliciter » : sur la déclaration, ou sur la fiche (réserve du socle 4) de la même adresse.
@@ -298,15 +272,7 @@ pub(crate) async fn lien_ferme_tx(
     .map_err(db)
 }
 
-type LigneAccord = (
-    Uuid,
-    Uuid,
-    String,
-    String,
-    Option<String>,
-    Option<DateTime<Utc>>,
-    Option<Uuid>,
-);
+type LigneAccord = (Uuid, Uuid, String, String, Option<String>, Option<DateTime<Utc>>, Option<Uuid>);
 
 async fn accords_tx(
     conn: &mut PgConnection,
@@ -326,11 +292,7 @@ async fn accords_tx(
     .map_err(db)
 }
 
-async fn regle_campagne_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    campagne: Uuid,
-) -> Result<String, EntDbError> {
+async fn regle_campagne_tx(conn: &mut PgConnection, etab: Uuid, campagne: Uuid) -> Result<String, EntDbError> {
     sqlx::query_scalar("SELECT accord_responsables FROM ent_inscription_campagne WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(campagne)
@@ -350,9 +312,7 @@ pub(crate) fn complet(regle: &str, requis: &[Titulaire], accords: &[LigneAccord]
         return false;
     }
     if regle == "tous_les_titulaires" {
-        requis
-            .iter()
-            .all(|t| matches!(reponse(t.id), Some("donne" | "dispense")))
+        requis.iter().all(|t| matches!(reponse(t.id), Some("donne" | "dispense")))
     } else {
         requis.iter().any(|t| reponse(t.id) == Some("donne"))
     }
@@ -382,9 +342,7 @@ pub(crate) async fn exiger_accords_tx(
     // (écrit avant le lot I4) sous `un_seul` : de même.
     if regle == "un_seul"
         && (d.nature == "reinscription" || accords.is_empty())
-        && !requis
-            .iter()
-            .any(|t| accords.iter().any(|a| a.1 == t.id && a.3 == "refuse"))
+        && !requis.iter().any(|t| accords.iter().any(|a| a.1 == t.id && a.3 == "refuse"))
     {
         return Ok(());
     }
@@ -397,13 +355,9 @@ pub(crate) async fn exiger_accords_tx(
     if complet(&regle, &requis, &accords) {
         Ok(())
     } else if regle == "tous_les_titulaires" {
-        Err(conflit(
-            "accord de tous les titulaires de l'autorité parentale attendu",
-        ))
+        Err(conflit("accord de tous les titulaires de l'autorité parentale attendu"))
     } else {
-        Err(conflit(
-            "accord d'un titulaire de l'autorité parentale attendu",
-        ))
+        Err(conflit("accord d'un titulaire de l'autorité parentale attendu"))
     }
 }
 
@@ -420,23 +374,13 @@ struct Reponse<'a> {
 
 impl<'a> Reponse<'a> {
     fn simple(vers: &'a str, moyen: &'a str, acteur: (Option<Uuid>, &'a str)) -> Self {
-        Self {
-            vers,
-            moyen,
-            piece_id: None,
-            motif: None,
-            acteur,
-        }
+        Self { vers, moyen, piece_id: None, motif: None, acteur }
     }
 }
 
 /// Un refus en cours ne s'efface pas par une saisie papier ni par une dispense : seulement par la levée de désaccord,
 /// avec pièce (sinon le blocage se lève ensuite sans rien au dossier).
-async fn refuser_si_desaccord_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    accord_id: Uuid,
-) -> Result<(), EntDbError> {
+async fn refuser_si_desaccord_tx(conn: &mut PgConnection, etab: Uuid, accord_id: Uuid) -> Result<(), EntDbError> {
     let refus: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_inscription_accord WHERE etablissement_id = $1 AND id = $2 AND reponse = 'refuse')",
     )
@@ -446,9 +390,7 @@ async fn refuser_si_desaccord_tx(
     .await
     .map_err(db)?;
     if refus {
-        return Err(conflit(
-            "ce responsable a déclaré son désaccord : passez par la levée de désaccord, avec pièce",
-        ));
+        return Err(conflit("ce responsable a déclaré son désaccord : passez par la levée de désaccord, avec pièce"));
     }
     Ok(())
 }
@@ -524,11 +466,7 @@ async fn assurer_accords_tx(
 ) -> Result<(), EntDbError> {
     let regle = regle_campagne_tx(&mut *conn, etab, d.campagne_id).await?;
     let a_confirmer = a_confirmer_tx(&mut *conn, etab, d, &regle, toutes).await?;
-    for t in toutes
-        .iter()
-        .filter(|t| t.autorite == "oui")
-        .chain(&a_confirmer)
-    {
+    for t in toutes.iter().filter(|t| t.autorite == "oui").chain(&a_confirmer) {
         sqlx::query(
             "INSERT INTO ent_inscription_accord (id, etablissement_id, dossier_id, declaration_id, objet)
              VALUES ($1,$2,$3,$4,$5) ON CONFLICT (dossier_id, declaration_id, objet) DO NOTHING",
@@ -545,10 +483,7 @@ async fn assurer_accords_tx(
     Ok(())
 }
 
-pub(crate) async fn nom_etablissement_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-) -> Result<String, EntDbError> {
+pub(crate) async fn nom_etablissement_tx(conn: &mut PgConnection, etab: Uuid) -> Result<String, EntDbError> {
     let n: Option<String> = sqlx::query_scalar("SELECT nom FROM ent_etablissement WHERE id = $1")
         .bind(etab)
         .fetch_optional(conn)
@@ -586,9 +521,7 @@ async fn creer_demande_tx(
     if partagee {
         return Ok(None);
     }
-    if protege_tx(&mut *conn, etab, t).await?
-        || lien_ferme_tx(&mut *conn, etab, d.eleve_id, email).await?
-    {
+    if protege_tx(&mut *conn, etab, t).await? || lien_ferme_tx(&mut *conn, etab, d.eleve_id, email).await? {
         return Ok(None);
     }
     sqlx::query(
@@ -601,8 +534,7 @@ async fn creer_demande_tx(
     .await
     .map_err(db)?;
     let jours =
-        crate::structure_etab::structure::entier(&mut *conn, etab, "inscriptions.accord_jours")
-            .await? as i32;
+        crate::structure_etab::structure::entier(&mut *conn, etab, "inscriptions.accord_jours").await? as i32;
     let demande = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_inscription_accord_demande (id, etablissement_id, accord_id, expire_le, cree_par)
@@ -665,9 +597,7 @@ async fn informer_desaccord_tx(
         let Some(email) = t.email.as_deref().filter(|e| !e.trim().is_empty()) else {
             continue;
         };
-        if protege_tx(&mut *conn, etab, t).await?
-            || lien_ferme_tx(&mut *conn, etab, d.eleve_id, email).await?
-        {
+        if protege_tx(&mut *conn, etab, t).await? || lien_ferme_tx(&mut *conn, etab, d.eleve_id, email).await? {
             continue;
         }
         sqlx::query(
@@ -705,16 +635,7 @@ async fn bloquer_tx(
     if d.etat == "bloque_desaccord" {
         return Ok(());
     }
-    transitionner_tx(
-        &mut *conn,
-        etab,
-        d,
-        "bloque_desaccord",
-        Cause::Blocage,
-        Some(texte),
-        actor,
-    )
-    .await?;
+    transitionner_tx(&mut *conn, etab, d, "bloque_desaccord", Cause::Blocage, Some(texte), actor).await?;
     publier(
         &mut *conn,
         etab,
@@ -756,17 +677,9 @@ pub(crate) async fn initialiser_accords_tx(
             continue;
         }
         if t.est_deposant {
-            ecrire_reponse_tx(
-                &mut *conn,
-                etab,
-                a.0,
-                &Reponse::simple("donne", "depot_conjoint", (None, "responsable")),
-            )
-            .await?;
+            ecrire_reponse_tx(&mut *conn, etab, a.0, &Reponse::simple("donne", "depot_conjoint", (None, "responsable"))).await?;
         } else if regle == "tous_les_titulaires"
-            && creer_demande_tx(&mut *conn, etab, &d, a.0, t, None)
-                .await?
-                .is_some()
+            && creer_demande_tx(&mut *conn, etab, &d, a.0, t, None).await?.is_some()
         {
             demandes += 1;
         }
@@ -850,14 +763,9 @@ async fn accord_du_rang_tx(
     d: &DossierRow,
     rang: i16,
 ) -> Result<(Uuid, Titulaire), EntDbError> {
-    let objet = objet_de_la_nature(&d.nature)
-        .ok_or_else(|| conflit("ce dossier ne demande pas d'accord"))?;
+    let objet = objet_de_la_nature(&d.nature).ok_or_else(|| conflit("ce dossier ne demande pas d'accord"))?;
     let toutes = declarations_tx(&mut *conn, etab, d).await?;
-    let t = toutes
-        .iter()
-        .find(|t| t.ordre == rang)
-        .cloned()
-        .ok_or_else(introuvable)?;
+    let t = toutes.iter().find(|t| t.ordre == rang).cloned().ok_or_else(introuvable)?;
     assurer_accords_tx(&mut *conn, etab, d, objet, &toutes).await?;
     let accords = accords_tx(&mut *conn, etab, d.id, objet).await?;
     let a = accords.iter().find(|a| a.1 == t.id).ok_or_else(|| {
@@ -875,10 +783,8 @@ impl PgEnt {
         role: &str,
         dossier_id: Uuid,
     ) -> Result<AccordsDossierDto, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
-            .await?;
-        self.refuser_si_ecarte(etab, actor, role, dossier_id)
-            .await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
+        self.refuser_si_ecarte(etab, actor, role, dossier_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = dossier_tx(&mut tx, etab, dossier_id).await?;
         let r = accords_dossier_tx(&mut tx, etab, &d).await?;
@@ -897,20 +803,15 @@ impl PgEnt {
         dossier_id: Uuid,
         b: &DemanderAccordsBody,
     ) -> Result<usize, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
-            .await?;
-        self.refuser_si_ecarte(etab, actor, role, dossier_id)
-            .await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
+        self.refuser_si_ecarte(etab, actor, role, dossier_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = dossier_tx(&mut tx, etab, dossier_id).await?;
         let eff = etat_effectif(&d.etat, d.etat_avant_blocage.as_deref());
         if crate::inscriptions_etats::est_terminal(&d.nature, eff) || eff == "brouillon" {
-            return Err(conflit(
-                "dossier clos ou non déposé : aucune demande d'accord",
-            ));
+            return Err(conflit("dossier clos ou non déposé : aucune demande d'accord"));
         }
-        let objet = objet_de_la_nature(&d.nature)
-            .ok_or_else(|| conflit("ce dossier ne demande pas d'accord"))?;
+        let objet = objet_de_la_nature(&d.nature).ok_or_else(|| conflit("ce dossier ne demande pas d'accord"))?;
         let toutes = declarations_tx(&mut tx, etab, &d).await?;
         let requis = titulaires_requis_tx(&mut tx, etab, &d, &toutes).await?;
         assurer_accords_tx(&mut tx, etab, &d, objet, &toutes).await?;
@@ -926,10 +827,7 @@ impl PgEnt {
             if matches!(a.3.as_str(), "donne" | "dispense") {
                 continue;
             }
-            if creer_demande_tx(&mut tx, etab, &d, a.0, t, Some(actor))
-                .await?
-                .is_some()
-            {
+            if creer_demande_tx(&mut tx, etab, &d, a.0, t, Some(actor)).await?.is_some() {
                 n += 1;
             }
         }
@@ -960,10 +858,8 @@ impl PgEnt {
         dossier_id: Uuid,
         b: &AccordPapierBody,
     ) -> Result<AccordsDossierDto, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
-            .await?;
-        self.refuser_si_ecarte(etab, actor, role, dossier_id)
-            .await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
+        self.refuser_si_ecarte(etab, actor, role, dossier_id).await?;
         if !matches!(b.reponse.as_str(), "donne" | "refuse") {
             return Err(invalide("réponse : donne ou refuse"));
         }
@@ -977,28 +873,18 @@ impl PgEnt {
             refuser_si_desaccord_tx(&mut tx, etab, accord_id).await?;
         }
         let piece = match (&b.piece_code, b.reponse.as_str()) {
-            (Some(code), _) => Some(
-                piece_acceptee_tx(&mut tx, etab, dossier_id, code, "accord_responsable").await?,
-            ),
-            (None, "donne") => {
-                return Err(invalide(
-                    "un accord papier s'appuie sur la pièce scannée (accord_responsable)",
-                ))
-            }
+            (Some(code), _) => Some(piece_acceptee_tx(&mut tx, etab, dossier_id, code, "accord_responsable").await?),
+            (None, "donne") => return Err(invalide("un accord papier s'appuie sur la pièce scannée (accord_responsable)")),
             (None, _) => None,
         };
         ecrire_reponse_tx(
             &mut tx,
             etab,
             accord_id,
-            &Reponse {
-                piece_id: piece,
-                ..Reponse::simple(&b.reponse, "papier", (Some(actor), "secretariat"))
-            },
+            &Reponse { piece_id: piece, ..Reponse::simple(&b.reponse, "papier", (Some(actor), "secretariat")) },
         )
         .await?;
-        self.apres_reponse_tx(&mut tx, etab, &d, &b.reponse, "papier", Some(actor))
-            .await?;
+        self.apres_reponse_tx(&mut tx, etab, &d, &b.reponse, "papier", Some(actor)).await?;
         let d2 = dossier_tx(&mut tx, etab, dossier_id).await?;
         let sortie = accords_dossier_tx(&mut tx, etab, &d2).await?;
         commit(tx).await?;
@@ -1015,10 +901,8 @@ impl PgEnt {
         dossier_id: Uuid,
         b: &DesaccordBody,
     ) -> Result<AccordsDossierDto, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
-            .await?;
-        self.refuser_si_ecarte(etab, actor, role, dossier_id)
-            .await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
+        self.refuser_si_ecarte(etab, actor, role, dossier_id).await?;
         let motif = b.motif.trim();
         if !(3..=1000).contains(&motif.chars().count()) {
             return Err(invalide("motif obligatoire (3 à 1000 caractères)"));
@@ -1032,14 +916,10 @@ impl PgEnt {
             &mut tx,
             etab,
             accord_id,
-            &Reponse {
-                motif: Some(motif),
-                ..Reponse::simple("refuse", "papier", (Some(actor), "secretariat"))
-            },
+            &Reponse { motif: Some(motif), ..Reponse::simple("refuse", "papier", (Some(actor), "secretariat")) },
         )
         .await?;
-        self.apres_reponse_tx(&mut tx, etab, &d, "refuse", "papier", Some(actor))
-            .await?;
+        self.apres_reponse_tx(&mut tx, etab, &d, "refuse", "papier", Some(actor)).await?;
         let d2 = dossier_tx(&mut tx, etab, dossier_id).await?;
         let sortie = accords_dossier_tx(&mut tx, etab, &d2).await?;
         commit(tx).await?;
@@ -1056,10 +936,8 @@ impl PgEnt {
         dossier_id: Uuid,
         b: &DispenseAccordBody,
     ) -> Result<AccordsDossierDto, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsDecider)
-            .await?;
-        self.refuser_si_ecarte(etab, actor, role, dossier_id)
-            .await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsDecider).await?;
+        self.refuser_si_ecarte(etab, actor, role, dossier_id).await?;
         let motif = b.motif.trim();
         if !(3..=1000).contains(&motif.chars().count()) {
             return Err(invalide("motif obligatoire (3 à 1000 caractères)"));
@@ -1089,17 +967,7 @@ impl PgEnt {
             },
         )
         .await?;
-        suivi_tx(
-            &mut tx,
-            etab,
-            dossier_id,
-            "commentaire",
-            None,
-            Some("Accord d'un responsable dispensé (décision de la direction)"),
-            false,
-            Some(actor),
-        )
-        .await?;
+        suivi_tx(&mut tx, etab, dossier_id, "commentaire", None, Some("Accord d'un responsable dispensé (décision de la direction)"), false, Some(actor)).await?;
         publier(
             &mut tx,
             etab,
@@ -1127,10 +995,8 @@ impl PgEnt {
         dossier_id: Uuid,
         b: &LeverDesaccordBody,
     ) -> Result<AccordsDossierDto, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsDecider)
-            .await?;
-        self.refuser_si_ecarte(etab, actor, role, dossier_id)
-            .await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsDecider).await?;
+        self.refuser_si_ecarte(etab, actor, role, dossier_id).await?;
         let motif = b.motif.trim();
         if !(3..=1000).contains(&motif.chars().count()) {
             return Err(invalide("motif obligatoire (3 à 1000 caractères)"));
@@ -1157,8 +1023,7 @@ impl PgEnt {
         if reponse != "refuse" {
             return Err(conflit("ce responsable n'a pas déclaré de désaccord"));
         }
-        let piece =
-            piece_acceptee_tx(&mut tx, etab, dossier_id, &b.piece_code, type_attendu).await?;
+        let piece = piece_acceptee_tx(&mut tx, etab, dossier_id, &b.piece_code, type_attendu).await?;
         // La pièce ne lève qu'un désaccord : jamais réutilisée pour un autre refus du même dossier.
         let (deja,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM ent_inscription_accord WHERE etablissement_id = $1 AND dossier_id = $2 AND piece_id = $3 AND id <> $4",
@@ -1173,20 +1038,12 @@ impl PgEnt {
         if deja > 0 {
             return Err(conflit("cette pièce a déjà levé un autre désaccord"));
         }
-        let moyen = if vers == "donne" {
-            "papier"
-        } else {
-            "decision_direction"
-        };
+        let moyen = if vers == "donne" { "papier" } else { "decision_direction" };
         ecrire_reponse_tx(
             &mut tx,
             etab,
             accord_id,
-            &Reponse {
-                piece_id: Some(piece),
-                motif: Some(motif),
-                ..Reponse::simple(vers, moyen, (Some(actor), "direction"))
-            },
+            &Reponse { piece_id: Some(piece), motif: Some(motif), ..Reponse::simple(vers, moyen, (Some(actor), "direction")) },
         )
         .await?;
         let (refus_restants,): (i64,) = sqlx::query_as(
@@ -1202,16 +1059,7 @@ impl PgEnt {
                 .etat_avant_blocage
                 .clone()
                 .ok_or_else(|| conflit("état d'avant le blocage inconnu"))?;
-            transitionner_tx(
-                &mut tx,
-                etab,
-                &d,
-                &vers_etat,
-                Cause::Blocage,
-                Some(motif),
-                Some(actor),
-            )
-            .await?;
+            transitionner_tx(&mut tx, etab, &d, &vers_etat, Cause::Blocage, Some(motif), Some(actor)).await?;
             publier(
                 &mut tx,
                 etab,
@@ -1275,17 +1123,8 @@ impl PgEnt {
             let toutes = declarations_tx(tx, etab, d).await?;
             informer_desaccord_tx(tx, etab, d, &toutes).await?;
         } else {
-            suivi_tx(
-                tx,
-                etab,
-                d.id,
-                "commentaire",
-                None,
-                Some("Accord d'un responsable enregistré"),
-                false,
-                actor,
-            )
-            .await?;
+            suivi_tx(tx, etab, d.id, "commentaire", None, Some("Accord d'un responsable enregistré"), false, actor)
+                .await?;
         }
         Ok(())
     }
@@ -1293,17 +1132,13 @@ impl PgEnt {
     // ───────────── Écran public sans compte ─────────────
 
     /// Établissement d'une demande d'accord, avant de connaître le tenant (jeton du lien reçu par e-mail).
-    pub async fn etablissement_de_accord(
-        &self,
-        demande_id: Uuid,
-    ) -> Result<Option<Uuid>, EntDbError> {
-        let r: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT etablissement_id FROM ent_inscription_accord_demande WHERE id = $1",
-        )
-        .bind(demande_id)
-        .fetch_optional(self.pool())
-        .await
-        .map_err(db)?;
+    pub async fn etablissement_de_accord(&self, demande_id: Uuid) -> Result<Option<Uuid>, EntDbError> {
+        let r: Option<(Uuid,)> =
+            sqlx::query_as("SELECT etablissement_id FROM ent_inscription_accord_demande WHERE id = $1")
+                .bind(demande_id)
+                .fetch_optional(self.pool())
+                .await
+                .map_err(db)?;
         Ok(r.map(|r| r.0))
     }
 
@@ -1329,7 +1164,7 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(lien_invalide)?;
-        let prenom: String = sqlx::query_scalar(
+                let prenom: String = sqlx::query_scalar(
             "SELECT eleve_prenom FROM ent_inscription_dossier WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
@@ -1357,11 +1192,7 @@ impl PgEnt {
         }
         let nom = nom_etablissement_tx(&mut tx, etab).await?;
         tx.rollback().await.map_err(db)?;
-        let etat = if etat == "envoyee" && expire <= Utc::now() {
-            "expiree".to_string()
-        } else {
-            etat
-        };
+        let etat = if etat == "envoyee" && expire <= Utc::now() { "expiree".to_string() } else { etat };
         Ok(AccordPublicDto {
             etablissement: nom,
             enfant_prenom: prenom,
@@ -1374,12 +1205,7 @@ impl PgEnt {
 
     /// Envoie le code de vérification **à l'adresse de la déclaration** (jamais à une adresse fournie par
     /// l'appelant). Cinq envois au plus par demande ; la réponse est toujours la même.
-    pub async fn envoyer_code_accord(
-        &self,
-        etab: Uuid,
-        demande_id: Uuid,
-        jeton: &str,
-    ) -> Result<(), EntDbError> {
+    pub async fn envoyer_code_accord(&self, etab: Uuid, demande_id: Uuid, jeton: &str) -> Result<(), EntDbError> {
         verifier_jeton(demande_id, jeton)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ligne: Option<(String, DateTime<Utc>, i16, Uuid, Option<String>, Uuid)> = sqlx::query_as(
@@ -1401,9 +1227,7 @@ impl PgEnt {
             return Err(lien_invalide());
         }
         if compteur >= CODES_PAR_DEMANDE_MAX {
-            return Err(conflit(
-                "trop de codes demandés : contactez l'établissement",
-            ));
+            return Err(conflit("trop de codes demandés : contactez l'établissement"));
         }
         let Some(email) = email.filter(|e| !e.trim().is_empty()) else {
             return Err(lien_invalide());
@@ -1489,14 +1313,7 @@ impl PgEnt {
         let Some(dossier_lu) = dossier_lu else {
             return Err(lien_invalide());
         };
-        crate::inscriptions_attente::verrouiller_dossiers_tx(
-            &mut tx,
-            etab,
-            None,
-            &[dossier_lu],
-            &[],
-        )
-        .await?;
+        crate::inscriptions_attente::verrouiller_dossiers_tx(&mut tx, etab, None, &[dossier_lu], &[]).await?;
         let ligne: Option<(String, DateTime<Utc>, i16, Option<DateTime<Utc>>, i16, Uuid, Uuid, Uuid)> = sqlx::query_as(
             "SELECT dm.etat, dm.expire_le, dm.code_compteur, dm.code_expire_le, dm.code_essais,
                     dm.accord_id, a.dossier_id, a.declaration_id
@@ -1509,9 +1326,7 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some((etat, expire, compteur, code_expire, essais, accord_id, dossier_id, decl_id)) =
-            ligne
-        else {
+        let Some((etat, expire, compteur, code_expire, essais, accord_id, dossier_id, decl_id)) = ligne else {
             return Err(lien_invalide());
         };
         if etat != "envoyee" || expire <= Utc::now() {
@@ -1539,10 +1354,7 @@ impl PgEnt {
             return Err(invalide("code incorrect ou expiré"));
         }
         let d = dossier_tx(&mut tx, etab, dossier_id).await?;
-        if crate::inscriptions_etats::est_terminal(
-            &d.nature,
-            etat_effectif(&d.etat, d.etat_avant_blocage.as_deref()),
-        ) {
+        if crate::inscriptions_etats::est_terminal(&d.nature, etat_effectif(&d.etat, d.etat_avant_blocage.as_deref())) {
             return Err(lien_invalide());
         }
         // L'autorité parentale est relue maintenant : un parent sans autorité ne décide pas.
@@ -1563,15 +1375,8 @@ impl PgEnt {
                 "seul un titulaire de l'autorité parentale répond à cette demande : contactez l'établissement",
             ));
         }
-        ecrire_reponse_tx(
-            &mut tx,
-            etab,
-            accord_id,
-            &Reponse::simple(reponse, "en_ligne_code", (None, "responsable")),
-        )
-        .await?;
-        self.apres_reponse_tx(&mut tx, etab, &d, reponse, "en_ligne_code", None)
-            .await?;
+        ecrire_reponse_tx(&mut tx, etab, accord_id, &Reponse::simple(reponse, "en_ligne_code", (None, "responsable"))).await?;
+        self.apres_reponse_tx(&mut tx, etab, &d, reponse, "en_ligne_code", None).await?;
         commit(tx).await?;
         Ok(())
     }
@@ -1588,9 +1393,7 @@ impl PgEnt {
         if !matches!(reponse, "donne" | "refuse") {
             return Err(invalide("réponse : donne ou refuse"));
         }
-        let v = self
-            .resoudre_jeton_preinscription(etab, jeton_session)
-            .await?;
+        let v = self.resoudre_jeton_preinscription(etab, jeton_session).await?;
         if !v.par_session {
             return Err(EntDbError::Forbidden);
         }
@@ -1600,11 +1403,7 @@ impl PgEnt {
         let toutes = declarations_tx(&mut tx, etab, &d).await?;
         let Some(t) = toutes
             .iter()
-            .find(|t| {
-                t.email
-                    .as_deref()
-                    .is_some_and(|e| e.trim().eq_ignore_ascii_case(v.email.trim()))
-            })
+            .find(|t| t.email.as_deref().is_some_and(|e| e.trim().eq_ignore_ascii_case(v.email.trim())))
             .cloned()
         else {
             // Aucun indice sur l'existence du dossier.
@@ -1633,15 +1432,8 @@ impl PgEnt {
             }
         }
         let (accord_id, _) = accord_du_rang_tx(&mut tx, etab, &d, t.ordre).await?;
-        ecrire_reponse_tx(
-            &mut tx,
-            etab,
-            accord_id,
-            &Reponse::simple(reponse, "en_ligne_compte", (v.user_id, "responsable")),
-        )
-        .await?;
-        self.apres_reponse_tx(&mut tx, etab, &d, reponse, "en_ligne_compte", v.user_id)
-            .await?;
+        ecrire_reponse_tx(&mut tx, etab, accord_id, &Reponse::simple(reponse, "en_ligne_compte", (v.user_id, "responsable"))).await?;
+        self.apres_reponse_tx(&mut tx, etab, &d, reponse, "en_ligne_compte", v.user_id).await?;
         commit(tx).await?;
         Ok(())
     }
@@ -1652,9 +1444,7 @@ fn exiger_titulaire(t: &Titulaire) -> Result<(), EntDbError> {
     if t.autorite == "oui" {
         Ok(())
     } else {
-        Err(conflit(
-            "ce responsable n'a pas l'autorité parentale : il ne donne pas d'accord",
-        ))
+        Err(conflit("ce responsable n'a pas l'autorité parentale : il ne donne pas d'accord"))
     }
 }
 
@@ -1690,9 +1480,7 @@ async fn piece_acceptee_tx(
     attendu: &str,
 ) -> Result<Uuid, EntDbError> {
     if !attendu.is_empty() && code != attendu {
-        return Err(invalide(
-            "cette pièce ne convient pas : le type attendu est différent",
-        ));
+        return Err(invalide("cette pièce ne convient pas : le type attendu est différent"));
     }
     let r: Option<(Uuid, String)> = sqlx::query_as(
         "SELECT id, statut FROM ent_inscription_piece
@@ -1705,9 +1493,7 @@ async fn piece_acceptee_tx(
     .await
     .map_err(db)?;
     match r {
-        None => Err(conflit(
-            "pièce inconnue pour ce dossier : ajoutez-la aux pièces attendues puis déposez-la",
-        )),
+        None => Err(conflit("pièce inconnue pour ce dossier : ajoutez-la aux pièces attendues puis déposez-la")),
         Some((id, statut)) if statut == "acceptee" => Ok(id),
         Some(_) => Err(conflit("la pièce doit d'abord être déposée puis acceptée")),
     }
@@ -1732,68 +1518,28 @@ mod tests {
     }
 
     fn accord(n: u8, reponse: &str) -> LigneAccord {
-        (
-            Uuid::from_u128(100 + u128::from(n)),
-            Uuid::from_u128(u128::from(n)),
-            "admission".into(),
-            reponse.into(),
-            None,
-            None,
-            None,
-        )
+        (Uuid::from_u128(100 + u128::from(n)), Uuid::from_u128(u128::from(n)), "admission".into(), reponse.into(), None, None, None)
     }
 
     #[test]
     fn regle_tous_les_titulaires() {
         let requis = [titulaire(1, "oui", false), titulaire(2, "oui", false)];
-        assert!(!complet(
-            "tous_les_titulaires",
-            &requis,
-            &[accord(1, "donne"), accord(2, "attendu")]
-        ));
-        assert!(complet(
-            "tous_les_titulaires",
-            &requis,
-            &[accord(1, "donne"), accord(2, "donne")]
-        ));
+        assert!(!complet("tous_les_titulaires", &requis, &[accord(1, "donne"), accord(2, "attendu")]));
+        assert!(complet("tous_les_titulaires", &requis, &[accord(1, "donne"), accord(2, "donne")]));
         // Une dispense de la direction vaut accord ; un refus non levé bloque toujours.
-        assert!(complet(
-            "tous_les_titulaires",
-            &requis,
-            &[accord(1, "donne"), accord(2, "dispense")]
-        ));
-        assert!(!complet(
-            "tous_les_titulaires",
-            &requis,
-            &[accord(1, "donne"), accord(2, "refuse")]
-        ));
+        assert!(complet("tous_les_titulaires", &requis, &[accord(1, "donne"), accord(2, "dispense")]));
+        assert!(!complet("tous_les_titulaires", &requis, &[accord(1, "donne"), accord(2, "refuse")]));
     }
 
     #[test]
     fn regle_un_seul() {
         let requis = [titulaire(1, "oui", false), titulaire(2, "oui", false)];
-        assert!(complet(
-            "un_seul",
-            &requis,
-            &[accord(1, "donne"), accord(2, "attendu")]
-        ));
-        assert!(!complet(
-            "un_seul",
-            &requis,
-            &[accord(1, "attendu"), accord(2, "attendu")]
-        ));
+        assert!(complet("un_seul", &requis, &[accord(1, "donne"), accord(2, "attendu")]));
+        assert!(!complet("un_seul", &requis, &[accord(1, "attendu"), accord(2, "attendu")]));
         // Même sous `un_seul`, un désaccord déclaré par l'autre titulaire bloque (art. 372-2).
-        assert!(!complet(
-            "un_seul",
-            &requis,
-            &[accord(1, "donne"), accord(2, "refuse")]
-        ));
+        assert!(!complet("un_seul", &requis, &[accord(1, "donne"), accord(2, "refuse")]));
         // Une dispense seule ne vaut pas accord sous `un_seul`.
-        assert!(!complet(
-            "un_seul",
-            &requis,
-            &[accord(1, "dispense"), accord(2, "attendu")]
-        ));
+        assert!(!complet("un_seul", &requis, &[accord(1, "dispense"), accord(2, "attendu")]));
     }
 
     #[test]

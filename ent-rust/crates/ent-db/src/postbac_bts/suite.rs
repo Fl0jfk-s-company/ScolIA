@@ -2,9 +2,9 @@
 //! dépôt des pièces, réglage d'échéance. Conception §5.4 à §5.6 et §6.
 
 use super::*;
+use ent_auth::Role;
 use crate::notifications::{notifier_personne, EnvoiAPlanifier};
 use crate::outbox::Publier;
-use ent_auth::Role;
 use ent_events::{AggregateKind, MetierEventDraft};
 use ent_pdf::piece::{desarmer_pdf, images_en_pdf};
 use std::collections::HashMap;
@@ -181,9 +181,7 @@ pub struct DepotPiece {
 }
 
 fn texte_court(t: Option<&str>) -> Option<String> {
-    t.map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| s.chars().take(300).collect())
+    t.map(str::trim).filter(|s| !s.is_empty()).map(|s| s.chars().take(300).collect())
 }
 
 /// Événement d'outbox dans la transaction du fait ; identifiants seulement (E14).
@@ -299,10 +297,7 @@ async fn credits_lignes(
                 credits: r.get("credits"),
                 facultative,
                 benefice_valide: r.get("benefice"),
-                propose_fondement: (acquis != Some(true)
-                    && !facultative
-                    && r.get::<bool, _>("benefice"))
-                .then(|| "benefice".to_string()),
+                propose_fondement: (acquis != Some(true) && !facultative && r.get::<bool, _>("benefice")).then(|| "benefice".to_string()),
                 acquis,
                 fondement: r.get("fondement"),
             }
@@ -311,11 +306,7 @@ async fn credits_lignes(
 }
 
 /// Enfants mineurs dont le titulaire peut lire les résultats : autorité parentale et rubrique « notes » ouverte.
-async fn bts_enfants_lisibles(
-    conn: &mut sqlx::PgConnection,
-    etab: Uuid,
-    user: Uuid,
-) -> Result<Vec<Uuid>, EntDbError> {
+async fn bts_enfants_lisibles(conn: &mut sqlx::PgConnection, etab: Uuid, user: Uuid) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT DISTINCT l.eleve_id FROM ent_eleve_lien_rubrique l
            JOIN ent_eleve m ON m.etablissement_id = l.etablissement_id AND m.id = l.eleve_id
@@ -330,11 +321,7 @@ async fn bts_enfants_lisibles(
 }
 
 /// Attestations d'un étudiant, la plus récente d'abord.
-async fn attestations_de(
-    conn: &mut sqlx::PgConnection,
-    etab: Uuid,
-    eleve: Uuid,
-) -> Result<Vec<AttestationVue>, EntDbError> {
+async fn attestations_de(conn: &mut sqlx::PgConnection, etab: Uuid, eleve: Uuid) -> Result<Vec<AttestationVue>, EntDbError> {
     let rows = sqlx::query(
         "SELECT a.id, a.referentiel_id, r.specialite_code, a.conseil_consulte_le, a.total_credits, a.delivree_le,
                 EXISTS (SELECT 1 FROM ent_bts_attestation n WHERE n.etablissement_id = a.etablissement_id AND n.remplace_id = a.id)
@@ -366,10 +353,7 @@ async fn attestations_de(
 
 fn jours_ouvres(du: NaiveDate, au: NaiveDate) -> i64 {
     use chrono::Datelike;
-    du.iter_days()
-        .take_while(|j| *j <= au)
-        .filter(|j| j.weekday().number_from_monday() <= 5)
-        .count() as i64
+    du.iter_days().take_while(|j| *j <= au).filter(|j| j.weekday().number_from_monday() <= 5).count() as i64
 }
 
 /// Jours ouvrés couverts par des périodes triées par début : un jour commun à deux périodes ne compte qu'une fois.
@@ -400,12 +384,8 @@ async fn stages_classe(
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-    let (classe, annee, referentiel, annee_formation): (Uuid, Uuid, Uuid, i16) = (
-        c.get("classe_id"),
-        c.get("annee_id"),
-        c.get("referentiel_id"),
-        c.get("annee_formation"),
-    );
+    let (classe, annee, referentiel, annee_formation): (Uuid, Uuid, Uuid, i16) =
+        (c.get("classe_id"), c.get("annee_id"), c.get("referentiel_id"), c.get("annee_formation"));
     let exigences: Vec<(String, Option<i16>, i16)> = sqlx::query_as(
         "SELECT voie, annee_formation, semaines_min FROM ent_bts_stage_exigence WHERE etablissement_id = $1 AND referentiel_id = $2",
     )
@@ -433,19 +413,10 @@ async fn stages_classe(
     .map_err(db)?;
     let mut out = Vec::new();
     for (eleve, nom, voie, apprenti) in candidats {
-        let famille = if voie == "formation_continue" {
-            "formation_continue"
-        } else {
-            "scolaire"
-        };
-        let par_annee = exigences
-            .iter()
-            .find(|(v, a, _)| v == famille && *a == Some(annee_formation));
+        let famille = if voie == "formation_continue" { "formation_continue" } else { "scolaire" };
+        let par_annee = exigences.iter().find(|(v, a, _)| v == famille && *a == Some(annee_formation));
         // Sans année, l'exigence porte sur toute la formation : on compte les deux années et on ne juge qu'en deuxième.
-        let total = exigences
-            .iter()
-            .find(|(v, a, _)| v == famille && a.is_none())
-            .filter(|_| par_annee.is_none());
+        let total = exigences.iter().find(|(v, a, _)| v == famille && a.is_none()).filter(|_| par_annee.is_none());
         let periodes: Vec<(NaiveDate, NaiveDate, bool)> = sqlx::query_as(
             "SELECT DISTINCT p.du, p.au, p.annee_id = $2 FROM ent_stage_periode p
                JOIN ent_stage_periode_public x ON x.etablissement_id = p.etablissement_id AND x.periode_id = p.id
@@ -465,19 +436,12 @@ async fn stages_classe(
         .await
         .map_err(db)?;
         let jours = jours_couverts(periodes.iter().map(|(du, au, _)| (*du, *au)));
-        let jours_annee = jours_couverts(
-            periodes
-                .iter()
-                .filter(|p| p.2)
-                .map(|(du, au, _)| (*du, *au)),
-        );
+        let jours_annee = jours_couverts(periodes.iter().filter(|p| p.2).map(|(du, au, _)| (*du, *au)));
         let sans_objet = apprenti || voie == "apprentissage";
         let minimum = if sans_objet || matches!(voie.as_str(), "distance" | "individuel") {
             None
         } else {
-            par_annee
-                .or(total.filter(|_| annee_formation == 2))
-                .map(|(_, _, m)| *m)
+            par_annee.or(total.filter(|_| annee_formation == 2)).map(|(_, _, m)| *m)
         };
         let dixiemes = jours * 2;
         out.push(StageControleLigne {
@@ -498,16 +462,8 @@ async fn stages_classe(
 }
 
 impl PgEnt {
-    async fn bts_credits_exiger(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<(), EntDbError> {
-        if self
-            .a_action_etablissement(etab, acteur, role, Action::PostbacCredits)
-            .await?
-        {
+    async fn bts_credits_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+        if self.a_action_etablissement(etab, acteur, role, Action::PostbacCredits).await? {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -515,30 +471,15 @@ impl PgEnt {
     }
 
     /// Lecture ouverte à la coordination ou à la direction des crédits.
-    pub(crate) async fn bts_lecture_exiger(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<(), EntDbError> {
-        if self
-            .a_action_etablissement(etab, acteur, role, Action::PostbacBts)
-            .await?
-        {
+    pub(crate) async fn bts_lecture_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+        if self.a_action_etablissement(etab, acteur, role, Action::PostbacBts).await? {
             return Ok(());
         }
         self.bts_credits_exiger(etab, acteur, role).await
     }
 
     /// Proposition de crédits d'un étudiant (PBA-111). Jamais tirée d'une note de CCF.
-    pub async fn bts_credits_proposition(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-        referentiel: Uuid,
-    ) -> Result<Vec<CreditPropose>, EntDbError> {
+    pub async fn bts_credits_proposition(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid, referentiel: Uuid) -> Result<Vec<CreditPropose>, EntDbError> {
         self.bts_credits_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = credits_lignes(&mut tx, etab, eleve, referentiel).await?;
@@ -575,10 +516,7 @@ impl PgEnt {
         let actuels = credits_lignes(conn, etab, eleve, referentiel).await?;
         let mut n = 0;
         for l in lignes {
-            let a = actuels
-                .iter()
-                .find(|a| a.epreuve_id == l.epreuve_id)
-                .ok_or_else(|| refus("épreuve d'un autre référentiel"))?;
+            let a = actuels.iter().find(|a| a.epreuve_id == l.epreuve_id).ok_or_else(|| refus("épreuve d'un autre référentiel"))?;
             let motif = texte_court(l.motif.as_deref());
             if l.fondement == "retrait" && motif.is_none() {
                 return Err(refus("un retrait de crédits demande un motif"));
@@ -617,97 +555,40 @@ impl PgEnt {
     }
 
     /// Décision de crédits (chef d'établissement ou délégué) : versions en ajout seul, valeur copiée du référentiel.
-    pub async fn bts_credits_decider(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-        d: &DecisionCredits,
-    ) -> Result<usize, EntDbError> {
+    pub async fn bts_credits_decider(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid, d: &DecisionCredits) -> Result<usize, EntDbError> {
         self.bts_credits_exiger(etab, acteur, role).await?;
         if d.lignes.is_empty() || d.lignes.len() > 60 {
             return Err(refus("aucune épreuve à décider"));
         }
         if d.lignes.iter().any(|l| l.fondement == "diplome") {
-            return Err(refus(
-                "le diplôme s'attribue par l'action « diplôme obtenu »",
-            ));
+            return Err(refus("le diplôme s'attribue par l'action « diplôme obtenu »"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let n = Self::credits_ecrire(
-            &mut tx,
-            etab,
-            acteur,
-            eleve,
-            d.referentiel_id,
-            d.preuve_objet_id,
-            &d.lignes,
-        )
-        .await?;
+        let n = Self::credits_ecrire(&mut tx, etab, acteur, eleve, d.referentiel_id, d.preuve_objet_id, &d.lignes).await?;
         if n > 0 {
-            bts_evt(
-                &mut tx,
-                etab,
-                "postbac.credits_attribues",
-                eleve,
-                Some(eleve),
-                acteur,
-            )
-            .await?;
+            bts_evt(&mut tx, etab, "postbac.credits_attribues", eleve, Some(eleve), acteur).await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(n)
     }
 
     /// Diplôme obtenu : les 120 crédits (toutes les épreuves obligatoires) d'un coup, sur preuve.
-    pub async fn bts_credits_diplome(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-        d: &DiplomeObtenu,
-    ) -> Result<usize, EntDbError> {
+    pub async fn bts_credits_diplome(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid, d: &DiplomeObtenu) -> Result<usize, EntDbError> {
         self.bts_credits_exiger(etab, acteur, role).await?;
         let reference = texte_court(d.reference.as_deref());
         if d.preuve_objet_id.is_none() && reference.is_none() {
-            return Err(refus(
-                "joignez le relevé ou indiquez la référence de la décision du jury",
-            ));
+            return Err(refus("joignez le relevé ou indiquez la référence de la décision du jury"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lignes: Vec<LigneCredit> = credits_lignes(&mut tx, etab, eleve, d.referentiel_id)
             .await?
             .into_iter()
             .filter(|c| !c.facultative)
-            .map(|c| LigneCredit {
-                epreuve_id: c.epreuve_id,
-                acquis: true,
-                fondement: "diplome".to_string(),
-                motif: reference.clone(),
-            })
+            .map(|c| LigneCredit { epreuve_id: c.epreuve_id, acquis: true, fondement: "diplome".to_string(), motif: reference.clone() })
             .collect();
-        let n = Self::credits_ecrire(
-            &mut tx,
-            etab,
-            acteur,
-            eleve,
-            d.referentiel_id,
-            d.preuve_objet_id,
-            &lignes,
-        )
-        .await?;
+        let n = Self::credits_ecrire(&mut tx, etab, acteur, eleve, d.referentiel_id, d.preuve_objet_id, &lignes).await?;
         if n > 0 {
-            bts_evt(
-                &mut tx,
-                etab,
-                "postbac.credits_attribues",
-                eleve,
-                Some(eleve),
-                acteur,
-            )
-            .await?;
+            bts_evt(&mut tx, etab, "postbac.credits_attribues", eleve, Some(eleve), acteur).await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(n)
@@ -725,9 +606,7 @@ impl PgEnt {
     ) -> Result<Uuid, EntDbError> {
         self.bts_credits_exiger(etab, acteur, role).await?;
         if n.conseil_consulte_le > jour {
-            return Err(refus(
-                "la consultation du conseil de classe ne peut pas être dans le futur",
-            ));
+            return Err(refus("la consultation du conseil de classe ne peut pas être dans le futur"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text || 'bts_credit' || $2::text, 0))")
@@ -747,11 +626,7 @@ impl PgEnt {
                 return Err(introuvable());
             }
         }
-        let lignes: Vec<CreditPropose> = credits_lignes(&mut tx, etab, eleve, n.referentiel_id)
-            .await?
-            .into_iter()
-            .filter(|c| c.acquis == Some(true))
-            .collect();
+        let lignes: Vec<CreditPropose> = credits_lignes(&mut tx, etab, eleve, n.referentiel_id).await?.into_iter().filter(|c| c.acquis == Some(true)).collect();
         if lignes.is_empty() {
             return Err(refus("aucune unité validée : rien à attester"));
         }
@@ -770,18 +645,16 @@ impl PgEnt {
             .await
             .map_err(db)?
             .ok_or_else(introuvable)?;
-        let etablissement: Option<String> =
-            sqlx::query_scalar("SELECT nom FROM ent_etablissement WHERE id = $1")
-                .bind(etab)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
-        let signataire: Option<Option<String>> =
-            sqlx::query_scalar("SELECT display_name FROM ent_user WHERE id = $1")
-                .bind(acteur)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let etablissement: Option<String> = sqlx::query_scalar("SELECT nom FROM ent_etablissement WHERE id = $1")
+            .bind(etab)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        let signataire: Option<Option<String>> = sqlx::query_scalar("SELECT display_name FROM ent_user WHERE id = $1")
+            .bind(acteur)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         let naissance: Option<NaiveDate> = e.get("date_naissance");
         let par_le_chef: bool = match crate::personnels::agent_du_user_tx(&mut tx, etab, acteur).await? {
             Some(agent) => sqlx::query_scalar(
@@ -799,33 +672,15 @@ impl PgEnt {
         };
         let contenu = ContenuAttestation {
             etablissement: etablissement.unwrap_or_default(),
-            etudiant: format!(
-                "{} {}",
-                e.get::<String, _>("prenom"),
-                e.get::<String, _>("nom")
-            ),
+            etudiant: format!("{} {}", e.get::<String, _>("prenom"), e.get::<String, _>("nom")),
             naissance,
-            specialite: format!(
-                "{} ({})",
-                r.get::<String, _>("libelle"),
-                r.get::<String, _>("specialite_code")
-            ),
+            specialite: format!("{} ({})", r.get::<String, _>("libelle"), r.get::<String, _>("specialite_code")),
             arrete: r.get("arrete_reference"),
             conseil_le: n.conseil_consulte_le,
             delivree_le: jour,
             signataire: signataire.flatten().unwrap_or_default(),
             par_le_chef,
-            lignes: lignes
-                .iter()
-                .map(|l| {
-                    (
-                        l.unite_code.clone(),
-                        l.libelle.clone(),
-                        l.coefficient_centiemes,
-                        l.credits,
-                    )
-                })
-                .collect(),
+            lignes: lignes.iter().map(|l| (l.unite_code.clone(), l.libelle.clone(), l.coefficient_centiemes, l.credits)).collect(),
             total,
         };
         let pdf = rendre_attestation(&contenu);
@@ -845,14 +700,12 @@ impl PgEnt {
         // Écriture dans le magasin avant la base : un échec ensuite laisse un objet orphelin, jamais une ligne sans pièce.
         let info = self.objet_put(&cle, &pdf).await?;
         crate::objets::enregistrer_objet(&mut *tx, etab, &info, Some("application/pdf")).await?;
-        let objet: Uuid = sqlx::query_scalar(
-            "SELECT id FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2",
-        )
-        .bind(etab)
-        .bind(&cle)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let objet: Uuid = sqlx::query_scalar("SELECT id FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2")
+            .bind(etab)
+            .bind(&cle)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_bts_attestation (id, etablissement_id, eleve_id, referentiel_id, conseil_classe_id, conseil_consulte_le, total_credits, objet_id, empreinte, delivree_par, remplace_id)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
@@ -895,13 +748,7 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn bts_attestations(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-    ) -> Result<Vec<AttestationVue>, EntDbError> {
+    pub async fn bts_attestations(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<AttestationVue>, EntDbError> {
         self.bts_lecture_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = attestations_de(&mut tx, etab, eleve).await?;
@@ -911,13 +758,7 @@ impl PgEnt {
 
     /// PDF d'une attestation : direction et coordination, l'étudiant lui-même, ou les titulaires d'un étudiant mineur. Un tiers
     /// reçoit « introuvable ».
-    pub async fn bts_attestation_pdf(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<Vec<u8>, EntDbError> {
+    pub async fn bts_attestation_pdf(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<Vec<u8>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query(
             "SELECT a.eleve_id, a.empreinte, o.cle_objet FROM ent_bts_attestation a JOIN ent_objet o ON o.etablissement_id = a.etablissement_id AND o.id = a.objet_id
@@ -932,35 +773,20 @@ impl PgEnt {
         let eleve: Uuid = r.get("eleve_id");
         tx.commit().await.map_err(db)?;
         if self.bts_lecture_exiger(etab, acteur, role).await.is_err() {
-            self.bts_eleve_lisible(etab, acteur, role, Some(eleve))
-                .await
-                .map_err(|_| introuvable())?;
+            self.bts_eleve_lisible(etab, acteur, role, Some(eleve)).await.map_err(|_| introuvable())?;
         }
-        self.lire_objet_empreinte(
-            etab,
-            &r.get::<String, _>("cle_objet"),
-            Some(&r.get::<String, _>("empreinte")),
-        )
-        .await
+        self.lire_objet_empreinte(etab, &r.get::<String, _>("cle_objet"), Some(&r.get::<String, _>("empreinte"))).await
     }
 
     /// L'élève que la personne peut suivre : le sien (compte élève), ou celui, **mineur**, d'un titulaire.
-    pub(crate) async fn bts_eleve_lisible(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        demande: Option<Uuid>,
-    ) -> Result<Uuid, EntDbError> {
+    pub(crate) async fn bts_eleve_lisible(&self, etab: Uuid, acteur: Uuid, role: &str, demande: Option<Uuid>) -> Result<Uuid, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let propre: Option<Uuid> = sqlx::query_scalar(
-            "SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2",
-        )
-        .bind(etab)
-        .bind(acteur)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let propre: Option<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
+            .bind(etab)
+            .bind(acteur)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         if let Some(p) = propre {
             if demande.is_none_or(|e| e == p) {
                 tx.commit().await.map_err(db)?;
@@ -969,10 +795,7 @@ impl PgEnt {
         }
         // Sinon : titulaire d'un étudiant mineur à qui la rubrique « notes » est ouverte (D-342).
         let e = demande.ok_or_else(introuvable)?;
-        let permis = Role::parse(role) == Some(Role::Parent)
-            && bts_enfants_lisibles(&mut tx, etab, acteur)
-                .await?
-                .contains(&e);
+        let permis = Role::parse(role) == Some(Role::Parent) && bts_enfants_lisibles(&mut tx, etab, acteur).await?.contains(&e);
         tx.commit().await.map_err(db)?;
         if permis {
             Ok(e)
@@ -981,20 +804,9 @@ impl PgEnt {
         }
     }
 
-    pub async fn bts_stages_controle(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        classe_bts: Uuid,
-        jour: NaiveDate,
-    ) -> Result<Vec<StageControleLigne>, EntDbError> {
-        if !self
-            .a_action_etablissement(etab, acteur, role, Action::PostbacBts)
-            .await?
-            && !self
-                .a_action_etablissement(etab, acteur, role, Action::StagesLire)
-                .await?
+    pub async fn bts_stages_controle(&self, etab: Uuid, acteur: Uuid, role: &str, classe_bts: Uuid, jour: NaiveDate) -> Result<Vec<StageControleLigne>, EntDbError> {
+        if !self.a_action_etablissement(etab, acteur, role, Action::PostbacBts).await?
+            && !self.a_action_etablissement(etab, acteur, role, Action::StagesLire).await?
         {
             return Err(EntDbError::Forbidden);
         }
@@ -1005,14 +817,7 @@ impl PgEnt {
     }
 
     /// Pondération 1,25 des heures en STS (lecture seule, aucun envoi vers la paie). Une ligne de service compte une fois.
-    pub async fn bts_ponderation(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        annee: Uuid,
-        jour: NaiveDate,
-    ) -> Result<PonderationVue, EntDbError> {
+    pub async fn bts_ponderation(&self, etab: Uuid, acteur: Uuid, role: &str, annee: Uuid, jour: NaiveDate) -> Result<PonderationVue, EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         let coefficient = crate::postbac_ref::PONDERATION_STS_CENTIEMES;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1041,12 +846,7 @@ impl PgEnt {
             source: crate::postbac_ref::PONDERATION_STS_SOURCE.to_string(),
             lignes: rows
                 .into_iter()
-                .map(|(agent_id, agent_nom, h)| PonderationLigne {
-                    agent_id,
-                    agent_nom,
-                    heures_centiemes: h,
-                    ponderees_centiemes: (h * coefficient + 50) / 100,
-                })
+                .map(|(agent_id, agent_nom, h)| PonderationLigne { agent_id, agent_nom, heures_centiemes: h, ponderees_centiemes: (h * coefficient + 50) / 100 })
                 .collect(),
         })
     }
@@ -1054,25 +854,17 @@ impl PgEnt {
     /// Réglage d'échéance des habilitations (jours), par établissement.
     pub async fn bts_alerte_habilitation_jours(&self, etab: Uuid) -> Result<i64, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let v: Option<i64> = sqlx::query_scalar(
-            "SELECT valeur_entier FROM ent_parametre WHERE etablissement_id = $1 AND cle = $2",
-        )
-        .bind(etab)
-        .bind(CLE_ALERTE_HABILITATION)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let v: Option<i64> = sqlx::query_scalar("SELECT valeur_entier FROM ent_parametre WHERE etablissement_id = $1 AND cle = $2")
+            .bind(etab)
+            .bind(CLE_ALERTE_HABILITATION)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(v.unwrap_or(ALERTE_HABILITATION_DEFAUT))
     }
 
-    pub async fn bts_alerte_habilitation_regler(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        jours: i64,
-    ) -> Result<(), EntDbError> {
+    pub async fn bts_alerte_habilitation_regler(&self, etab: Uuid, acteur: Uuid, role: &str, jours: i64) -> Result<(), EntDbError> {
         self.bts_unites_exiger(etab, acteur, role).await?;
         if !(30..=730).contains(&jours) {
             return Err(refus("l'alerte se règle entre 30 et 730 jours"));
@@ -1094,13 +886,7 @@ impl PgEnt {
     }
 
     /// Tuiles du tableau de bord du BTS, à la date `jour`.
-    pub async fn bts_tableau(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        jour: NaiveDate,
-    ) -> Result<TableauBts, EntDbError> {
+    pub async fn bts_tableau(&self, etab: Uuid, acteur: Uuid, role: &str, jour: NaiveDate) -> Result<TableauBts, EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         let alerte = self.bts_alerte_habilitation_jours(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1148,11 +934,7 @@ impl PgEnt {
         .map_err(db)?;
         let mut sous = 0;
         for (classe,) in classes {
-            sous += stages_classe(&mut tx, etab, classe, jour)
-                .await?
-                .iter()
-                .filter(|l| l.sous_minimum)
-                .count() as i64;
+            sous += stages_classe(&mut tx, etab, classe, jour).await?.iter().filter(|l| l.sous_minimum).count() as i64;
         }
         tx.commit().await.map_err(db)?;
         Ok(TableauBts {
@@ -1169,26 +951,13 @@ impl PgEnt {
     }
 
     /// « Mon BTS » : les dossiers de candidat actifs de l'étudiant (ou de l'enfant mineur d'un titulaire). Aucune note de CCF.
-    pub async fn bts_moi(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-        eleve: Option<Uuid>,
-        jour: NaiveDate,
-    ) -> Result<Vec<MonBts>, EntDbError> {
+    pub async fn bts_moi(&self, etab: Uuid, user: Uuid, role: &str, eleve: Option<Uuid>, jour: NaiveDate) -> Result<Vec<MonBts>, EntDbError> {
         let eleves = match self.bts_eleve_lisible(etab, user, role, eleve).await {
             Ok(e) => vec![e],
             // Titulaire sans enfant désigné : tous ses enfants mineurs candidats.
-            Err(_) if eleve.is_none() && Role::parse(role) == Some(Role::Parent) => {
-                self.bts_enfants_candidats(etab, user).await?
-            }
+            Err(_) if eleve.is_none() && Role::parse(role) == Some(Role::Parent) => self.bts_enfants_candidats(etab, user).await?,
             // Compte d'élève sans dossier rattaché (le menu pose la question à chaque page) : rien à montrer, pas une erreur.
-            Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))
-                if eleve.is_none() && Role::parse(role) == Some(Role::Eleve) =>
-            {
-                Vec::new()
-            }
+            Err(EntDbError::Domain(domain_eleve::DomainError::NotFound)) if eleve.is_none() && Role::parse(role) == Some(Role::Eleve) => Vec::new(),
             Err(e) => return Err(e),
         };
         let mut out = Vec::new();
@@ -1212,21 +981,14 @@ impl PgEnt {
     }
 
     /// Dossiers d'un élève dont l'accès est déjà vérifié.
-    async fn bts_dossiers(
-        &self,
-        etab: Uuid,
-        eleve: Uuid,
-        jour: NaiveDate,
-    ) -> Result<Vec<MonBts>, EntDbError> {
+    async fn bts_dossiers(&self, etab: Uuid, eleve: Uuid, jour: NaiveDate) -> Result<Vec<MonBts>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let eleve_nom: String = sqlx::query_scalar(
-            "SELECT prenom || ' ' || nom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(eleve)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let eleve_nom: String = sqlx::query_scalar("SELECT prenom || ' ' || nom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         let candidats = sqlx::query(
             "SELECT k.id, k.referentiel_id, f.libelle, k.session, k.voie, k.forme FROM ent_bts_candidat k
                JOIN ent_bts_referentiel f ON f.etablissement_id = k.etablissement_id AND f.id = k.referentiel_id
@@ -1253,11 +1015,7 @@ impl PgEnt {
         for k in candidats {
             let (id, referentiel): (Uuid, Uuid) = (k.get("id"), k.get("referentiel_id"));
             let session: i16 = k.get("session");
-            let modes: HashMap<Uuid, String> = lire_modes(&mut tx, etab, id)
-                .await?
-                .into_iter()
-                .map(|m| (m.epreuve_id, m.mode))
-                .collect();
+            let modes: HashMap<Uuid, String> = lire_modes(&mut tx, etab, id).await?.into_iter().map(|m| (m.epreuve_id, m.mode)).collect();
             let credits = credits_lignes(&mut tx, etab, eleve, referentiel).await?;
             let ccf: Vec<(String, DateTime<Utc>)> = sqlx::query_as(
                 "SELECT DISTINCT s.libelle, s.prevue_le FROM ent_bts_ccf_lien l
@@ -1304,36 +1062,15 @@ impl PgEnt {
                         mode: modes.get(&c.epreuve_id).cloned(),
                     })
                     .collect(),
-                ccf_a_venir: ccf
-                    .into_iter()
-                    .map(|(libelle, prevue_le)| MonCcfBts { libelle, prevue_le })
-                    .collect(),
+                ccf_a_venir: ccf.into_iter().map(|(libelle, prevue_le)| MonCcfBts { libelle, prevue_le }).collect(),
                 benefices: benefices.clone(),
-                total_credits: credits
-                    .iter()
-                    .filter(|c| c.acquis == Some(true))
-                    .map(|c| i64::from(c.credits))
-                    .sum(),
+                total_credits: credits.iter().filter(|c| c.acquis == Some(true)).map(|c| i64::from(c.credits)).sum(),
                 credits: credits
                     .iter()
-                    .filter_map(|c| {
-                        c.acquis.map(|acquis| MonCreditBts {
-                            unite_code: c.unite_code.clone(),
-                            libelle: c.libelle.clone(),
-                            credits: if acquis { c.credits } else { 0 },
-                            acquis,
-                        })
-                    })
+                    .filter_map(|c| c.acquis.map(|acquis| MonCreditBts { unite_code: c.unite_code.clone(), libelle: c.libelle.clone(), credits: if acquis { c.credits } else { 0 }, acquis }))
                     .collect(),
-                attestations: attestations
-                    .iter()
-                    .filter(|a| a.referentiel_id == referentiel)
-                    .cloned()
-                    .collect(),
-                stages: stages
-                    .into_iter()
-                    .map(|(libelle, du, au)| MonStageBts { libelle, du, au })
-                    .collect(),
+                attestations: attestations.iter().filter(|a| a.referentiel_id == referentiel).cloned().collect(),
+                stages: stages.into_iter().map(|(libelle, du, au)| MonStageBts { libelle, du, au }).collect(),
             });
         }
         tx.commit().await.map_err(db)?;
@@ -1341,13 +1078,7 @@ impl PgEnt {
     }
 
     /// Dépôt d'une pièce (arrêté, dérogation, relevé, preuve) : normalisée en PDF désarmé, stockée et empreintée.
-    pub async fn bts_piece_deposer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        d: &DepotPiece,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn bts_piece_deposer(&self, etab: Uuid, acteur: Uuid, role: &str, d: &DepotPiece) -> Result<Uuid, EntDbError> {
         if self.bts_lecture_exiger(etab, acteur, role).await.is_err() {
             self.bts_unites_exiger(etab, acteur, role).await?;
         }
@@ -1355,9 +1086,7 @@ impl PgEnt {
         if d.contenu_base64.len() > PIECE_MAX_OCTETS * 4 / 3 + 4 {
             return Err(refus("la pièce dépasse 5 Mo"));
         }
-        let octets = base64::engine::general_purpose::STANDARD
-            .decode(d.contenu_base64.trim())
-            .map_err(|_| refus("pièce illisible"))?;
+        let octets = base64::engine::general_purpose::STANDARD.decode(d.contenu_base64.trim()).map_err(|_| refus("pièce illisible"))?;
         if octets.is_empty() || octets.len() > PIECE_MAX_OCTETS {
             return Err(refus("la pièce est vide ou dépasse 5 Mo"));
         }
@@ -1368,17 +1097,14 @@ impl PgEnt {
         }
         .map_err(|_| refus("pièce refusée : fichier abîmé ou protégé"))?;
         let cle = ent_object::ObjectStore::key_for(etab, "bts-pieces", Uuid::new_v4(), "pdf");
-        self.stocker_objet(etab, &cle, Some("application/pdf"), &pdf)
-            .await?;
+        self.stocker_objet(etab, &cle, Some("application/pdf"), &pdf).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let id: Uuid = sqlx::query_scalar(
-            "SELECT id FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2",
-        )
-        .bind(etab)
-        .bind(&cle)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let id: Uuid = sqlx::query_scalar("SELECT id FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2")
+            .bind(etab)
+            .bind(&cle)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
@@ -1408,14 +1134,7 @@ fn rendre_attestation(c: &ContenuAttestation) -> Vec<u8> {
     let meta = Meta {
         titre: "Attestation descriptive de BTS".into(),
         auteur: "ScolIA".into(),
-        creation: Some(ent_pdf::DateHeure {
-            an: c.delivree_le.year() as u16,
-            mois: c.delivree_le.month() as u8,
-            jour: c.delivree_le.day() as u8,
-            heure: 12,
-            minute: 0,
-            seconde: 0,
-        }),
+        creation: Some(ent_pdf::DateHeure { an: c.delivree_le.year() as u16, mois: c.delivree_le.month() as u8, jour: c.delivree_le.day() as u8, heure: 12, minute: 0, seconde: 0 }),
     };
     let mut d = Document::new(meta).avec_pied("Article D643-34 du code de l'éducation");
     d.titre("Attestation descriptive du parcours de brevet de technicien supérieur");
@@ -1423,9 +1142,7 @@ fn rendre_attestation(c: &ContenuAttestation) -> Vec<u8> {
     d.paragraphe(&format!(
         "Étudiant : {}{}",
         c.etudiant,
-        c.naissance
-            .map(|n| format!(", né(e) le {}", fr(n)))
-            .unwrap_or_default()
+        c.naissance.map(|n| format!(", né(e) le {}", fr(n))).unwrap_or_default()
     ));
     d.paragraphe(&format!("Spécialité : {} — {}", c.specialite, c.arrete));
     d.paragraphe("Unités validées et crédits européens correspondants, en proportion des coefficients des épreuves.");
@@ -1436,34 +1153,13 @@ fn rendre_attestation(c: &ContenuAttestation) -> Vec<u8> {
         Colonne::new("Crédits", 0.8, Align::Centre),
     ]);
     for (unite, libelle, coef, credits) in &c.lignes {
-        t.lignes.push(Ligne::new(vec![
-            unite.clone(),
-            libelle.clone(),
-            format!("{},{:02}", coef / 100, coef % 100),
-            credits.to_string(),
-        ]));
+        t.lignes.push(Ligne::new(vec![unite.clone(), libelle.clone(), format!("{},{:02}", coef / 100, coef % 100), credits.to_string()]));
     }
-    t.lignes.push(Ligne::grasse(vec![
-        String::new(),
-        "Total".into(),
-        String::new(),
-        c.total.to_string(),
-    ]));
+    t.lignes.push(Ligne::grasse(vec![String::new(), "Total".into(), String::new(), c.total.to_string()]));
     d.tableau(&t);
-    d.paragraphe(&format!(
-        "Conseil de classe consulté le {}.",
-        fr(c.conseil_le)
-    ));
-    let qualite = if c.par_le_chef {
-        "Le chef d'établissement :"
-    } else {
-        "Pour le chef d'établissement,"
-    };
-    d.paragraphe(&format!(
-        "Fait le {}. {qualite} {}",
-        fr(c.delivree_le),
-        c.signataire
-    ));
+    d.paragraphe(&format!("Conseil de classe consulté le {}.", fr(c.conseil_le)));
+    let qualite = if c.par_le_chef { "Le chef d'établissement :" } else { "Pour le chef d'établissement," };
+    d.paragraphe(&format!("Fait le {}. {qualite} {}", fr(c.delivree_le), c.signataire));
     d.octets()
 }
 
@@ -1485,10 +1181,7 @@ mod tests {
     fn jours_de_stage_par_annee() {
         let j = |a, m, d| NaiveDate::from_ymd_opt(a, m, d).unwrap();
         // Deux stages de six semaines sur deux années : 60 jours au total, 30 par année (sous le seuil de gratification).
-        let p = [
-            (j(2027, 1, 4), j(2027, 2, 12)),
-            (j(2028, 1, 3), j(2028, 2, 11)),
-        ];
+        let p = [(j(2027, 1, 4), j(2027, 2, 12)), (j(2028, 1, 3), j(2028, 2, 11))];
         assert_eq!(jours_couverts(p.into_iter()), 60);
         assert_eq!(jours_couverts(p.into_iter().skip(1)), 30);
     }

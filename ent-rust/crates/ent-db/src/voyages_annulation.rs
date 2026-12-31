@@ -13,9 +13,7 @@ use crate::notifications::{notifier_personne, EnvoiAPlanifier};
 use crate::ref_commun::{db, introuvable, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::voyages_prestataires_repo::{mettre_en_file, nom_etablissement, NouvelEnvoi};
-use crate::voyages_repo::{
-    charger_avec_acces, interdit, journaliser, liste_participants, refus, tx, Fait, SortieLigne,
-};
+use crate::voyages_repo::{charger_avec_acces, interdit, journaliser, liste_participants, refus, tx, Fait, SortieLigne};
 use crate::voyages_restauration_repo::{annuler_commande, avis_annulation_prevu};
 
 const ACTION_JOURNAL: &str = "annulation_prevenue";
@@ -44,21 +42,12 @@ struct Destinataires {
     transporteurs: Vec<(Uuid, Uuid, String, String)>,
 }
 
-async fn destinataires(
-    conn: &mut PgConnection,
-    a: &Acteur<'_>,
-    s: &SortieLigne,
-) -> Result<Destinataires, EntDbError> {
+async fn destinataires(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne) -> Result<Destinataires, EntDbError> {
     let etab = a.etablissement_id;
     let mut familles = std::collections::BTreeSet::new();
     let mut sans = std::collections::BTreeSet::new();
     let participants = liste_participants(conn, a, s, &[]).await?;
-    for p in participants.iter().filter(|p| {
-        !matches!(
-            p.etat.as_str(),
-            "desiste" | "retire" | "exclu_disciplinaire"
-        )
-    }) {
+    for p in participants.iter().filter(|p| !matches!(p.etat.as_str(), "desiste" | "retire" | "exclu_disciplinaire")) {
         let majeur: bool = sqlx::query_scalar(
             "SELECT COALESCE(ent_eleve_est_majeur(date_naissance, date_naissance_precision, date_naissance_statut, ent_aujourdhui_etab($1)), false)
                FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
@@ -136,11 +125,7 @@ async fn jour_depart(conn: &mut PgConnection, s: &SortieLigne) -> Result<String,
         .map_err(db)
 }
 
-async fn apercu_de(
-    conn: &mut PgConnection,
-    a: &Acteur<'_>,
-    s: &SortieLigne,
-) -> Result<(AnnulationApercu, Destinataires), EntDbError> {
+async fn apercu_de(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne) -> Result<(AnnulationApercu, Destinataires), EntDbError> {
     let d = destinataires(conn, a, s).await?;
     let prevenus_le: Option<String> = sqlx::query_scalar(
         "SELECT to_char(a AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY') FROM ent_sortie_journal
@@ -152,14 +137,8 @@ async fn apercu_de(
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    let cuisine = avis_annulation_prevu(conn, a.etablissement_id, s)
-        .await?
-        .is_some();
-    let message_familles = format!(
-        "La sortie « {} » prévue le {} est annulée.",
-        s.titre,
-        jour_depart(conn, s).await?
-    );
+    let cuisine = avis_annulation_prevu(conn, a.etablissement_id, s).await?.is_some();
+    let message_familles = format!("La sortie « {} » prévue le {} est annulée.", s.titre, jour_depart(conn, s).await?);
     Ok((
         AnnulationApercu {
             prevenus_le,
@@ -185,27 +164,16 @@ impl PgEnt {
     ) -> Result<SortieLigne, EntDbError> {
         let (s, acces) = charger_avec_acces(self, t, a, id, verrou).await?;
         if !(acces.a(Action::VoyagesValider) || acces.gere(Action::VoyagesModifier)) {
-            return Err(if acces.detail() {
-                interdit()
-            } else {
-                introuvable()
-            });
+            return Err(if acces.detail() { interdit() } else { introuvable() });
         }
         if s.etat != "annulee" {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Cette sortie n'est pas annulée.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Cette sortie n'est pas annulée."));
         }
         Ok(s)
     }
 
     /// Qui serait prévenu de l'annulation, et avec quel texte.
-    pub async fn voyage_annulation_apercu(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<AnnulationApercu, EntDbError> {
+    pub async fn voyage_annulation_apercu(&self, a: &Acteur<'_>, id: Uuid) -> Result<AnnulationApercu, EntDbError> {
         let mut t = tx(self, a).await?;
         let s = self.annulation_charger(&mut t, a, id, false).await?;
         let (v, _) = apercu_de(&mut t, a, &s).await?;
@@ -214,43 +182,25 @@ impl PgEnt {
     }
 
     /// Envoie les avis d'annulation, après confirmation expresse, une seule fois par sortie.
-    pub async fn voyage_annulation_prevenir(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-        confirme: bool,
-    ) -> Result<AnnulationApercu, EntDbError> {
+    pub async fn voyage_annulation_prevenir(&self, a: &Acteur<'_>, id: Uuid, confirme: bool) -> Result<AnnulationApercu, EntDbError> {
         if !confirme {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Confirmez l'envoi après avoir lu l'aperçu.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Confirmez l'envoi après avoir lu l'aperçu."));
         }
         let mut t = tx(self, a).await?;
         // Le verrou de la sortie sérialise deux confirmations simultanées.
         let s = self.annulation_charger(&mut t, a, id, true).await?;
         let (mut v, d) = apercu_de(&mut t, a, &s).await?;
         if v.prevenus_le.is_some() {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Les personnes concernées ont déjà été prévenues.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Les personnes concernées ont déjà été prévenues."));
         }
         let jour = jour_depart(&mut t, &s).await?;
         let envoi = Uuid::new_v4();
-        let encadrants = format!(
-            "La sortie « {} » que vous encadrez, prévue le {jour}, est annulée.",
-            s.titre
-        );
+        let encadrants = format!("La sortie « {} » que vous encadrez, prévue le {jour}, est annulée.", s.titre);
         let avis = d
             .familles
             .iter()
             .map(|u| (*u, "voyages_annulation", v.message_familles.as_str()))
-            .chain(
-                d.encadrants
-                    .iter()
-                    .map(|u| (*u, "voyages_annulation_encadrant", encadrants.as_str())),
-            );
+            .chain(d.encadrants.iter().map(|u| (*u, "voyages_annulation_encadrant", encadrants.as_str())));
         for (user_id, kind, corps) in avis {
             notifier_personne(
                 &mut t,
@@ -321,10 +271,7 @@ impl PgEnt {
         journaliser(&mut t, a, id, Fait::simple(ACTION_JOURNAL)).await?;
         v.prevenus_le = Some(aujourdhui_fr(&mut t, a.etablissement_id).await?);
         t.commit().await.map_err(db)?;
-        if let Err(e) = self
-            .voyages_repas_avis_traiter(a.etablissement_id, 20)
-            .await
-        {
+        if let Err(e) = self.voyages_repas_avis_traiter(a.etablissement_id, 20).await {
             tracing::warn!(erreur = %e, "voyages : envoi de l'annulation à la cuisine reporté");
         }
         if let Err(e) = self.voyages_envois_traiter(a.etablissement_id, 20).await {

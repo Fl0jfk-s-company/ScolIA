@@ -56,8 +56,7 @@ pub struct Positionner {
 }
 
 /// Motifs codés d'un « non évaluable » (lot C7a, migration 2451).
-pub const MOTIFS_NON_EVALUABLE: [&str; 3] =
-    ["allophone_premiere_annee", "adaptation_dispositif", "autre"];
+pub const MOTIFS_NON_EVALUABLE: [&str; 3] = ["allophone_premiere_annee", "adaptation_dispositif", "autre"];
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PositionnementVue {
@@ -99,27 +98,16 @@ pub(crate) const MOTIFS: [&str; 4] = ["erreur_saisie", "mauvais_eleve", "mauvais
 impl PgEnt {
     /// Saisit ou corrige le positionnement d'observation d'un élève sur un élément (CMP-125, CMP-128). Le même auteur, pour le
     /// même élève, le même élément et la même date, **corrige** son positionnement (nouvelle version) au lieu d'en créer un.
-    pub async fn competences_positionner_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        cmd: Positionner,
-    ) -> Result<PositionnementVue, EntDbError> {
+    pub async fn competences_positionner_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: Positionner) -> Result<PositionnementVue, EntDbError> {
         if !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(EntDbError::Forbidden);
         }
         // Un professeur qui peut évaluer l'élève positionne partout ; le coordonnateur d'un dispositif positionne **seulement**
         // les élèves de son dispositif, **seulement** sur des éléments adaptés (lot C7b, CMP-136).
-        let direct = self
-            .autoriser_eleve(etab, acteur, role, Action::CompetencesEvaluer, cmd.eleve_id)
-            .await?;
+        let direct = self.autoriser_eleve(etab, acteur, role, Action::CompetencesEvaluer, cmd.eleve_id).await?;
         // R-C5 : « absent » et « dispensé » viennent de l'évaluation du 21 ; on ne les saisit pas ici.
         if !["positionne", "non_evalue", "non_evaluable"].contains(&cmd.statut.as_str()) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "statut de positionnement inconnu (absent et dispensé viennent de l'évaluation)",
-            ));
+            return Err(refus(RefusMetier::Invalide, "statut de positionnement inconnu (absent et dispensé viennent de l'évaluation)"));
         }
         if (cmd.statut == "positionne") != cmd.niveau.is_some() {
             return Err(refus(RefusMetier::Invalide, "un niveau si et seulement si l'élève est positionné (aucun statut n'est converti en niveau)"));
@@ -131,27 +119,20 @@ impl PgEnt {
             _ => {}
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if !direct
-            && !crate::competences_c7b::coordonne_l_eleve(&mut tx, etab, acteur, cmd.eleve_id)
-                .await?
-        {
+        if !direct && !crate::competences_c7b::coordonne_l_eleve(&mut tx, etab, acteur, cmd.eleve_id).await? {
             return Err(EntDbError::Forbidden);
         }
         let jour = jour_etab(&mut tx, etab).await?;
         let date = cmd.date.unwrap_or(jour);
         if date > jour {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "un positionnement n'est pas daté dans le futur",
-            ));
+            return Err(refus(RefusMetier::Invalide, "un positionnement n'est pas daté dans le futur"));
         }
-        let eleve: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(cmd.eleve_id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let eleve: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(cmd.eleve_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         if eleve.is_none() {
             return Err(introuvable());
         }
@@ -166,27 +147,17 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (nature, adapte) = element.ok_or_else(|| {
-            refus(
-                RefusMetier::Conflit,
-                "élément inconnu, retiré ou d'une version non publiée",
-            )
-        })?;
+        let (nature, adapte) = element.ok_or_else(|| refus(RefusMetier::Conflit, "élément inconnu, retiré ou d'une version non publiée"))?;
         if !direct && !adapte {
             return Err(EntDbError::Forbidden);
         }
         if nature == "bloc" {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "un bloc de regroupement ne se positionne pas : positionnez ses éléments",
-            ));
+            return Err(refus(RefusMetier::Invalide, "un bloc de regroupement ne se positionne pas : positionnez ses éléments"));
         }
         let niveau_id = match cmd.niveau.as_deref() {
             None => None,
             Some(code) => {
-                let echelle =
-                    c2_echelle_de_l_element(&mut tx, etab, cmd.element_id, cmd.eleve_id, date)
-                        .await?;
+                let echelle = c2_echelle_de_l_element(&mut tx, etab, cmd.element_id, cmd.eleve_id, date).await?;
                 let n: Option<(Uuid,)> = sqlx::query_as(
                     "SELECT n.id FROM ref_cmp_echelle_niveau n JOIN ref_cmp_echelle e ON e.id = n.echelle_id WHERE e.code = $1 AND n.code = $2",
                 )
@@ -195,15 +166,7 @@ impl PgEnt {
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(db)?;
-                Some(
-                    n.ok_or_else(|| {
-                        refus(
-                            RefusMetier::Invalide,
-                            "niveau inconnu pour l'échelle de l'année de cet élève",
-                        )
-                    })?
-                    .0,
-                )
+                Some(n.ok_or_else(|| refus(RefusMetier::Invalide, "niveau inconnu pour l'échelle de l'année de cet élève"))?.0)
             }
         };
         let vivant = sqlx::query(
@@ -262,20 +225,11 @@ impl PgEnt {
     }
 
     /// Annule un positionnement avec un motif codé (CMP-129) : jamais supprimé. Son auteur, ou la direction.
-    pub async fn competences_positionnement_annuler_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        motif: &str,
-    ) -> Result<PositionnementVue, EntDbError> {
+    pub async fn competences_positionnement_annuler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, motif: &str) -> Result<PositionnementVue, EntDbError> {
         if !MOTIFS.contains(&motif) {
             return Err(refus(RefusMetier::Invalide, "motif d'annulation inconnu"));
         }
-        let (eleve_id, conservee) = self
-            .c2_autoriser_sur_positionnement(etab, acteur, role, id)
-            .await?;
+        let (eleve_id, conservee) = self.c2_autoriser_sur_positionnement(etab, acteur, role, id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ligne = sqlx::query("SELECT auteur_user_id, date_positionnement, annule_le FROM cmp_positionnement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab)
@@ -283,10 +237,7 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-        let (auteur, date): (Uuid, NaiveDate) = (
-            ligne.get("auteur_user_id"),
-            ligne.get("date_positionnement"),
-        );
+        let (auteur, date): (Uuid, NaiveDate) = (ligne.get("auteur_user_id"), ligne.get("date_positionnement"));
         let direction = matches!(Role::parse(role), Some(Role::Admin | Role::Direction));
         if auteur != acteur && !direction {
             return Err(EntDbError::Forbidden);
@@ -303,15 +254,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        c2_evenement(
-            &mut tx,
-            etab,
-            types::POSITIONNEMENT_ANNULE,
-            id,
-            eleve_id,
-            acteur,
-        )
-        .await?;
+        c2_evenement(&mut tx, etab, types::POSITIONNEMENT_ANNULE, id, eleve_id, acteur).await?;
         let v = c2_vue(&mut tx, etab, id, true).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
@@ -319,30 +262,18 @@ impl PgEnt {
 
     /// Fiche de l'élève d'un positionnement et fiche conservée (après fusion), si l'acteur peut évaluer la conservée.
     /// L'existence d'un positionnement n'est jamais révélée aux autres.
-    async fn c2_autoriser_sur_positionnement(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(Uuid, Uuid), EntDbError> {
+    async fn c2_autoriser_sur_positionnement(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(Uuid, Uuid), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let eleve: Option<Uuid> = sqlx::query_scalar(
-            "SELECT eleve_id FROM cmp_positionnement WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let eleve: Option<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM cmp_positionnement WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         let eleve = eleve.ok_or_else(introuvable)?;
         let conservee = c2_fiche_conservee(&mut tx, etab, eleve).await?;
         tx.commit().await.map_err(db)?;
-        if !Role::parse(role).is_some_and(|r| r.is_staff())
-            || !self
-                .autoriser_eleve(etab, acteur, role, Action::CompetencesEvaluer, conservee)
-                .await?
-        {
+        if !Role::parse(role).is_some_and(|r| r.is_staff()) || !self.autoriser_eleve(etab, acteur, role, Action::CompetencesEvaluer, conservee).await? {
             return Err(introuvable());
         }
         Ok((eleve, conservee))
@@ -353,35 +284,18 @@ impl PgEnt {
     /// (annulés compris, marqués) ; le motif interne n'est montré qu'à son auteur et à la direction. La famille et
     /// l'élève lisent **seulement** ce qui est publié (bulletin de la période publié ou publication explicite), non annulé, avec
     /// le libellé famille, et avec le droit `voir_notes` du lien (R-C6, R-C7).
-    pub async fn competences_positionnements_eleve_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve_id: Uuid,
-        element_id: Option<Uuid>,
-    ) -> Result<Vec<PositionnementVue>, EntDbError> {
+    pub async fn competences_positionnements_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid, element_id: Option<Uuid>) -> Result<Vec<PositionnementVue>, EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let personnel = parsed.is_staff();
         let direction = matches!(parsed, Role::Admin | Role::Direction);
         let permis = if personnel {
-            self.autoriser_eleve(etab, acteur, role, Action::CompetencesEvaluer, eleve_id)
-                .await?
+            self.autoriser_eleve(etab, acteur, role, Action::CompetencesEvaluer, eleve_id).await?
         } else {
-            self.actor_can_read_notes(etab, acteur, role, eleve_id)
-                .await?
+            self.actor_can_read_notes(etab, acteur, role, eleve_id).await?
         };
-        let publiees = if personnel {
-            None
-        } else {
-            Some(self.periodes_publiees_famille(etab, eleve_id).await?)
-        };
+        let publiees = if personnel { None } else { Some(self.periodes_publiees_famille(etab, eleve_id).await?) };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if !permis
-            && !(personnel
-                && crate::competences_c7b::coordonne_l_eleve(&mut tx, etab, acteur, eleve_id)
-                    .await?)
-        {
+        if !permis && !(personnel && crate::competences_c7b::coordonne_l_eleve(&mut tx, etab, acteur, eleve_id).await?) {
             return Err(EntDbError::Forbidden);
         }
         let ids: Vec<(Uuid, Uuid, NaiveDate, Option<DateTime<Utc>>, Option<DateTime<Utc>>)> = sqlx::query_as(
@@ -402,10 +316,7 @@ impl PgEnt {
                 if annule_le.is_some() {
                     continue;
                 }
-                if publie_le.is_none()
-                    && !c2_evaluation_publiee(&mut tx, etab, id).await?
-                    && !c2_periode_publiee(&mut tx, etab, eleve_id, fiche, date, publiees).await?
-                {
+                if publie_le.is_none() && !c2_evaluation_publiee(&mut tx, etab, id).await? && !c2_periode_publiee(&mut tx, etab, eleve_id, fiche, date, publiees).await? {
                     continue;
                 }
             }
@@ -419,15 +330,8 @@ impl PgEnt {
     }
 
     /// Historique des valeurs successives d'un positionnement (R-C1), pour le personnel qui peut évaluer l'élève.
-    pub async fn competences_positionnement_historique_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<Vec<VersionPositionnement>, EntDbError> {
-        self.c2_autoriser_sur_positionnement(etab, acteur, role, id)
-            .await?;
+    pub async fn competences_positionnement_historique_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<Vec<VersionPositionnement>, EntDbError> {
+        self.c2_autoriser_sur_positionnement(etab, acteur, role, id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
             "SELECT h.version, h.statut, n.code AS niveau_code, h.auteur_user_id, h.saisi_le, h.remplace_le
@@ -454,11 +358,7 @@ impl PgEnt {
 }
 
 /// Fiche dans laquelle `eleve` a été fusionné (elle-même sinon).
-async fn c2_fiche_conservee(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    eleve: Uuid,
-) -> Result<Uuid, EntDbError> {
+async fn c2_fiche_conservee(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<Uuid, EntDbError> {
     sqlx::query_scalar(
         "WITH RECURSIVE f(id, n) AS (
              SELECT $2::uuid, 0
@@ -477,13 +377,7 @@ async fn c2_fiche_conservee(
 /// Classe et période d'un positionnement, règle unique de l'écriture et de la lecture : la période de la périodisation de la
 /// classe de l'élève à cette date (semestres ou trimestres). La classe est celle de la fiche conservée, à défaut celle de la
 /// fiche d'origine `fiche`.
-async fn c2_classe_et_periode(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    eleve: Uuid,
-    fiche: Uuid,
-    date: NaiveDate,
-) -> Result<Option<(Uuid, Uuid)>, EntDbError> {
+async fn c2_classe_et_periode(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, fiche: Uuid, date: NaiveDate) -> Result<Option<(Uuid, Uuid)>, EntDbError> {
     let classe: Option<Uuid> = sqlx::query_scalar("SELECT COALESCE(eva_classe_rattachement($1, $2, $4, $4), eva_classe_rattachement($1, $3, $4, $4))")
         .bind(etab)
         .bind(eleve)
@@ -492,9 +386,7 @@ async fn c2_classe_et_periode(
         .fetch_one(&mut *conn)
         .await
         .map_err(db)?;
-    let Some(classe) = classe else {
-        return Ok(None);
-    };
+    let Some(classe) = classe else { return Ok(None) };
     let periode: Option<Option<Uuid>> = sqlx::query_scalar(
         "SELECT ent_periode_choisir(c.etablissement_id, ent_periodisation_pour_classe(c.etablissement_id, c.id), $3, $3, c.annee_id)
            FROM ent_classe c WHERE c.etablissement_id = $1 AND c.id = $2",
@@ -509,11 +401,7 @@ async fn c2_classe_et_periode(
 }
 
 /// Positionnement porté par une évaluation publiée (§4.4, R-C6) : publié avec elle ; un retrait la remasque.
-async fn c2_evaluation_publiee(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<bool, EntDbError> {
+async fn c2_evaluation_publiee(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM cmp_positionnement p JOIN eva_evaluation e ON e.etablissement_id = p.etablissement_id AND e.id = p.evaluation_id
           WHERE p.etablissement_id = $1 AND p.id = $2 AND e.publiee_le IS NOT NULL AND e.etat = 'ouverte')",
@@ -527,14 +415,7 @@ async fn c2_evaluation_publiee(
 
 /// La famille peut-elle lire un positionnement de cette date ? Oui si une période de notes publiée contient la date **et**
 /// désigne, pour la classe, la période de l'écriture. Sans classe ni périodisation : la première période qui contient la date.
-async fn c2_periode_publiee(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    eleve: Uuid,
-    fiche: Uuid,
-    date: NaiveDate,
-    publiees: &std::collections::HashSet<Uuid>,
-) -> Result<bool, EntDbError> {
+async fn c2_periode_publiee(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, fiche: Uuid, date: NaiveDate, publiees: &std::collections::HashSet<Uuid>) -> Result<bool, EntDbError> {
     let notes: Vec<Uuid> = match c2_classe_et_periode(conn, etab, eleve, fiche, date).await? {
         Some((classe, periode)) => sqlx::query_scalar(
             "SELECT id FROM ent_note_periode WHERE etablissement_id = $1 AND $2 BETWEEN date_debut AND date_fin
@@ -559,23 +440,9 @@ async fn c2_periode_publiee(
 
 /// Une période arrêtée ne se modifie plus par cette voie (la demande de correction viendra avec la suite du lot). La période
 /// est celle de [`c2_classe_et_periode`], et son état est lu verrouillé.
-pub(crate) async fn c2_exiger_periode_ouverte(
-    tx: &mut TenantTx<'_>,
-    etab: Uuid,
-    eleve: Uuid,
-    fiche: Uuid,
-    date: NaiveDate,
-) -> Result<(), EntDbError> {
-    let Some((classe, periode_id)) = c2_classe_et_periode(tx, etab, eleve, fiche, date).await?
-    else {
-        return Ok(());
-    };
-    let p = PeriodeEleve {
-        classe_id: classe,
-        periode_id,
-        etat: "ouverte".into(),
-        date_arret_effective: None,
-    };
+pub(crate) async fn c2_exiger_periode_ouverte(tx: &mut TenantTx<'_>, etab: Uuid, eleve: Uuid, fiche: Uuid, date: NaiveDate) -> Result<(), EntDbError> {
+    let Some((classe, periode_id)) = c2_classe_et_periode(tx, etab, eleve, fiche, date).await? else { return Ok(()) };
+    let p = PeriodeEleve { classe_id: classe, periode_id, etat: "ouverte".into(), date_arret_effective: None };
     if verrouiller_etat_classe_tx(tx, etab, p).await?.etat != "ouverte" {
         return Err(refus(RefusMetier::Conflit, "période arrêtée : le positionnement ne se modifie plus (demande de correction à la direction)"));
     }
@@ -584,41 +451,22 @@ pub(crate) async fn c2_exiger_periode_ouverte(
 
 /// État de la période de notes `periode_note` pour la classe (machine d'états du socle 21, `eva_periode_etat`) ; `None` = sans
 /// période. Pour une écriture : l'état de la classe est verrouillé jusqu'à la fin de la transaction.
-pub(crate) async fn c_etat_periode_verrouille(
-    tx: &mut TenantTx<'_>,
-    etab: Uuid,
-    periode_note: Uuid,
-    classe: Uuid,
-) -> Result<Option<String>, EntDbError> {
-    let periode: Option<Uuid> =
-        sqlx::query_scalar("SELECT ent_periode_de_note_pour_classe($1, $2, $3)")
-            .bind(etab)
-            .bind(periode_note)
-            .bind(classe)
-            .fetch_one(&mut **tx)
-            .await
-            .map_err(db)?;
-    let Some(periode_id) = periode else {
-        return Ok(None);
-    };
-    let p = PeriodeEleve {
-        classe_id: classe,
-        periode_id,
-        etat: "ouverte".into(),
-        date_arret_effective: None,
-    };
+pub(crate) async fn c_etat_periode_verrouille(tx: &mut TenantTx<'_>, etab: Uuid, periode_note: Uuid, classe: Uuid) -> Result<Option<String>, EntDbError> {
+    let periode: Option<Uuid> = sqlx::query_scalar("SELECT ent_periode_de_note_pour_classe($1, $2, $3)")
+        .bind(etab)
+        .bind(periode_note)
+        .bind(classe)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(db)?;
+    let Some(periode_id) = periode else { return Ok(None) };
+    let p = PeriodeEleve { classe_id: classe, periode_id, etat: "ouverte".into(), date_arret_effective: None };
     Ok(Some(verrouiller_etat_classe_tx(tx, etab, p).await?.etat))
 }
 
 /// Échelle de positionnement d'un élément : celle que le référentiel lui impose (CECRL, LSL, acquis : lot C7a), à défaut
 /// celle de l'année du niveau de l'élève.
-pub(crate) async fn c2_echelle_de_l_element(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    element_id: Uuid,
-    eleve_id: Uuid,
-    date: NaiveDate,
-) -> Result<String, EntDbError> {
+pub(crate) async fn c2_echelle_de_l_element(conn: &mut PgConnection, etab: Uuid, element_id: Uuid, eleve_id: Uuid, date: NaiveDate) -> Result<String, EntDbError> {
     let propre: Option<String> = sqlx::query_scalar("SELECT echelle_code FROM cmp_element_echelle WHERE etablissement_id = $1 AND element_id = $2")
         .bind(etab)
         .bind(element_id)
@@ -633,12 +481,7 @@ pub(crate) async fn c2_echelle_de_l_element(
 
 /// Échelle de positionnement de l'année du niveau de l'élève à cette date : celle choisie par l'établissement
 /// (`cmp_parametre_annee`), à défaut « maîtrise ».
-pub(crate) async fn c2_echelle_de_l_eleve(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    eleve_id: Uuid,
-    date: NaiveDate,
-) -> Result<String, EntDbError> {
+pub(crate) async fn c2_echelle_de_l_eleve(conn: &mut PgConnection, etab: Uuid, eleve_id: Uuid, date: NaiveDate) -> Result<String, EntDbError> {
     let classe: Option<Uuid> = sqlx::query_scalar("SELECT eva_classe_rattachement($1, $2, $3, $3)")
         .bind(etab)
         .bind(eleve_id)
@@ -646,9 +489,7 @@ pub(crate) async fn c2_echelle_de_l_eleve(
         .fetch_one(&mut *conn)
         .await
         .map_err(db)?;
-    let Some(classe) = classe else {
-        return Ok("maitrise".into());
-    };
+    let Some(classe) = classe else { return Ok("maitrise".into()) };
     let echelle: Option<(String,)> = sqlx::query_as(
         "SELECT p.echelle_code FROM ent_classe c
            JOIN cmp_parametre_annee p ON p.etablissement_id = c.etablissement_id AND p.annee_id = c.annee_id AND p.niveau_id = c.niveau_id
@@ -662,14 +503,7 @@ pub(crate) async fn c2_echelle_de_l_eleve(
     Ok(echelle.map(|(e,)| e).unwrap_or_else(|| "maitrise".into()))
 }
 
-pub(crate) async fn c2_evenement(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    type_name: &str,
-    id: Uuid,
-    eleve: Uuid,
-    acteur: Uuid,
-) -> Result<(), EntDbError> {
+pub(crate) async fn c2_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: Uuid, eleve: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
     conn.publier(MetierEventDraft {
         etablissement_id: etab,
         type_name: type_name.to_string(),
@@ -684,12 +518,7 @@ pub(crate) async fn c2_evenement(
     Ok(())
 }
 
-async fn c2_vue(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-    personnel: bool,
-) -> Result<PositionnementVue, EntDbError> {
+async fn c2_vue(conn: &mut PgConnection, etab: Uuid, id: Uuid, personnel: bool) -> Result<PositionnementVue, EntDbError> {
     let r = sqlx::query(
         "SELECT p.id, p.eleve_id, p.element_id, p.date_positionnement, p.statut, p.source, p.version, p.auteur_user_id,
                 p.publie_le, p.annule_le, p.motif_non_evaluable_code, ech.code AS echelle_code, e.code AS element_code, e.libelle_officiel, e.libelle_famille, e.retire_le,
@@ -715,11 +544,7 @@ async fn c2_vue(
         element_id: r.get("element_id"),
         element_code: r.get("element_code"),
         // La famille et l'élève lisent le libellé famille (à défaut l'officiel) ; le personnel, l'officiel.
-        element_libelle: if personnel {
-            officiel
-        } else {
-            famille.unwrap_or(officiel)
-        },
+        element_libelle: if personnel { officiel } else { famille.unwrap_or(officiel) },
         composante: r.get("composante"),
         date: r.get("date_positionnement"),
         statut: r.get("statut"),
@@ -727,11 +552,7 @@ async fn c2_vue(
         niveau_libelle: r.get("niveau_libelle"),
         echelle_code: r.get("echelle_code"),
         // Le motif d'un « non évaluable » est interne (CC-17) : jamais montré à la famille ni à l'élève.
-        motif_non_evaluable: if personnel {
-            r.get("motif_non_evaluable_code")
-        } else {
-            None
-        },
+        motif_non_evaluable: if personnel { r.get("motif_non_evaluable_code") } else { None },
         source: r.get("source"),
         version: r.get("version"),
         // L'auteur n'est pas montré à la famille ni à l'élève.

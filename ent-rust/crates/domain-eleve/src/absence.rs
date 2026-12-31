@@ -222,24 +222,14 @@ pub fn plan_accepter_justificatif(
     current: &Absence,
     cmd: DecisionAbsence,
 ) -> Result<PlannedAbsence, DomainError> {
-    decide(
-        current,
-        cmd,
-        AbsenceStatut::Justifiee,
-        types::ELEVE_ABSENCE_JUSTIFIED,
-    )
+    decide(current, cmd, AbsenceStatut::Justifiee, types::ELEVE_ABSENCE_JUSTIFIED)
 }
 
 pub fn plan_refuser_justificatif(
     current: &Absence,
     cmd: DecisionAbsence,
 ) -> Result<PlannedAbsence, DomainError> {
-    decide(
-        current,
-        cmd,
-        AbsenceStatut::Refusee,
-        types::ELEVE_ABSENCE_REFUSED,
-    )
+    decide(current, cmd, AbsenceStatut::Refusee, types::ELEVE_ABSENCE_REFUSED)
 }
 
 pub fn plan_annuler_vers_present(
@@ -271,10 +261,7 @@ fn decide(
     }
     let mut absence = current.clone();
     absence.statut = nouveau;
-    absence.decision_note = cmd
-        .note
-        .map(|n| n.trim().to_string())
-        .filter(|n| !n.is_empty());
+    absence.decision_note = cmd.note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
     absence.decision_par_user_id = Some(cmd.actor_user_id);
 
     let event = MetierEventDraft {
@@ -455,8 +442,11 @@ pub fn plan_clore_signal_absence(
 
 pub trait AbsenceRepository: Send + Sync {
     fn upsert(&self, absence: Absence) -> Result<(), DomainError>;
-    fn get(&self, etablissement_id: Uuid, absence_id: Uuid)
-        -> Result<Option<Absence>, DomainError>;
+    fn get(
+        &self,
+        etablissement_id: Uuid,
+        absence_id: Uuid,
+    ) -> Result<Option<Absence>, DomainError>;
     fn est_absent(
         &self,
         etablissement_id: Uuid,
@@ -631,10 +621,8 @@ mod tests {
             fil_alerte_id: None,
         };
         assert!(sujet_alerte_seuil(12, 10).contains("12/10"));
-        assert!(
-            corps_alerte_seuil("Paul", "Longbottom", 12, 10, "2026-2027")
-                .contains("Paul Longbottom")
-        );
+        assert!(corps_alerte_seuil("Paul", "Longbottom", 12, 10, "2026-2027")
+            .contains("Paul Longbottom"));
         let actor = Uuid::new_v4();
         let en_cours = plan_prendre_en_charge_signal(
             &sig,

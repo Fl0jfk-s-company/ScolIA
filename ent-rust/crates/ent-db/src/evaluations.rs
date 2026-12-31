@@ -27,9 +27,9 @@ use domain_eleve::{today_utc, DomainError, NotePeriodeStatut};
 use ent_auth::{Action, Role};
 use ent_events::{types, AggregateKind, MetierEventDraft};
 use ent_types::evaluations::{
-    ChoixClasseDto, ChoixNomDto, CoefLigneDto, CoefMatiereBody, CoefficientsDto, LigneClasseDto,
-    MatiereColonneDto, PeriodeNotesDto, ReglesCalculDto, ReleveEleveDto, ReleveEvaluationDto,
-    ReleveMatiereDto, ServiceEvaluationDto, StatsDto, VueClasseDto,
+    ChoixClasseDto, ChoixNomDto, CoefLigneDto, CoefMatiereBody, CoefficientsDto, LigneClasseDto, MatiereColonneDto, PeriodeNotesDto, ReglesCalculDto,
+    ReleveEleveDto, ReleveEvaluationDto, ReleveMatiereDto, ServiceEvaluationDto, StatsDto,
+    VueClasseDto,
 };
 use serde_json::json;
 use sqlx::Row;
@@ -82,6 +82,7 @@ pub(crate) fn texte_borne(v: &str, max: usize) -> Result<String, EntDbError> {
     }
     Ok(v.to_string())
 }
+
 
 /// Relit le statut de la période **dans la transaction** : il est DÉRIVÉ de la machine d'états
 /// (`eva_periode_etat`, vue `ent_note_periode_v`), jamais de la colonne gelée de `ent_note_periode`.
@@ -142,6 +143,7 @@ impl PeriodeRow {
         }
     }
 }
+
 
 #[derive(Debug, Clone)]
 pub(crate) struct ServiceRow {
@@ -278,6 +280,7 @@ impl CalculClasse {
     }
 }
 
+
 impl PgEnt {
     /// Période de notes, avec son statut DÉRIVÉ (machine d'états de ses classes).
     pub(crate) async fn eva_periode(
@@ -285,15 +288,7 @@ impl PgEnt {
         etab: Uuid,
         periode_id: Uuid,
     ) -> Result<PeriodeRow, EntDbError> {
-        let row: Option<(
-            Uuid,
-            Option<Uuid>,
-            String,
-            String,
-            NaiveDate,
-            NaiveDate,
-            String,
-        )> = sqlx::query_as(
+        let row: Option<(Uuid, Option<Uuid>, String, String, NaiveDate, NaiveDate, String)> = sqlx::query_as(
             "SELECT id, periode_id, code, libelle, date_debut, date_fin, statut
                FROM ent_note_periode_v WHERE etablissement_id = $1 AND id = $2",
         )
@@ -302,8 +297,7 @@ impl PgEnt {
         .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await
         .map_err(db)?;
-        let (id, periode_annee_id, code, libelle, date_debut, date_fin, statut) =
-            row.ok_or_else(introuvable)?;
+        let (id, periode_annee_id, code, libelle, date_debut, date_fin, statut) = row.ok_or_else(introuvable)?;
         Ok(PeriodeRow {
             id,
             periode_annee_id,
@@ -323,14 +317,13 @@ impl PgEnt {
         periode_note: Uuid,
         classe_id: Uuid,
     ) -> Result<Option<Uuid>, EntDbError> {
-        let p: Option<Uuid> =
-            sqlx::query_scalar("SELECT ent_periode_de_note_pour_classe($1, $2, $3)")
-                .bind(etab)
-                .bind(periode_note)
-                .bind(classe_id)
-                .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
-                .await
-                .map_err(db)?;
+        let p: Option<Uuid> = sqlx::query_scalar("SELECT ent_periode_de_note_pour_classe($1, $2, $3)")
+            .bind(etab)
+            .bind(periode_note)
+            .bind(classe_id)
+            .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+            .await
+            .map_err(db)?;
         Ok(p)
     }
 
@@ -471,23 +464,12 @@ impl PgEnt {
         .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await
         .map_err(db)?;
-        Ok(rows
-            .into_iter()
-            .filter_map(|t| service_de(t).dto())
-            .collect())
+        Ok(rows.into_iter().filter_map(|t| service_de(t).dto()).collect())
     }
 
     /// Périodes de notes de l'établissement (tout membre connecté) ; le statut est celui de la machine d'états.
     pub async fn periodes_notes(&self, etab: Uuid) -> Result<Vec<PeriodeNotesDto>, EntDbError> {
-        let rows: Vec<(
-            Uuid,
-            Option<Uuid>,
-            String,
-            String,
-            NaiveDate,
-            NaiveDate,
-            String,
-        )> = sqlx::query_as(
+        let rows: Vec<(Uuid, Option<Uuid>, String, String, NaiveDate, NaiveDate, String)> = sqlx::query_as(
             "SELECT id, periode_id, code, libelle, date_debut, date_fin, statut
                FROM ent_note_periode_v WHERE etablissement_id = $1 ORDER BY date_debut, code",
         )
@@ -497,19 +479,15 @@ impl PgEnt {
         .map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(
-                |(id, periode_annee_id, code, libelle, date_debut, date_fin, statut)| {
-                    PeriodeNotesDto {
-                        id,
-                        periode_annee_id,
-                        code,
-                        libelle,
-                        date_debut,
-                        date_fin,
-                        statut,
-                    }
-                },
-            )
+            .map(|(id, periode_annee_id, code, libelle, date_debut, date_fin, statut)| PeriodeNotesDto {
+                id,
+                periode_annee_id,
+                code,
+                libelle,
+                date_debut,
+                date_fin,
+                statut,
+            })
             .collect())
     }
 
@@ -593,16 +571,7 @@ impl PgEnt {
         let mut alignees = 0usize;
         for (classe, pe) in classes {
             let Some(pe) = pe else { continue };
-            Self::aligner_classe_sur_statut_tx(
-                &mut tx,
-                etab,
-                acteur,
-                pe,
-                classe,
-                rang(statut),
-                motif,
-            )
-            .await?;
+            Self::aligner_classe_sur_statut_tx(&mut tx, etab, acteur, pe, classe, rang(statut), motif).await?;
             alignees += 1;
         }
         if alignees == 0 {
@@ -655,13 +624,7 @@ impl PgEnt {
         rang_vise: usize,
         motif: Option<&str>,
     ) -> Result<(), EntDbError> {
-        const ETATS: [&str; 5] = [
-            "ouverte",
-            "notes_arretees",
-            "appreciations_closes",
-            "conseil_tenu",
-            "close",
-        ];
+        const ETATS: [&str; 5] = ["ouverte", "notes_arretees", "appreciations_closes", "conseil_tenu", "close"];
         sqlx::query("SELECT eva_etat_assurer($1, $2, $3)")
             .bind(etab)
             .bind(periode_eva)
@@ -704,6 +667,7 @@ impl PgEnt {
         Ok(())
     }
 
+
     /// Journal des changements de statut d'une période (direction : `periodes.verrouiller`),
     /// du plus récent au plus ancien.
     pub async fn journal_periode_for_actor(
@@ -720,25 +684,18 @@ impl PgEnt {
         {
             return Err(EntDbError::Forbidden);
         }
-        let rows: Vec<(
-            Uuid,
-            Uuid,
-            String,
-            String,
-            Option<String>,
-            Uuid,
-            chrono::DateTime<chrono::Utc>,
-        )> = sqlx::query_as(
-            "SELECT id, periode_id, statut_avant, statut_apres, motif, acteur_user_id, cree_le
+        let rows: Vec<(Uuid, Uuid, String, String, Option<String>, Uuid, chrono::DateTime<chrono::Utc>)> =
+            sqlx::query_as(
+                "SELECT id, periode_id, statut_avant, statut_apres, motif, acteur_user_id, cree_le
                    FROM ent_note_periode_journal
                   WHERE etablissement_id = $1 AND periode_id = $2
                   ORDER BY cree_le DESC, id DESC",
-        )
-        .bind(etab)
-        .bind(periode_id)
-        .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
-        .await
-        .map_err(db)?;
+            )
+            .bind(etab)
+            .bind(periode_id)
+            .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
+            .await
+            .map_err(db)?;
         Ok(rows
             .into_iter()
             .map(|(id, periode_id, a, b, motif, acteur_user_id, cree_le)| {
@@ -848,15 +805,8 @@ impl PgEnt {
         let mut regles = actuelles.regles;
         regles.affichage.precision = precision;
         appliquer_saisie(&mut regles, body, actuelles.figees)?;
-        self.eva_v1_definir_regles_for_actor(
-            etab,
-            acteur,
-            role,
-            annee,
-            &regles,
-            actuelles.pas_saisie_m,
-        )
-        .await?;
+        self.eva_v1_definir_regles_for_actor(etab, acteur, role, annee, &regles, actuelles.pas_saisie_m)
+            .await?;
         // Reste modifiable après le premier arrêt : un automatisme doit pouvoir se couper.
         if let Some(arret_auto) = body.arret_auto {
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -964,16 +914,14 @@ impl PgEnt {
                 .collect(),
             lignes: lignes
                 .into_iter()
-                .map(
-                    |(matiere_id, classe_id, mef_id, niveau_id, coef_m, hors)| CoefLigneDto {
-                        matiere_id,
-                        classe_id,
-                        mef_id,
-                        niveau_id,
-                        coef: coef_m as f64 / 1000.0,
-                        hors_moyenne_generale: hors,
-                    },
-                )
+                .map(|(matiere_id, classe_id, mef_id, niveau_id, coef_m, hors)| CoefLigneDto {
+                    matiere_id,
+                    classe_id,
+                    mef_id,
+                    niveau_id,
+                    coef: coef_m as f64 / 1000.0,
+                    hors_moyenne_generale: hors,
+                })
                 .collect(),
         })
     }
@@ -1166,17 +1114,9 @@ impl PgEnt {
                 .map_err(db)?;
         let (classe_code,) = row.ok_or_else(introuvable)?;
         let eleves = self
-            .eva_effectif(
-                etab,
-                Some(classe_id),
-                None,
-                periode.date_debut,
-                periode.date_fin,
-            )
+            .eva_effectif(etab, Some(classe_id), None, periode.date_debut, periode.date_fin)
             .await?;
-        let periode_eva = self
-            .eva_periode_pour_classe(etab, periode_id, classe_id)
-            .await?;
+        let periode_eva = self.eva_periode_pour_classe(etab, periode_id, classe_id).await?;
         let mut regles = ReglesEtablissement::default().regles;
         if let Some(p) = periode_eva {
             let annee: Option<Uuid> = sqlx::query_scalar(
@@ -1217,9 +1157,7 @@ impl PgEnt {
                     if m.matiere_id.is_nil() {
                         continue;
                     }
-                    coefs
-                        .entry(m.matiere_id)
-                        .or_insert(m.coef_m as f64 / 1000.0);
+                    coefs.entry(m.matiere_id).or_insert(m.coef_m as f64 / 1000.0);
                     if let (Some(x), Some(a)) = (m.moyenne.exacte, m.moyenne.affichee_m) {
                         moyennes.insert((*eleve, m.matiere_id), Aff(a));
                         if !partis.contains(eleve) {
@@ -1279,16 +1217,9 @@ impl PgEnt {
                         .await
                         .map_err(db)?;
                         match annee {
-                            Some(a) => coefficient_matiere_tx(
-                                &mut tx,
-                                etab,
-                                a,
-                                id,
-                                Some(classe_id),
-                                periode.date_fin,
-                            )
-                            .await?
-                            .map_or(1.0, |(m, _)| m as f64 / 1000.0),
+                            Some(a) => coefficient_matiere_tx(&mut tx, etab, a, id, Some(classe_id), periode.date_fin)
+                                .await?
+                                .map_or(1.0, |(m, _)| m as f64 / 1000.0),
                             None => 1.0,
                         }
                     }
@@ -1299,9 +1230,7 @@ impl PgEnt {
         }
         let affichage = regles.affichage;
         let stats = |valeurs: &[Rat]| -> Result<Option<StatsAff>, EntDbError> {
-            let Some(s) = statistiques(valeurs, &regles)
-                .map_err(|_| refus("statistiques de classe indisponibles"))?
-            else {
+            let Some(s) = statistiques(valeurs, &regles).map_err(|_| refus("statistiques de classe indisponibles"))? else {
                 return Ok(None);
             };
             let conv = |x: Rat| -> Result<Aff, EntDbError> {
@@ -1350,17 +1279,13 @@ impl PgEnt {
         periode_id: Uuid,
     ) -> Result<VueClasseDto, EntDbError> {
         Self::exiger_staff(role)?;
-        let calc = self
-            .eva_calculer_classe(etab, classe_id, periode_id, false)
-            .await?;
+        let calc = self.eva_calculer_classe(etab, classe_id, periode_id, false).await?;
         let autorises = self
             .eleves_autorises(etab, acteur, role, Action::NotesLire)
             .await?;
         // Élèves protégés : retirés des lignes servies, mais toujours comptés dans les moyennes de la classe.
         let ids: Vec<Uuid> = calc.eleves.iter().map(|e| e.0).collect();
-        let caches = self
-            .eleves_caches_au_tiers(etab, acteur, role, &ids)
-            .await?;
+        let caches = self.eleves_caches_au_tiers(etab, acteur, role, &ids).await?;
         let mut lignes: Vec<LigneClasseDto> = calc
             .eleves
             .iter()
@@ -1398,12 +1323,7 @@ impl PgEnt {
                     libelle: lib.clone(),
                     coef: *coef,
                     // D-022 : agrégats de la classe entière non communiqués à qui ne la voit pas.
-                    stats: stats_dto(
-                        calc.stats_matiere
-                            .get(m)
-                            .copied()
-                            .filter(|_| autorises.is_none()),
-                    ),
+                    stats: stats_dto(calc.stats_matiere.get(m).copied().filter(|_| autorises.is_none())),
                 })
                 .collect(),
             lignes,
@@ -1422,15 +1342,11 @@ impl PgEnt {
         eleve_id: Uuid,
         periode_id: Uuid,
     ) -> Result<ReleveEleveDto, EntDbError> {
-        if !self
-            .actor_can_read_notes(etab, acteur, role, eleve_id)
-            .await?
-        {
+        if !self.actor_can_read_notes(etab, acteur, role, eleve_id).await? {
             return Err(EntDbError::Forbidden);
         }
         // V3c : garde du socle 2 sur TOUTE lecture par élève (élève protégé « introuvable » pour un tiers du personnel).
-        self.exiger_eleve_visible(etab, acteur, role, eleve_id)
-            .await?;
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
         let staff = Role::parse(role).is_some_and(|r| r.is_staff());
         let periode = self.eva_periode(etab, periode_id).await?;
         let Some(classe_id) = self
@@ -1447,13 +1363,8 @@ impl PgEnt {
                 moyenne_generale: None,
             });
         };
-        let calc = self
-            .eva_calculer_classe(etab, classe_id, periode_id, !staff)
-            .await?;
-        let lignes = match self
-            .eva_periode_pour_classe(etab, periode_id, classe_id)
-            .await?
-        {
+        let calc = self.eva_calculer_classe(etab, classe_id, periode_id, !staff).await?;
+        let lignes = match self.eva_periode_pour_classe(etab, periode_id, classe_id).await? {
             Some(p) => {
                 let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
                 let r = sqlx::query(
@@ -1492,9 +1403,7 @@ impl PgEnt {
             .map(|(m, lib, _, _)| {
                 let evaluations = lignes
                     .iter()
-                    .filter(|l| {
-                        l.try_get::<Option<Uuid>, _>("matiere_id").ok().flatten() == Some(*m)
-                    })
+                    .filter(|l| l.try_get::<Option<Uuid>, _>("matiere_id").ok().flatten() == Some(*m))
                     .filter_map(|l| {
                         let statut: String = l.try_get("statut").ok()?;
                         let valeur_m: Option<i64> = l.try_get("valeur_m").ok()?;
@@ -1503,9 +1412,7 @@ impl PgEnt {
                             date_devoir: l.try_get("date_eval").ok()?,
                             coef: l.try_get::<i64, _>("coef_m").ok()? as f64 / 1000.0,
                             sur: l.try_get::<i64, _>("bareme_m").ok()? as f64 / 1000.0,
-                            valeur: (statut == "note")
-                                .then(|| valeur_m.map(|v| v as f64 / 1000.0))
-                                .flatten(),
+                            valeur: (statut == "note").then(|| valeur_m.map(|v| v as f64 / 1000.0)).flatten(),
                             statut,
                         })
                     })
@@ -1534,6 +1441,7 @@ impl PgEnt {
     }
 }
 
+
 /// Reporte dans les règles les champs saisis ; un champ absent garde sa valeur.
 fn appliquer_saisie(
     regles: &mut ReglesMoteur,
@@ -1556,9 +1464,7 @@ fn appliquer_saisie(
                     .bonus_seuil
                     .map(|s| (s * 1000.0).round() as i64)
                     .filter(|s| *s >= 0 && *s <= regles.echelle_m)
-                    .ok_or_else(|| {
-                        refus("indiquez le seuil du bonus, entre 0 et la note maximale")
-                    })?;
+                    .ok_or_else(|| refus("indiquez le seuil du bonus, entre 0 et la note maximale"))?;
                 TraitementBonus::PointsAuDessusDe { seuil_m }
             }
             _ => return Err(refus("traitement du bonus inconnu")),

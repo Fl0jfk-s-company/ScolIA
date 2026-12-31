@@ -349,59 +349,25 @@ impl PgEnt {
                     .filter(|(d, _)| d.compte)
                     .map(|(_, t)| t)
                     .collect();
-                vue(
-                    "Demi-journées comptées (30 jours) :".into(),
-                    lignes,
-                    "Aucune demi-journée comptée.",
-                )
+                vue("Demi-journées comptées (30 jours) :".into(), lignes, "Aucune demi-journée comptée.")
             }
             "assiduite.statistiques" => {
                 let du = jour - chrono::Duration::days(30);
-                let s = self
-                    .statistiques_assiduite_for_actor(etab, acteur, role, du, jour)
-                    .await?;
-                let mut classes: Vec<_> = s
-                    .classes
-                    .iter()
-                    .filter(|c| c.demi_journees_absence > 0)
-                    .collect();
-                classes.sort_by(|a, b| {
-                    b.demi_journees_absence
-                        .cmp(&a.demi_journees_absence)
-                        .then(a.classe.cmp(&b.classe))
-                });
+                let s = self.statistiques_assiduite_for_actor(etab, acteur, role, du, jour).await?;
+                let mut classes: Vec<_> = s.classes.iter().filter(|c| c.demi_journees_absence > 0).collect();
+                classes.sort_by(|a, b| b.demi_journees_absence.cmp(&a.demi_journees_absence).then(a.classe.cmp(&b.classe)));
                 let mut lignes: Vec<String> = classes
                     .iter()
                     .take(10)
-                    .map(|c| {
-                        format!(
-                            "{} : {} demi-journée(s) dont {} non justifiée(s)",
-                            c.classe, c.demi_journees_absence, c.dont_non_justifiees
-                        )
-                    })
+                    .map(|c| format!("{} : {} demi-journée(s) dont {} non justifiée(s)", c.classe, c.demi_journees_absence, c.dont_non_justifiees))
                     .collect();
-                if let Some(j) = s
-                    .jours
-                    .iter()
-                    .max_by_key(|j| j.matin + j.apres_midi)
-                    .filter(|j| j.matin + j.apres_midi > 0)
-                {
-                    const NOMS: [&str; 7] = [
-                        "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
-                    ];
+                if let Some(j) = s.jours.iter().max_by_key(|j| j.matin + j.apres_midi).filter(|j| j.matin + j.apres_midi > 0) {
+                    const NOMS: [&str; 7] = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
                     let nom = NOMS[(j.jour_semaine.clamp(1, 7) - 1) as usize];
-                    let moment = if j.matin >= j.apres_midi {
-                        "le matin"
-                    } else {
-                        "l'après-midi"
-                    };
+                    let moment = if j.matin >= j.apres_midi { "le matin" } else { "l'après-midi" };
                     lignes.push(format!("Jour le plus touché : le {nom} ({moment})"));
                 }
-                vue(
-                    "Absences des 30 derniers jours :".into(),
-                    lignes,
-                    "Aucune absence comptée.",
-                )
+                vue("Absences des 30 derniers jours :".into(), lignes, "Aucune absence comptée.")
             }
             "assiduite.ce_matin" => {
                 let maintenant = self.maintenant_etablissement(etab).await?;
@@ -776,9 +742,7 @@ impl PgEnt {
                 let lignes = pubs
                     .into_iter()
                     .filter(|p| {
-                        p.statut == "publiee"
-                            && p.auteur_user_id == acteur
-                            && p.nb_lues < p.nb_destinataires
+                        p.statut == "publiee" && p.auteur_user_id == acteur && p.nb_lues < p.nb_destinataires
                     })
                     .map(|p| {
                         let conseil = if p.nb_relances < 2 {
@@ -786,11 +750,7 @@ impl PgEnt {
                         } else {
                             "deux relances faites : papier, courrier ou appel"
                         };
-                        format!(
-                            "{} : {} personne(s) n'ont pas lu, {conseil}",
-                            p.titre,
-                            p.nb_destinataires - p.nb_lues
-                        )
+                        format!("{} : {} personne(s) n'ont pas lu, {conseil}", p.titre, p.nb_destinataires - p.nb_lues)
                     })
                     .collect();
                 vue(
@@ -947,11 +907,7 @@ impl PgEnt {
                         )
                     })
                     .collect();
-                vue(
-                    "Règles de l'établissement :".into(),
-                    lignes,
-                    "Aucune règle pour le moment.",
-                )
+                vue("Règles de l'établissement :".into(), lignes, "Aucune règle pour le moment.")
             }
             "orientation.a_relancer" => {
                 let mut l = self
@@ -1087,11 +1043,7 @@ impl PgEnt {
                             "Facture {} : {}, {}",
                             f.numero,
                             euros(f.total_centimes),
-                            if f.statut.is_some() {
-                                "rejetée"
-                            } else {
-                                "à déposer"
-                            }
+                            if f.statut.is_some() { "rejetée" } else { "à déposer" }
                         )
                     })
                     .collect();
@@ -1305,20 +1257,11 @@ impl PgEnt {
             }
             "agenda.mon_agenda" => {
                 let du = self.aujourdhui_etablissement(etab).await?;
-                let sources: Vec<String> =
-                    ["evenements", "rendez_vous", "edt", "calendrier", "sorties"]
-                        .map(String::from)
-                        .to_vec();
+                let sources: Vec<String> = ["evenements", "rendez_vous", "edt", "calendrier", "sorties"]
+                    .map(String::from)
+                    .to_vec();
                 let v = self
-                    .agenda_vue(
-                        etab,
-                        acteur,
-                        role,
-                        du,
-                        du + chrono::Duration::days(6),
-                        &sources,
-                        None,
-                    )
+                    .agenda_vue(etab, acteur, role, du, du + chrono::Duration::days(6), &sources, None)
                     .await?;
                 let lignes = v
                     .elements
@@ -1341,10 +1284,7 @@ impl PgEnt {
                     .await?
                     .into_iter()
                     .map(|x| {
-                        let local = x.debut
-                            + chrono::Duration::hours(
-                                domain_eleve::horloge::decalage_paris_heures(x.debut),
-                            );
+                        let local = x.debut + chrono::Duration::hours(domain_eleve::horloge::decalage_paris_heures(x.debut));
                         format!(
                             "{} : {}{}",
                             local.format("%d/%m %H:%M"),
@@ -1353,23 +1293,13 @@ impl PgEnt {
                         )
                     })
                     .collect();
-                vue(
-                    "Vos rendez-vous à venir :".into(),
-                    lignes,
-                    "Aucun rendez-vous à venir.",
-                )
+                vue("Vos rendez-vous à venir :".into(), lignes, "Aucun rendez-vous à venir.")
             }
             "visio.continuite_suivi" => {
                 let maintenant = chrono::Utc::now();
                 let mut lignes = Vec::new();
-                for a in self
-                    .continuite_activations_a(etab, role, maintenant)
-                    .await?
-                {
-                    for l in self
-                        .continuite_tableau_a(etab, acteur, role, a.id, maintenant)
-                        .await?
-                    {
+                for a in self.continuite_activations_a(etab, role, maintenant).await? {
+                    for l in self.continuite_tableau_a(etab, acteur, role, a.id, maintenant).await? {
                         lignes.push(format!(
                             "{} : {} non joints sur {} (depuis le {})",
                             l.classe,
@@ -1379,11 +1309,7 @@ impl PgEnt {
                         ));
                     }
                 }
-                vue(
-                    "Continuité pédagogique, cette semaine :".into(),
-                    lignes,
-                    "Aucune continuité en cours.",
-                )
+                vue("Continuité pédagogique, cette semaine :".into(), lignes, "Aucune continuité en cours.")
             }
             "pilotage.enquetes" => {
                 let l = self.pilotage_campagnes(etab, acteur, role).await?;
@@ -1567,21 +1493,9 @@ mod tests {
         let j = |m, d| NaiveDate::from_ymd_opt(2027, m, d).unwrap();
         // Journées entières à Paris, en hiver puis en été ; puis une matinée.
         for (debut, fin, attendu) in [
-            (
-                "2027-01-04T23:00:00Z",
-                "2027-01-05T23:00:00Z",
-                (j(1, 5), j(1, 5)),
-            ),
-            (
-                "2027-06-06T22:00:00Z",
-                "2027-06-08T22:00:00Z",
-                (j(6, 7), j(6, 8)),
-            ),
-            (
-                "2027-01-05T07:00:00Z",
-                "2027-01-05T11:00:00Z",
-                (j(1, 5), j(1, 5)),
-            ),
+            ("2027-01-04T23:00:00Z", "2027-01-05T23:00:00Z", (j(1, 5), j(1, 5))),
+            ("2027-06-06T22:00:00Z", "2027-06-08T22:00:00Z", (j(6, 7), j(6, 8))),
+            ("2027-01-05T07:00:00Z", "2027-01-05T11:00:00Z", (j(1, 5), j(1, 5))),
         ] {
             assert_eq!(jours_absence(u(debut), u(fin)), attendu, "{debut}");
         }

@@ -2,9 +2,9 @@
 //! Base exigée sous `CI` ou `ENT_EXIGER_BASE` (RG-D03).
 
 use super::*;
+use uuid::Uuid;
 use crate::conservation::CATALOGUE;
 use crate::registre_rgpd::{SaisieFiche, TRAITEMENTS_BASE};
-use uuid::Uuid;
 
 const DIR: &str = "direction";
 
@@ -686,12 +686,8 @@ async fn le_catalogue_repris_garde_la_duree_de_traces_reglee() {
         return;
     };
     let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
-    ent.acces_reglage_modifier(etab, dir, DIR, "acces_trace_mois", 36)
-        .await
-        .unwrap();
-    ent.charger_catalogue_conservation(etab, dir, DIR)
-        .await
-        .unwrap();
+    ent.acces_reglage_modifier(etab, dir, DIR, "acces_trace_mois", 36).await.unwrap();
+    ent.charger_catalogue_conservation(etab, dir, DIR).await.unwrap();
     let mois: Vec<(Option<i32>,)> = sqlx::query_as(
         "SELECT utilite_mois FROM cons_regle WHERE etablissement_id = $1 AND categorie_code = 'acc.trace' AND etat = 'proposee'",
     )

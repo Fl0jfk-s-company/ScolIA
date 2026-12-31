@@ -659,12 +659,7 @@ async fn note_de_service_aux_personnels() {
             .is_err());
     }
     assert!(ent
-        .pub_creer_for_actor(
-            etab,
-            dir,
-            rd,
-            cmd("x", vec![vise(TypeCritere::Enseignants)])
-        )
+        .pub_creer_for_actor(etab, dir, rd, cmd("x", vec![vise(TypeCritere::Enseignants)]))
         .await
         .is_err());
 
@@ -680,7 +675,10 @@ async fn note_de_service_aux_personnels() {
     ent.pub_regler_suivi_for_actor(etab, dir, rd, v.id, suivi_demande(true, None, false))
         .await
         .unwrap();
-    let ap = ent.pub_apercu_for_actor(etab, dir, rd, v.id).await.unwrap();
+    let ap = ent
+        .pub_apercu_for_actor(etab, dir, rd, v.id)
+        .await
+        .unwrap();
     assert!(ap.nb_destinataires > 0 && ap.nb_eleves == 0);
     // Tout le personnel, et pourtant aucun second regard exigé.
     ent.pub_publier_for_actor(
@@ -741,13 +739,11 @@ async fn note_de_service_aux_personnels() {
     .await
     .unwrap();
     let etat = |e: &'static str| {
-        sqlx::query(
-            "UPDATE ent_membership SET etat = $3 WHERE etablissement_id = $1 AND user_id = $2",
-        )
-        .bind(etab)
-        .bind(parti)
-        .bind(e)
-        .execute(ent.pool_verif())
+        sqlx::query("UPDATE ent_membership SET etat = $3 WHERE etablissement_id = $1 AND user_id = $2")
+            .bind(etab)
+            .bind(parti)
+            .bind(e)
+            .execute(ent.pool_verif())
     };
     etat("ferme").await.unwrap();
     let apres = ent.pub_suivi_for_actor(etab, dir, rd, v.id).await.unwrap();
@@ -775,16 +771,22 @@ async fn note_de_service_aux_personnels() {
     assert!(csv2.contains(";fermé;"));
     assert_eq!(ap2.nb_destinataires, ap.nb_destinataires - 1);
     // Sans prise de connaissance demandée, aucun suivi nominatif des personnels, pas même pour l'auteur.
-    ent.pub_publier_for_actor(etab, dir, rd, suivante.id, {
-        let a = ent
-            .pub_apercu_for_actor(etab, dir, rd, suivante.id)
-            .await
-            .unwrap();
-        ConfirmationPublication {
-            empreinte: a.empreinte,
-            nb_destinataires: a.nb_destinataires,
-        }
-    })
+    ent.pub_publier_for_actor(
+        etab,
+        dir,
+        rd,
+        suivante.id,
+        {
+            let a = ent
+                .pub_apercu_for_actor(etab, dir, rd, suivante.id)
+                .await
+                .unwrap();
+            ConfirmationPublication {
+                empreinte: a.empreinte,
+                nb_destinataires: a.nb_destinataires,
+            }
+        },
+    )
     .await
     .unwrap();
     let s2 = ent

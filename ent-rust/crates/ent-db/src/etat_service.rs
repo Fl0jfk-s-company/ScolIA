@@ -26,8 +26,7 @@ static BANDEAUX: LazyLock<CacheBandeau> = LazyLock::new(CacheBandeau::default);
 
 /// « 12/12 à 21 h 30 », à l'heure de Paris.
 pub fn heure_lisible(t: DateTime<Utc>, decalage: i32) -> String {
-    let f =
-        FixedOffset::east_opt(decalage).unwrap_or_else(|| FixedOffset::east_opt(0).expect("zéro"));
+    let f = FixedOffset::east_opt(decalage).unwrap_or_else(|| FixedOffset::east_opt(0).expect("zéro"));
     t.with_timezone(&f).format("%d/%m à %H h %M").to_string()
 }
 
@@ -51,10 +50,7 @@ struct LigneIncident {
 }
 
 /// Incidents en cours ou clos depuis moins de 90 jours. `etab` vide : ceux de toute la plateforme (page publique).
-async fn incidents(
-    conn: &mut PgConnection,
-    etab: Option<Uuid>,
-) -> Result<Vec<Incident>, EntDbError> {
+async fn incidents(conn: &mut PgConnection, etab: Option<Uuid>) -> Result<Vec<Incident>, EntDbError> {
     let l: Vec<LigneIncident> = sqlx::query_as(
         "SELECT i.id, i.titre, i.composant, i.gravite, i.debut_le, i.fin_le, i.compte_rendu, i.donnees_touchees
            FROM plt_incident i
@@ -107,11 +103,7 @@ async fn maintenances(conn: &mut PgConnection) -> Result<Vec<Maintenance>, EntDb
 }
 
 /// Avis d'absence du jour qu'aucune famille n'a reçus hors de l'ENT, faute d'envoi. Un avis annulé, ou gardé pour les heures calmes, n'y est pas.
-async fn avis_non_partis(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    acteur: Option<Uuid>,
-) -> Result<AvisNonPartis, EntDbError> {
+async fn avis_non_partis(conn: &mut PgConnection, etab: Uuid, acteur: Option<Uuid>) -> Result<AvisNonPartis, EntDbError> {
     let l: Vec<(Uuid, String, Option<String>, DateTime<Utc>, bool)> = sqlx::query_as(
         "SELECT e.id, e.nom || ' ' || e.prenom, e.classe, a.effet_le,
                 NOT EXISTS (SELECT 1 FROM ent_ntf_destinataire d JOIN ent_ntf_remise r
@@ -142,12 +134,7 @@ async fn avis_non_partis(
     let mut eleves: Vec<AvisNonParti> = Vec::new();
     for (eleve_id, eleve, classe, le, manque) in l {
         if manque && !eleves.iter().any(|x| x.eleve_id == eleve_id) {
-            eleves.push(AvisNonParti {
-                eleve_id,
-                eleve,
-                classe,
-                le,
-            });
+            eleves.push(AvisNonParti { eleve_id, eleve, classe, le });
         }
     }
     let total = eleves.len() as i64;
@@ -157,73 +144,35 @@ async fn avis_non_partis(
         None => Vec::new(),
     };
     if !classes.is_empty() {
-        eleves.retain(|e| {
-            e.classe.as_deref().is_some_and(|c| {
-                classes
-                    .iter()
-                    .any(|(code, libelle)| c == code || c == libelle)
-            })
-        });
+        eleves.retain(|e| e.classe.as_deref().is_some_and(|c| classes.iter().any(|(code, libelle)| c == code || c == libelle)));
     }
     let autres = total - eleves.len() as i64;
-    Ok(AvisNonPartis {
-        total,
-        avis_du_jour,
-        eleves,
-        autres,
-    })
+    Ok(AvisNonPartis { total, avis_du_jour, eleves, autres })
 }
 
 impl PgEnt {
     /// Bandeau à montrer en tête de l'ENT, relu au plus toutes les trente secondes.
     pub async fn bandeau_service(&self, etab: Uuid) -> Result<Option<BandeauService>, EntDbError> {
-        if let Some((t, b)) = BANDEAUX
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&etab)
-        {
+        if let Some((t, b)) = BANDEAUX.lock().unwrap_or_else(|e| e.into_inner()).get(&etab) {
             if t.elapsed() < std::time::Duration::from_secs(30) {
                 return Ok(b.clone());
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = decalage(&mut tx).await?;
-        let en_cours: Vec<Incident> = incidents(&mut tx, Some(etab))
-            .await?
-            .into_iter()
-            .filter(|i| i.fin_le.is_none())
-            .collect();
-        let b = bandeau(&en_cours, &maintenances(&mut tx).await?, Utc::now(), |t| {
-            heure_lisible(t, d)
-        });
-        BANDEAUX
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(etab, (Instant::now(), b.clone()));
+        let en_cours: Vec<Incident> = incidents(&mut tx, Some(etab)).await?.into_iter().filter(|i| i.fin_le.is_none()).collect();
+        let b = bandeau(&en_cours, &maintenances(&mut tx).await?, Utc::now(), |t| heure_lisible(t, d));
+        BANDEAUX.lock().unwrap_or_else(|e| e.into_inner()).insert(etab, (Instant::now(), b.clone()));
         Ok(b)
     }
 
     /// « État du service » : ouvert à tous ; les avis non partis, à qui suit les absences.
-    pub async fn etat_service(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<EtatService, EntDbError> {
-        let suit_absences = self
-            .a_action_etablissement(etab, acteur, role, Action::NotificationsAvisVoir)
-            .await?
-            || self
-                .a_action_etablissement(etab, acteur, role, Action::MiseEnServiceGerer)
-                .await?;
-        let peut_alerter = self
-            .a_action_etablissement(etab, acteur, role, Action::MiseEnServiceLire)
-            .await?;
+    pub async fn etat_service(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<EtatService, EntDbError> {
+        let suit_absences = self.a_action_etablissement(etab, acteur, role, Action::NotificationsAvisVoir).await?
+            || self.a_action_etablissement(etab, acteur, role, Action::MiseEnServiceGerer).await?;
+        let peut_alerter = self.a_action_etablissement(etab, acteur, role, Action::MiseEnServiceLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (en_cours, passes): (Vec<_>, Vec<_>) = incidents(&mut tx, Some(etab))
-            .await?
-            .into_iter()
-            .partition(|i| i.fin_le.is_none());
+        let (en_cours, passes): (Vec<_>, Vec<_>) = incidents(&mut tx, Some(etab)).await?.into_iter().partition(|i| i.fin_le.is_none());
         let alerte: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM mes_alerte_service WHERE etablissement_id = $1 AND user_id = $2)")
             .bind(etab)
             .bind(acteur)
@@ -236,35 +185,19 @@ impl PgEnt {
             maintenances: maintenances(&mut tx).await?,
             alerte,
             peut_alerter,
-            avis: if suit_absences {
-                Some(avis_non_partis(&mut tx, etab, Some(acteur)).await?)
-            } else {
-                None
-            },
+            avis: if suit_absences { Some(avis_non_partis(&mut tx, etab, Some(acteur)).await?) } else { None },
         })
     }
 
-    pub async fn alerte_service_regler(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        oui: bool,
-    ) -> Result<(), EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::MiseEnServiceLire)
-            .await?;
+    pub async fn alerte_service_regler(&self, etab: Uuid, acteur: Uuid, role: &str, oui: bool) -> Result<(), EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::MiseEnServiceLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let sql = if oui {
             "INSERT INTO mes_alerte_service (etablissement_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING"
         } else {
             "DELETE FROM mes_alerte_service WHERE etablissement_id = $1 AND user_id = $2"
         };
-        sqlx::query(sql)
-            .bind(etab)
-            .bind(acteur)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(sql).bind(etab).bind(acteur).execute(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -272,12 +205,7 @@ impl PgEnt {
     // ── Console de l'opérateur ──────────────────────────────────────────────────────────────────────────────────────
 
     async fn etablissements(&self) -> Result<Vec<Uuid>, EntDbError> {
-        etablissements_systeme(
-            self.pool(),
-            ContexteSysteme::JobPlanifie("console_etat_service"),
-        )
-        .await
-        .map_err(db)
+        etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("console_etat_service")).await.map_err(db)
     }
 
     /// Courriel aux personnes abonnées, à défaut au référent numérique, à défaut à la direction. Rend le nombre de courriels partis.
@@ -305,47 +233,24 @@ impl PgEnt {
             journal_mes(&mut tx, *etab, None, "incident", sujet).await?;
             tx.commit().await.map_err(db)?;
             for to in adresses {
-                let envoi = OutgoingMail {
-                    to,
-                    subject: sujet.into(),
-                    body_text: corps.into(),
-                    attachments: vec![],
-                };
-                n += i64::from(
-                    self.mailer()
-                        .send(envoi)
-                        .await
-                        .is_ok_and(|r| self.envoi_reussi(&r)),
-                );
+                let envoi = OutgoingMail { to, subject: sujet.into(), body_text: corps.into(), attachments: vec![] };
+                n += i64::from(self.mailer().send(envoi).await.is_ok_and(|r| self.envoi_reussi(&r)));
             }
         }
         Ok(n)
     }
 
     /// Ouvre un incident et prévient les établissements touchés (`etabs` vide : tous). Rend l'incident et le nombre de courriels.
-    pub async fn plateforme_incident_ouvrir(
-        &self,
-        titre: &str,
-        composant: &str,
-        gravite: &str,
-        texte: &str,
-        etabs: &[Uuid],
-    ) -> Result<(Uuid, i64), EntDbError> {
+    pub async fn plateforme_incident_ouvrir(&self, titre: &str, composant: &str, gravite: &str, texte: &str, etabs: &[Uuid]) -> Result<(Uuid, i64), EntDbError> {
         if !COMPOSANTS.iter().any(|c| c.0 == composant) {
-            return Err(refus(
-                "composant : web, mobile, avis_absence, courriels, sms, documents, sauvegardes",
-            ));
+            return Err(refus("composant : web, mobile, avis_absence, courriels, sms, documents, sauvegardes"));
         }
         if !["panne", "degrade", "information"].contains(&gravite) {
             return Err(refus("gravité : panne, degrade ou information"));
         }
         let (titre, texte) = (titre.trim(), texte.trim());
-        if !(5..=160).contains(&titre.chars().count())
-            || !(5..=1000).contains(&texte.chars().count())
-        {
-            return Err(refus(
-                "titre de 5 à 160 caractères, message de 5 à 1 000 caractères",
-            ));
+        if !(5..=160).contains(&titre.chars().count()) || !(5..=1000).contains(&texte.chars().count()) {
+            return Err(refus("titre de 5 à 160 caractères, message de 5 à 1 000 caractères"));
         }
         let id = Uuid::new_v4();
         let mut tx = self.pool().begin().await.map_err(db)?;
@@ -368,26 +273,14 @@ impl PgEnt {
         }
         point(&mut tx, id, texte).await?;
         tx.commit().await.map_err(db)?;
-        let cibles = if etabs.is_empty() {
-            self.etablissements().await?
-        } else {
-            etabs.to_vec()
-        };
+        let cibles = if etabs.is_empty() { self.etablissements().await? } else { etabs.to_vec() };
         let sujet = format!("ScolIA : {}", titre);
         let secours = if composant == "avis_absence" {
             "\nEn attendant : ouvrez « État du service », la liste des familles à appeler y est tenue à jour.\n"
         } else {
             ""
         };
-        let n = self
-            .alerter(
-                &cibles,
-                &sujet,
-                &format!(
-                    "Bonjour,\n\n{texte}\n{secours}\nSuivi dans l'ENT, page « État du service ».\n"
-                ),
-            )
-            .await?;
+        let n = self.alerter(&cibles, &sujet, &format!("Bonjour,\n\n{texte}\n{secours}\nSuivi dans l'ENT, page « État du service ».\n")).await?;
         Ok((id, n))
     }
 
@@ -397,12 +290,11 @@ impl PgEnt {
             return Err(refus("message de 5 à 1 000 caractères"));
         }
         let mut tx = self.pool().begin().await.map_err(db)?;
-        let ouvert: Option<(bool,)> =
-            sqlx::query_as("SELECT fin_le IS NULL FROM plt_incident WHERE id = $1 FOR UPDATE")
-                .bind(id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let ouvert: Option<(bool,)> = sqlx::query_as("SELECT fin_le IS NULL FROM plt_incident WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         if !ouvert.ok_or(DomainError::NotFound)?.0 {
             return Err(refus("cet incident est clos"));
         }
@@ -412,17 +304,10 @@ impl PgEnt {
     }
 
     /// Clôt avec un compte rendu. Si des données ont pu être touchées, l'établissement est invité à ouvrir une violation (27).
-    pub async fn plateforme_incident_clore(
-        &self,
-        id: Uuid,
-        compte_rendu: &str,
-        donnees_touchees: bool,
-    ) -> Result<i64, EntDbError> {
+    pub async fn plateforme_incident_clore(&self, id: Uuid, compte_rendu: &str, donnees_touchees: bool) -> Result<i64, EntDbError> {
         let compte_rendu = compte_rendu.trim();
         if !(10..=4000).contains(&compte_rendu.chars().count()) {
-            return Err(refus(
-                "compte rendu de 10 à 4 000 caractères : ce qui s'est passé, ce qui change",
-            ));
+            return Err(refus("compte rendu de 10 à 4 000 caractères : ce qui s'est passé, ce qui change"));
         }
         let l: Option<(String, bool)> = sqlx::query_as(
             "UPDATE plt_incident SET fin_le = now(), compte_rendu = $2, donnees_touchees = $3 WHERE id = $1 AND fin_le IS NULL
@@ -438,48 +323,30 @@ impl PgEnt {
         let cibles = if tous {
             self.etablissements().await?
         } else {
-            sqlx::query_scalar(
-                "SELECT etablissement_id FROM plt_incident_etab WHERE incident_id = $1 ORDER BY 1",
-            )
-            .bind(id)
-            .fetch_all(self.pool())
-            .await
-            .map_err(db)?
+            sqlx::query_scalar("SELECT etablissement_id FROM plt_incident_etab WHERE incident_id = $1 ORDER BY 1")
+                .bind(id)
+                .fetch_all(self.pool())
+                .await
+                .map_err(db)?
         };
         let suite = if donnees_touchees {
             "\nDes données ont pu être touchées : ouvrez une violation dans « Protection des données ». Le délai de 72 heures court dès maintenant.\n"
         } else {
             ""
         };
-        self.alerter(
-            &cibles,
-            &format!("ScolIA : rétabli, {titre}"),
-            &format!("Bonjour,\n\n{compte_rendu}\n{suite}"),
-        )
-        .await
+        self.alerter(&cibles, &format!("ScolIA : rétabli, {titre}"), &format!("Bonjour,\n\n{compte_rendu}\n{suite}")).await
     }
 
     /// Annonce une maintenance : 48 heures avant au moins, hors des heures de cours, sauf urgence déclarée (`forcer`).
-    pub async fn plateforme_maintenance_annoncer(
-        &self,
-        description: &str,
-        debut: NaiveDateTime,
-        fin: NaiveDateTime,
-        forcer: bool,
-    ) -> Result<(Uuid, i64), EntDbError> {
+    pub async fn plateforme_maintenance_annoncer(&self, description: &str, debut: NaiveDateTime, fin: NaiveDateTime, forcer: bool) -> Result<(Uuid, i64), EntDbError> {
         let description = description.trim();
         if !(5..=500).contains(&description.chars().count()) {
             return Err(refus("description de 5 à 500 caractères"));
         }
         let mut tx = self.pool().begin().await.map_err(db)?;
-        let ici: NaiveDateTime = sqlx::query_scalar("SELECT now() AT TIME ZONE 'Europe/Paris'")
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let ici: NaiveDateTime = sqlx::query_scalar("SELECT now() AT TIME ZONE 'Europe/Paris'").fetch_one(&mut *tx).await.map_err(db)?;
         if fin <= debut || fin - debut > Duration::hours(24) || fin <= ici {
-            return Err(refus(
-                "une maintenance dure 24 heures au plus et se termine dans le futur",
-            ));
+            return Err(refus("une maintenance dure 24 heures au plus et se termine dans le futur"));
         }
         if let Some(m) = maintenance_mal_placee(debut, fin, ici).filter(|_| !forcer) {
             return Err(refus(m));
@@ -502,13 +369,7 @@ impl PgEnt {
             debut.format("%d/%m à %H h %M"),
             fin.format("%d/%m à %H h %M")
         );
-        let n = self
-            .alerter(
-                &self.etablissements().await?,
-                "ScolIA : maintenance prévue",
-                &corps,
-            )
-            .await?;
+        let n = self.alerter(&self.etablissements().await?, "ScolIA : maintenance prévue", &corps).await?;
         Ok((id, n))
     }
 
@@ -523,20 +384,9 @@ impl PgEnt {
     }
 
     /// Consigne un exercice. Une restauration réussie remplit le point « Restauration testée » de chaque établissement (douze mois).
-    pub async fn plateforme_exercice_pra(
-        &self,
-        qui: Uuid,
-        fait_le: NaiveDate,
-        nature: &str,
-        reussi: bool,
-        minutes: i32,
-        constat: &str,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn plateforme_exercice_pra(&self, qui: Uuid, fait_le: NaiveDate, nature: &str, reussi: bool, minutes: i32, constat: &str) -> Result<Uuid, EntDbError> {
         let constat = constat.trim();
-        if !["restauration", "bascule", "papier"].contains(&nature)
-            || !(10..=2000).contains(&constat.chars().count())
-            || !(1..=10_080).contains(&minutes)
-        {
+        if !["restauration", "bascule", "papier"].contains(&nature) || !(10..=2000).contains(&constat.chars().count()) || !(1..=10_080).contains(&minutes) {
             return Err(refus("nature : restauration, bascule ou papier ; constat de 10 à 2 000 caractères ; durée en minutes"));
         }
         if fait_le > domain_eleve::horloge::jour_paris() {
@@ -558,27 +408,16 @@ impl PgEnt {
         .await
         .map_err(db)?
         .rows_affected();
-        (n == 1).then_some(id).ok_or(refus(
-            "intervenant inconnu ou non habilité à l'exploitation",
-        ))
+        (n == 1).then_some(id).ok_or(refus("intervenant inconnu ou non habilité à l'exploitation"))
     }
 
     /// Page d'état publique, à déposer chez un autre hébergeur (R-MSE31).
     pub async fn plateforme_page_etat(&self) -> Result<String, EntDbError> {
         let mut tx = self.pool().begin().await.map_err(db)?;
         let d = decalage(&mut tx).await?;
-        let (en_cours, passes): (Vec<_>, Vec<_>) = incidents(&mut tx, None)
-            .await?
-            .into_iter()
-            .partition(|i| i.fin_le.is_none());
+        let (en_cours, passes): (Vec<_>, Vec<_>) = incidents(&mut tx, None).await?.into_iter().partition(|i| i.fin_le.is_none());
         let m = maintenances(&mut tx).await?;
-        Ok(page_publique(
-            &en_cours,
-            &m,
-            &passes,
-            &heure_lisible(Utc::now(), d),
-            |t| heure_lisible(t, d),
-        ))
+        Ok(page_publique(&en_cours, &m, &passes, &heure_lisible(Utc::now(), d), |t| heure_lisible(t, d)))
     }
 
     /// Tableau de surveillance de l'opérateur : des nombres par établissement, jamais une personne (R-MSE28).
@@ -661,12 +500,7 @@ mod tests {
     #[test]
     fn heure_de_paris_ete_comme_hiver() {
         let t = DateTime::from_timestamp(1_781_000_000, 0).unwrap();
-        assert_eq!(
-            heure_lisible(t, 7200),
-            t.with_timezone(&FixedOffset::east_opt(7200).unwrap())
-                .format("%d/%m à %H h %M")
-                .to_string()
-        );
+        assert_eq!(heure_lisible(t, 7200), t.with_timezone(&FixedOffset::east_opt(7200).unwrap()).format("%d/%m à %H h %M").to_string());
         assert_ne!(heure_lisible(t, 3600), heure_lisible(t, 7200));
     }
 }

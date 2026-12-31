@@ -30,13 +30,8 @@ pub fn code_badge_depuis_octets(octets: [u8; 10]) -> String {
 /// Forme canonique d'un code lu au lecteur ou saisi : sans blancs ni tirets, en majuscules. `None` si ce n'est
 /// pas un code de badge (mauvaise longueur ou caractère hors alphabet).
 pub fn normaliser_code_badge(saisi: &str) -> Option<String> {
-    let s: String = saisi
-        .chars()
-        .filter(|c| !c.is_whitespace() && *c != '-')
-        .collect::<String>()
-        .to_uppercase();
-    (s.chars().count() == LONGUEUR_CODE_BADGE && s.bytes().all(|b| ALPHABET.contains(&b)))
-        .then_some(s)
+    let s: String = saisi.chars().filter(|c| !c.is_whitespace() && *c != '-').collect::<String>().to_uppercase();
+    (s.chars().count() == LONGUEUR_CODE_BADGE && s.bytes().all(|b| ALPHABET.contains(&b))).then_some(s)
 }
 
 /// Les 4 derniers caractères, seuls montrés après l'émission (R-RS13).
@@ -98,20 +93,10 @@ mod tests {
     #[test]
     fn la_lecture_tolere_blancs_tirets_et_minuscules_mais_pas_le_reste() {
         let c = code_badge_depuis_octets([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-        let saisie = format!(
-            "{}-{} {}-{}",
-            &c[0..4],
-            &c[4..8],
-            c[8..12].to_lowercase(),
-            &c[12..16]
-        );
+        let saisie = format!("{}-{} {}-{}", &c[0..4], &c[4..8], c[8..12].to_lowercase(), &c[12..16]);
         assert_eq!(normaliser_code_badge(&saisie), Some(c.clone()));
         assert_eq!(normaliser_code_badge("1234"), None);
-        assert_eq!(
-            normaliser_code_badge(&format!("{}U", &c[..15])),
-            None,
-            "U hors alphabet"
-        );
+        assert_eq!(normaliser_code_badge(&format!("{}U", &c[..15])), None, "U hors alphabet");
         assert_eq!(normaliser_code_badge(&format!("{c}0")), None, "trop long");
     }
 

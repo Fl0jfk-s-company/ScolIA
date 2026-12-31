@@ -53,19 +53,8 @@ fn permises(commande: &str) -> Option<&'static [&'static str]> {
     Some(match commande {
         "voir" | "reactiver" | "facturer" | "relancer" => &[],
         "modifier" => &[
-            "etat",
-            "offre",
-            "debut",
-            "fin",
-            "prix",
-            "periodicite",
-            "preavis-jours",
-            "tva",
-            "facturation-nom",
-            "facturation-adresse",
-            "facturation-courriel",
-            "sous-traitance",
-            "sous-traitance-document",
+            "etat", "offre", "debut", "fin", "prix", "periodicite", "preavis-jours", "tva", "facturation-nom",
+            "facturation-adresse", "facturation-courriel", "sous-traitance", "sous-traitance-document",
         ],
         "preavis" | "terminer" => &["le", "confirmer"],
         "suspendre" => &["motif", "confirmer"],
@@ -79,17 +68,12 @@ fn permises(commande: &str) -> Option<&'static [&'static str]> {
 
 pub(crate) fn date(o: &Options, c: &str) -> Result<Option<NaiveDate>, String> {
     o.get(c)
-        .map(|v| {
-            NaiveDate::parse_from_str(v, "%Y-%m-%d")
-                .map_err(|_| format!("--{c} : date AAAA-MM-JJ attendue"))
-        })
+        .map(|v| NaiveDate::parse_from_str(v, "%Y-%m-%d").map_err(|_| format!("--{c} : date AAAA-MM-JJ attendue")))
         .transpose()
 }
 
 pub(crate) fn exige<'a>(o: &'a Options, c: &str) -> Result<&'a str, String> {
-    o.get(c)
-        .map(String::as_str)
-        .ok_or_else(|| format!("--{c} requis"))
+    o.get(c).map(String::as_str).ok_or_else(|| format!("--{c} requis"))
 }
 
 /// « 1 200,50 » ou « 1200.5 » en centimes : deux décimales au plus, jamais de flottant.
@@ -101,9 +85,7 @@ fn centimes(v: &str) -> Result<i64, String> {
         return Err(format!("montant illisible : {v}"));
     }
     let entier: i64 = e.parse().map_err(|_| "montant illisible")?;
-    let cent: i64 = format!("{d:0<2}")
-        .parse()
-        .map_err(|_| "montant illisible")?;
+    let cent: i64 = format!("{d:0<2}").parse().map_err(|_| "montant illisible")?;
     Ok(entier * 100 + cent)
 }
 
@@ -121,30 +103,14 @@ fn modification(o: &Options) -> Result<ModifierContrat, String> {
         debut_le: date(o, "debut")?,
         fin_le: date(o, "fin")?,
         prix_centimes: o.get("prix").map(|v| centimes(v)).transpose()?,
-        periodicite: choix(
-            o,
-            "periodicite",
-            &["mensuelle", "trimestrielle", "annuelle"],
-        )?,
+        periodicite: choix(o, "periodicite", &["mensuelle", "trimestrielle", "annuelle"])?,
         preavis_jours: o
             .get("preavis-jours")
-            .map(|v| {
-                v.parse()
-                    .ok()
-                    .filter(|n| (0..=730).contains(n))
-                    .ok_or("--preavis-jours : 0 à 730")
-            })
+            .map(|v| v.parse().ok().filter(|n| (0..=730).contains(n)).ok_or("--preavis-jours : 0 à 730"))
             .transpose()?,
         tva_centiemes: o
             .get("tva")
-            .map(|v| {
-                centimes(v).and_then(|c| {
-                    i32::try_from(c)
-                        .ok()
-                        .filter(|c| *c <= 10_000)
-                        .ok_or("--tva : 0 à 100".into())
-                })
-            })
+            .map(|v| centimes(v).and_then(|c| i32::try_from(c).ok().filter(|c| *c <= 10_000).ok_or("--tva : 0 à 100".into())))
             .transpose()?,
         facturation_nom: o.get("facturation-nom").cloned(),
         facturation_adresse: o.get("facturation-adresse").cloned(),
@@ -152,23 +118,14 @@ fn modification(o: &Options) -> Result<ModifierContrat, String> {
         sous_traitance: choix(o, "sous-traitance", &["absent", "en_cours", "signe"])?,
         sous_traitance_document: o
             .get("sous-traitance-document")
-            .map(|v| {
-                Uuid::parse_str(v).map_err(|_| "--sous-traitance-document : identifiant illisible")
-            })
+            .map(|v| Uuid::parse_str(v).map_err(|_| "--sous-traitance-document : identifiant illisible"))
             .transpose()?,
     })
 }
 
 fn editeur() -> Result<Editeur, String> {
-    let lire = |c: &str| {
-        std::env::var(c)
-            .ok()
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty())
-    };
-    let siret = lire("ENT_EDITEUR_SIRET")
-        .ok_or("ENT_EDITEUR_SIRET requis")?
-        .replace(' ', "");
+    let lire = |c: &str| std::env::var(c).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let siret = lire("ENT_EDITEUR_SIRET").ok_or("ENT_EDITEUR_SIRET requis")?.replace(' ', "");
     if siret.len() != 14 || !siret.bytes().all(|b| b.is_ascii_digit()) {
         return Err("ENT_EDITEUR_SIRET : quatorze chiffres".into());
     }
@@ -200,8 +157,7 @@ pub async fn lancer(args: &[String]) -> i32 {
 }
 
 async fn executer(commande: &str, args: &[String]) -> Result<Option<String>, String> {
-    let permis = permises(commande)
-        .ok_or_else(|| format!("commande inconnue : {commande} (voir --aide)"))?;
+    let permis = permises(commande).ok_or_else(|| format!("commande inconnue : {commande} (voir --aide)"))?;
     let etab = args
         .get(1)
         .and_then(|v| Uuid::parse_str(v).ok())
@@ -211,9 +167,7 @@ async fn executer(commande: &str, args: &[String]) -> Result<Option<String>, Str
         return Err(format!("option inconnue pour {commande} : --{c}"));
     }
     let url = std::env::var("ENT_DATABASE_URL").map_err(|_| "ENT_DATABASE_URL requis")?;
-    let ent = ent_db::PgEnt::connect(&url)
-        .await
-        .map_err(|e| format!("connexion : {e}"))?;
+    let ent = ent_db::PgEnt::connect(&url).await.map_err(|e| format!("connexion : {e}"))?;
     let t = |e: ent_db::EntDbError| e.to_string();
     if permis.contains(&"confirmer") {
         let slug = ent.slug_etablissement(etab).await.map_err(t)?;
@@ -244,17 +198,9 @@ async fn executer(commande: &str, args: &[String]) -> Result<Option<String>, Str
                 } else if f.annulee {
                     "annulée".into()
                 } else {
-                    f.payee_le
-                        .map_or(format!("à payer avant le {}", f.echeance_le), |d| {
-                            format!("payée le {d}")
-                        })
+                    f.payee_le.map_or(format!("à payer avant le {}", f.echeance_le), |d| format!("payée le {d}"))
                 };
-                l.push(format!(
-                    "{}\t{}\t{}\t{etat}",
-                    f.numero,
-                    f.emise_le,
-                    ent_db::contrat::euros(f.ttc_centimes)
-                ));
+                l.push(format!("{}\t{}\t{}\t{etat}", f.numero, f.emise_le, ent_db::contrat::euros(f.ttc_centimes)));
             }
             l.join("\n")
         }
@@ -262,9 +208,7 @@ async fn executer(commande: &str, args: &[String]) -> Result<Option<String>, Str
             if o.is_empty() {
                 return Err("rien à modifier".into());
             }
-            ent.plateforme_contrat_modifier(etab, &modification(&o)?)
-                .await
-                .map_err(t)?;
+            ent.plateforme_contrat_modifier(etab, &modification(&o)?).await.map_err(t)?;
             "Contrat enregistré.".into()
         }
         "preavis" => {
@@ -273,9 +217,7 @@ async fn executer(commande: &str, args: &[String]) -> Result<Option<String>, Str
             "Préavis enregistré.".into()
         }
         "suspendre" => {
-            ent.plateforme_contrat_suspendre(etab, exige(&o, "motif")?)
-                .await
-                .map_err(t)?;
+            ent.plateforme_contrat_suspendre(etab, exige(&o, "motif")?).await.map_err(t)?;
             "Contrat suspendu : lecture seule dans les dix secondes.".into()
         }
         "reactiver" => {
@@ -288,44 +230,29 @@ async fn executer(commande: &str, args: &[String]) -> Result<Option<String>, Str
             "Contrat terminé. Les données restent : l'effacement a son propre circuit.".into()
         }
         "organisme" => {
-            let avec = Uuid::parse_str(exige(&o, "avec")?)
-                .map_err(|_| "--avec : identifiant illisible")?;
+            let avec = Uuid::parse_str(exige(&o, "avec")?).map_err(|_| "--avec : identifiant illisible")?;
             let id = ent.plateforme_organisme_lier(etab, avec).await.map_err(t)?;
             format!("Établissements rattachés à l'organisme {id}.")
         }
         "attester" => {
-            ent.plateforme_attester(etab, exige(&o, "point")?, exige(&o, "preuve")?)
-                .await
-                .map_err(t)?;
+            ent.plateforme_attester(etab, exige(&o, "point")?, exige(&o, "preuve")?).await.map_err(t)?;
             "Point attesté.".into()
         }
-        "facturer" => match ent
-            .plateforme_facturer(etab, jour, &editeur()?)
-            .await
-            .map_err(t)?
-        {
+        "facturer" => match ent.plateforme_facturer(etab, jour, &editeur()?).await.map_err(t)? {
             Some(n) => format!("Facture {n} émise."),
             None => "Rien à facturer aujourd'hui.".into(),
         },
         "avoir" => {
-            let n = ent
-                .plateforme_facture_avoir(etab, exige(&o, "facture")?, jour)
-                .await
-                .map_err(t)?;
+            let n = ent.plateforme_facture_avoir(etab, exige(&o, "facture")?, jour).await.map_err(t)?;
             format!("Avoir {n} émis.")
         }
         "payee" => {
             let le = date(&o, "le")?.ok_or("--le requis")?;
-            ent.plateforme_facture_payee(etab, exige(&o, "facture")?, le)
-                .await
-                .map_err(t)?;
+            ent.plateforme_facture_payee(etab, exige(&o, "facture")?, le).await.map_err(t)?;
             "Paiement noté.".into()
         }
         _ => {
-            let n = ent
-                .plateforme_factures_relancer(etab, jour)
-                .await
-                .map_err(t)?;
+            let n = ent.plateforme_factures_relancer(etab, jour).await.map_err(t)?;
             format!("{n} rappel(s) envoyé(s).")
         }
     };
@@ -357,19 +284,13 @@ mod tests {
         assert!(options(&a(&["--etat=actif", "--etat=essai"])).is_err());
         assert!(modification(&options(&a(&["--etat=termine"])).unwrap()).is_err());
         let m = modification(&options(&a(&["--tva=20", "--prix=1200"])).unwrap()).unwrap();
-        assert_eq!(
-            (m.tva_centiemes, m.prix_centimes),
-            (Some(2000), Some(120_000))
-        );
+        assert_eq!((m.tva_centiemes, m.prix_centimes), (Some(2000), Some(120_000)));
         assert!(modification(&options(&a(&["--tva=101"])).unwrap()).is_err());
     }
 
     #[test]
     fn toute_commande_de_l_aide_est_connue() {
-        for l in AIDE
-            .lines()
-            .filter(|l| l.starts_with("  ") && l.contains("<etab>"))
-        {
+        for l in AIDE.lines().filter(|l| l.starts_with("  ") && l.contains("<etab>")) {
             let c = l.split_whitespace().next().unwrap();
             assert!(permises(c).is_some(), "{c}");
         }

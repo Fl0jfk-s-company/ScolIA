@@ -27,12 +27,8 @@ use sqlx::PgConnection;
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
-pub const DROITS_PROCURATION: [&str; 4] = [
-    "signer_quotidien",
-    "justifier_absence",
-    "remise",
-    "recevoir_urgences",
-];
+pub const DROITS_PROCURATION: [&str; 4] =
+    ["signer_quotidien", "justifier_absence", "remise", "recevoir_urgences"];
 /// Demandes en attente qu'un même compte peut avoir.
 const DEMANDES_MAX: i64 = 5;
 const LONGUEUR_CODE_CARTE: usize = 20;
@@ -43,11 +39,7 @@ const CORPS_ACCORDEE: &str =
 const CORPS_REVOQUEE: &str =
     "Une procuration temporaire a pris fin. Pour toute question, contactez le secrétariat.";
 
-async fn jour_etab(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    instant: DateTime<Utc>,
-) -> Result<NaiveDate, EntDbError> {
+async fn jour_etab(conn: &mut PgConnection, etab: Uuid, instant: DateTime<Utc>) -> Result<NaiveDate, EntDbError> {
     sqlx::query_scalar("SELECT ($1::timestamptz AT TIME ZONE ent_internat_fuseau($2))::date")
         .bind(instant)
         .bind(etab)
@@ -89,23 +81,14 @@ fn generer_code_carte() -> String {
     let mut octets = Vec::with_capacity(28);
     while octets.len() < LONGUEUR_CODE_CARTE {
         let o = Uuid::new_v4().into_bytes();
-        octets.extend(
-            o.iter()
-                .enumerate()
-                .filter(|(i, _)| *i != 6 && *i != 8)
-                .map(|(_, b)| *b),
-        );
+        octets.extend(o.iter().enumerate().filter(|(i, _)| *i != 6 && *i != 8).map(|(_, b)| *b));
     }
     let symboles: Vec<char> = octets
         .iter()
         .take(LONGUEUR_CODE_CARTE)
         .map(|b| crate::documents::ALPHABET_CODE[usize::from(b & 31)] as char)
         .collect();
-    symboles
-        .chunks(5)
-        .map(|c| c.iter().collect::<String>())
-        .collect::<Vec<_>>()
-        .join("-")
+    symboles.chunks(5).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-")
 }
 
 /// Saisie ou scan ramené au code canonique (sans séparateurs), ou `None` si ce ne peut pas être un code.
@@ -115,29 +98,18 @@ fn normaliser_code_carte(saisie: &str) -> Option<String> {
         .filter(|c| !c.is_whitespace() && *c != '-')
         .map(|c| c.to_ascii_uppercase())
         .collect();
-    (c.len() == LONGUEUR_CODE_CARTE
-        && c.bytes()
-            .all(|b| crate::documents::ALPHABET_CODE.contains(&b)))
-    .then_some(c)
+    (c.len() == LONGUEUR_CODE_CARTE && c.bytes().all(|b| crate::documents::ALPHABET_CODE.contains(&b))).then_some(c)
 }
 
 fn empreinte_code(canonique: &str) -> String {
-    Sha256::digest(canonique.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    Sha256::digest(canonique.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn matrice_qr(texte: &str) -> Result<Vec<String>, EntDbError> {
-    let q =
-        ent_pdf::Qr::encoder(texte.as_bytes()).map_err(|_| refus("code trop long pour un QR"))?;
+    let q = ent_pdf::Qr::encoder(texte.as_bytes()).map_err(|_| refus("code trop long pour un QR"))?;
     let n = q.taille();
     Ok((0..n)
-        .map(|y| {
-            (0..n)
-                .map(|x| if q.module(x, y) { '1' } else { '0' })
-                .collect()
-        })
+        .map(|y| (0..n).map(|x| if q.module(x, y) { '1' } else { '0' }).collect())
         .collect())
 }
 
@@ -163,11 +135,7 @@ const SELECTION_PROCURATION: &str = "SELECT p.id, p.eleve_id, btrim(e.prenom || 
     FROM ent_procuration p JOIN ent_eleve e ON e.etablissement_id = p.etablissement_id AND e.id = p.eleve_id";
 
 fn dto(l: LigneProcuration, jour: NaiveDate) -> ProcurationDto {
-    let statut = if l.statut == "active" && l.au < jour {
-        "terminee".to_string()
-    } else {
-        l.statut
-    };
+    let statut = if l.statut == "active" && l.au < jour { "terminee".to_string() } else { l.statut };
     ProcurationDto {
         id: l.id,
         eleve_id: l.eleve_id,
@@ -211,9 +179,9 @@ async fn procuration_interdite_tx(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(lignes.iter().any(|(_, libelle, meme_fiche)| {
-        *meme_fiche == Some(true) || nom_vise(libelle, nom, prenom)
-    }))
+    Ok(lignes
+        .iter()
+        .any(|(_, libelle, meme_fiche)| *meme_fiche == Some(true) || nom_vise(libelle, nom, prenom)))
 }
 
 /// Avis neutre aux **autres** titulaires (R-A16) : ni nom, ni dates, ni droits.
@@ -241,10 +209,7 @@ async fn prevenir_autres_titulaires(
     .await
     .map_err(db)?;
     for (user_id,) in comptes {
-        if titulaire_libre_tx(conn, etab, QuiTitulaire::Compte(user_id), eleve, jour)
-            .await?
-            .is_none()
-        {
+        if titulaire_libre_tx(conn, etab, QuiTitulaire::Compte(user_id), eleve, jour).await?.is_none() {
             continue;
         }
         notifier_personne_selon(
@@ -275,51 +240,34 @@ async fn prevenir_autres_titulaires(
 
 impl PgEnt {
     /// Élève d'une procuration ou d'une carte, lu avant de contrôler le droit de l'acteur sur lui.
-    async fn eleve_du_geste(
-        &self,
-        etab: Uuid,
-        table: &'static str,
-        id: Uuid,
-    ) -> Result<Uuid, EntDbError> {
+    async fn eleve_du_geste(&self, etab: Uuid, table: &'static str, id: Uuid) -> Result<Uuid, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let lu: Option<Uuid> = sqlx::query_scalar(&format!(
-            "SELECT eleve_id FROM {table} WHERE etablissement_id = $1 AND id = $2"
-        ))
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let lu: Option<Uuid> =
+            sqlx::query_scalar(&format!("SELECT eleve_id FROM {table} WHERE etablissement_id = $1 AND id = $2"))
+                .bind(etab)
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         tx.commit().await.map_err(db)?;
         lu.ok_or_else(|| DomainError::NotFound.into())
     }
 
     /// Élève visible de l'acteur et existant (un protégé caché est introuvable).
-    async fn remise_eleve_visible(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        eleve: Uuid,
-    ) -> Result<(), EntDbError> {
-        let (_, caches) = self
-            .masquer_proteges(etab, actor, role, &[eleve], "accueil.remise")
-            .await?;
+    async fn remise_eleve_visible(&self, etab: Uuid, actor: Uuid, role: &str, eleve: Uuid) -> Result<(), EntDbError> {
+        let (_, caches) = self.masquer_proteges(etab, actor, role, &[eleve], "accueil.remise").await?;
         if caches.contains(&eleve) {
             return Err(DomainError::NotFound.into());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let existe: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(eleve)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let existe: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        existe
-            .map(|_| ())
-            .ok_or_else(|| DomainError::NotFound.into())
+        existe.map(|_| ()).ok_or_else(|| DomainError::NotFound.into())
     }
 
     // ───────────────────────── Procuration : famille ─────────────────────────
@@ -348,27 +296,20 @@ impl PgEnt {
         };
         let relation = b.relation.trim();
         if relation.is_empty() || relation.chars().count() > 60 {
-            return Err(refus(
-                "lien avec l'enfant obligatoire (60 caractères au plus)",
-            ));
+            return Err(refus("lien avec l'enfant obligatoire (60 caractères au plus)"));
         }
         let droits: Vec<String> = DROITS_PROCURATION
             .iter()
             .filter(|d| b.droits.iter().any(|x| x == *d))
             .map(|d| (*d).to_string())
             .collect();
-        if droits.is_empty()
-            || b.droits
-                .iter()
-                .any(|x| !DROITS_PROCURATION.contains(&x.as_str()))
-        {
+        if droits.is_empty() || b.droits.iter().any(|x| !DROITS_PROCURATION.contains(&x.as_str())) {
             return Err(refus("choisir les droits accordés parmi la liste"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_etab(&mut tx, etab, maintenant).await?;
         let Some(sorties) =
-            titulaire_libre_tx(&mut tx, etab, QuiTitulaire::Compte(actor), b.eleve_id, jour)
-                .await?
+            titulaire_libre_tx(&mut tx, etab, QuiTitulaire::Compte(actor), b.eleve_id, jour).await?
         else {
             return Err(DomainError::NotFound.into());
         };
@@ -380,13 +321,8 @@ impl PgEnt {
         if b.du < jour || b.au < b.du {
             return Err(refus("les dates sont passées ou inversées"));
         }
-        if b.du
-            .checked_add_months(Months::new(3))
-            .is_none_or(|max| b.au > max)
-        {
-            return Err(refus(
-                "trois mois au plus ; la procuration se renouvelle par une nouvelle demande",
-            ));
+        if b.du.checked_add_months(Months::new(3)).is_none_or(|max| b.au > max) {
+            return Err(refus("trois mois au plus ; la procuration se renouvelle par une nouvelle demande"));
         }
         let (personne,): (Uuid,) = sqlx::query_as(
             "SELECT personne_id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3 \
@@ -408,9 +344,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if en_attente >= DEMANDES_MAX {
-            return Err(EntDbError::ConflitDossier(
-                "trop de demandes en attente : attendez la réponse de l'établissement",
-            ));
+            return Err(EntDbError::ConflitDossier("trop de demandes en attente : attendez la réponse de l'établissement"));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -432,17 +366,8 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journal_tx(
-            &mut tx,
-            etab,
-            Some(b.eleve_id),
-            "procuration_demandee",
-            "Procuration demandée",
-            json!({ "procuration_id": id }),
-            false,
-            actor,
-        )
-        .await?;
+        journal_tx(&mut tx, etab, Some(b.eleve_id), "procuration_demandee", "Procuration demandée",
+            json!({ "procuration_id": id }), false, actor).await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
@@ -483,8 +408,7 @@ impl PgEnt {
         role: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<ProcurationDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RemiseGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RemiseGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_etab(&mut tx, etab, maintenant).await?;
         let sql = format!(
@@ -499,18 +423,14 @@ impl PgEnt {
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let ids: Vec<Uuid> = lignes.iter().map(|l| l.eleve_id).collect();
-        let (_, caches) = self
-            .masquer_proteges(etab, actor, role, &ids, "procuration")
-            .await?;
+        let (_, caches) = self.masquer_proteges(etab, actor, role, &ids, "procuration").await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut sortie = Vec::new();
         for l in lignes.into_iter().filter(|l| !caches.contains(&l.eleve_id)) {
             let mut d = dto(l, jour);
             if d.statut == "demandee" {
-                d.interdiction = procuration_interdite_tx(
-                    &mut tx, etab, d.eleve_id, None, &d.nom, &d.prenom, d.du,
-                )
-                .await?;
+                d.interdiction =
+                    procuration_interdite_tx(&mut tx, etab, d.eleve_id, None, &d.nom, &d.prenom, d.du).await?;
                 d.fiches_proches = sqlx::query_as::<_, (Uuid, String, String)>(
                     "SELECT id, nom, COALESCE(prenom, '') FROM ent_personne WHERE etablissement_id = $1 \
                       AND fusionnee_dans IS NULL AND eleve_id IS NULL AND lower(nom) = lower($2) \
@@ -542,8 +462,7 @@ impl PgEnt {
         b: &ProcurationDecisionDto,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RemiseGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RemiseGerer).await?;
         let eleve = self.eleve_du_geste(etab, "ent_procuration", id).await?;
         self.remise_eleve_visible(etab, actor, role, eleve).await?;
         self.exiger_pas_de_conflit(etab, actor, role, eleve).await?;
@@ -564,11 +483,7 @@ impl PgEnt {
             return Err(EntDbError::ConflitDossier("cette demande est déjà traitée"));
         }
         if !b.accepter {
-            let motif = b
-                .motif
-                .as_deref()
-                .map(str::trim)
-                .filter(|m| !m.is_empty() && m.chars().count() <= 300);
+            let motif = b.motif.as_deref().map(str::trim).filter(|m| !m.is_empty() && m.chars().count() <= 300);
             let Some(motif) = motif else {
                 return Err(refus("motif du refus obligatoire (300 caractères au plus)"));
             };
@@ -584,17 +499,8 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            journal_tx(
-                &mut tx,
-                etab,
-                Some(eleve),
-                "procuration_refusee",
-                "Procuration refusée",
-                json!({ "procuration_id": id }),
-                false,
-                actor,
-            )
-            .await?;
+            journal_tx(&mut tx, etab, Some(eleve), "procuration_refusee", "Procuration refusée",
+                json!({ "procuration_id": id }), false, actor).await?;
             tx.commit().await.map_err(db)?;
             return Ok(());
         }
@@ -602,18 +508,10 @@ impl PgEnt {
             return Err(refus("la période demandée est terminée"));
         }
         // Le demandeur doit toujours être titulaire au moment de la décision.
-        let titulaire = titulaire_libre_tx(
-            &mut tx,
-            etab,
-            QuiTitulaire::Personne(demandeur),
-            eleve,
-            jour,
-        )
-        .await?;
+        let titulaire =
+            titulaire_libre_tx(&mut tx, etab, QuiTitulaire::Personne(demandeur), eleve, jour).await?;
         if titulaire.is_none_or(|sorties| !sorties && droits.iter().any(|d| d == "remise")) {
-            return Err(refus(
-                "le demandeur n'a plus le droit d'accorder cette procuration",
-            ));
+            return Err(refus("le demandeur n'a plus le droit d'accorder cette procuration"));
         }
         if b.personne_id == Some(demandeur) {
             return Err(refus("un titulaire ne se donne pas procuration à lui-même"));
@@ -633,20 +531,12 @@ impl PgEnt {
             }
         }
         if procuration_interdite_tx(&mut tx, etab, eleve, b.personne_id, &nom, &prenom, du).await? {
-            return Err(refus(
-                "impossible : une interdiction vise cette personne, prévenir la direction",
-            ));
+            return Err(refus("impossible : une interdiction vise cette personne, prévenir la direction"));
         }
         let personne = match b.personne_id {
             Some(p) => p,
             None => {
-                let s = PersonneSaisie {
-                    nom,
-                    prenom: Some(prenom),
-                    telephone,
-                    ..Default::default()
-                }
-                .normaliser()?;
+                let s = PersonneSaisie { nom, prenom: Some(prenom), telephone, ..Default::default() }.normaliser()?;
                 creer_personne_tx(&mut tx, etab, &s, SourceLien::Saisie, actor).await?
             }
         };
@@ -662,40 +552,12 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journal_tx(
-            &mut tx,
-            etab,
-            Some(eleve),
-            "procuration_accordee",
-            "Procuration accordée",
-            json!({ "procuration_id": id }),
-            false,
-            actor,
-        )
-        .await?;
-        let evt = publier(
-            &mut tx,
-            etab,
-            "lien.procuration_accordee",
-            AggregateKind::Eleve,
-            eleve,
-            Some(eleve),
-            json!({ "procuration_id": id }),
-            Some(actor),
-            Causalite::default(),
-        )
-        .await?;
-        prevenir_autres_titulaires(
-            &mut tx,
-            etab,
-            eleve,
-            demandeur_user,
-            jour,
-            evt.id,
-            CORPS_ACCORDEE,
-            maintenant,
-        )
-        .await?;
+        journal_tx(&mut tx, etab, Some(eleve), "procuration_accordee", "Procuration accordée",
+            json!({ "procuration_id": id }), false, actor).await?;
+        let evt = publier(&mut tx, etab, "lien.procuration_accordee", AggregateKind::Eleve, eleve, Some(eleve),
+            json!({ "procuration_id": id }), Some(actor), Causalite::default()).await?;
+        prevenir_autres_titulaires(&mut tx, etab, eleve, demandeur_user, jour, evt.id, CORPS_ACCORDEE, maintenant)
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -711,8 +573,7 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         let famille = Role::parse(role) == Some(Role::Parent);
         if !famille {
-            self.fin_exiger(etab, actor, role, Action::RemiseGerer)
-                .await?;
+            self.fin_exiger(etab, actor, role, Action::RemiseGerer).await?;
             let eleve = self.eleve_du_geste(etab, "ent_procuration", id).await?;
             self.remise_eleve_visible(etab, actor, role, eleve).await?;
             self.exiger_pas_de_conflit(etab, actor, role, eleve).await?;
@@ -731,9 +592,7 @@ impl PgEnt {
             return Err(DomainError::NotFound.into());
         };
         if statut != "demandee" && statut != "active" {
-            return Err(EntDbError::ConflitDossier(
-                "cette procuration n'est plus en cours",
-            ));
+            return Err(EntDbError::ConflitDossier("cette procuration n'est plus en cours"));
         }
         sqlx::query(
             "UPDATE ent_procuration SET statut = 'revoquee', revoque_par = $3, revoque_le = $4 \
@@ -746,42 +605,14 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journal_tx(
-            &mut tx,
-            etab,
-            Some(eleve),
-            "procuration_revoquee",
-            "Procuration révoquée",
-            json!({ "procuration_id": id }),
-            false,
-            actor,
-        )
-        .await?;
+        journal_tx(&mut tx, etab, Some(eleve), "procuration_revoquee", "Procuration révoquée",
+            json!({ "procuration_id": id }), false, actor).await?;
         if statut == "active" {
             let jour = jour_etab(&mut tx, etab, maintenant).await?;
-            let evt = publier(
-                &mut tx,
-                etab,
-                "lien.procuration_revoquee",
-                AggregateKind::Eleve,
-                eleve,
-                Some(eleve),
-                json!({ "procuration_id": id }),
-                Some(actor),
-                Causalite::default(),
-            )
-            .await?;
-            prevenir_autres_titulaires(
-                &mut tx,
-                etab,
-                eleve,
-                demandeur_user,
-                jour,
-                evt.id,
-                CORPS_REVOQUEE,
-                maintenant,
-            )
-            .await?;
+            let evt = publier(&mut tx, etab, "lien.procuration_revoquee", AggregateKind::Eleve, eleve, Some(eleve),
+                json!({ "procuration_id": id }), Some(actor), Causalite::default()).await?;
+            prevenir_autres_titulaires(&mut tx, etab, eleve, demandeur_user, jour, evt.id, CORPS_REVOQUEE, maintenant)
+                .await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(())
@@ -798,11 +629,8 @@ impl PgEnt {
         eleve: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<CartesEleveDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RemiseGerer)
-            .await?;
-        let liste = self
-            .personnes_autorisees_sans_droit(etab, actor, role, eleve, maintenant)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RemiseGerer).await?;
+        let liste = self.personnes_autorisees_sans_droit(etab, actor, role, eleve, maintenant).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let cartes: Vec<(Uuid, Uuid, String, String, DateTime<Utc>, NaiveDate, Option<DateTime<Utc>>)> = sqlx::query_as(
             "SELECT c.id, c.personne_id, p.nom, COALESCE(p.prenom, ''), c.emise_le, c.expire_le, c.revoquee_le \
@@ -830,19 +658,15 @@ impl PgEnt {
                 .collect(),
             cartes: cartes
                 .into_iter()
-                .map(
-                    |(id, personne_id, nom, prenom, emise_le, expire_le, revoquee_le)| {
-                        CarteRetraitDto {
-                            id,
-                            personne_id,
-                            nom,
-                            prenom,
-                            emise_le,
-                            expire_le,
-                            revoquee_le,
-                        }
-                    },
-                )
+                .map(|(id, personne_id, nom, prenom, emise_le, expire_le, revoquee_le)| CarteRetraitDto {
+                    id,
+                    personne_id,
+                    nom,
+                    prenom,
+                    emise_le,
+                    expire_le,
+                    revoquee_le,
+                })
                 .collect(),
         })
     }
@@ -857,17 +681,14 @@ impl PgEnt {
         b: &CarteEmissionDto,
         maintenant: DateTime<Utc>,
     ) -> Result<CarteEmiseDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RemiseGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RemiseGerer).await?;
         self.remise_eleve_visible(etab, actor, role, eleve).await?;
         self.exiger_pas_de_conflit(etab, actor, role, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_etab(&mut tx, etab, maintenant).await?;
         let (verdict, _) = remise_sql_tx(&mut tx, etab, eleve, b.personne_id, jour, false).await?;
         if verdict != "autorisee" {
-            return Err(refus(
-                "cette personne n'est pas autorisée à prendre l'élève",
-            ));
+            return Err(refus("cette personne n'est pas autorisée à prendre l'élève"));
         }
         let max = jour.checked_add_months(Months::new(12)).unwrap_or(jour);
         let expire = b.expire_le.unwrap_or(max);
@@ -898,8 +719,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let code = generer_code_carte();
-        let canonique =
-            normaliser_code_carte(&code).ok_or_else(|| refus("code de carte illisible"))?;
+        let canonique = normaliser_code_carte(&code).ok_or_else(|| refus("code de carte illisible"))?;
         let qr = matrice_qr(&code)?;
         let id = Uuid::new_v4();
         sqlx::query(
@@ -917,38 +737,12 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journal_tx(
-            &mut tx,
-            etab,
-            Some(eleve),
-            "carte_retrait_emise",
-            "Carte de retrait émise",
-            json!({ "carte_id": id }),
-            false,
-            actor,
-        )
-        .await?;
-        publier(
-            &mut tx,
-            etab,
-            "eleve.carte_retrait_emise",
-            AggregateKind::Eleve,
-            eleve,
-            Some(eleve),
-            json!({ "carte_id": id }),
-            Some(actor),
-            Causalite::default(),
-        )
-        .await?;
+        journal_tx(&mut tx, etab, Some(eleve), "carte_retrait_emise", "Carte de retrait émise",
+            json!({ "carte_id": id }), false, actor).await?;
+        publier(&mut tx, etab, "eleve.carte_retrait_emise", AggregateKind::Eleve, eleve, Some(eleve),
+            json!({ "carte_id": id }), Some(actor), Causalite::default()).await?;
         tx.commit().await.map_err(db)?;
-        Ok(CarteEmiseDto {
-            id,
-            code,
-            qr,
-            expire_le: expire,
-            eleve: enfant,
-            personne,
-        })
+        Ok(CarteEmiseDto { id, code, qr, expire_le: expire, eleve: enfant, personne })
     }
 
     pub async fn revoquer_carte_retrait_a(
@@ -959,8 +753,7 @@ impl PgEnt {
         id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RemiseGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RemiseGerer).await?;
         let eleve = self.eleve_du_geste(etab, "ent_carte_retrait", id).await?;
         self.remise_eleve_visible(etab, actor, role, eleve).await?;
         self.exiger_pas_de_conflit(etab, actor, role, eleve).await?;
@@ -979,29 +772,10 @@ impl PgEnt {
         let Some((eleve,)) = lue else {
             return Err(DomainError::NotFound.into());
         };
-        journal_tx(
-            &mut tx,
-            etab,
-            Some(eleve),
-            "carte_retrait_revoquee",
-            "Carte de retrait révoquée",
-            json!({ "carte_id": id }),
-            false,
-            actor,
-        )
-        .await?;
-        publier(
-            &mut tx,
-            etab,
-            "eleve.carte_retrait_revoquee",
-            AggregateKind::Eleve,
-            eleve,
-            Some(eleve),
-            json!({ "carte_id": id }),
-            Some(actor),
-            Causalite::default(),
-        )
-        .await?;
+        journal_tx(&mut tx, etab, Some(eleve), "carte_retrait_revoquee", "Carte de retrait révoquée",
+            json!({ "carte_id": id }), false, actor).await?;
+        publier(&mut tx, etab, "eleve.carte_retrait_revoquee", AggregateKind::Eleve, eleve, Some(eleve),
+            json!({ "carte_id": id }), Some(actor), Causalite::default()).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -1016,10 +790,8 @@ impl PgEnt {
         code: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<CarteVerifieeDto, EntDbError> {
-        const INCONNUE: &str =
-            "carte inconnue, expirée ou révoquée : ne pas remettre l'élève sur cette carte";
-        self.fin_exiger(etab, actor, role, Action::AccueilRemise)
-            .await?;
+        const INCONNUE: &str = "carte inconnue, expirée ou révoquée : ne pas remettre l'élève sur cette carte";
+        self.fin_exiger(etab, actor, role, Action::AccueilRemise).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_etab(&mut tx, etab, maintenant).await?;
         let carte: Option<(Uuid, Uuid)> = match normaliser_code_carte(code) {
@@ -1037,29 +809,13 @@ impl PgEnt {
         };
         tx.commit().await.map_err(db)?;
         let Some((eleve, personne)) = carte else {
-            self.tracer_acces_sensible(
-                etab,
-                actor,
-                role,
-                None,
-                "accueil",
-                "carte_retrait_inconnue",
-                "Carte de retrait refusée",
-            )
-            .await?;
+            self.tracer_acces_sensible(etab, actor, role, None, "accueil", "carte_retrait_inconnue",
+                "Carte de retrait refusée").await?;
             return Err(refus(INCONNUE));
         };
         self.remise_eleve_visible(etab, actor, role, eleve).await?;
-        self.tracer_acces_sensible(
-            etab,
-            actor,
-            role,
-            Some(eleve),
-            "accueil",
-            "carte_retrait_verifiee",
-            "Carte de retrait vérifiée",
-        )
-        .await?;
+        self.tracer_acces_sensible(etab, actor, role, Some(eleve), "accueil", "carte_retrait_verifiee",
+            "Carte de retrait vérifiée").await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (eleve_nom, eleve_prenom, classe, personne_nom, personne_prenom): (String, String, Option<String>, String, String) =
             sqlx::query_as(
@@ -1072,8 +828,7 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-        let (verdict, relation) =
-            remise_sql_tx(&mut tx, etab, eleve, personne, jour, false).await?;
+        let (verdict, relation) = remise_sql_tx(&mut tx, etab, eleve, personne, jour, false).await?;
         let situations: Vec<(String, Option<chrono::NaiveTime>, Option<String>)> = sqlx::query_as(
             "SELECT nature, heure_arrivee_prevue, lieu_code FROM ent_asd_situation \
               WHERE etablissement_id = $1 AND eleve_id = $2 AND etat = 'active' AND debut_jour <= $3 AND fin_jour >= $3 \
@@ -1126,8 +881,7 @@ impl PgEnt {
         role: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<u8>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RemiseLire)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RemiseLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_etab(&mut tx, etab, maintenant).await?;
         let eleves: Vec<(Uuid, String, String, String)> = sqlx::query_as(
@@ -1141,21 +895,11 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let ids: Vec<Uuid> = eleves.iter().map(|e| e.0).collect();
-        let (_, caches) = self
-            .masquer_proteges(etab, actor, role, &ids, "fiche_secours")
-            .await?;
+        let (_, caches) = self.masquer_proteges(etab, actor, role, &ids, "fiche_secours").await?;
         let ids: Vec<Uuid> = ids.into_iter().filter(|i| !caches.contains(i)).collect();
         // La trace précède le document : sans trace, pas de fiche.
-        self.tracer_acces_sensible(
-            etab,
-            actor,
-            role,
-            None,
-            "accueil",
-            "fiche_secours",
-            "Fiche de secours générée",
-        )
-        .await?;
+        self.tracer_acces_sensible(etab, actor, role, None, "accueil", "fiche_secours", "Fiche de secours générée")
+            .await?;
 
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (locale,): (chrono::NaiveDateTime,) =
@@ -1165,15 +909,13 @@ impl PgEnt {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(db)?;
-        let auteur: String = sqlx::query_scalar::<_, Option<String>>(
-            "SELECT display_name FROM ent_user WHERE id = $1",
-        )
-        .bind(actor)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?
-        .flatten()
-        .unwrap_or_else(|| actor.to_string());
+        let auteur: String = sqlx::query_scalar::<_, Option<String>>("SELECT display_name FROM ent_user WHERE id = $1")
+            .bind(actor)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .flatten()
+            .unwrap_or_else(|| actor.to_string());
         let autorises: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT c.eleve_id, btrim(COALESCE(p.prenom, '') || ' ' || p.nom), COALESCE(r.relation, '') \
                FROM ( \
@@ -1244,39 +986,19 @@ impl PgEnt {
             if let Some(p) = personne {
                 vises.entry(e).or_default().push(p);
             }
-            lignes
-                .entry(e)
-                .or_default()
-                .entry(0)
-                .or_default()
-                .push(format!("NE PAS REMETTRE à {nom} : {consigne}"));
+            lignes.entry(e).or_default().entry(0).or_default().push(format!("NE PAS REMETTRE à {nom} : {consigne}"));
         }
         for (e, nom, relation) in autorises {
-            lignes
-                .entry(e)
-                .or_default()
-                .entry(1)
-                .or_default()
-                .push(format!("Autorisé : {nom} ({relation})"));
+            lignes.entry(e).or_default().entry(1).or_default().push(format!("Autorisé : {nom} ({relation})"));
         }
         for (e, personne, nom, relation, tel) in contacts {
             if vises.get(&e).is_some_and(|v| v.contains(&personne)) {
                 continue;
             }
-            lignes
-                .entry(e)
-                .or_default()
-                .entry(2)
-                .or_default()
-                .push(format!("Urgence : {nom} ({relation}) {tel}"));
+            lignes.entry(e).or_default().entry(2).or_default().push(format!("Urgence : {nom} ({relation}) {tel}"));
         }
 
-        let date = format!(
-            "{:02}/{:02}/{}",
-            locale.day(),
-            locale.month(),
-            locale.year()
-        );
+        let date = format!("{:02}/{:02}/{}", locale.day(), locale.month(), locale.year());
         let heure = format!("{:02}:{:02}", locale.hour(), locale.minute());
         let mut d = ent_pdf::Document::new(ent_pdf::Meta {
             titre: format!("Fiche de secours du {date}"),

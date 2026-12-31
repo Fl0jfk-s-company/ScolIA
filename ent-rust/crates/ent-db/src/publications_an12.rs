@@ -4,8 +4,7 @@
 
 use chrono::NaiveTime;
 use ent_types::publications_an8::{
-    ArticleEcranDto, CandidateEcranDto, EcranBody, EcranCreeDto, EcranDto, FluxEcranDto,
-    MarqueEcranBody,
+    ArticleEcranDto, CandidateEcranDto, EcranBody, EcranCreeDto, EcranDto, FluxEcranDto, MarqueEcranBody,
 };
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -24,25 +23,14 @@ const ELIGIBLE: &str = "p.statut = 'publiee' AND p.public_vise <> 'personnels'
                      AND c.publication_id = p.id AND c.type NOT IN ('etablissement', 'niveau'))";
 
 fn empreinte(secret: &str) -> String {
-    Sha256::digest(secret.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    Sha256::digest(secret.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn heure(s: &str) -> Result<NaiveTime, EntDbError> {
-    NaiveTime::parse_from_str(s, "%H:%M")
-        .map_err(|_| EntDbError::SaisieInvalide("heure au format HH:MM"))
+    NaiveTime::parse_from_str(s, "%H:%M").map_err(|_| EntDbError::SaisieInvalide("heure au format HH:MM"))
 }
 
-fn dto(
-    id: Uuid,
-    libelle: String,
-    emplacement: String,
-    debut: NaiveTime,
-    fin: NaiveTime,
-    revoque: bool,
-) -> EcranDto {
+fn dto(id: Uuid, libelle: String, emplacement: String, debut: NaiveTime, fin: NaiveTime, revoque: bool) -> EcranDto {
     EcranDto {
         id,
         libelle,
@@ -56,9 +44,7 @@ fn dto(
 impl PgEnt {
     /// Écrans (déclaration, révocation, marque) : direction de portée établissement.
     async fn exiger_ecrans(&self, etab: Uuid, user: Uuid, role: &str) -> Result<(), EntDbError> {
-        if !matches!(role, "direction" | "admin")
-            || self.limite_publieur(etab, user, role).await?.is_some()
-        {
+        if !matches!(role, "direction" | "admin") || self.limite_publieur(etab, user, role).await?.is_some() {
             return Err(EntDbError::Forbidden);
         }
         Ok(())
@@ -75,15 +61,11 @@ impl PgEnt {
         let libelle = domain_eleve::publication::plan_motif(&b.libelle).map_err(refus)?;
         let emplacement = domain_eleve::publication::plan_motif(&b.emplacement).map_err(refus)?;
         if libelle.chars().count() > 80 || emplacement.chars().count() > 120 {
-            return Err(EntDbError::SaisieInvalide(
-                "nom (80) ou emplacement (120) trop long",
-            ));
+            return Err(EntDbError::SaisieInvalide("nom (80) ou emplacement (120) trop long"));
         }
         let (debut, fin) = (heure(&b.heure_debut)?, heure(&b.heure_fin)?);
         if debut >= fin {
-            return Err(EntDbError::SaisieInvalide(
-                "l'heure de fin suit l'heure de début",
-            ));
+            return Err(EntDbError::SaisieInvalide("l'heure de fin suit l'heure de début"));
         }
         let secret = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         let id = Uuid::new_v4();
@@ -109,12 +91,7 @@ impl PgEnt {
         })
     }
 
-    pub async fn pub_ecrans_for_actor(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-    ) -> Result<Vec<EcranDto>, EntDbError> {
+    pub async fn pub_ecrans_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Vec<EcranDto>, EntDbError> {
         self.exiger_ecrans(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let rows: Vec<(Uuid, String, String, NaiveTime, NaiveTime, bool)> = sqlx::query_as(
@@ -124,10 +101,7 @@ impl PgEnt {
         .bind(etab)
         .fetch_all(&mut *tx)
         .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(i, l, e, d, f, r)| dto(i, l, e, d, f, r))
-            .collect())
+        Ok(rows.into_iter().map(|(i, l, e, d, f, r)| dto(i, l, e, d, f, r)).collect())
     }
 
     pub async fn pub_ecran_revoquer_for_actor(
@@ -176,10 +150,7 @@ impl PgEnt {
         .bind(etab)
         .fetch_all(&mut *tx)
         .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(id, titre, marquee)| CandidateEcranDto { id, titre, marquee })
-            .collect())
+        Ok(rows.into_iter().map(|(id, titre, marquee)| CandidateEcranDto { id, titre, marquee }).collect())
     }
 
     pub async fn pub_ecran_marquer_for_actor(
@@ -212,9 +183,7 @@ impl PgEnt {
             .await?
             .rows_affected();
             if n == 0 {
-                return Err(EntDbError::ConflitDossier(
-                    "cette publication ne peut pas paraître sur un écran public",
-                ));
+                return Err(EntDbError::ConflitDossier("cette publication ne peut pas paraître sur un écran public"));
             }
             journal_pub(&mut tx, etab, id, "ecran_marquee", user, None).await?;
         } else {
@@ -268,13 +237,7 @@ impl PgEnt {
             .bind(etab)
             .fetch_all(&mut *tx)
             .await?;
-            rows.into_iter()
-                .map(|(titre, chapeau, corps)| ArticleEcranDto {
-                    titre,
-                    chapeau,
-                    corps,
-                })
-                .collect()
+            rows.into_iter().map(|(titre, chapeau, corps)| ArticleEcranDto { titre, chapeau, corps }).collect()
         } else {
             Vec::new()
         };
@@ -283,26 +246,15 @@ impl PgEnt {
         let (mut menus, mut cours_annules) = (Vec::new(), Vec::new());
         if ouvert {
             use crate::structure_etab::structure;
-            let (jour,): (chrono::NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1)")
-                .bind(etab)
-                .fetch_one(&mut *tx)
-                .await?;
+            let (jour,): (chrono::NaiveDate,) =
+                sqlx::query_as("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(&mut *tx).await?;
             if structure::booleen(&mut tx, etab, "publications.ecran_menus").await? {
                 menus = crate::publications_jour::menus_du_jour(&mut tx, etab, jour).await?;
             }
             if structure::booleen(&mut tx, etab, "publications.ecran_cours").await? {
-                cours_annules =
-                    crate::publications_jour::cours_annules_du_jour(&mut tx, etab, jour, None)
-                        .await?;
+                cours_annules = crate::publications_jour::cours_annules_du_jour(&mut tx, etab, jour, None).await?;
             }
         }
-        Ok(FluxEcranDto {
-            emplacement,
-            ouvert,
-            publications,
-            alerte,
-            menus,
-            cours_annules,
-        })
+        Ok(FluxEcranDto { emplacement, ouvert, publications, alerte, menus, cours_annules })
     }
 }

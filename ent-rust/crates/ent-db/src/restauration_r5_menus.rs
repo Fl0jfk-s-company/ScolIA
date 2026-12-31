@@ -8,8 +8,8 @@
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use domain_eleve::{
-    a_un_choix_vegetarien, controler_publication, semaine_a_un_choix_vegetarien, Allergene,
-    DomainError, MotifModificationMenu, OptionMenu, PlatDuMenu, UpsertMenuCantine,
+    a_un_choix_vegetarien, controler_publication, semaine_a_un_choix_vegetarien, Allergene, DomainError,
+    MotifModificationMenu, OptionMenu, PlatDuMenu, UpsertMenuCantine,
 };
 use serde::Serialize;
 use sqlx::Row;
@@ -35,15 +35,9 @@ pub struct LigneMenuSaisie {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum PublicationMenu {
-    Publie {
-        version: i16,
-        avertissements: Vec<&'static str>,
-    },
+    Publie { version: i16, avertissements: Vec<&'static str> },
     /// Non publiable : le menu est vide, ou des plats ont des allergènes « non renseigné ».
-    Bloque {
-        vide: bool,
-        plats: Vec<(String, Vec<&'static str>)>,
-    },
+    Bloque { vide: bool, plats: Vec<(String, Vec<&'static str>)> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -97,9 +91,7 @@ impl PgEnt {
         if lignes.len() > 40 {
             return Err(invalide("un menu comporte au plus 40 lignes"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         // Plats connus et actifs.
         let ids: Vec<Uuid> = lignes.iter().map(|l| l.plat_id).collect();
         let n_actifs: i64 = sqlx::query_scalar(
@@ -133,14 +125,12 @@ impl PgEnt {
             }
             Err(e) => return Err(db(e)),
         };
-        sqlx::query(
-            "SELECT id FROM ent_repas_menu WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
-        )
-        .bind(etablissement_id)
-        .bind(menu_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        sqlx::query("SELECT id FROM ent_repas_menu WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+            .bind(etablissement_id)
+            .bind(menu_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         let brouillon: Option<(Uuid, i16)> = sqlx::query(
             "SELECT id, version FROM ent_repas_menu_version
               WHERE etablissement_id = $1 AND menu_id = $2 AND etat = 'brouillon'",
@@ -191,8 +181,7 @@ impl PgEnt {
                 (vid, v)
             }
         };
-        let mut options: std::collections::HashMap<OptionMenu, Uuid> =
-            std::collections::HashMap::new();
+        let mut options: std::collections::HashMap<OptionMenu, Uuid> = std::collections::HashMap::new();
         for l in lignes {
             if let Some(o) = l.option {
                 if let std::collections::hash_map::Entry::Vacant(libre) = options.entry(o) {
@@ -243,9 +232,7 @@ impl PgEnt {
         if !Self::role_can_manage_repas(role) {
             return Err(EntDbError::Forbidden);
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let menu = sqlx::query("SELECT activite_id, jour FROM ent_repas_menu WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etablissement_id)
             .bind(menu_id)
@@ -273,9 +260,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if publie.is_some() && motif.is_none() {
-            return Err(invalide(
-                "modifier un menu publié : un motif codé est obligatoire",
-            ));
+            return Err(invalide("modifier un menu publié : un motif codé est obligatoire"));
         }
         // Lecture des plats du brouillon.
         let lignes = sqlx::query(
@@ -378,10 +363,7 @@ impl PgEnt {
         // revérifient les assiettes adaptées. Le texte ne porte aucune donnée de santé.
         let aujourdhui = crate::dossier_personnes::aujourdhui_tx(&mut tx, etablissement_id).await?;
         let change = match publie {
-            Some(ancien) => {
-                allergenes_tx(&mut tx, etablissement_id, ancien).await?
-                    != allergenes_tx(&mut tx, etablissement_id, vid).await?
-            }
+            Some(ancien) => allergenes_tx(&mut tx, etablissement_id, ancien).await? != allergenes_tx(&mut tx, etablissement_id, vid).await?,
             None => false,
         };
         if jour >= aujourdhui && (change || jour == aujourdhui) {
@@ -389,31 +371,16 @@ impl PgEnt {
                 "Le menu du {} a changé ou vient d'être publié : vérifiez les assiettes adaptées avant le service.",
                 jour.format("%d/%m")
             );
-            for u in crate::internat_sorties::avis::comptes_avec_action_tx(
-                &mut tx,
-                etablissement_id,
-                ent_auth::Action::RepasGerer,
-            )
-            .await?
-            {
+            for u in crate::internat_sorties::avis::comptes_avec_action_tx(&mut tx, etablissement_id, ent_auth::Action::RepasGerer).await? {
                 if u == actor_user_id {
                     continue;
                 }
                 crate::notifications::notifier_personne(
                     &mut tx,
                     crate::notifications::EnvoiAPlanifier {
-                        etablissement_id,
-                        user_id: u,
-                        kind: "restauration_assiettes_adaptees",
-                        titre: "Assiettes adaptées à vérifier",
-                        corps: &corps,
-                        eleve_id: None,
-                        notification_id: None,
-                        source_type: "evenement",
-                        source_id: vid,
-                        cle_dedup: format!("menu:{vid}:assiettes"),
-                        droit_requis: None,
-                        regroupable: false,
+                        etablissement_id, user_id: u, kind: "restauration_assiettes_adaptees", titre: "Assiettes adaptées à vérifier",
+                        corps: &corps, eleve_id: None, notification_id: None, source_type: "evenement", source_id: vid,
+                        cle_dedup: format!("menu:{vid}:assiettes"), droit_requis: None, regroupable: false,
                         canaux_voulus: &["email", "push"],
                     },
                     vid,
@@ -423,10 +390,7 @@ impl PgEnt {
             }
         }
         tx.commit().await.map_err(db)?;
-        Ok(PublicationMenu::Publie {
-            version,
-            avertissements,
-        })
+        Ok(PublicationMenu::Publie { version, avertissements })
     }
 
     /// Le menu publié d'un service un jour donné (ce que voient les familles et l'affichage) : plats, options,
@@ -437,9 +401,7 @@ impl PgEnt {
         activite_id: Uuid,
         jour: NaiveDate,
     ) -> Result<Option<MenuVue>, EntDbError> {
-        let mut tx = TenantTx::begin_lecture_coherente(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin_lecture_coherente(self.pool(), etablissement_id).await.map_err(db)?;
         let Some(v) = sqlx::query(
             "SELECT m.id AS menu_id, v.id AS version_id, v.version, v.publie_le, v.motif_modification
                FROM ent_repas_menu m
@@ -476,10 +438,7 @@ impl PgEnt {
                 let p = plats.iter().find(|p| p.id == id)?;
                 let option: Option<String> = r.get("option");
                 Some(LigneMenuVue {
-                    option: option
-                        .as_deref()
-                        .and_then(OptionMenu::parse)
-                        .map(OptionMenu::as_str),
+                    option: option.as_deref().and_then(OptionMenu::parse).map(OptionMenu::as_str),
                     plat: p.libelle.clone(),
                     categorie: p.categorie,
                     vegetarien: p.vegetarien,
@@ -500,10 +459,7 @@ impl PgEnt {
             jour,
             version: v.get("version"),
             publie_le: v.get("publie_le"),
-            modifie: motif
-                .as_deref()
-                .and_then(MotifModificationMenu::parse)
-                .map(MotifModificationMenu::libelle),
+            modifie: motif.as_deref().and_then(MotifModificationMenu::parse).map(MotifModificationMenu::libelle),
             lignes: vue,
         }))
     }
@@ -518,9 +474,7 @@ impl PgEnt {
         if !Self::role_can_manage_repas(role) && !Self::role_can_scan_repas(role) {
             return Err(EntDbError::Forbidden);
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let rows = sqlx::query(
             "SELECT version, etat, publie_le, motif_modification FROM ent_repas_menu_version
               WHERE etablissement_id = $1 AND menu_id = $2 ORDER BY version DESC",
@@ -538,10 +492,7 @@ impl PgEnt {
                     version: r.get("version"),
                     etat: r.get("etat"),
                     publie_le: r.get("publie_le"),
-                    motif: m
-                        .as_deref()
-                        .and_then(MotifModificationMenu::parse)
-                        .map(MotifModificationMenu::libelle),
+                    motif: m.as_deref().and_then(MotifModificationMenu::parse).map(MotifModificationMenu::libelle),
                 }
             })
             .collect())
@@ -577,9 +528,7 @@ impl PgEnt {
         if !Self::role_can_manage_repas(role) {
             return Err(EntDbError::Forbidden);
         }
-        let mut tx = TenantTx::begin_lecture_coherente(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin_lecture_coherente(self.pool(), etablissement_id).await.map_err(db)?;
         let rows = sqlx::query(
             "SELECT m.id AS menu_id, m.jour, v.version, v.etat, l.plat_id, o.code AS option
                FROM ent_repas_menu m
@@ -612,10 +561,7 @@ impl PgEnt {
             let Some(j) = jours.last_mut() else { continue };
             let ligne = r
                 .get::<Option<Uuid>, _>("plat_id")
-                .map(|plat_id| LigneSemaine {
-                    option: r.get("option"),
-                    plat_id,
-                });
+                .map(|plat_id| LigneSemaine { option: r.get("option"), plat_id });
             if r.get::<String, _>("etat") == "publie" {
                 j.version_publiee = Some(r.get("version"));
                 j.publiees.extend(ligne);
@@ -638,9 +584,7 @@ impl PgEnt {
         if !Self::role_can_manage_repas(role) {
             return Err(EntDbError::Forbidden);
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let midi: Option<(Uuid, NaiveDate)> = sqlx::query(
             "SELECT m.activite_id, m.jour FROM ent_repas_menu m
                JOIN ent_repas_activite a ON a.etablissement_id = m.etablissement_id AND a.id = m.activite_id
@@ -656,10 +600,7 @@ impl PgEnt {
         let Some((activite_id, jour)) = midi else {
             return Ok(());
         };
-        let Some(menu) = self
-            .menu_publie_lire(etablissement_id, activite_id, jour)
-            .await?
-        else {
+        let Some(menu) = self.menu_publie_lire(etablissement_id, activite_id, jour).await? else {
             return Ok(());
         };
         let du_jour = menu_du_jour(&menu.lignes);
@@ -730,11 +671,7 @@ fn borne(mut s: String, max: usize) -> String {
 }
 
 /// Allergènes présents ou en traces des plats d'une version de menu (pour voir si une modification les change).
-async fn allergenes_tx(
-    conn: &mut sqlx::PgConnection,
-    etab: Uuid,
-    version: Uuid,
-) -> Result<Vec<(String, String)>, EntDbError> {
+async fn allergenes_tx(conn: &mut sqlx::PgConnection, etab: Uuid, version: Uuid) -> Result<Vec<(String, String)>, EntDbError> {
     sqlx::query_as(
         "SELECT DISTINCT a.allergene_code, a.presence FROM ent_repas_menu_ligne l
            JOIN ent_repas_plat_allergene a ON a.etablissement_id = l.etablissement_id AND a.plat_id = l.plat_id

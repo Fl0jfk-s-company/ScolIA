@@ -17,16 +17,12 @@ use uuid::Uuid;
 
 use crate::documents::{DonneeRendu, PV_INSTALLATION};
 use crate::documents_pieces::{
-    type_piece, ControleDecision, DemandePiece, DepotPiece, EtatManque, PieceDeposee, PieceLue,
-    PortePiece, SujetPiece, CATALOGUE,
+    type_piece, ControleDecision, DemandePiece, DepotPiece, EtatManque, PieceDeposee, PieceLue, PortePiece, SujetPiece, CATALOGUE,
 };
 use crate::documents_repo::{DemandeEmission, SujetDoc};
 use crate::documents_signature_signer::{ContexteSignature, DefiPasskey};
 use crate::dossier_personnes::aujourdhui_tx;
-use crate::personnels::{
-    agent_du_user_tx, conflit, db, ecriture, engagement_tx, introuvable, invalide, journal_tx,
-    publier_tx,
-};
+use crate::personnels::{agent_du_user_tx, conflit, db, ecriture, engagement_tx, introuvable, invalide, journal_tx, publier_tx};
 use crate::personnels_prevision::prevenir_agent_tx;
 use crate::personnels_prevision_service::direction_contresignataire_tx;
 use crate::ref_commun::Acteur;
@@ -39,14 +35,12 @@ const TYPES_MAX: usize = 10;
 /// Pièces habituelles selon la nature d'engagement : cochées d'avance, jamais imposées.
 fn pieces_conseillees(nature: &str) -> &'static [&'static str] {
     match nature {
-        "intervenant" | "benevole" | "service_civique" | "stagiaire_ecole"
-        | "mis_a_disposition" => &[
-            "agent_identite",
-            "agent_attestation_employeur",
-            "agent_responsabilite_civile",
-        ],
-        "contractuel" | "vacataire" | "maitre_contractuel" | "maitre_agree"
-        | "delegue_auxiliaire" => &["agent_identite", "agent_diplome", "agent_affectation"],
+        "intervenant" | "benevole" | "service_civique" | "stagiaire_ecole" | "mis_a_disposition" => {
+            &["agent_identite", "agent_attestation_employeur", "agent_responsabilite_civile"]
+        }
+        "contractuel" | "vacataire" | "maitre_contractuel" | "maitre_agree" | "delegue_auxiliaire" => {
+            &["agent_identite", "agent_diplome", "agent_affectation"]
+        }
         "titulaire" | "stagiaire" => &["agent_affectation"],
         _ => &["agent_identite", "agent_affectation"],
     }
@@ -80,13 +74,7 @@ struct Situation {
 }
 
 /// L'agent et l'engagement dont on parle : un engagement précis, sinon celui en cours, sinon le prochain, sinon le dernier.
-async fn situation_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    agent: Uuid,
-    engagement: Option<Uuid>,
-    jour: NaiveDate,
-) -> Result<Situation, EntDbError> {
+async fn situation_tx(conn: &mut PgConnection, etab: Uuid, agent: Uuid, engagement: Option<Uuid>, jour: NaiveDate) -> Result<Situation, EntDbError> {
     sqlx::query_as(
         "SELECT btrim(coalesce(p.prenom || ' ', '') || p.nom) AS agent, p.email,
                 EXISTS (SELECT 1 FROM ent_agent_contact_urgence c WHERE c.etablissement_id = a.etablissement_id AND c.agent_id = a.id
@@ -152,13 +140,7 @@ impl LignePv {
 }
 
 /// Le dernier procès-verbal d'un engagement, ou un procès-verbal précis, vu par `user`.
-async fn pv_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    engagement: Option<Uuid>,
-    id: Option<Uuid>,
-    user: Uuid,
-) -> Result<Option<LignePv>, EntDbError> {
+async fn pv_tx(conn: &mut PgConnection, etab: Uuid, engagement: Option<Uuid>, id: Option<Uuid>, user: Uuid) -> Result<Option<LignePv>, EntDbError> {
     sqlx::query_as(
         "SELECT i.id, e.agent_id, i.installe_le, i.etabli_le, i.document_id, i.circuit_id, c.etat AS circuit_etat,
                 EXISTS (SELECT 1 FROM ent_doc_signataire s WHERE s.etablissement_id = i.etablissement_id
@@ -185,12 +167,8 @@ async fn pv_tx(
 
 impl PgEnt {
     async fn mon_agent(&self, a: &Acteur<'_>) -> Result<Uuid, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
-            .await
-            .map_err(db)?;
-        agent_du_user_tx(&mut tx, a.etablissement_id, a.user_id)
-            .await?
-            .ok_or(EntDbError::Forbidden)
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        agent_du_user_tx(&mut tx, a.etablissement_id, a.user_id).await?.ok_or(EntDbError::Forbidden)
     }
 
     // ───────────────────────────── Prise de fonctions (PRS-116) ─────────────────────────────
@@ -205,45 +183,34 @@ impl PgEnt {
         ctx: &ContexteSignature<'_>,
     ) -> Result<DossierArriveeDto, EntDbError> {
         let etab = a.etablissement_id;
-        self.exiger_personnels(etab, a.user_id, a.role, Action::PersonnelsGerer)
-            .await?;
+        self.exiger_personnels(etab, a.user_id, a.role, Action::PersonnelsGerer).await?;
         // Un double clic n'établit pas deux procès-verbaux.
         let mut garde = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let seul: bool = sqlx::query_scalar(
-            "SELECT pg_try_advisory_xact_lock(hashtextextended('installation:' || $1::text, 0))",
-        )
-        .bind(engagement_id)
-        .fetch_one(&mut *garde)
-        .await
-        .map_err(db)?;
+        let seul: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended('installation:' || $1::text, 0))")
+            .bind(engagement_id)
+            .fetch_one(&mut *garde)
+            .await
+            .map_err(db)?;
         if !seul {
-            return Err(conflit(
-                "Cette prise de fonctions est déjà en cours d'enregistrement.",
-            ));
+            return Err(conflit("Cette prise de fonctions est déjà en cours d'enregistrement."));
         }
 
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let e = engagement_tx(&mut tx, etab, engagement_id, true).await?;
-        if b.installe_le < e.du || b.installe_le > jour || e.au.is_some_and(|au| b.installe_le > au)
-        {
-            return Err(invalide(
-                "La prise de fonctions se situe pendant l'engagement et n'est pas dans le futur.",
-            ));
+        if b.installe_le < e.du || b.installe_le > jour || e.au.is_some_and(|au| b.installe_le > au) {
+            return Err(invalide("La prise de fonctions se situe pendant l'engagement et n'est pas dans le futur."));
         }
         let ancien = pv_tx(&mut tx, etab, Some(engagement_id), None, a.user_id).await?;
         let en_vigueur = ancien.as_ref().is_some_and(|p| {
-            p.installe_le == b.installe_le
-                && matches!(p.statut(), "a_signer" | "a_contresigner" | "signe")
+            p.installe_le == b.installe_le && matches!(p.statut(), "a_signer" | "a_contresigner" | "signe")
         });
         let change = e.installe_le != Some(b.installe_le);
         if !change && (en_vigueur || !b.proces_verbal) {
             return Err(conflit("Cette prise de fonctions est déjà enregistrée."));
         }
         let chef = match b.proces_verbal {
-            true => {
-                Some(direction_contresignataire_tx(&mut tx, etab, e.agent_id, a.user_id).await?)
-            }
+            true => Some(direction_contresignataire_tx(&mut tx, etab, e.agent_id, a.user_id).await?),
             false => None,
         };
         if change {
@@ -255,38 +222,18 @@ impl PgEnt {
                 .await
                 .map_err(ecriture)?;
             let faits = json!({ "agent_id": e.agent_id, "engagement_id": engagement_id, "installe_le": b.installe_le });
-            journal_tx(
-                &mut tx,
-                etab,
-                "engagement_installe",
-                "Prise de fonctions constatée",
-                faits.clone(),
-                a.user_id,
-            )
-            .await?;
-            publier_tx(
-                &mut tx,
-                etab,
-                types::PERSONNEL_INSTALLE,
-                e.agent_id,
-                faits,
-                a.user_id,
-            )
-            .await?;
+            journal_tx(&mut tx, etab, "engagement_installe", "Prise de fonctions constatée", faits.clone(), a.user_id).await?;
+            publier_tx(&mut tx, etab, types::PERSONNEL_INSTALLE, e.agent_id, faits, a.user_id).await?;
         }
         let s = situation_tx(&mut tx, etab, e.agent_id, Some(engagement_id), jour).await?;
         tx.commit().await.map_err(db)?;
 
         if let Some(chef) = chef {
-            self.etablir_pv(a, engagement_id, e.agent_id, chef, b.installe_le, &s, ctx)
-                .await?;
+            self.etablir_pv(a, engagement_id, e.agent_id, chef, b.installe_le, &s, ctx).await?;
         }
         // L'ancien procès-verbal n'attend plus de signature. Déjà signé, il reste au dossier.
         if let Some(p) = ancien.filter(|p| !en_vigueur && p.circuit_etat == "ouvert") {
-            if let Err(x) = self
-                .annuler_document_for_actor(a, p.document_id, "Date de prise de fonctions corrigée")
-                .await
-            {
+            if let Err(x) = self.annuler_document_for_actor(a, p.document_id, "Date de prise de fonctions corrigée").await {
                 tracing::warn!(error = %x, "procès-verbal d'installation : ancien document non annulé");
             }
         }
@@ -306,19 +253,9 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         let etab = a.etablissement_id;
         let id = Uuid::new_v4();
-        let d = |cle: &str, valeur: String| DonneeRendu {
-            cle: cle.into(),
-            valeur,
-        };
-        let mut donnees = vec![
-            d("agent", s.agent.clone()),
-            d("installe_le", date_fr(installe_le)),
-        ];
-        donnees.extend(
-            s.nature
-                .as_deref()
-                .map(|n| d("nature", libelle_nature_engagement(n).into())),
-        );
+        let d = |cle: &str, valeur: String| DonneeRendu { cle: cle.into(), valeur };
+        let mut donnees = vec![d("agent", s.agent.clone()), d("installe_le", date_fr(installe_le))];
+        donnees.extend(s.nature.as_deref().map(|n| d("nature", libelle_nature_engagement(n).into())));
         donnees.extend(s.fonction.clone().map(|f| d("fonction", f)));
         donnees.extend(s.du.map(|x| d("du", date_fr(x))));
         donnees.extend(s.au.map(|x| d("au", date_fr(x))));
@@ -328,10 +265,7 @@ impl PgEnt {
                 DemandeEmission {
                     nature_code: PV_INSTALLATION.code.to_string(),
                     sujet: SujetDoc::Agent(agent),
-                    titre: format!("Procès-verbal d'installation - {}", s.agent)
-                        .chars()
-                        .take(200)
-                        .collect(),
+                    titre: format!("Procès-verbal d'installation - {}", s.agent).chars().take(200).collect(),
                     annee_scolaire_id: None,
                     donnees,
                     destinataires: vec![],
@@ -342,9 +276,7 @@ impl PgEnt {
                 &ctx.moteur,
             )
             .await?;
-        let circuit = self
-            .signer_agent_puis_direction(a, document.document_id, agent, chef)
-            .await?;
+        let circuit = self.signer_agent_puis_direction(a, document.document_id, agent, chef).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_agent_installation (id, etablissement_id, engagement_id, installe_le, document_id, circuit_id, etabli_par_user_id)
@@ -361,15 +293,7 @@ impl PgEnt {
         .await
         .map_err(ecriture)?;
         let faits = json!({ "agent_id": agent, "engagement_id": engagement, "document_id": document.document_id });
-        journal_tx(
-            &mut tx,
-            etab,
-            "installation_pv_etabli",
-            "Procès-verbal d'installation envoyé à la signature",
-            faits,
-            a.user_id,
-        )
-        .await?;
+        journal_tx(&mut tx, etab, "installation_pv_etabli", "Procès-verbal d'installation envoyé à la signature", faits, a.user_id).await?;
         prevenir_agent_tx(
             &mut tx,
             etab,
@@ -385,26 +309,11 @@ impl PgEnt {
 
     /// Le procès-verbal, pour l'agent concerné, son signataire du moment, ou la gestion des personnels.
     async fn pv_lisible(&self, a: &Acteur<'_>, id: Uuid) -> Result<LignePv, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
-            .await
-            .map_err(db)?;
-        let p = pv_tx(&mut tx, a.etablissement_id, None, Some(id), a.user_id)
-            .await?
-            .ok_or_else(introuvable)?;
-        let moi =
-            agent_du_user_tx(&mut tx, a.etablissement_id, a.user_id).await? == Some(p.agent_id);
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let p = pv_tx(&mut tx, a.etablissement_id, None, Some(id), a.user_id).await?.ok_or_else(introuvable)?;
+        let moi = agent_du_user_tx(&mut tx, a.etablissement_id, a.user_id).await? == Some(p.agent_id);
         drop(tx);
-        if moi
-            || p.a_mon_tour
-            || self
-                .a_action_etablissement(
-                    a.etablissement_id,
-                    a.user_id,
-                    a.role,
-                    Action::PersonnelsGerer,
-                )
-                .await?
-        {
+        if moi || p.a_mon_tour || self.a_action_etablissement(a.etablissement_id, a.user_id, a.role, Action::PersonnelsGerer).await? {
             return Ok(p);
         }
         Err(introuvable())
@@ -412,12 +321,7 @@ impl PgEnt {
 
     /// Avant le premier jour, la session ne prépare que sa propre arrivée, même avec un rôle de gestion déjà attribué : la pièce ou le
     /// procès-verbal d'un collègue est introuvable.
-    pub async fn exiger_mon_arrivee(
-        &self,
-        a: &Acteur<'_>,
-        piece: Option<Uuid>,
-        pv: Option<Uuid>,
-    ) -> Result<(), EntDbError> {
+    pub async fn exiger_mon_arrivee(&self, a: &Acteur<'_>, piece: Option<Uuid>, pv: Option<Uuid>) -> Result<(), EntDbError> {
         let moi = self.mon_agent(a).await?;
         if let Some(piece) = piece {
             if self.agent_de_la_piece(a.etablissement_id, piece).await? != moi {
@@ -425,12 +329,8 @@ impl PgEnt {
             }
         }
         if let Some(pv) = pv {
-            let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
-                .await
-                .map_err(db)?;
-            let p = pv_tx(&mut tx, a.etablissement_id, None, Some(pv), a.user_id)
-                .await?
-                .ok_or_else(introuvable)?;
+            let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+            let p = pv_tx(&mut tx, a.etablissement_id, None, Some(pv), a.user_id).await?.ok_or_else(introuvable)?;
             if p.agent_id != moi {
                 return Err(introuvable());
             }
@@ -438,21 +338,12 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn installation_pdf_for_actor(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<Vec<u8>, EntDbError> {
+    pub async fn installation_pdf_for_actor(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<u8>, EntDbError> {
         let p = self.pv_lisible(a, id).await?;
-        self.pdf_du_circuit(a.etablissement_id, Some(p.circuit_id))
-            .await
+        self.pdf_du_circuit(a.etablissement_id, Some(p.circuit_id)).await
     }
 
-    pub async fn installation_defi_for_actor(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<DefiPasskey, EntDbError> {
+    pub async fn installation_defi_for_actor(&self, a: &Acteur<'_>, id: Uuid) -> Result<DefiPasskey, EntDbError> {
         let p = self.pv_lisible(a, id).await?;
         let sid = self.mon_signataire(a, Some(p.circuit_id)).await?;
         self.demarrer_signature_passkey_for_actor(a, sid).await
@@ -468,60 +359,31 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         let p = self.pv_lisible(a, id).await?;
         self.mon_signataire(a, Some(p.circuit_id)).await?;
-        self.signer_passkey_for_actor(a, ctx, defi_id, credential)
-            .await
-            .map(|_| ())
+        self.signer_passkey_for_actor(a, ctx, defi_id, credential).await.map(|_| ())
     }
 
     // ───────────────────────────── Dossier d'arrivée (PRS-117, PRS-118) ─────────────────────────────
 
-    pub async fn mon_dossier_arrivee_for_actor(
-        &self,
-        a: &Acteur<'_>,
-    ) -> Result<DossierArriveeDto, EntDbError> {
+    pub async fn mon_dossier_arrivee_for_actor(&self, a: &Acteur<'_>) -> Result<DossierArriveeDto, EntDbError> {
         let agent = self.mon_agent(a).await?;
         self.dossier_arrivee(a, agent, false).await
     }
 
-    pub async fn dossier_arrivee_for_actor(
-        &self,
-        a: &Acteur<'_>,
-        agent: Uuid,
-    ) -> Result<DossierArriveeDto, EntDbError> {
-        self.exiger_personnels(
-            a.etablissement_id,
-            a.user_id,
-            a.role,
-            Action::PersonnelsGerer,
-        )
-        .await?;
+    pub async fn dossier_arrivee_for_actor(&self, a: &Acteur<'_>, agent: Uuid) -> Result<DossierArriveeDto, EntDbError> {
+        self.exiger_personnels(a.etablissement_id, a.user_id, a.role, Action::PersonnelsGerer).await?;
         self.dossier_arrivee(a, agent, true).await
     }
 
-    async fn dossier_arrivee(
-        &self,
-        a: &Acteur<'_>,
-        agent: Uuid,
-        gestion: bool,
-    ) -> Result<DossierArriveeDto, EntDbError> {
+    async fn dossier_arrivee(&self, a: &Acteur<'_>, agent: Uuid, gestion: bool) -> Result<DossierArriveeDto, EntDbError> {
         let etab = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let s = situation_tx(&mut tx, etab, agent, None, jour).await?;
         let pv = match s.engagement_id {
-            Some(e) => pv_tx(&mut tx, etab, Some(e), None, a.user_id)
-                .await?
-                .map(|p| p.dto()),
+            Some(e) => pv_tx(&mut tx, etab, Some(e), None, a.user_id).await?.map(|p| p.dto()),
             None => None,
         };
-        type Acceptee = (
-            Uuid,
-            String,
-            bool,
-            Option<NaiveDate>,
-            Uuid,
-            Option<NaiveDate>,
-        );
+        type Acceptee = (Uuid, String, bool, Option<NaiveDate>, Uuid, Option<NaiveDate>);
         let acceptees: Vec<Acceptee> = sqlx::query_as(
             "SELECT DISTINCT ON (d.type_code) d.id, d.type_code, d.obligatoire, d.echeance, p.id, p.valable_jusqu_au
                FROM ent_doc_piece_demande d
@@ -556,11 +418,7 @@ impl PgEnt {
             })
             .collect();
         // Une pièce périmée déjà redemandée n'apparaît qu'une fois.
-        let redemandees: Vec<String> = pieces
-            .iter()
-            .filter(|p| p.etat != "perimee")
-            .map(|p| p.type_code.clone())
-            .collect();
+        let redemandees: Vec<String> = pieces.iter().filter(|p| p.etat != "perimee").map(|p| p.type_code.clone()).collect();
         pieces.retain(|p| p.etat != "perimee" || !redemandees.contains(&p.type_code));
         for (demande_id, code, obligatoire, echeance, piece, valable) in acceptees {
             pieces.retain(|p| p.etat != "perimee" || p.type_code != code);
@@ -583,20 +441,12 @@ impl PgEnt {
         let types = CATALOGUE
             .iter()
             .filter(|t| gestion && t.demandable && t.portee == PortePiece::Agent)
-            .map(|t| TypePieceArriveeDto {
-                code: t.code.into(),
-                libelle: t.libelle.into(),
-                conseillee: conseillees.contains(&t.code),
-            })
+            .map(|t| TypePieceArriveeDto { code: t.code.into(), libelle: t.libelle.into(), conseillee: conseillees.contains(&t.code) })
             .collect();
         let a_une_adresse = s.email.as_deref().is_some_and(|m| !m.trim().is_empty());
         Ok(DossierArriveeDto {
             agent_id: agent,
-            complet: a_une_adresse
-                && s.contact
-                && pieces
-                    .iter()
-                    .all(|p| !p.obligatoire || p.etat == "acceptee"),
+            complet: a_une_adresse && s.contact && pieces.iter().all(|p| !p.obligatoire || p.etat == "acceptee"),
             agent: s.agent,
             engagement_id: s.engagement_id,
             nature: s.nature,
@@ -611,22 +461,13 @@ impl PgEnt {
     }
 
     /// Demande des pièces à l'agent. Une demande déjà ouverte n'est pas doublée ; l'agent n'est prévenu qu'une fois par envoi.
-    pub async fn demander_pieces_arrivee_for_actor(
-        &self,
-        a: &Acteur<'_>,
-        agent: Uuid,
-        b: &DemanderPiecesBody,
-    ) -> Result<DossierArriveeDto, EntDbError> {
+    pub async fn demander_pieces_arrivee_for_actor(&self, a: &Acteur<'_>, agent: Uuid, b: &DemanderPiecesBody) -> Result<DossierArriveeDto, EntDbError> {
         let etab = a.etablissement_id;
-        self.exiger_personnels(etab, a.user_id, a.role, Action::PersonnelsGerer)
-            .await?;
+        self.exiger_personnels(etab, a.user_id, a.role, Action::PersonnelsGerer).await?;
         if b.types.is_empty() || b.types.len() > TYPES_MAX {
             return Err(invalide("Choisissez au moins une pièce."));
         }
-        if b.types
-            .iter()
-            .any(|t| type_piece(t).is_none_or(|d| !d.demandable || d.portee != PortePiece::Agent))
-        {
+        if b.types.iter().any(|t| type_piece(t).is_none_or(|d| !d.demandable || d.portee != PortePiece::Agent)) {
             return Err(invalide("Cette pièce ne se demande pas à un agent."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -674,16 +515,9 @@ impl PgEnt {
     }
 
     /// L'agent dépose la pièce demandée. Elle passe par la quarantaine et l'antivirus avant que quiconque ne la lise.
-    pub async fn deposer_piece_arrivee_for_actor(
-        &self,
-        a: &Acteur<'_>,
-        demande: Uuid,
-        fichiers: Vec<Vec<u8>>,
-    ) -> Result<PieceDeposee, EntDbError> {
+    pub async fn deposer_piece_arrivee_for_actor(&self, a: &Acteur<'_>, demande: Uuid, fichiers: Vec<Vec<u8>>) -> Result<PieceDeposee, EntDbError> {
         let agent = self.mon_agent(a).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
         let type_code: Option<String> = sqlx::query_scalar(
             "SELECT type_code FROM ent_doc_piece_demande WHERE etablissement_id = $1 AND id = $2 AND agent_id = $3 AND etat = 'ouverte'",
         )
@@ -710,50 +544,30 @@ impl PgEnt {
     /// L'agent dont relève la pièce ; une pièce d'élève n'existe pas pour ce module.
     async fn agent_de_la_piece(&self, etab: Uuid, piece: Uuid) -> Result<Uuid, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let g: Option<Option<Uuid>> = sqlx::query_scalar(
-            "SELECT agent_id FROM ent_doc_piece WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(piece)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let g: Option<Option<Uuid>> = sqlx::query_scalar("SELECT agent_id FROM ent_doc_piece WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(piece)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         g.flatten().ok_or_else(introuvable)
     }
 
-    pub async fn lire_piece_arrivee_for_actor(
-        &self,
-        a: &Acteur<'_>,
-        piece: Uuid,
-    ) -> Result<PieceLue, EntDbError> {
+    pub async fn lire_piece_arrivee_for_actor(&self, a: &Acteur<'_>, piece: Uuid) -> Result<PieceLue, EntDbError> {
         self.agent_de_la_piece(a.etablissement_id, piece).await?;
         self.lire_piece_justificative_for_actor(a, piece).await
     }
 
     /// PRS-118 : la pièce est acceptée, ou refusée avec un motif que l'agent lit.
-    pub async fn controler_piece_arrivee_for_actor(
-        &self,
-        a: &Acteur<'_>,
-        piece: Uuid,
-        b: &ControlerPieceArriveeBody,
-    ) -> Result<DossierArriveeDto, EntDbError> {
+    pub async fn controler_piece_arrivee_for_actor(&self, a: &Acteur<'_>, piece: Uuid, b: &ControlerPieceArriveeBody) -> Result<DossierArriveeDto, EntDbError> {
         let etab = a.etablissement_id;
-        self.exiger_personnels(etab, a.user_id, a.role, Action::PersonnelsGerer)
-            .await?;
+        self.exiger_personnels(etab, a.user_id, a.role, Action::PersonnelsGerer).await?;
         let agent = self.agent_de_la_piece(etab, piece).await?;
         let decision = if b.accepter {
-            ControleDecision::Accepter {
-                valable_jusqu_au: b.valable_jusqu_au,
-            }
+            ControleDecision::Accepter { valable_jusqu_au: b.valable_jusqu_au }
         } else {
-            let motif = b
-                .motif
-                .clone()
-                .ok_or_else(|| invalide("Choisissez le motif du refus."))?;
-            ControleDecision::Refuser {
-                motif,
-                commentaire: b.commentaire.clone(),
-            }
+            let motif = b.motif.clone().ok_or_else(|| invalide("Choisissez le motif du refus."))?;
+            ControleDecision::Refuser { motif, commentaire: b.commentaire.clone() }
         };
         self.controler_piece_for_actor(a, piece, decision).await?;
         if !b.accepter {
@@ -774,21 +588,9 @@ impl PgEnt {
     }
 
     /// La pièce n'est finalement pas nécessaire.
-    pub async fn annuler_demande_arrivee_for_actor(
-        &self,
-        a: &Acteur<'_>,
-        demande: Uuid,
-    ) -> Result<(), EntDbError> {
-        self.exiger_personnels(
-            a.etablissement_id,
-            a.user_id,
-            a.role,
-            Action::PersonnelsGerer,
-        )
-        .await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
-            .await
-            .map_err(db)?;
+    pub async fn annuler_demande_arrivee_for_actor(&self, a: &Acteur<'_>, demande: Uuid) -> Result<(), EntDbError> {
+        self.exiger_personnels(a.etablissement_id, a.user_id, a.role, Action::PersonnelsGerer).await?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
         let ici: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_doc_piece_demande WHERE etablissement_id = $1 AND id = $2 AND agent_id IS NOT NULL
                               AND brique_demandeuse = $3)",
@@ -803,8 +605,7 @@ impl PgEnt {
         if !ici {
             return Err(introuvable());
         }
-        self.annuler_demande_piece_for_actor(a, demande, "Pièce non nécessaire")
-            .await
+        self.annuler_demande_piece_for_actor(a, demande, "Pièce non nécessaire").await
     }
 }
 

@@ -23,10 +23,7 @@ pub(crate) fn routes() -> Router<AppState> {
 
 fn refus(e: ent_db::EntDbError) -> (StatusCode, String) {
     match e {
-        ent_db::EntDbError::Passkey(_) => (
-            StatusCode::FORBIDDEN,
-            "La passkey n'a pas été reconnue.".into(),
-        ),
+        ent_db::EntDbError::Passkey(_) => (StatusCode::FORBIDDEN, "La passkey n'a pas été reconnue.".into()),
         e => map_compte_sensible(&e).unwrap_or_else(|| map_db(e)),
     }
 }
@@ -42,10 +39,7 @@ pub(crate) fn reponse_confirmation(confirmee: bool) -> Res<StatusCode> {
     if confirmee {
         Ok(StatusCode::NO_CONTENT)
     } else {
-        Err((
-            StatusCode::FORBIDDEN,
-            "Non confirmé : l'alerte est bien partie.".into(),
-        ))
+        Err((StatusCode::FORBIDDEN, "Non confirmé : l'alerte est bien partie.".into()))
     }
 }
 
@@ -57,10 +51,7 @@ struct EtatCodesDto {
 
 async fn etat_codes(State(s): State<AppState>, se: EntSession) -> Res<Json<EtatCodesDto>> {
     let e = s.ent.codes_secours_etat(se.user_id).await.map_err(map_db)?;
-    Ok(Json(EtatCodesDto {
-        restants: e.restants,
-        crees_le: e.crees_le,
-    }))
+    Ok(Json(EtatCodesDto { restants: e.restants, crees_le: e.crees_le }))
 }
 
 #[derive(Deserialize)]
@@ -80,26 +71,13 @@ async fn creer_codes(
     State(s): State<AppState>,
     se: EntSession,
     Json(b): Json<CreerCodesBody>,
-) -> Res<(
-    StatusCode,
-    [(axum::http::HeaderName, &'static str); 1],
-    Json<CodesCreesDto>,
-)> {
+) -> Res<(StatusCode, [(axum::http::HeaderName, &'static str); 1], Json<CodesCreesDto>)> {
     let codes = s
         .ent
-        .codes_secours_creer(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            &b.current_password,
-        )
+        .codes_secours_creer(se.etablissement_id, se.user_id, &se.role, &b.current_password)
         .await
         .map_err(refus)?;
-    Ok((
-        StatusCode::CREATED,
-        [(axum::http::header::CACHE_CONTROL, "no-store")],
-        Json(CodesCreesDto { codes }),
-    ))
+    Ok((StatusCode::CREATED, [(axum::http::header::CACHE_CONTROL, "no-store")], Json(CodesCreesDto { codes })))
 }
 
 #[derive(Serialize)]
@@ -110,16 +88,9 @@ struct DefiDto {
 }
 
 async fn confirmer_debut(State(s): State<AppState>, se: EntSession) -> Res<Json<DefiDto>> {
-    let (token, options, expires_at) = s
-        .ent
-        .passkey_confirmer_debut(se.etablissement_id, se.user_id)
-        .await
-        .map_err(refus)?;
-    Ok(Json(DefiDto {
-        token,
-        options,
-        expires_at,
-    }))
+    let (token, options, expires_at) =
+        s.ent.passkey_confirmer_debut(se.etablissement_id, se.user_id).await.map_err(refus)?;
+    Ok(Json(DefiDto { token, options, expires_at }))
 }
 
 #[derive(Deserialize)]
@@ -134,17 +105,9 @@ struct PreuveDto {
     preuve: String,
 }
 
-async fn confirmer_fin(
-    State(s): State<AppState>,
-    se: EntSession,
-    Json(b): Json<ConfirmerBody>,
-) -> Res<Json<PreuveDto>> {
-    let credential = serde_json::from_value(b.credential).map_err(|_| {
-        (
-            StatusCode::BAD_REQUEST,
-            "La réponse de la passkey est illisible.".to_string(),
-        )
-    })?;
+async fn confirmer_fin(State(s): State<AppState>, se: EntSession, Json(b): Json<ConfirmerBody>) -> Res<Json<PreuveDto>> {
+    let credential = serde_json::from_value(b.credential)
+        .map_err(|_| (StatusCode::BAD_REQUEST, "La réponse de la passkey est illisible.".to_string()))?;
     let preuve = s
         .ent
         .passkey_confirmer_fin(se.etablissement_id, se.user_id, &b.token, &credential)

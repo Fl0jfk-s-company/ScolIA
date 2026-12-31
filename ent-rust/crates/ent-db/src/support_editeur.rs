@@ -45,15 +45,8 @@ fn ecran_net(e: &str) -> String {
     v.join("/").chars().take(120).collect()
 }
 
-async fn maintenant_local(
-    conn: &mut PgConnection,
-    etab: Uuid,
-) -> Result<NaiveDateTime, EntDbError> {
-    sqlx::query_scalar("SELECT now() AT TIME ZONE ent_accueil_fuseau($1)")
-        .bind(etab)
-        .fetch_one(conn)
-        .await
-        .map_err(db)
+async fn maintenant_local(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDateTime, EntDbError> {
+    sqlx::query_scalar("SELECT now() AT TIME ZONE ent_accueil_fuseau($1)").bind(etab).fetch_one(conn).await.map_err(db)
 }
 
 /// Prévient les comptes qui portent une action, une seule fois par objet.
@@ -66,26 +59,14 @@ async fn prevenir(
     (titre, corps): (&str, &str),
     objet: Uuid,
 ) -> Result<(), EntDbError> {
-    let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
-        .bind(etab)
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(db)?;
+    let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(&mut *conn).await.map_err(db)?;
     for compte in crate::acces_controle::comptes_avec_action(ent, conn, etab, jour, action).await? {
         avertir(conn, etab, compte, kind, titre, corps, objet).await?;
     }
     Ok(())
 }
 
-async fn avertir(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    compte: Uuid,
-    kind: &'static str,
-    titre: &str,
-    corps: &str,
-    objet: Uuid,
-) -> Result<(), EntDbError> {
+async fn avertir(conn: &mut PgConnection, etab: Uuid, compte: Uuid, kind: &'static str, titre: &str, corps: &str, objet: Uuid) -> Result<(), EntDbError> {
     notifier_personne(
         conn,
         EnvoiAPlanifier {
@@ -114,41 +95,15 @@ async fn avertir(
 
 impl PgEnt {
     /// Demandes, autorisations, urgences, rapport par mois. La direction voit tout ; le secrétariat, ce qu'il a ouvert.
-    pub async fn support(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<SupportVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::SupportDemander)
-            .await?;
-        let peut_autoriser = self
-            .a_action_etablissement(etab, acteur, role, Action::SupportAutoriser)
-            .await?;
-        self.support_vue(etab, (!peut_autoriser).then_some(acteur), peut_autoriser)
-            .await
+    pub async fn support(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<SupportVue, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::SupportDemander).await?;
+        let peut_autoriser = self.a_action_etablissement(etab, acteur, role, Action::SupportAutoriser).await?;
+        self.support_vue(etab, (!peut_autoriser).then_some(acteur), peut_autoriser).await
     }
 
-    async fn support_vue(
-        &self,
-        etab: Uuid,
-        auteur: Option<Uuid>,
-        tout: bool,
-    ) -> Result<SupportVue, EntDbError> {
+    async fn support_vue(&self, etab: Uuid, auteur: Option<Uuid>, tout: bool) -> Result<SupportVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        type D = (
-            Uuid,
-            i32,
-            String,
-            String,
-            String,
-            String,
-            String,
-            Option<String>,
-            DateTime<Utc>,
-            bool,
-            DateTime<Utc>,
-        );
+        type D = (Uuid, i32, String, String, String, String, String, Option<String>, DateTime<Utc>, bool, DateTime<Utc>);
         let demandes: Vec<D> = sqlx::query_as(
             "SELECT d.id, d.numero, d.categorie, d.gravite, d.objet, d.etat, coalesce(nullif(btrim(u.display_name), ''), u.email), CASE WHEN o.user_id IS NOT NULL THEN coalesce(o.nom, 'Équipe ScolIA') END,
                     d.echeance_le, d.etat = 'ouverte' AND d.echeance_le < now(), d.cree_le
@@ -173,60 +128,38 @@ impl PgEnt {
         .map_err(db)?;
         let mut fils: HashMap<Uuid, Vec<MessageSupport>> = HashMap::new();
         for (d, auteur, editeur, texte, le) in messages {
-            fils.entry(d).or_default().push(MessageSupport {
-                auteur,
-                editeur,
-                texte,
-                le,
-            });
+            fils.entry(d).or_default().push(MessageSupport { auteur, editeur, texte, le });
         }
         let mut vue = SupportVue {
             demandes: demandes
                 .into_iter()
-                .map(
-                    |(
-                        id,
-                        numero,
-                        categorie,
-                        gravite,
-                        objet,
-                        etat,
-                        ouverte_par,
-                        prise_par,
-                        echeance_le,
-                        en_retard,
-                        cree_le,
-                    )| DemandeSupport {
-                        messages: fils.remove(&id).unwrap_or_default(),
-                        id,
-                        numero,
-                        categorie,
-                        gravite,
-                        objet,
-                        etat,
-                        ouverte_par,
-                        prise_par,
-                        echeance_le,
-                        en_retard,
-                        cree_le,
-                    },
-                )
+                .map(|(id, numero, categorie, gravite, objet, etat, ouverte_par, prise_par, echeance_le, en_retard, cree_le)| DemandeSupport {
+                    messages: fils.remove(&id).unwrap_or_default(),
+                    id,
+                    numero,
+                    categorie,
+                    gravite,
+                    objet,
+                    etat,
+                    ouverte_par,
+                    prise_par,
+                    echeance_le,
+                    en_retard,
+                    cree_le,
+                })
                 .collect(),
             peut_autoriser: tout,
             ..Default::default()
         };
-        vue.intervenants =
-            sqlx::query_as::<_, (String, String, NaiveDate)>(&format!("SELECT {EQUIPE}"))
-                .fetch_all(&mut *tx)
-                .await
-                .map_err(db)?
-                .into_iter()
-                .map(|(nom, fonction, confidentialite_le)| IntervenantSupport {
-                    nom,
-                    fonction,
-                    confidentialite_le,
-                })
-                .collect();
+        vue.intervenants = sqlx::query_as::<_, (String, String, NaiveDate)>(
+            &format!("SELECT {EQUIPE}"),
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?
+        .into_iter()
+        .map(|(nom, fonction, confidentialite_le)| IntervenantSupport { nom, fonction, confidentialite_le })
+        .collect();
         if !tout {
             return Ok(vue);
         }
@@ -242,16 +175,10 @@ impl PgEnt {
         .into_iter()
         .map(|(intervenant, motif, le)| UrgenceSupport { intervenant, motif, le })
         .collect();
-        let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
-            .bind(etab)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(&mut *tx).await.map_err(db)?;
         let premier = jour.with_day(1).unwrap_or(jour);
         for recul in 0..6u32 {
-            let debut = premier
-                .checked_sub_months(Months::new(recul))
-                .unwrap_or(premier);
+            let debut = premier.checked_sub_months(Months::new(recul)).unwrap_or(premier);
             let fin = debut.checked_add_months(Months::new(1)).unwrap_or(debut);
             let (demandes, autorisations, consultations, urgences): (i64, i64, i64, i64) = sqlx::query_as(
                 "SELECT (SELECT count(*) FROM sup_demande WHERE etablissement_id = $1 AND cree_le >= $2 AND cree_le < $3),
@@ -267,42 +194,20 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if demandes + autorisations + consultations + urgences > 0 {
-                vue.mois.push(MoisSupport {
-                    mois: debut,
-                    demandes,
-                    autorisations,
-                    consultations,
-                    urgences,
-                });
+                vue.mois.push(MoisSupport { mois: debut, demandes, autorisations, consultations, urgences });
             }
         }
         Ok(vue)
     }
 
-    pub async fn support_ouvrir(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        b: &OuvrirDemande,
-    ) -> Result<i32, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::SupportDemander)
-            .await?;
+    pub async fn support_ouvrir(&self, etab: Uuid, acteur: Uuid, role: &str, b: &OuvrirDemande) -> Result<i32, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::SupportDemander).await?;
         if !CATEGORIES.iter().any(|c| c.0 == b.categorie) {
             return Err(refus("choisissez de quoi il s'agit"));
         }
-        let heures = GRAVITES
-            .iter()
-            .find(|g| g.0 == b.gravite)
-            .map(|g| g.2)
-            .ok_or(refus("dites si c'est bloquant, gênant ou une question"))?;
+        let heures = GRAVITES.iter().find(|g| g.0 == b.gravite).map(|g| g.2).ok_or(refus("dites si c'est bloquant, gênant ou une question"))?;
         let objet = texte_net(&b.objet, 5, 160, "l'objet tient en 5 à 160 caractères")?;
-        let texte = texte_net(
-            &b.texte,
-            5,
-            4000,
-            "décrivez en quelques mots, 4 000 caractères au plus",
-        )?;
+        let texte = texte_net(&b.texte, 5, 4000, "décrivez en quelques mots, 4 000 caractères au plus")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('sup_demande' || $1::text, 0))")
             .bind(etab)
@@ -319,9 +224,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if recentes >= 20 {
-            return Err(conflit(
-                "vingt demandes aujourd'hui : complétez plutôt une demande ouverte",
-            ));
+            return Err(conflit("vingt demandes aujourd'hui : complétez plutôt une demande ouverte"));
         }
         let echeance = echeance_ouvree(maintenant_local(&mut tx, etab).await?, heures);
         let id = Uuid::new_v4();
@@ -343,33 +246,14 @@ impl PgEnt {
         .await
         .map_err(db)?;
         message(&mut tx, etab, id, Some(acteur), None, &texte).await?;
-        journal_mes(
-            &mut tx,
-            etab,
-            Some(acteur),
-            "support",
-            &format!("Demande n° {numero} ouverte à l'équipe ScolIA"),
-        )
-        .await?;
+        journal_mes(&mut tx, etab, Some(acteur), "support", &format!("Demande n° {numero} ouverte à l'équipe ScolIA")).await?;
         tx.commit().await.map_err(db)?;
         Ok(numero)
     }
 
     /// Répondre rouvre une demande qui attendait la réponse de l'établissement.
-    pub async fn support_ecrire(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        demande: Uuid,
-        texte: &str,
-    ) -> Result<(), EntDbError> {
-        let texte = texte_net(
-            texte,
-            1,
-            4000,
-            "écrivez un message, 4 000 caractères au plus",
-        )?;
+    pub async fn support_ecrire(&self, etab: Uuid, acteur: Uuid, role: &str, demande: Uuid, texte: &str) -> Result<(), EntDbError> {
+        let texte = texte_net(texte, 1, 4000, "écrivez un message, 4 000 caractères au plus")?;
         let mut tx = self.demande_accessible(etab, acteur, role, demande).await?;
         let etat: String = sqlx::query_scalar(
             "UPDATE sup_demande SET modifie_le = now(),
@@ -389,14 +273,7 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn support_changer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        demande: Uuid,
-        etat: &str,
-    ) -> Result<(), EntDbError> {
+    pub async fn support_changer(&self, etab: Uuid, acteur: Uuid, role: &str, demande: Uuid, etat: &str) -> Result<(), EntDbError> {
         if !["close", "ouverte"].contains(&etat) {
             return Err(refus("une demande se clôt ou se rouvre"));
         }
@@ -432,18 +309,9 @@ impl PgEnt {
     }
 
     /// Transaction ouverte sur une demande de la personne, ou n'importe laquelle pour la direction.
-    async fn demande_accessible(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        demande: Uuid,
-    ) -> Result<TenantTx<'_>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::SupportDemander)
-            .await?;
-        let tout = self
-            .a_action_etablissement(etab, acteur, role, Action::SupportAutoriser)
-            .await?;
+    async fn demande_accessible(&self, etab: Uuid, acteur: Uuid, role: &str, demande: Uuid) -> Result<TenantTx<'_>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::SupportDemander).await?;
+        let tout = self.a_action_etablissement(etab, acteur, role, Action::SupportAutoriser).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let trouve: Option<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM sup_demande WHERE etablissement_id = $1 AND id = $2 AND ($3 OR ouverte_par = $4) FOR UPDATE",
@@ -460,23 +328,10 @@ impl PgEnt {
     }
 
     /// Accorder (avec mot de passe ou passkey) ou refuser. L'accès commence tout de suite et se ferme seul.
-    pub async fn support_decider(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        b: &DeciderAutorisation,
-    ) -> Result<(), EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::SupportAutoriser)
-            .await?;
+    pub async fn support_decider(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, b: &DeciderAutorisation) -> Result<(), EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::SupportAutoriser).await?;
         if b.accorder {
-            self.verifier_mot_de_passe_actuel(
-                etab,
-                acteur,
-                b.mot_de_passe.as_deref().unwrap_or(""),
-            )
-            .await?;
+            self.verifier_mot_de_passe_actuel(etab, acteur, b.mot_de_passe.as_deref().unwrap_or("")).await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Option<(String,)> = sqlx::query_as(
@@ -494,32 +349,16 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (nom,) = l.ok_or(conflit(
-            "cette demande d'accès a déjà reçu une réponse, ou a plus de sept jours",
-        ))?;
+        let (nom,) = l.ok_or(conflit("cette demande d'accès a déjà reçu une réponse, ou a plus de sept jours"))?;
         let mot = if b.accorder { "accordé" } else { "refusé" };
-        journal_mes(
-            &mut tx,
-            etab,
-            Some(acteur),
-            "support",
-            &format!("Accès aux données {mot} à {nom} (équipe ScolIA)"),
-        )
-        .await?;
+        journal_mes(&mut tx, etab, Some(acteur), "support", &format!("Accès aux données {mot} à {nom} (équipe ScolIA)")).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Coupe un accès en cours : la lecture suivante est refusée.
-    pub async fn support_revoquer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::SupportAutoriser)
-            .await?;
+    pub async fn support_revoquer(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::SupportAutoriser).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE sup_autorisation SET etat = 'revoquee', revoquee_par = $3, revoquee_le = now()
@@ -535,27 +374,13 @@ impl PgEnt {
         if n == 0 {
             return Err(conflit("cet accès est déjà fermé"));
         }
-        journal_mes(
-            &mut tx,
-            etab,
-            Some(acteur),
-            "support",
-            "Accès de l'équipe ScolIA aux données coupé",
-        )
-        .await?;
+        journal_mes(&mut tx, etab, Some(acteur), "support", "Accès de l'équipe ScolIA aux données coupé").await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 }
 
-async fn message(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    demande: Uuid,
-    auteur: Option<Uuid>,
-    operateur: Option<Uuid>,
-    texte: &str,
-) -> Result<(), EntDbError> {
+async fn message(conn: &mut PgConnection, etab: Uuid, demande: Uuid, auteur: Option<Uuid>, operateur: Option<Uuid>, texte: &str) -> Result<(), EntDbError> {
     sqlx::query("INSERT INTO sup_message (id, etablissement_id, demande_id, auteur_user_id, operateur_id, texte) VALUES ($1,$2,$3,$4,$5,$6)")
         .bind(Uuid::new_v4())
         .bind(etab)
@@ -569,11 +394,7 @@ async fn message(
     Ok(())
 }
 
-async fn autorisations(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    seule: Option<Uuid>,
-) -> Result<Vec<AutorisationSupport>, EntDbError> {
+async fn autorisations(conn: &mut PgConnection, etab: Uuid, seule: Option<Uuid>) -> Result<Vec<AutorisationSupport>, EntDbError> {
     #[derive(sqlx::FromRow)]
     struct L {
         id: Uuid,
@@ -623,23 +444,17 @@ async fn autorisations(
         domaines.entry(a).or_default().push(d);
     }
     let mut lues: HashMap<Uuid, Vec<ConsultationSupport>> = HashMap::new();
-    for (a, domaine, lignes, noms_visibles, le) in
-        sqlx::query_as::<_, (Uuid, String, i32, bool, DateTime<Utc>)>(
-            "SELECT autorisation_id, domaine, lignes, noms_visibles, le FROM sup_consultation
+    for (a, domaine, lignes, noms_visibles, le) in sqlx::query_as::<_, (Uuid, String, i32, bool, DateTime<Utc>)>(
+        "SELECT autorisation_id, domaine, lignes, noms_visibles, le FROM sup_consultation
           WHERE etablissement_id = $1 AND autorisation_id = ANY($2) ORDER BY le, id",
-        )
-        .bind(etab)
-        .bind(&ids)
-        .fetch_all(&mut *conn)
-        .await
-        .map_err(db)?
+    )
+    .bind(etab)
+    .bind(&ids)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?
     {
-        lues.entry(a).or_default().push(ConsultationSupport {
-            domaine,
-            lignes,
-            noms_visibles,
-            le,
-        });
+        lues.entry(a).or_default().push(ConsultationSupport { domaine, lignes, noms_visibles, le });
     }
     Ok(l.into_iter()
         .map(|x| AutorisationSupport {
@@ -692,11 +507,7 @@ const EQUIPE: &str = "coalesce(o.nom, 'Équipe ScolIA') AS nom, o.role, (o.confi
        FROM plt_operateur o WHERE o.actif AND o.role IN ('operateur', 'support') ORDER BY o.nom, o.user_id";
 
 /// Personne active de l'équipe, et son nom. `role` vide : exploitation ou support.
-async fn operateur(
-    conn: &mut PgConnection,
-    qui: Uuid,
-    role: Option<&str>,
-) -> Result<String, EntDbError> {
+async fn operateur(conn: &mut PgConnection, qui: Uuid, role: Option<&str>) -> Result<String, EntDbError> {
     let l: Option<(Option<String>,)> = sqlx::query_as(
         "SELECT nom FROM plt_operateur WHERE user_id = $1 AND actif AND role IN ('operateur', 'support') AND ($2::text IS NULL OR role = $2)",
     )
@@ -705,58 +516,33 @@ async fn operateur(
     .fetch_optional(conn)
     .await
     .map_err(db)?;
-    l.ok_or(refus(
-        "intervenant inconnu, inactif, ou non habilité à ce geste",
-    ))?
-    .0
-    .ok_or(refus(
-        "posez d'abord le nom montré aux établissements (commande nommer)",
-    ))
+    l.ok_or(refus("intervenant inconnu, inactif, ou non habilité à ce geste"))?
+        .0
+        .ok_or(refus("posez d'abord le nom montré aux établissements (commande nommer)"))
 }
 
 impl PgEnt {
     /// Nom montré aux établissements. L'habilitation elle-même se donne par `plateforme-domaine operateur-ajouter`.
-    pub async fn plateforme_operateur_nommer(
-        &self,
-        qui: Uuid,
-        nom: &str,
-    ) -> Result<(), EntDbError> {
+    pub async fn plateforme_operateur_nommer(&self, qui: Uuid, nom: &str) -> Result<(), EntDbError> {
         let nom = texte_net(nom, 2, 120, "nom de 2 à 120 caractères")?;
-        let n = sqlx::query(
-            "UPDATE plt_operateur SET nom = $2, modifie_le = now() WHERE user_id = $1 AND actif",
-        )
-        .bind(qui)
-        .bind(nom)
-        .execute(self.pool())
-        .await
-        .map_err(db)?
-        .rows_affected();
+        let n = sqlx::query("UPDATE plt_operateur SET nom = $2, modifie_le = now() WHERE user_id = $1 AND actif")
+            .bind(qui)
+            .bind(nom)
+            .execute(self.pool())
+            .await
+            .map_err(db)?
+            .rows_affected();
         (n == 1).then_some(()).ok_or(DomainError::NotFound.into())
     }
 
-    pub async fn plateforme_operateurs(
-        &self,
-    ) -> Result<Vec<(Uuid, IntervenantSupport)>, EntDbError> {
-        Ok(
-            sqlx::query_as::<_, (Uuid, String, String, NaiveDate)>(&format!(
-                "SELECT o.user_id, {EQUIPE}"
-            ))
+    pub async fn plateforme_operateurs(&self) -> Result<Vec<(Uuid, IntervenantSupport)>, EntDbError> {
+        Ok(sqlx::query_as::<_, (Uuid, String, String, NaiveDate)>(&format!("SELECT o.user_id, {EQUIPE}"))
             .fetch_all(self.pool())
             .await
             .map_err(db)?
             .into_iter()
-            .map(|(id, nom, fonction, confidentialite_le)| {
-                (
-                    id,
-                    IntervenantSupport {
-                        nom,
-                        fonction,
-                        confidentialite_le,
-                    },
-                )
-            })
-            .collect(),
-        )
+            .map(|(id, nom, fonction, confidentialite_le)| (id, IntervenantSupport { nom, fonction, confidentialite_le }))
+            .collect())
     }
 
     /// File du support pour un établissement : ce qui reste à faire d'abord.
@@ -765,20 +551,8 @@ impl PgEnt {
     }
 
     /// Répond et change l'état ; la personne qui a ouvert la demande est prévenue.
-    pub async fn plateforme_support_repondre(
-        &self,
-        etab: Uuid,
-        numero: i32,
-        qui: Uuid,
-        texte: &str,
-        etat: &str,
-    ) -> Result<(), EntDbError> {
-        let texte = texte_net(
-            texte,
-            1,
-            4000,
-            "écrivez un message, 4 000 caractères au plus",
-        )?;
+    pub async fn plateforme_support_repondre(&self, etab: Uuid, numero: i32, qui: Uuid, texte: &str, etat: &str) -> Result<(), EntDbError> {
+        let texte = texte_net(texte, 1, 4000, "écrivez un message, 4 000 caractères au plus")?;
         if !["prise", "attente", "resolue"].contains(&etat) {
             return Err(refus("état : prise, attente ou resolue"));
         }
@@ -797,43 +571,18 @@ impl PgEnt {
         .map_err(db)?;
         let (id, auteur, objet) = l.ok_or(DomainError::NotFound)?;
         message(&mut tx, etab, id, None, Some(qui), &texte).await?;
-        let titre = if etat == "resolue" {
-            "Votre demande est résolue"
-        } else {
-            "L'équipe ScolIA vous a répondu"
-        };
-        avertir(
-            &mut tx,
-            etab,
-            auteur,
-            KIND_REPONSE,
-            titre,
-            &format!("Demande n° {numero} : {objet}"),
-            Uuid::new_v4(),
-        )
-        .await?;
+        let titre = if etat == "resolue" { "Votre demande est résolue" } else { "L'équipe ScolIA vous a répondu" };
+        avertir(&mut tx, etab, auteur, KIND_REPONSE, titre, &format!("Demande n° {numero} : {objet}"), Uuid::new_v4()).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Demande à la direction d'ouvrir des données. Rien ne s'ouvre avant son accord.
-    pub async fn plateforme_support_demander_acces(
-        &self,
-        etab: Uuid,
-        numero: i32,
-        qui: Uuid,
-        b: &DemanderAcces,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn plateforme_support_demander_acces(&self, etab: Uuid, numero: i32, qui: Uuid, b: &DemanderAcces) -> Result<Uuid, EntDbError> {
         let motif = texte_net(&b.motif, 5, 500, "le motif tient en 5 à 500 caractères")?;
         let domaines: BTreeSet<&str> = b.domaines.iter().map(String::as_str).collect();
-        if domaines.is_empty()
-            || domaines
-                .iter()
-                .any(|d| !DOMAINES_SUPPORT.iter().any(|x| x.0 == *d))
-        {
-            return Err(refus(
-                "domaines : comptes, structure, absences, notes, facturation",
-            ));
+        if domaines.is_empty() || domaines.iter().any(|d| !DOMAINES_SUPPORT.iter().any(|x| x.0 == *d)) {
+            return Err(refus("domaines : comptes, structure, absences, notes, facturation"));
         }
         if !(15..=240).contains(&b.duree_minutes) {
             return Err(refus("durée : de 15 à 240 minutes"));
@@ -852,19 +601,13 @@ impl PgEnt {
                 .map_err(db)?;
         let (demande,) = demande.ok_or(DomainError::NotFound)?;
         if let Some(sujet) = b.eleve.or(b.classe) {
-            let table = if b.eleve.is_some() {
-                "ent_eleve"
-            } else {
-                "ent_classe"
-            };
-            let (existe,): (bool,) = sqlx::query_as(&format!(
-                "SELECT EXISTS (SELECT 1 FROM {table} WHERE etablissement_id = $1 AND id = $2)"
-            ))
-            .bind(etab)
-            .bind(sujet)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+            let table = if b.eleve.is_some() { "ent_eleve" } else { "ent_classe" };
+            let (existe,): (bool,) = sqlx::query_as(&format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE etablissement_id = $1 AND id = $2)"))
+                .bind(etab)
+                .bind(sujet)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
             if !existe {
                 return Err(DomainError::NotFound.into());
             }
@@ -895,16 +638,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         }
-        journal_mes(
-            &mut tx,
-            etab,
-            None,
-            "support",
-            &format!(
-                "{nom} (équipe ScolIA) demande un accès aux données pour la demande n° {numero}"
-            ),
-        )
-        .await?;
+        journal_mes(&mut tx, etab, None, "support", &format!("{nom} (équipe ScolIA) demande un accès aux données pour la demande n° {numero}")).await?;
         prevenir(
             self,
             &mut tx,
@@ -923,13 +657,7 @@ impl PgEnt {
     ///
     /// L'autorisation est relue sous verrou à chaque appel : une coupure vaut pour la lecture suivante. La trace est écrite dans la
     /// même transaction que la lecture.
-    pub async fn plateforme_support_lire(
-        &self,
-        etab: Uuid,
-        autorisation: Uuid,
-        qui: Uuid,
-        domaine: &str,
-    ) -> Result<VueSupport, EntDbError> {
+    pub async fn plateforme_support_lire(&self, etab: Uuid, autorisation: Uuid, qui: Uuid, domaine: &str) -> Result<VueSupport, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         operateur(&mut tx, qui, Some("support")).await?;
         let l: Option<(bool, Option<Uuid>, Option<Uuid>, DateTime<Utc>)> = sqlx::query_as(
@@ -964,12 +692,7 @@ impl PgEnt {
     }
 
     /// Panne bloquante sans responsable joignable : files et compteurs, aucune donnée de personne. La direction est prévenue aussitôt.
-    pub async fn plateforme_support_urgence(
-        &self,
-        etab: Uuid,
-        qui: Uuid,
-        motif: &str,
-    ) -> Result<VueSupport, EntDbError> {
+    pub async fn plateforme_support_urgence(&self, etab: Uuid, qui: Uuid, motif: &str) -> Result<VueSupport, EntDbError> {
         let motif = texte_net(motif, 5, 500, "le motif tient en 5 à 500 caractères")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let nom = operateur(&mut tx, qui, Some("operateur")).await?;
@@ -982,14 +705,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journal_mes(
-            &mut tx,
-            etab,
-            None,
-            "support",
-            &format!("Accès technique d'urgence de {nom} (équipe ScolIA) : {motif}"),
-        )
-        .await?;
+        journal_mes(&mut tx, etab, None, "support", &format!("Accès technique d'urgence de {nom} (équipe ScolIA) : {motif}")).await?;
         prevenir(
             self,
             &mut tx,
@@ -1033,14 +749,7 @@ const SUJET: &str = "($2::uuid IS NULL OR e.id = $2) AND ($3::uuid IS NULL OR EX
         WHERE af.etablissement_id = e.etablissement_id AND af.eleve_id = e.id AND af.classe_id = $3
           AND af.date_debut <= ent_aujourdhui_etab($1) AND (af.date_fin IS NULL OR af.date_fin >= ent_aujourdhui_etab($1))))";
 
-async fn lire_domaine(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    domaine: &str,
-    noms: bool,
-    eleve: Option<Uuid>,
-    classe: Option<Uuid>,
-) -> Result<Lecture, EntDbError> {
+async fn lire_domaine(conn: &mut PgConnection, etab: Uuid, domaine: &str, noms: bool, eleve: Option<Uuid>, classe: Option<Uuid>) -> Result<Lecture, EntDbError> {
     let jour = |d: DateTime<Utc>| d.format("%Y-%m-%d %H:%M").to_string();
     // Identité restreinte : jamais nommée au support, même avec l'accord sur les noms, ni l'élève ni les comptes qui lui sont liés.
     let proteges: BTreeSet<Uuid> = sqlx::query_scalar(
@@ -1055,13 +764,7 @@ async fn lire_domaine(
     .map_err(db)?
     .into_iter()
     .collect();
-    let qui = |id: Uuid, nom: &str| {
-        if noms && !proteges.contains(&id) {
-            nom.to_string()
-        } else {
-            reference(id)
-        }
-    };
+    let qui = |id: Uuid, nom: &str| if noms && !proteges.contains(&id) { nom.to_string() } else { reference(id) };
     let mut eleves = BTreeSet::new();
     let borne = eleve.is_some() || classe.is_some();
     // Lecture bornée à un élève ou à une classe : ces dossiers sont ouverts, quel que soit le domaine ; chacun reçoit sa trace. Les
@@ -1107,14 +810,7 @@ async fn lire_domaine(
             .await
             .map_err(db)?;
             VueSupport {
-                titres: vec![
-                    "Compte",
-                    "Profil",
-                    "Activation",
-                    "Accès ouvert",
-                    "Passkeys",
-                    "Dernière connexion",
-                ],
+                titres: vec!["Compte", "Profil", "Activation", "Accès ouvert", "Passkeys", "Dernière connexion"],
                 lignes: l
                     .into_iter()
                     .map(|(id, nom, role, attente, actif, k, vu)| {
@@ -1149,13 +845,7 @@ async fn lire_domaine(
                     .into_iter()
                     .map(|(id, nom, etat, classe, du, au)| {
                         eleves.insert(id);
-                        vec![
-                            qui(id, &nom),
-                            etat,
-                            classe.unwrap_or_default(),
-                            du.to_string(),
-                            au.map(|d| d.to_string()).unwrap_or_default(),
-                        ]
+                        vec![qui(id, &nom), etat, classe.unwrap_or_default(), du.to_string(), au.map(|d| d.to_string()).unwrap_or_default()]
                     })
                     .collect(),
             }
@@ -1206,15 +896,7 @@ async fn lire_domaine(
                 titres: vec!["Évaluation", "Date", "État", "Publiée", "Résultats"],
                 lignes: l
                     .into_iter()
-                    .map(|(id, le, etat, publiee, n)| {
-                        vec![
-                            reference(id),
-                            le.to_string(),
-                            etat,
-                            if publiee { "oui" } else { "non" }.into(),
-                            n.to_string(),
-                        ]
-                    })
+                    .map(|(id, le, etat, publiee, n)| vec![reference(id), le.to_string(), etat, if publiee { "oui" } else { "non" }.into(), n.to_string()])
                     .collect(),
             }
         }
@@ -1237,14 +919,7 @@ async fn lire_domaine(
                 titres: vec!["Facture", "État", "Total", "Émise le"],
                 lignes: l
                     .into_iter()
-                    .map(|(numero, statut, total, emise)| {
-                        vec![
-                            numero,
-                            statut,
-                            crate::contrat::euros(total),
-                            emise.map(jour).unwrap_or_default(),
-                        ]
-                    })
+                    .map(|(numero, statut, total, emise)| vec![numero, statut, crate::contrat::euros(total), emise.map(jour).unwrap_or_default()])
                     .collect(),
             }
         }
@@ -1254,23 +929,12 @@ async fn lire_domaine(
 }
 
 /// Une ligne par dossier d'élève ouvert, visible de la famille : « Support ScolIA, intervention autorisée le … ».
-async fn tracer(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    qui: Uuid,
-    domaine: &str,
-    accordee_le: DateTime<Utc>,
-    eleves: &BTreeSet<Uuid>,
-) -> Result<(), EntDbError> {
+async fn tracer(conn: &mut PgConnection, etab: Uuid, qui: Uuid, domaine: &str, accordee_le: DateTime<Utc>, eleves: &BTreeSet<Uuid>) -> Result<(), EntDbError> {
     if eleves.is_empty() {
         return Ok(());
     }
     let maintenant = Utc::now();
-    sqlx::query("SELECT public.acc_trace_assurer_partitions($1)")
-        .bind(maintenant.date_naive())
-        .execute(&mut *conn)
-        .await
-        .map_err(db)?;
+    sqlx::query("SELECT public.acc_trace_assurer_partitions($1)").bind(maintenant.date_naive()).execute(&mut *conn).await.map_err(db)?;
     let action = format!("support_{domaine}");
     for e in eleves {
         sqlx::query(
@@ -1329,12 +993,7 @@ impl PgEnt {
 
     pub async fn support_nettoyer_partout(&self) -> Result<i64, EntDbError> {
         let mut n = 0;
-        for etab in etablissements_systeme(
-            self.pool(),
-            ContexteSysteme::JobPlanifie("support_nettoyage"),
-        )
-        .await?
-        {
+        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("support_nettoyage")).await? {
             let jour = self.jour_etablissement(etab).await?;
             match self.support_nettoyer(etab, jour).await {
                 Ok(x) => n += x as i64,
@@ -1351,10 +1010,7 @@ mod tests {
 
     #[test]
     fn l_ecran_part_sans_identifiant() {
-        assert_eq!(
-            ecran_net("/web/eleves/6f1c3c80-1111/notes?x=1"),
-            "eleves/notes"
-        );
+        assert_eq!(ecran_net("/web/eleves/6f1c3c80-1111/notes?x=1"), "eleves/notes");
         assert_eq!(ecran_net(""), "");
     }
 

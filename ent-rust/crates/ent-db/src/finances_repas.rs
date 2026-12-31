@@ -14,20 +14,13 @@ use uuid::Uuid;
 
 use crate::facturation_payeurs::payeurs_pour_facturer;
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
-use crate::finances::{
-    annee_valide, aujourd_hui, db, introuvable, invalide, params_tx, LigneAFacturer,
-};
+use crate::finances::{annee_valide, aujourd_hui, db, introuvable, invalide, params_tx, LigneAFacturer};
 use crate::finances_calcul::{self as calcul, TarifCandidat};
 use crate::outbox::Causalite;
 use crate::service::{EntDbError, PgEnt};
 
 /// `Some(vrai)` si la facture de l'année porte (ou portera) les repas de cet élève ; `None` si on ne peut pas le dire.
-async fn au_forfait(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    annee: &str,
-    eleve: Uuid,
-) -> Result<Option<bool>, EntDbError> {
+async fn au_forfait(conn: &mut PgConnection, etab: Uuid, annee: &str, eleve: Uuid) -> Result<Option<bool>, EntDbError> {
     let (posee,): (bool,) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM ent_fac_ligne l
                           JOIN ent_fac_facture f ON f.etablissement_id = l.etablissement_id AND f.id = l.facture_id
@@ -67,11 +60,7 @@ impl PgEnt {
         role: &str,
         b: &RepasPeriodeBody,
     ) -> Result<RepasPeriodeDto, EntDbError> {
-        let action = if b.apercu {
-            Action::FacturationLire
-        } else {
-            Action::FacturationGerer
-        };
+        let action = if b.apercu { Action::FacturationLire } else { Action::FacturationGerer };
         self.fin_exiger(etab, actor, role, action).await?;
         annee_valide(&b.annee_scolaire)?;
         let annee = b.annee_scolaire.as_str();
@@ -83,24 +72,14 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let p = params_tx(&mut tx, etab).await?;
-        let cal = p
-            .calendrier(annee)
-            .ok_or_else(|| invalide("année scolaire invalide"))?;
+        let cal = p.calendrier(annee).ok_or_else(|| invalide("année scolaire invalide"))?;
         let (an, mois) = cal.mois(0);
         let debut = chrono::NaiveDate::from_ymd_opt(an, mois, 1).expect("date valide");
-        if b.du > b.au
-            || b.du < debut
-            || b.au > cal.dernier_jour()
-            || (b.au - b.du).num_days() > 100
-        {
-            return Err(invalide(
-                "période : 100 jours au plus, à l'intérieur de l'année scolaire",
-            ));
+        if b.du > b.au || b.du < debut || b.au > cal.dernier_jour() || (b.au - b.du).num_days() > 100 {
+            return Err(invalide("période : 100 jours au plus, à l'intérieur de l'année scolaire"));
         }
         if b.au >= aujourd_hui() {
-            return Err(invalide(
-                "la période doit être terminée : arrêtez-la au plus tard à la veille",
-            ));
+            return Err(invalide("la période doit être terminée : arrêtez-la au plus tard à la veille"));
         }
         let (libelle_article,): (String,) = sqlx::query_as(
             "SELECT libelle FROM ent_fin_article
@@ -125,9 +104,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if pris.len() >= 5000 {
-            return Err(invalide(
-                "plus de 5 000 élèves sur la période : choisissez une période plus courte",
-            ));
+            return Err(invalide("plus de 5 000 élèves sur la période : choisissez une période plus courte"));
         }
         let sql = format!(
             "SELECT t.id, t.niveau, t.regime, t.qf_min_centimes, t.qf_max_centimes, t.montant_annuel_centimes,
@@ -186,14 +163,8 @@ impl PgEnt {
             } else {
                 match au_forfait(&mut tx, etab, annee, eleve).await? {
                     Some(false) => {}
-                    Some(true) => ecarter(
-                        &mut ligne,
-                        "Au forfait : les repas sont sur la facture de l'année",
-                    ),
-                    None => ecarter(
-                        &mut ligne,
-                        "Forfait à vérifier : la facture de l'année ne se calcule pas (payeur ?)",
-                    ),
+                    Some(true) => ecarter(&mut ligne, "Au forfait : les repas sont sur la facture de l'année"),
+                    None => ecarter(&mut ligne, "Forfait à vérifier : la facture de l'année ne se calcule pas (payeur ?)"),
                 }
             }
             if ligne.ecarte.is_some() {
@@ -202,12 +173,9 @@ impl PgEnt {
             }
             let lus = payeurs_pour_facturer(&mut tx, etab, eleve, "restauration", b.du).await?;
             // Rang 1 seulement : le payeur suivant ne reçoit que ce qu'un plafond d'organisme ne couvre pas.
-            let organisme = lus
-                .as_ref()
-                .is_some_and(|l| l.rang1().any(|p| p.type_debiteur == "organisme"));
-            let parts: Vec<(Uuid, i64)> = lus
-                .map(|l| l.rang1().map(|p| (p.foyer_id, p.part_bps)).collect())
-                .unwrap_or_default();
+            let organisme = lus.as_ref().is_some_and(|l| l.rang1().any(|p| p.type_debiteur == "organisme"));
+            let parts: Vec<(Uuid, i64)> =
+                lus.map(|l| l.rang1().map(|p| (p.foyer_id, p.part_bps)).collect()).unwrap_or_default();
             if parts.is_empty() {
                 ecarter(&mut ligne, "Aucun payeur pour la restauration");
                 lignes.push(ligne);
@@ -215,22 +183,11 @@ impl PgEnt {
             }
             // La prise en charge (période, plafond) n'est pas vérifiée ici : rien à un organisme d'office.
             if organisme {
-                ecarter(
-                    &mut ligne,
-                    "Payeur organisme : vérifiez la prise en charge et facturez à la main",
-                );
+                ecarter(&mut ligne, "Payeur organisme : vérifiez la prise en charge et facturez à la main");
                 lignes.push(ligne);
                 continue;
             }
-            let tranches = crate::facturation_payeurs::tranches(
-                &mut tx,
-                etab,
-                eleve,
-                "restauration",
-                b.du,
-                b.au,
-            )
-            .await?;
+            let tranches = crate::facturation_payeurs::tranches(&mut tx, etab, eleve, "restauration", b.du, b.au).await?;
             let repartitions: Vec<Vec<(Uuid, i64)>> = tranches
                 .into_iter()
                 .map(|mut t| {
@@ -239,10 +196,7 @@ impl PgEnt {
                 })
                 .collect();
             if repartitions.windows(2).any(|w| w[0] != w[1]) {
-                ecarter(
-                    &mut ligne,
-                    "Le payeur change pendant la période : préparez une période avant et une après",
-                );
+                ecarter(&mut ligne, "Le payeur change pendant la période : préparez une période avant et une après");
                 lignes.push(ligne);
                 continue;
             }
@@ -263,15 +217,7 @@ impl PgEnt {
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-            type Ligne = (
-                Uuid,
-                Option<String>,
-                Option<String>,
-                Option<i64>,
-                Option<i64>,
-                i64,
-                i32,
-            );
+            type Ligne = (Uuid, Option<String>, Option<String>, Option<i64>, Option<i64>, i64, i32);
             let tarifs: Vec<Ligne> = sqlx::query_as(&sql)
                 .bind(etab)
                 .bind(annee)
@@ -297,26 +243,14 @@ impl PgEnt {
                     })
                     .collect::<Vec<_>>(),
             )]);
-            crate::finances_ajustements::appliquer_forcages(
-                &mut tx,
-                etab,
-                annee,
-                eleve,
-                &mut grilles,
-            )
-            .await?;
+            crate::finances_ajustements::appliquer_forcages(&mut tx, etab, annee, eleve, &mut grilles).await?;
             let regime = calcul::regime_normalise(Some(&fiche.regime));
             let prix = grilles
                 .get(&())
-                .and_then(|g| {
-                    calcul::choisir_tarif(g, b.article_id, fiche.niveau.as_deref(), &regime, qf)
-                })
+                .and_then(|g| calcul::choisir_tarif(g, b.article_id, fiche.niveau.as_deref(), &regime, qf))
                 .map(|t| t.montant_annuel);
             let Some(prix) = prix else {
-                ecarter(
-                    &mut ligne,
-                    "Aucun prix du repas dans la grille pour cet élève",
-                );
+                ecarter(&mut ligne, "Aucun prix du repas dans la grille pour cet élève");
                 lignes.push(ligne);
                 continue;
             };
@@ -340,11 +274,7 @@ impl PgEnt {
                     article_id: Some(b.article_id),
                     categorie: "restauration".into(),
                     libelle: libelle.clone(),
-                    quantite: if entier {
-                        i32::try_from(repas).unwrap_or(i32::MAX)
-                    } else {
-                        1
-                    },
+                    quantite: if entier { i32::try_from(repas).unwrap_or(i32::MAX) } else { 1 },
                     unitaire: if entier { prix } else { part },
                     source_cle: format!("{cle_periode}:{foyer}"),
                     periode: Some((b.du, b.au)),
@@ -358,18 +288,13 @@ impl PgEnt {
             tx.rollback().await.map_err(db)?;
         } else {
             let prefixe = format!("repas:{}:{}:{}:%", b.du, b.au, b.article_id);
-            crate::finances_auto::retirer_lignes_brouillon(&mut tx, etab, &prefixe, None, None)
-                .await?;
+            crate::finances_auto::retirer_lignes_brouillon(&mut tx, etab, &prefixe, None, None).await?;
             posees = crate::finances::inserer_lignes(
                 &mut tx,
                 etab,
                 Some(annee),
                 "evenement",
-                &format!(
-                    "Repas du {} au {}",
-                    b.du.format("%d/%m/%Y"),
-                    b.au.format("%d/%m/%Y")
-                ),
+                &format!("Repas du {} au {}", b.du.format("%d/%m/%Y"), b.au.format("%d/%m/%Y")),
                 a_poser,
                 Some(actor),
                 Causalite::default(),
@@ -378,24 +303,12 @@ impl PgEnt {
             .creees;
             journaliser_tx(
                 &mut tx,
-                &Acte::new(
-                    etab,
-                    Some(actor),
-                    role,
-                    Chemin::Finances,
-                    "repas.preparer",
-                    "facture",
-                )
-                .detail(&format!("{posees} lignes de repas du {} au {}", b.du, b.au)),
+                &Acte::new(etab, Some(actor), role, Chemin::Finances, "repas.preparer", "facture")
+                    .detail(&format!("{posees} lignes de repas du {} au {}", b.du, b.au)),
             )
             .await?;
             tx.commit().await.map_err(db)?;
         }
-        Ok(RepasPeriodeDto {
-            apercu: b.apercu,
-            lignes,
-            total_centimes: total,
-            posees,
-        })
+        Ok(RepasPeriodeDto { apercu: b.apercu, lignes, total_centimes: total, posees })
     }
 }

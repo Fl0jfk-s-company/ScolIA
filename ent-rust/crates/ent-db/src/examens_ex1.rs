@@ -33,60 +33,22 @@ pub mod types {
 /// Préréglages : (code, libellé, famille, unité). Les codes sont ceux du catalogue d'accompagnement (socle 35).
 pub const MESURES_PREREGLEES: &[(&str, &str, &str, &str)] = &[
     ("tiers_temps", "Majoration du temps", "temps", "fraction"),
-    (
-        "pauses_surveillees",
-        "Pauses surveillées",
-        "temps",
-        "minutes",
-    ),
+    ("pauses_surveillees", "Pauses surveillées", "temps", "minutes"),
     ("salle_separee", "Salle séparée", "salle", "aucun"),
-    (
-        "place_premier_rang",
-        "Place au premier rang",
-        "salle",
-        "aucun",
-    ),
+    ("place_premier_rang", "Place au premier rang", "salle", "aucun"),
     ("secretaire", "Secrétaire d'examen", "personne", "aucun"),
-    (
-        "lecteur",
-        "Consignes lues à voix haute",
-        "personne",
-        "aucun",
-    ),
+    ("lecteur", "Consignes lues à voix haute", "personne", "aucun"),
     ("ordinateur", "Ordinateur pour écrire", "materiel", "aucun"),
-    (
-        "calculatrice",
-        "Calculatrice autorisée",
-        "materiel",
-        "aucun",
-    ),
+    ("calculatrice", "Calculatrice autorisée", "materiel", "aucun"),
     ("agrandissement_sujets", "Sujets agrandis", "sujet", "aucun"),
-    (
-        "police_adaptee",
-        "Police de caractères adaptée",
-        "sujet",
-        "aucun",
-    ),
-    (
-        "consignes_reformulees",
-        "Consignes reformulées",
-        "autre",
-        "aucun",
-    ),
+    ("police_adaptee", "Police de caractères adaptée", "sujet", "aucun"),
+    ("consignes_reformulees", "Consignes reformulées", "autre", "aucun"),
 ];
 
 pub const CERTIFICATIONS_PREREGLEES: &[(&str, &str, &str)] = &[
     ("pix", "Pix", "pix"),
-    (
-        "assr1",
-        "Attestation scolaire de sécurité routière, premier niveau",
-        "assr1",
-    ),
-    (
-        "assr2",
-        "Attestation scolaire de sécurité routière, second niveau",
-        "assr2",
-    ),
+    ("assr1", "Attestation scolaire de sécurité routière, premier niveau", "assr1"),
+    ("assr2", "Attestation scolaire de sécurité routière, second niveau", "assr2"),
     ("asns", "Attestation de savoir nager scolaire", "asns"),
     ("psc1", "Prévention et secours civiques de niveau 1", "psc1"),
 ];
@@ -94,15 +56,8 @@ pub const CERTIFICATIONS_PREREGLEES: &[(&str, &str, &str)] = &[
 pub(crate) const FAMILLES: [&str; 6] = ["temps", "salle", "personne", "materiel", "sujet", "autre"];
 pub(crate) const UNITES: [&str; 3] = ["minutes", "fraction", "aucun"];
 pub(crate) const NATURES_DATE: [&str; 9] = [
-    "inscription_limite",
-    "confirmation_limite",
-    "amenagement_limite",
-    "convocations_dispo",
-    "resultats_dnb",
-    "resultats_bac",
-    "lsl_limite",
-    "eam",
-    "autre",
+    "inscription_limite", "confirmation_limite", "amenagement_limite", "convocations_dispo", "resultats_dnb",
+    "resultats_bac", "lsl_limite", "eam", "autre",
 ];
 pub(crate) const NATURES_CERT: [&str; 6] = ["pix", "assr1", "assr2", "asns", "psc1", "libre"];
 
@@ -193,19 +148,10 @@ pub struct MajRegles {
 
 fn code_valide(c: &str) -> bool {
     let b = c.as_bytes();
-    (2..=40).contains(&b.len())
-        && b[0].is_ascii_lowercase()
-        && b.iter()
-            .all(|x| x.is_ascii_lowercase() || x.is_ascii_digit() || *x == b'_')
+    (2..=40).contains(&b.len()) && b[0].is_ascii_lowercase() && b.iter().all(|x| x.is_ascii_lowercase() || x.is_ascii_digit() || *x == b'_')
 }
 
-pub(crate) async fn exa_evenement(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    type_name: &str,
-    id: Uuid,
-    acteur: Uuid,
-) -> Result<(), EntDbError> {
+pub(crate) async fn exa_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
     conn.publier(MetierEventDraft {
         etablissement_id: etab,
         type_name: type_name.to_string(),
@@ -219,29 +165,10 @@ pub(crate) async fn exa_evenement(
     Ok(())
 }
 
-async fn annee_ou_courante(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    annee: Option<Uuid>,
-) -> Result<Uuid, EntDbError> {
+async fn annee_ou_courante(conn: &mut PgConnection, etab: Uuid, annee: Option<Uuid>) -> Result<Uuid, EntDbError> {
     let r: Option<Uuid> = match annee {
-        Some(a) => {
-            sqlx::query_scalar(
-                "SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2",
-            )
-            .bind(etab)
-            .bind(a)
-            .fetch_optional(conn)
-            .await
-        }
-        None => {
-            sqlx::query_scalar(
-                "SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante",
-            )
-            .bind(etab)
-            .fetch_optional(conn)
-            .await
-        }
+        Some(a) => sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(a).fetch_optional(conn).await,
+        None => sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante").bind(etab).fetch_optional(conn).await,
     }
     .map_err(db)?;
     r.ok_or_else(introuvable)
@@ -249,36 +176,19 @@ async fn annee_ou_courante(
 
 impl PgEnt {
     /// Mesures et calendrier : direction et secrétariat des examens.
-    pub(crate) async fn exa_gestion(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<(), EntDbError> {
-        self.exiger_action_quelconque(etab, acteur, role, Action::ExamensSessionGerer)
-            .await
+    pub(crate) async fn exa_gestion(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+        self.exiger_action_quelconque(etab, acteur, role, Action::ExamensSessionGerer).await
     }
 
     /// Règles et certifications : direction.
-    pub(crate) async fn exa_parametrage(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<(), EntDbError> {
-        self.exiger_action_quelconque(etab, acteur, role, Action::ExamensParametrer)
-            .await
+    pub(crate) async fn exa_parametrage(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+        self.exiger_action_quelconque(etab, acteur, role, Action::ExamensParametrer).await
     }
 
     // ── Mesures d'aménagement (EXA-102) ──
 
     /// Charge les préréglages manquants (idempotent) ; rend le nombre de mesures ajoutées.
-    pub async fn examens_mesures_charger_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<usize, EntDbError> {
+    pub async fn examens_mesures_charger_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<usize, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut n = 0;
@@ -297,13 +207,7 @@ impl PgEnt {
         Ok(n)
     }
 
-    pub async fn examens_mesures_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        avec_archivees: bool,
-    ) -> Result<Vec<MesureRefVue>, EntDbError> {
+    pub async fn examens_mesures_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, avec_archivees: bool) -> Result<Vec<MesureRefVue>, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, String, String, String, bool)> = sqlx::query_as(
@@ -311,42 +215,16 @@ impl PgEnt {
               WHERE etablissement_id = $1 AND ($2 OR archive_le IS NULL) ORDER BY ordre, code LIMIT 200")
             .bind(etab).bind(avec_archivees).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(
-                |(id, code, libelle, famille, parametre_unite, archive)| MesureRefVue {
-                    id,
-                    code,
-                    libelle,
-                    famille,
-                    parametre_unite,
-                    archive,
-                },
-            )
-            .collect())
+        Ok(l.into_iter().map(|(id, code, libelle, famille, parametre_unite, archive)| MesureRefVue { id, code, libelle, famille, parametre_unite, archive }).collect())
     }
 
-    pub async fn examens_mesure_ajouter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: NouvelleMesureRef,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn examens_mesure_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouvelleMesureRef) -> Result<Uuid, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         if !code_valide(&n.code) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Le code tient en 2 à 40 caractères : minuscules, chiffres et tiret bas.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Le code tient en 2 à 40 caractères : minuscules, chiffres et tiret bas."));
         }
-        if !texte_ligne(&n.libelle, 1, 120)
-            || !FAMILLES.contains(&n.famille.as_str())
-            || !UNITES.contains(&n.parametre_unite.as_str())
-        {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Libellé (120 caractères), famille ou unité invalide.",
-            ));
+        if !texte_ligne(&n.libelle, 1, 120) || !FAMILLES.contains(&n.famille.as_str()) || !UNITES.contains(&n.parametre_unite.as_str()) {
+            return Err(refus(RefusMetier::Invalide, "Libellé (120 caractères), famille ou unité invalide."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = Uuid::new_v4();
@@ -357,10 +235,7 @@ impl PgEnt {
             .execute(&mut *tx).await;
         if let Err(sqlx::Error::Database(e)) = &r {
             if e.is_unique_violation() {
-                return Err(refus(
-                    RefusMetier::Conflit,
-                    "Ce code de mesure existe déjà.",
-                ));
+                return Err(refus(RefusMetier::Conflit, "Ce code de mesure existe déjà."));
             }
         }
         r.map_err(db)?;
@@ -370,14 +245,7 @@ impl PgEnt {
     }
 
     /// Archive (ou rétablit) une mesure : elle ne se supprime jamais.
-    pub async fn examens_mesure_archiver_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        archiver: bool,
-    ) -> Result<(), EntDbError> {
+    pub async fn examens_mesure_archiver_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, archiver: bool) -> Result<(), EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_exa_mesure_ref SET archive_le = CASE WHEN $3 THEN COALESCE(archive_le, now()) ELSE NULL END WHERE etablissement_id = $1 AND id = $2")
@@ -392,13 +260,7 @@ impl PgEnt {
 
     // ── Calendrier (EXA-101) ──
 
-    pub async fn examens_calendrier_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        annee: Option<Uuid>,
-    ) -> Result<Vec<DateVue>, EntDbError> {
+    pub async fn examens_calendrier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, annee: Option<Uuid>) -> Result<Vec<DateVue>, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, annee).await?;
@@ -407,41 +269,17 @@ impl PgEnt {
               WHERE etablissement_id = $1 AND annee_id = $2 AND retire_le IS NULL ORDER BY le, heure NULLS FIRST, libelle LIMIT 300")
             .bind(etab).bind(annee).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(
-                |(id, annee_id, nature, le, heure, libelle, source)| DateVue {
-                    id,
-                    annee_id,
-                    nature,
-                    le,
-                    heure,
-                    libelle,
-                    source,
-                },
-            )
-            .collect())
+        Ok(l.into_iter().map(|(id, annee_id, nature, le, heure, libelle, source)| DateVue { id, annee_id, nature, le, heure, libelle, source }).collect())
     }
 
     /// Ajoute une date nationale (datée et sourcée) ; `remplace` retire l'ancienne dans la même transaction.
-    pub async fn examens_date_ajouter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: NouvelleDate,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn examens_date_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouvelleDate) -> Result<Uuid, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         if !NATURES_DATE.contains(&n.nature.as_str()) || !texte_ligne(&n.libelle, 1, 200) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Nature ou libellé invalide (200 caractères au plus).",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Nature ou libellé invalide (200 caractères au plus)."));
         }
         if !texte_ligne(&n.source, 1, 300) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Toute date nationale cite sa source (R-EX2).",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Toute date nationale cite sa source (R-EX2)."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, n.annee_id).await?;
@@ -461,13 +299,7 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn examens_date_retirer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn examens_date_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_exa_calendrier_date SET retire_le = now() WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL")
@@ -482,12 +314,7 @@ impl PgEnt {
 
     // ── Règles de l'établissement (EXA-104) ──
 
-    pub async fn examens_regles_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<ReglesVue, EntDbError> {
+    pub async fn examens_regles_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<ReglesVue, EntDbError> {
         self.exa_parametrage(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = regles_ou_defaut(&mut tx, etab).await?;
@@ -495,20 +322,11 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn examens_regles_maj_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        m: MajRegles,
-    ) -> Result<ReglesVue, EntDbError> {
+    pub async fn examens_regles_maj_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, m: MajRegles) -> Result<ReglesVue, EntDbError> {
         self.exa_parametrage(etab, acteur, role).await?;
-        if !(0..=240).contains(&m.retard_admission_minutes)
-            || !(0..=30).contains(&m.gel_sujet_jours)
-            || !(1..=60).contains(&m.rappel_signature_j2)
-            || !(1..=60).contains(&m.rappel_signature_j1)
-            || m.rappel_signature_j1 <= m.rappel_signature_j2
-        {
+        if !(0..=240).contains(&m.retard_admission_minutes) || !(0..=30).contains(&m.gel_sujet_jours)
+            || !(1..=60).contains(&m.rappel_signature_j2) || !(1..=60).contains(&m.rappel_signature_j1)
+            || m.rappel_signature_j1 <= m.rappel_signature_j2 {
             return Err(refus(RefusMetier::Invalide, "Valeurs hors limites (retard 0 à 240 minutes, gel 0 à 30 jours, premier rappel avant le second)."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -523,10 +341,7 @@ impl PgEnt {
             .bind(m.rappel_signature_j1).bind(m.rappel_signature_j2).bind(acteur)
             .execute(&mut *tx).await.map_err(db)?.rows_affected();
         if n == 0 {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Les règles ont changé entre-temps : relisez-les.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Les règles ont changé entre-temps : relisez-les."));
         }
         exa_evenement(&mut tx, etab, types::REGLES_MAJ, etab, acteur).await?;
         let v = regles_ou_defaut(&mut tx, etab).await?;
@@ -536,12 +351,7 @@ impl PgEnt {
 
     // ── Certifications (EXA-106) ──
 
-    pub async fn examens_certifications_charger_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<usize, EntDbError> {
+    pub async fn examens_certifications_charger_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<usize, EntDbError> {
         self.exa_parametrage(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut n = 0;
@@ -557,45 +367,20 @@ impl PgEnt {
         Ok(n)
     }
 
-    pub async fn examens_certifications_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<CertificationVue>, EntDbError> {
+    pub async fn examens_certifications_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<CertificationVue>, EntDbError> {
         self.exa_parametrage(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, String, String, bool)> = sqlx::query_as(
             "SELECT id, code, libelle, nature, archive_le IS NOT NULL FROM ent_exa_certification_ref WHERE etablissement_id = $1 ORDER BY code LIMIT 200")
             .bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(|(id, code, libelle, nature, archive)| CertificationVue {
-                id,
-                code,
-                libelle,
-                nature,
-                archive,
-            })
-            .collect())
+        Ok(l.into_iter().map(|(id, code, libelle, nature, archive)| CertificationVue { id, code, libelle, nature, archive }).collect())
     }
 
-    pub async fn examens_certification_ajouter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: NouvelleCertification,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn examens_certification_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouvelleCertification) -> Result<Uuid, EntDbError> {
         self.exa_parametrage(etab, acteur, role).await?;
-        if !code_valide(&n.code)
-            || !texte_ligne(&n.libelle, 1, 120)
-            || !NATURES_CERT.contains(&n.nature.as_str())
-        {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Code, libellé (120 caractères) ou nature invalide.",
-            ));
+        if !code_valide(&n.code) || !texte_ligne(&n.libelle, 1, 120) || !NATURES_CERT.contains(&n.nature.as_str()) {
+            return Err(refus(RefusMetier::Invalide, "Code, libellé (120 caractères) ou nature invalide."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = Uuid::new_v4();
@@ -603,10 +388,7 @@ impl PgEnt {
             .bind(id).bind(etab).bind(&n.code).bind(n.libelle.trim()).bind(&n.nature).bind(acteur).execute(&mut *tx).await;
         if let Err(sqlx::Error::Database(e)) = &r {
             if e.is_unique_violation() {
-                return Err(refus(
-                    RefusMetier::Conflit,
-                    "Ce code de certification existe déjà.",
-                ));
+                return Err(refus(RefusMetier::Conflit, "Ce code de certification existe déjà."));
             }
         }
         r.map_err(db)?;
@@ -615,14 +397,7 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn examens_certification_archiver_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        archiver: bool,
-    ) -> Result<(), EntDbError> {
+    pub async fn examens_certification_archiver_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, archiver: bool) -> Result<(), EntDbError> {
         self.exa_parametrage(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_exa_certification_ref SET archive_le = CASE WHEN $3 THEN COALESCE(archive_le, now()) ELSE NULL END WHERE etablissement_id = $1 AND id = $2")
@@ -637,25 +412,15 @@ impl PgEnt {
 }
 
 /// Lit la ligne de règles de l'établissement, la crée avec les préréglages si elle manque.
-pub(crate) async fn regles_ou_defaut(
-    conn: &mut PgConnection,
-    etab: Uuid,
-) -> Result<ReglesVue, EntDbError> {
+pub(crate) async fn regles_ou_defaut(conn: &mut PgConnection, etab: Uuid) -> Result<ReglesVue, EntDbError> {
     sqlx::query("INSERT INTO ent_exa_regle (etablissement_id) VALUES ($1) ON CONFLICT (etablissement_id) DO NOTHING").bind(etab).execute(&mut *conn).await.map_err(db)?;
     let r: (i16, bool, bool, i16, bool, bool, i16, i16, i32) = sqlx::query_as(
         "SELECT retard_admission_minutes, correction_propres_eleves, anonymat_defaut, gel_sujet_jours, simulation_dnb_familles,
                 copie_convocation_majeur, rappel_signature_j1, rappel_signature_j2, version FROM ent_exa_regle WHERE etablissement_id = $1")
         .bind(etab).fetch_one(conn).await.map_err(db)?;
     Ok(ReglesVue {
-        retard_admission_minutes: r.0,
-        correction_propres_eleves: r.1,
-        anonymat_defaut: r.2,
-        gel_sujet_jours: r.3,
-        simulation_dnb_familles: r.4,
-        copie_convocation_majeur: r.5,
-        rappel_signature_j1: r.6,
-        rappel_signature_j2: r.7,
-        version: r.8,
+        retard_admission_minutes: r.0, correction_propres_eleves: r.1, anonymat_defaut: r.2, gel_sujet_jours: r.3,
+        simulation_dnb_familles: r.4, copie_convocation_majeur: r.5, rappel_signature_j1: r.6, rappel_signature_j2: r.7, version: r.8,
     })
 }
 
@@ -675,10 +440,7 @@ mod tests {
     #[test]
     fn preregles_coherents() {
         for (c, _, f, u) in MESURES_PREREGLEES {
-            assert!(
-                code_valide(c) && FAMILLES.contains(f) && UNITES.contains(u),
-                "{c}"
-            );
+            assert!(code_valide(c) && FAMILLES.contains(f) && UNITES.contains(u), "{c}");
         }
         for (c, _, n) in CERTIFICATIONS_PREREGLEES {
             assert!(code_valide(c) && NATURES_CERT.contains(n), "{c}");

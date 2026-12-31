@@ -10,9 +10,7 @@
 //! * Tout geste qui change un payeur passe par `avant_payeurs_tx` puis `apres_payeurs_tx`, dans la même transaction.
 
 use super::*;
-use crate::payeurs_tx::{
-    apres_payeurs_tx, avant_payeurs_tx, compte_mele_tx, oublier_anciens_payeurs_tx,
-};
+use crate::payeurs_tx::{apres_payeurs_tx, avant_payeurs_tx, compte_mele_tx, oublier_anciens_payeurs_tx};
 use crate::tenant_tx::TenantTx;
 
 /// Un payeur de l'enfant. `seul` : `None` laisse le réglage actuel.
@@ -24,12 +22,7 @@ pub struct PayeurSaisi {
 }
 
 /// Compte propre de la personne : celui qu'elle a déjà pour un autre enfant, sinon un nouveau foyer débiteur à son nom.
-async fn foyer_propre_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    personne: Uuid,
-    nom: &str,
-) -> Result<Uuid, EntDbError> {
+async fn foyer_propre_tx(conn: &mut PgConnection, etab: Uuid, personne: Uuid, nom: &str) -> Result<Uuid, EntDbError> {
     // La fiche est verrouillée : deux enfants réglés en même temps ne lui donnent pas deux comptes.
     sqlx::query("SELECT 1 FROM ent_personne WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
         .bind(etab)
@@ -161,11 +154,7 @@ pub(super) async fn ecrire_payeurs_tx(
         .map_err(db)?;
     }
     // Un réglage devenu sans objet s'efface : payeur sorti, foyer qui paie de nouveau ensemble, partage retiré ou devenu payeur.
-    let ensemble: Vec<Uuid> = payeurs
-        .iter()
-        .filter(|p| p.seul == Some(false))
-        .map(|p| p.lien_id)
-        .collect();
+    let ensemble: Vec<Uuid> = payeurs.iter().filter(|p| p.seul == Some(false)).map(|p| p.lien_id).collect();
     sqlx::query(
         "DELETE FROM ent_eleve_lien_finance f USING ent_eleve_lien l
           WHERE f.etablissement_id = $1 AND l.etablissement_id = $1 AND l.id = f.lien_id AND l.eleve_id = $2
@@ -181,9 +170,7 @@ pub(super) async fn ecrire_payeurs_tx(
     .await
     .map_err(db)?;
     for p in payeurs.iter().filter(|p| p.seul == Some(true)) {
-        let Some((_, personne, nom)) = noms.iter().find(|n| n.0 == p.lien_id) else {
-            continue;
-        };
+        let Some((_, personne, nom)) = noms.iter().find(|n| n.0 == p.lien_id) else { continue };
         let foyer = foyer_propre_tx(conn, etab, *personne, nom).await?;
         sqlx::query(
             "INSERT INTO ent_eleve_lien_finance (lien_id, etablissement_id, foyer_payeur_id, decide_par)
@@ -227,28 +214,8 @@ pub(super) async fn tracer_payeurs_tx(
     if let Some(l) = partages {
         payload["partages"] = json!(l);
     }
-    journal_tx(
-        &mut *conn,
-        etab,
-        Some(eleve_id),
-        "payeurs_definis",
-        "Payeurs définis",
-        payload.clone(),
-        false,
-        actor,
-    )
-    .await?;
-    publier_tx(
-        conn,
-        etab,
-        types::FOYER_PAYEUR_DEFINI,
-        AggregateKind::Eleve,
-        eleve_id,
-        Some(eleve_id),
-        payload,
-        actor,
-    )
-    .await
+    journal_tx(&mut *conn, etab, Some(eleve_id), "payeurs_definis", "Payeurs définis", payload.clone(), false, actor).await?;
+    publier_tx(conn, etab, types::FOYER_PAYEUR_DEFINI, AggregateKind::Eleve, eleve_id, Some(eleve_id), payload, actor).await
 }
 
 impl PgEnt {
@@ -261,16 +228,8 @@ impl PgEnt {
         eleve_id: Uuid,
         payeurs: &[(Uuid, i16)],
     ) -> Result<Vec<Responsable>, EntDbError> {
-        let p: Vec<PayeurSaisi> = payeurs
-            .iter()
-            .map(|(lien_id, part)| PayeurSaisi {
-                lien_id: *lien_id,
-                part: *part,
-                seul: None,
-            })
-            .collect();
-        self.regler_payeurs_for_actor(etab, actor, role, eleve_id, &p, None)
-            .await
+        let p: Vec<PayeurSaisi> = payeurs.iter().map(|(lien_id, part)| PayeurSaisi { lien_id: *lien_id, part: *part, seul: None }).collect();
+        self.regler_payeurs_for_actor(etab, actor, role, eleve_id, &p, None).await
     }
 
     /// DOS-07 : désigne les payeurs (parts en %, somme = 100) ; les autres liens cessent d'être payeurs. Un payeur doit appartenir
@@ -286,15 +245,11 @@ impl PgEnt {
     ) -> Result<Vec<Responsable>, EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PayeursDefinir)
             .await?;
-        self.exiger_pas_de_conflit(etab, actor, role, eleve_id)
-            .await?;
-        self.dossier_exiger_eleve(etab, actor, role, eleve_id)
-            .await?;
+        self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
+        self.dossier_exiger_eleve(etab, actor, role, eleve_id).await?;
         // RP2-05 : un élève a toujours au moins un payeur ; un changement remplace la liste.
         if payeurs.is_empty() {
-            return Err(invalide(
-                "au moins un payeur est requis (un changement remplace la liste)",
-            ));
+            return Err(invalide("au moins un payeur est requis (un changement remplace la liste)"));
         }
         let liens = self.responsables_bruts(etab, eleve_id).await?;
         let mut vus = std::collections::HashSet::new();
@@ -319,10 +274,7 @@ impl PgEnt {
             if vus.contains(lien_id) {
                 return Err(invalide("un payeur voit déjà ses factures : le partage est pour un adulte qui ne paie pas"));
             }
-            let meme_foyer = l.foyer_id.is_some()
-                && liens
-                    .iter()
-                    .any(|p| vus.contains(&p.lien_id) && p.foyer_id == l.foyer_id);
+            let meme_foyer = l.foyer_id.is_some() && liens.iter().any(|p| vus.contains(&p.lien_id) && p.foyer_id == l.foyer_id);
             if !meme_foyer {
                 return Err(invalide("le partage des données financières est réservé à un adulte du même foyer que le payeur"));
             }
@@ -345,9 +297,6 @@ impl PgEnt {
         commit(tx).await?;
         let liens = self.responsables_bruts(etab, eleve_id).await?;
         let (vue, _) = self.vue_groupes_eleve(etab, actor, role, eleve_id).await?;
-        Ok(liens
-            .into_iter()
-            .map(|r| minimiser_responsable(r, &vue))
-            .collect())
+        Ok(liens.into_iter().map(|r| minimiser_responsable(r, &vue)).collect())
     }
 }

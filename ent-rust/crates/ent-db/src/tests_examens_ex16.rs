@@ -154,14 +154,7 @@ async fn ex16_centre_chaine_purge_tableau_bord() {
         prenom: "Eve".into(),
     };
     assert!(refus(
-        ent.examens_centre_surveillants_recevoir_for_actor(
-            etab,
-            adm,
-            "administratif",
-            centre,
-            vec![parent]
-        )
-        .await
+        ent.examens_centre_surveillants_recevoir_for_actor(etab, adm, "administratif", centre, vec![parent]).await
     ));
     let s = NouveauSurveillantCentre {
         user_id: Some(prof),

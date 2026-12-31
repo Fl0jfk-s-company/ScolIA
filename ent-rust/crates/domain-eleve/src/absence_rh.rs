@@ -220,10 +220,6 @@ mod tests {
             actor_user_id: actor,
         };
         assert!(plan_declarer_absence_rh(cmd(user)).unwrap().confirmee);
-        assert!(
-            !plan_declarer_absence_rh(cmd(Uuid::new_v4()))
-                .unwrap()
-                .confirmee
-        );
+        assert!(!plan_declarer_absence_rh(cmd(Uuid::new_v4())).unwrap().confirmee);
     }
 }

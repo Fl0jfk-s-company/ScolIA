@@ -33,28 +33,10 @@ pub mod types {
     pub const CONTACTS_EXPORTES: &str = "sante.contacts_exportes";
 }
 
-pub const NATURES: [&str; 5] = [
-    "epidemie",
-    "cas_grave",
-    "canicule",
-    "intoxication_alimentaire",
-    "autre",
-];
+pub const NATURES: [&str; 5] = ["epidemie", "cas_grave", "canicule", "intoxication_alimentaire", "autre"];
 pub const NIVEAUX: [&str; 3] = ["leger", "modere", "grave"];
-pub const CAUSES: [&str; 12] = [
-    "gale",
-    "pediculose",
-    "varicelle",
-    "coqueluche",
-    "meningite",
-    "gastro_enterite",
-    "rougeole",
-    "scarlatine",
-    "impetigo",
-    "teigne",
-    "grippe",
-    "autre",
-];
+pub const CAUSES: [&str; 12] = ["gale", "pediculose", "varicelle", "coqueluche", "meningite", "gastro_enterite",
+    "rougeole", "scarlatine", "impetigo", "teigne", "grippe", "autre"];
 /// Durée par défaut publiée à l'appel quand la fin n'est pas connue ; le retour la raccourcit.
 pub const EVICTION_DEFAUT_JOURS: i64 = 30;
 pub const EVICTION_MAX_JOURS: i64 = 90;
@@ -70,23 +52,14 @@ pub mod regles_crise {
     /// Consignes à surveiller selon la nature de la situation (SAN-285). Vide : pas de liste pour cette nature.
     pub fn consignes_du_risque(nature: &str) -> &'static [&'static str] {
         match nature {
-            "canicule" => &[
-                "eviter_chaleur",
-                "exposition_soleil_limitee",
-                "acces_eau_libre",
-                "pas_effort_intense",
-                "pauses_autorisees",
-            ],
+            "canicule" => &["eviter_chaleur", "exposition_soleil_limitee", "acces_eau_libre", "pas_effort_intense",
+                            "pauses_autorisees"],
             _ => &[],
         }
     }
 
     /// Dates d'une éviction : début ni futur lointain ni ancien, fin après le début, durée bornée.
-    pub fn dates_eviction(
-        debut: NaiveDate,
-        fin: Option<NaiveDate>,
-        jour: NaiveDate,
-    ) -> Result<(), &'static str> {
+    pub fn dates_eviction(debut: NaiveDate, fin: Option<NaiveDate>, jour: NaiveDate) -> Result<(), &'static str> {
         if debut > jour + Duration::days(7) {
             return Err("Une éviction ne commence pas plus de 7 jours à l'avance.");
         }
@@ -253,13 +226,7 @@ const COLONNES_CRISE: &str = "id, nature, debut, ouverte_le, close_le, bilan_cas
 
 impl PgEnt {
     /// Direction (module) ou soignant du cercle : le pilotage d'une situation. N-1 exigé.
-    async fn s8_piloter(
-        &self,
-        conn: &mut PgConnection,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Qui, EntDbError> {
+    async fn s8_piloter(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str) -> Result<Qui, EntDbError> {
         if !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(EntDbError::Forbidden);
         }
@@ -267,70 +234,43 @@ impl PgEnt {
         if s2c::soignant_du_cercle(conn, etab, acteur, &SOIGNANTS).await? {
             return Ok(Qui::Cercle);
         }
-        if self
-            .a_action_etablissement_conn(conn, etab, acteur, role, Action::SanteModuleGerer)
-            .await?
-        {
+        if self.a_action_etablissement_conn(conn, etab, acteur, role, Action::SanteModuleGerer).await? {
             return Ok(Qui::Direction);
         }
         Err(EntDbError::Forbidden)
     }
 
     /// Le cercle de soins seul (données nominatives).
-    async fn s8_cercle(
-        &self,
-        conn: &mut PgConnection,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<(), EntDbError> {
+    async fn s8_cercle(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
         match self.s8_piloter(conn, etab, acteur, role).await? {
             Qui::Cercle => Ok(()),
             Qui::Direction => Err(EntDbError::Forbidden),
         }
     }
 
-    async fn s8_crise(
-        conn: &mut PgConnection,
-        etab: Uuid,
-        id: Uuid,
-        verrou: bool,
-    ) -> Result<CriseVue, EntDbError> {
-        sqlx::query_as(&format!(
-            "SELECT {COLONNES_CRISE} FROM ent_san_crise WHERE etablissement_id = $1 AND id = $2{}",
-            if verrou { " FOR UPDATE" } else { "" }
-        ))
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(conn)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)
+    async fn s8_crise(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool) -> Result<CriseVue, EntDbError> {
+        sqlx::query_as(&format!("SELECT {COLONNES_CRISE} FROM ent_san_crise WHERE etablissement_id = $1 AND id = $2{}",
+                                if verrou { " FOR UPDATE" } else { "" }))
+            .bind(etab)
+            .bind(id)
+            .fetch_optional(conn)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)
     }
 
     /// Déclarer une situation sanitaire (SAN-280).
-    pub async fn sante_crise_ouvrir_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        o: OuvrirCrise,
-    ) -> Result<CriseVue, EntDbError> {
+    pub async fn sante_crise_ouvrir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, o: OuvrirCrise)
+        -> Result<CriseVue, EntDbError> {
         if !regles_crise::nature_valide(&o.nature) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Nature de situation inconnue.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Nature de situation inconnue."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s8_piloter(&mut tx, etab, acteur, role).await?;
         let jour = s2c::jour_etab(&mut tx, etab).await?;
         let debut = o.debut.unwrap_or(jour);
         if debut > jour || debut < jour - Duration::days(30) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Le début est aujourd'hui ou dans les 30 derniers jours.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Le début est aujourd'hui ou dans les 30 derniers jours."));
         }
         let id = Uuid::new_v4();
         let r = sqlx::query("INSERT INTO ent_san_crise (id, etablissement_id, nature, debut, ouverte_par) VALUES ($1, $2, $3, $4, $5)")
@@ -342,13 +282,8 @@ impl PgEnt {
             .execute(&mut *tx)
             .await;
         if let Err(e) = r {
-            if e.as_database_error()
-                .is_some_and(|d| d.is_unique_violation())
-            {
-                return Err(refus(
-                    RefusMetier::Conflit,
-                    "Une situation de cette nature est déjà ouverte.",
-                ));
+            if e.as_database_error().is_some_and(|d| d.is_unique_violation()) {
+                return Err(refus(RefusMetier::Conflit, "Une situation de cette nature est déjà ouverte."));
             }
             return Err(db(e));
         }
@@ -359,40 +294,25 @@ impl PgEnt {
     }
 
     /// Les situations (ouvertes d'abord) : direction et cercle, sans aucun nom.
-    pub async fn sante_crises_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<CriseVue>, EntDbError> {
+    pub async fn sante_crises_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<CriseVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s8_piloter(&mut tx, etab, acteur, role).await?;
         let v = sqlx::query_as(&format!(
             "SELECT {COLONNES_CRISE} FROM ent_san_crise WHERE etablissement_id = $1
-              ORDER BY (close_le IS NULL) DESC, ouverte_le DESC LIMIT 100"
-        ))
-        .bind(etab)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
+              ORDER BY (close_le IS NULL) DESC, ouverte_le DESC LIMIT 100"))
+            .bind(etab)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Ajouter un cas (cercle seul) ; un élève n'est cas qu'une fois par situation ; un seul cas index.
-    pub async fn sante_crise_cas_ajouter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        crise_id: Uuid,
-        a: AjouterCas,
-    ) -> Result<CasVue, EntDbError> {
+    pub async fn sante_crise_cas_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, crise_id: Uuid, a: AjouterCas)
+        -> Result<CasVue, EntDbError> {
         if !NIVEAUX.contains(&a.niveau.as_str()) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Niveau : léger, modéré ou grave.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Niveau : léger, modéré ou grave."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s8_cercle(&mut tx, etab, acteur, role).await?;
@@ -403,10 +323,7 @@ impl PgEnt {
         let jour = s2c::jour_etab(&mut tx, etab).await?;
         let debut = a.debut.unwrap_or(jour);
         if debut > jour || debut < c.debut - Duration::days(14) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Début du cas : pas dans le futur, pas plus de 14 jours avant la situation.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Début du cas : pas dans le futur, pas plus de 14 jours avant la situation."));
         }
         let eleve_ok: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2 AND fusionne_dans IS NULL)")
@@ -427,10 +344,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             if deja {
-                return Err(refus(
-                    RefusMetier::Conflit,
-                    "Cette situation a déjà un cas index.",
-                ));
+                return Err(refus(RefusMetier::Conflit, "Cette situation a déjà un cas index."));
             }
         }
         let id = Uuid::new_v4();
@@ -447,20 +361,14 @@ impl PgEnt {
             .execute(&mut *tx)
             .await;
         if let Err(e) = r {
-            if e.as_database_error()
-                .is_some_and(|d| d.is_unique_violation())
-            {
-                return Err(refus(
-                    RefusMetier::Conflit,
-                    "Cet élève est déjà un cas de cette situation.",
-                ));
+            if e.as_database_error().is_some_and(|d| d.is_unique_violation()) {
+                return Err(refus(RefusMetier::Conflit, "Cet élève est déjà un cas de cette situation."));
             }
             return Err(db(e));
         }
         let v = Self::s8_cas(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
-        self.tracer_acces_sante(etab, acteur, role, Some(a.eleve_id), "crise")
-            .await?;
+        self.tracer_acces_sante(etab, acteur, role, Some(a.eleve_id), "crise").await?;
         Ok(v)
     }
 
@@ -478,15 +386,8 @@ impl PgEnt {
     }
 
     /// Dater la guérison d'un cas (une fois).
-    pub async fn sante_crise_cas_guerir_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        crise_id: Uuid,
-        cas_id: Uuid,
-        date: Option<NaiveDate>,
-    ) -> Result<CasVue, EntDbError> {
+    pub async fn sante_crise_cas_guerir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, crise_id: Uuid, cas_id: Uuid,
+                                                  date: Option<NaiveDate>) -> Result<CasVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s8_cercle(&mut tx, etab, acteur, role).await?;
         let c = Self::s8_crise(&mut tx, etab, crise_id, true).await?;
@@ -496,10 +397,7 @@ impl PgEnt {
         let jour = s2c::jour_etab(&mut tx, etab).await?;
         let d = date.unwrap_or(jour);
         if d > jour {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "La guérison n'est pas datée dans le futur.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "La guérison n'est pas datée dans le futur."));
         }
         let cas = Self::s8_cas(&mut tx, etab, cas_id).await?;
         let appartient: bool = sqlx::query_scalar(
@@ -517,10 +415,7 @@ impl PgEnt {
             return Err(refus(RefusMetier::Conflit, "Ce cas est déjà guéri."));
         }
         if d < cas.debut {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "La guérison précède le début du cas.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "La guérison précède le début du cas."));
         }
         sqlx::query("UPDATE ent_san_crise_cas SET gueri_le = $3, gueri_par = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -536,13 +431,8 @@ impl PgEnt {
     }
 
     /// Suivre le décompte (SAN-281) : nombres pour la direction ; liste nominative en plus pour le cercle.
-    pub async fn sante_crise_decompte_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        crise_id: Uuid,
-    ) -> Result<DecompteCrise, EntDbError> {
+    pub async fn sante_crise_decompte_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, crise_id: Uuid)
+        -> Result<DecompteCrise, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let qui = self.s8_piloter(&mut tx, etab, acteur, role).await?;
         let crise = Self::s8_crise(&mut tx, etab, crise_id, false).await?;
@@ -586,8 +476,7 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         // Fail-closed : la liste nominative est tracée avant d'être servie.
         if liste.is_some() {
-            self.tracer_acces_sante(etab, acteur, role, None, "crise")
-                .await?;
+            self.tracer_acces_sante(etab, acteur, role, None, "crise").await?;
         }
         Ok(DecompteCrise {
             crise,
@@ -597,30 +486,17 @@ impl PgEnt {
             graves,
             gueris,
             evictions_ouvertes,
-            par_jour: par_jour
-                .into_iter()
-                .map(|(jour, cas)| CasParJour { jour, cas })
-                .collect(),
+            par_jour: par_jour.into_iter().map(|(jour, cas)| CasParJour { jour, cas }).collect(),
             liste,
         })
     }
 
     /// Contacts d'un cas pour l'ARS (SAN-282, CS-41) : cercle seul ; classe, groupe, chambre sur la fenêtre ; le cas
     /// n'est pas dans la liste ; trace sans liste.
-    pub async fn sante_crise_contacts_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        crise_id: Uuid,
-        cas_id: Uuid,
-        d: DemandeContacts,
-    ) -> Result<ContactsArs, EntDbError> {
+    pub async fn sante_crise_contacts_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, crise_id: Uuid, cas_id: Uuid,
+                                                d: DemandeContacts) -> Result<ContactsArs, EntDbError> {
         if !regles_crise::reference_valide(&d.reference) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Référence de la demande de l'ARS : 3 à 60 caractères.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Référence de la demande de l'ARS : 3 à 60 caractères."));
         }
         let fenetre = d.fenetre_jours.unwrap_or(FENETRE_DEFAUT_JOURS);
         if !(1..=30).contains(&fenetre) {
@@ -690,41 +566,19 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        s2c::evenement(
-            &mut tx,
-            etab,
-            types::CONTACTS_EXPORTES,
-            crise_id,
-            None,
-            Some(acteur),
-        )
-        .await?;
+        s2c::evenement(&mut tx, etab, types::CONTACTS_EXPORTES, crise_id, None, Some(acteur)).await?;
         tx.commit().await.map_err(db)?;
-        self.tracer_acces_sante(etab, acteur, role, Some(cas.eleve_id), "crise_contacts")
-            .await?;
-        Ok(ContactsArs {
-            crise_id,
-            reference: d.reference.trim().to_string(),
-            fenetre_jours: fenetre,
-            contacts,
-        })
+        self.tracer_acces_sante(etab, acteur, role, Some(cas.eleve_id), "crise_contacts").await?;
+        Ok(ContactsArs { crise_id, reference: d.reference.trim().to_string(), fenetre_jours: fenetre, contacts })
     }
 
     /// Élèves à consigne pour le risque de la situation (SAN-285).
-    pub async fn sante_crise_a_risque_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        crise_id: Uuid,
-    ) -> Result<Vec<EleveARisque>, EntDbError> {
+    pub async fn sante_crise_a_risque_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, crise_id: Uuid)
+        -> Result<Vec<EleveARisque>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s8_piloter(&mut tx, etab, acteur, role).await?;
         let crise = Self::s8_crise(&mut tx, etab, crise_id, false).await?;
-        let codes: Vec<String> = regles_crise::consignes_du_risque(&crise.nature)
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
+        let codes: Vec<String> = regles_crise::consignes_du_risque(&crise.nature).iter().map(|s| s.to_string()).collect();
         if codes.is_empty() {
             tx.commit().await.map_err(db)?;
             return Ok(vec![]);
@@ -735,79 +589,53 @@ impl PgEnt {
                JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.id = c.eleve_id
               WHERE c.etablissement_id = $1 AND c.code = ANY ($2) AND {} AND e.fusionne_dans IS NULL
                 AND (e.date_sortie IS NULL OR e.date_sortie > $3)
-              ORDER BY e.nom, e.prenom, c.code",
-            s2c::en_vigueur("$3")
-        ))
-        .bind(etab)
-        .bind(&codes)
-        .bind(jour)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
+              ORDER BY e.nom, e.prenom, c.code", s2c::en_vigueur("$3")))
+            .bind(etab)
+            .bind(&codes)
+            .bind(jour)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
         // Fiches à confidentialité renforcée : masquées comme dans la liste des consignes (S2c).
-        let tous: Vec<Uuid> = v
-            .iter()
-            .map(|e| e.eleve_id)
-            .collect::<std::collections::HashSet<_>>()
-            .into_iter()
-            .collect();
+        let tous: Vec<Uuid> = v.iter().map(|e| e.eleve_id).collect::<std::collections::HashSet<_>>().into_iter().collect();
         let profil = self.profil_champs_conn(&mut tx, etab, acteur, role).await?;
-        let caches = self
-            .proteges_caches_conn(&mut tx, etab, role, &profil, &tous)
-            .await?;
+        let caches = self.proteges_caches_conn(&mut tx, etab, role, &profil, &tous).await?;
         v.retain(|e| !caches.contains(&e.eleve_id));
         tx.commit().await.map_err(db)?;
         for e in &mut v {
-            e.libelle = du_catalogue(&e.code)
-                .map(|c| c.libelle)
-                .unwrap_or("Consigne")
-                .to_string();
+            e.libelle = du_catalogue(&e.code).map(|c| c.libelle).unwrap_or("Consigne").to_string();
         }
-        self.tracer_acces_sante(etab, acteur, role, None, "crise")
-            .await?;
+        self.tracer_acces_sante(etab, acteur, role, None, "crise").await?;
         Ok(v)
     }
 
     /// Clore la situation (SAN-286) : toutes les évictions de la situation sont revenues ; bilan agrégé figé.
-    pub async fn sante_crise_cloturer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        crise_id: Uuid,
-    ) -> Result<CriseVue, EntDbError> {
+    pub async fn sante_crise_cloturer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, crise_id: Uuid)
+        -> Result<CriseVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s8_piloter(&mut tx, etab, acteur, role).await?;
         let c = Self::s8_crise(&mut tx, etab, crise_id, true).await?;
         if c.close_le.is_some() {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Cette situation est déjà close.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Cette situation est déjà close."));
         }
         let (cas, graves): (i64, i64) = sqlx::query_as(
             "SELECT count(*), count(*) FILTER (WHERE niveau = 'grave') FROM ent_san_crise_cas
-              WHERE etablissement_id = $1 AND crise_id = $2",
-        )
-        .bind(etab)
-        .bind(crise_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+              WHERE etablissement_id = $1 AND crise_id = $2")
+            .bind(etab)
+            .bind(crise_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         let (evictions, ouvertes): (i64, i64) = sqlx::query_as(
             "SELECT count(*), count(*) FILTER (WHERE retour_le IS NULL) FROM ent_san_eviction
-              WHERE etablissement_id = $1 AND crise_id = $2",
-        )
-        .bind(etab)
-        .bind(crise_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+              WHERE etablissement_id = $1 AND crise_id = $2")
+            .bind(etab)
+            .bind(crise_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         if ouvertes > 0 {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Des évictions de cette situation n'ont pas de retour enregistré.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Des évictions de cette situation n'ont pas de retour enregistré."));
         }
         let exports: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_san_crise_contacts WHERE etablissement_id = $1 AND crise_id = $2")
@@ -828,15 +656,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        s2c::evenement(
-            &mut tx,
-            etab,
-            types::CRISE_CLOSE,
-            crise_id,
-            None,
-            Some(acteur),
-        )
-        .await?;
+        s2c::evenement(&mut tx, etab, types::CRISE_CLOSE, crise_id, None, Some(acteur)).await?;
         let v = Self::s8_crise(&mut tx, etab, crise_id, false).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
@@ -845,13 +665,8 @@ impl PgEnt {
     // ── Évictions ───────────────────────────────────────────────────────────────────────────────────────────
 
     /// Enregistrer une éviction (SAN-283) : infirmerie du cercle ; dispense de présence sans cause à l'appel.
-    pub async fn sante_eviction_enregistrer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        e: EnregistrerEviction,
-    ) -> Result<EvictionVue, EntDbError> {
+    pub async fn sante_eviction_enregistrer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, e: EnregistrerEviction)
+        -> Result<EvictionVue, EntDbError> {
         if !CAUSES.contains(&e.cause.as_str()) {
             return Err(refus(RefusMetier::Invalide, "Cause d'éviction inconnue."));
         }
@@ -859,8 +674,7 @@ impl PgEnt {
         self.s8_cercle(&mut tx, etab, acteur, role).await?;
         let jour = s2c::jour_etab(&mut tx, etab).await?;
         let debut = e.debut.unwrap_or(jour);
-        regles_crise::dates_eviction(debut, e.fin_prevue, jour)
-            .map_err(|m| refus(RefusMetier::Invalide, m))?;
+        regles_crise::dates_eviction(debut, e.fin_prevue, jour).map_err(|m| refus(RefusMetier::Invalide, m))?;
         let eleve_ok: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2 AND fusionne_dans IS NULL)")
             .bind(etab)
@@ -879,9 +693,7 @@ impl PgEnt {
         }
         let id = Uuid::new_v4();
         let situation_id = Uuid::new_v4();
-        let fin_publiee = e
-            .fin_prevue
-            .unwrap_or(debut + Duration::days(EVICTION_DEFAUT_JOURS));
+        let fin_publiee = e.fin_prevue.unwrap_or(debut + Duration::days(EVICTION_DEFAUT_JOURS));
         let r = sqlx::query(
             "INSERT INTO ent_san_eviction (id, etablissement_id, eleve_id, crise_id, cause, debut, fin_prevue,
                                            certificat_requis, situation_id, cree_par)
@@ -899,14 +711,8 @@ impl PgEnt {
             .execute(&mut *tx)
             .await;
         if let Err(err) = r {
-            if err
-                .as_database_error()
-                .is_some_and(|d| d.is_unique_violation())
-            {
-                return Err(refus(
-                    RefusMetier::Conflit,
-                    "Cet élève a déjà une éviction ouverte.",
-                ));
+            if err.as_database_error().is_some_and(|d| d.is_unique_violation()) {
+                return Err(refus(RefusMetier::Conflit, "Cet élève a déjà une éviction ouverte."));
             }
             return Err(db(err));
         }
@@ -923,35 +729,19 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        s2c::evenement(
-            &mut tx,
-            etab,
-            types::EVICTION,
-            id,
-            Some(e.eleve_id),
-            Some(acteur),
-        )
-        .await?;
+        s2c::evenement(&mut tx, etab, types::EVICTION, id, Some(e.eleve_id), Some(acteur)).await?;
         let v = Self::s8_eviction(&mut tx, etab, id).await?;
         // L'appel ouvert est celui d'aujourd'hui, même pour une éviction antidatée.
         let aujourdhui = s2c::jour_etab(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
         if let Err(err) = self.s2_rafraichir(etab, e.eleve_id, Some(aujourdhui)).await {
-            tracing::warn!(
-                ?err,
-                "santé S8 : rafraîchissement de l'appel après éviction"
-            );
+            tracing::warn!(?err, "santé S8 : rafraîchissement de l'appel après éviction");
         }
-        self.tracer_acces_sante(etab, acteur, role, Some(e.eleve_id), "evictions")
-            .await?;
+        self.tracer_acces_sante(etab, acteur, role, Some(e.eleve_id), "evictions").await?;
         Ok(v)
     }
 
-    async fn s8_eviction(
-        conn: &mut PgConnection,
-        etab: Uuid,
-        id: Uuid,
-    ) -> Result<EvictionVue, EntDbError> {
+    async fn s8_eviction(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<EvictionVue, EntDbError> {
         sqlx::query_as(
             "SELECT v.id, v.eleve_id, e.nom, e.prenom, v.cause, v.debut, v.fin_prevue, v.certificat_requis, v.retour_le, v.crise_id
                FROM ent_san_eviction v JOIN ent_eleve e ON e.etablissement_id = v.etablissement_id AND e.id = v.eleve_id
@@ -965,14 +755,8 @@ impl PgEnt {
     }
 
     /// Retour d'éviction (CS-42) : certificat déposé si requis ; la dispense à l'appel s'arrête la veille du retour.
-    pub async fn sante_eviction_retour_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eviction_id: Uuid,
-        r: RetourEviction,
-    ) -> Result<EvictionVue, EntDbError> {
+    pub async fn sante_eviction_retour_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eviction_id: Uuid,
+                                                 r: RetourEviction) -> Result<EvictionVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s8_cercle(&mut tx, etab, acteur, role).await?;
         let ev: Option<(Uuid, NaiveDate, bool, Option<Uuid>, Option<NaiveDate>)> = sqlx::query_as(
@@ -985,37 +769,26 @@ impl PgEnt {
             .map_err(db)?;
         let (eleve, debut, requis, situation, deja) = ev.ok_or_else(introuvable)?;
         if deja.is_some() {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Le retour de cette éviction est déjà enregistré.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Le retour de cette éviction est déjà enregistré."));
         }
         let jour = s2c::jour_etab(&mut tx, etab).await?;
         let date = r.date.unwrap_or(jour);
         if date > jour || date < debut {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Le retour n'est ni futur ni antérieur au début de l'éviction.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Le retour n'est ni futur ni antérieur au début de l'éviction."));
         }
         if !regles_crise::retour_admis(requis, r.certificat_depose) {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Le retour exige le certificat médical (sous pli).",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Le retour exige le certificat médical (sous pli)."));
         }
-        sqlx::query(
-            "UPDATE ent_san_eviction SET retour_le = $3, retour_par = $4, certificat_depose = $5
-                      WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(eviction_id)
-        .bind(date)
-        .bind(acteur)
-        .bind(r.certificat_depose)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        sqlx::query("UPDATE ent_san_eviction SET retour_le = $3, retour_par = $4, certificat_depose = $5
+                      WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(eviction_id)
+            .bind(date)
+            .bind(acteur)
+            .bind(r.certificat_depose)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         if let Some(s) = situation {
             sqlx::query("UPDATE ent_asd_situation SET fin_jour = GREATEST(debut_jour, $3 - 1), modifie_le = now(),
                                 etat = CASE WHEN $3 <= ent_aujourdhui_etab($1) THEN 'close' ELSE etat END
@@ -1032,18 +805,12 @@ impl PgEnt {
         if let Err(err) = self.s2_rafraichir(etab, eleve, Some(date)).await {
             tracing::warn!(?err, "santé S8 : rafraîchissement de l'appel après retour");
         }
-        self.tracer_acces_sante(etab, acteur, role, Some(eleve), "evictions")
-            .await?;
+        self.tracer_acces_sante(etab, acteur, role, Some(eleve), "evictions").await?;
         Ok(v)
     }
 
     /// Évictions ouvertes (cercle seul : la cause est un secret médical).
-    pub async fn sante_evictions_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<EvictionVue>, EntDbError> {
+    pub async fn sante_evictions_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<EvictionVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s8_cercle(&mut tx, etab, acteur, role).await?;
         let v: Vec<EvictionVue> = sqlx::query_as(
@@ -1055,8 +822,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        self.tracer_acces_sante(etab, acteur, role, None, "evictions")
-            .await?;
+        self.tracer_acces_sante(etab, acteur, role, None, "evictions").await?;
         Ok(v)
     }
 }
@@ -1075,22 +841,10 @@ mod tests {
         let j = d(2026, 12, 5);
         assert!(dates_eviction(j, None, j).is_ok());
         assert!(dates_eviction(j, Some(d(2026, 12, 12)), j).is_ok());
-        assert!(
-            dates_eviction(d(2026, 12, 20), None, j).is_err(),
-            "pas plus de 7 jours à l'avance"
-        );
-        assert!(
-            dates_eviction(d(2026, 10, 1), None, j).is_err(),
-            "pas de saisie très tardive"
-        );
-        assert!(
-            dates_eviction(j, Some(d(2026, 12, 4)), j).is_err(),
-            "fin avant début"
-        );
-        assert!(
-            dates_eviction(j, Some(d(2027, 4, 1)), j).is_err(),
-            "durée bornée"
-        );
+        assert!(dates_eviction(d(2026, 12, 20), None, j).is_err(), "pas plus de 7 jours à l'avance");
+        assert!(dates_eviction(d(2026, 10, 1), None, j).is_err(), "pas de saisie très tardive");
+        assert!(dates_eviction(j, Some(d(2026, 12, 4)), j).is_err(), "fin avant début");
+        assert!(dates_eviction(j, Some(d(2027, 4, 1)), j).is_err(), "durée bornée");
         assert!(retour_admis(false, false));
         assert!(retour_admis(true, true));
         assert!(!retour_admis(true, false), "certificat requis");
@@ -1099,18 +853,11 @@ mod tests {
     #[test]
     fn natures_references_et_risques() {
         assert!(nature_valide("canicule") && !nature_valide("zombie"));
-        assert!(
-            reference_valide("ARS-2026-114")
-                && !reference_valide("ab")
-                && !reference_valide("a\nb c")
-        );
+        assert!(reference_valide("ARS-2026-114") && !reference_valide("ab") && !reference_valide("a\nb c"));
         assert!(consignes_du_risque("canicule").contains(&"eviter_chaleur"));
         assert!(consignes_du_risque("epidemie").is_empty());
         for c in consignes_du_risque("canicule") {
-            assert!(
-                du_catalogue(c).is_some(),
-                "{c} absent du catalogue des consignes"
-            );
+            assert!(du_catalogue(c).is_some(), "{c} absent du catalogue des consignes");
         }
         assert_eq!(CAUSES.len(), 12);
     }
@@ -1123,10 +870,7 @@ mod tests {
             let nom = e.file_name().to_string_lossy().to_string();
             if nom.starts_with("assiduite") || nom.starts_with("appel") {
                 let t = std::fs::read_to_string(e.path()).unwrap_or_default();
-                assert!(
-                    !t.contains("ent_san_eviction") && !t.contains("ent_san_crise"),
-                    "{nom}"
-                );
+                assert!(!t.contains("ent_san_eviction") && !t.contains("ent_san_crise"), "{nom}");
             }
         }
     }

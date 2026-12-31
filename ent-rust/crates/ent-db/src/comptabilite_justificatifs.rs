@@ -12,9 +12,9 @@ use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Utc};
 use ent_auth::Action;
-use ent_object::presign::{Disposition, LinkSpec, PresignError};
 use ent_object::upload::{ErreurFichier, TypeFichier, UsageFichier};
 use ent_object::ObjectStore;
+use ent_object::presign::{Disposition, LinkSpec, PresignError};
 use ent_types::comptabilite_notes_frais::{JustificatifDeposeDto, LienJustificatifDto};
 use uuid::Uuid;
 
@@ -120,9 +120,7 @@ impl PgEnt {
         ligne: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<LienJustificatifDto, EntDbError> {
-        let n = self
-            .cg_note_frais_a(etab, actor, role, note, maintenant)
-            .await?;
+        let n = self.cg_note_frais_a(etab, actor, role, note, maintenant).await?;
         let objet = n
             .lignes
             .iter()
@@ -145,10 +143,7 @@ impl PgEnt {
         if !self.objet_existe(&cle).await? {
             return Err(EntDbError::FichierAbsent);
         }
-        let ext = cle
-            .rsplit_once('.')
-            .map(|(_, e)| e.to_string())
-            .unwrap_or_else(|| "bin".into());
+        let ext = cle.rsplit_once('.').map(|(_, e)| e.to_string()).unwrap_or_else(|| "bin".into());
         let link = self
             .presigner()
             .issue(
@@ -157,15 +152,7 @@ impl PgEnt {
                     user_id: actor,
                     etablissement_id: etab,
                     disposition: Disposition::Inline,
-                    filename: format!(
-                        "{}-justificatif-{}.{ext}",
-                        n.note.numero,
-                        n.lignes
-                            .iter()
-                            .find(|l| l.id == ligne)
-                            .map(|l| l.ordre)
-                            .unwrap_or(0)
-                    ),
+                    filename: format!("{}-justificatif-{}.{ext}", n.note.numero, n.lignes.iter().find(|l| l.id == ligne).map(|l| l.ordre).unwrap_or(0)),
                     mime: mime.unwrap_or_else(|| "application/octet-stream".into()),
                 },
                 ent_object::presign::now_unix(),
@@ -174,9 +161,6 @@ impl PgEnt {
                 PresignError::Disabled => EntDbError::LiensIndisponibles,
                 _ => EntDbError::FichierAbsent,
             })?;
-        Ok(LienJustificatifDto {
-            url: link.url,
-            expires_at: link.expires_at,
-        })
+        Ok(LienJustificatifDto { url: link.url, expires_at: link.expires_at })
     }
 }

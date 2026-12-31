@@ -355,14 +355,7 @@ async fn libre_service_reemission_annulation_et_signature() {
         .execute(&pool)
         .await
         .unwrap();
-    let (st, b) = appel(
-        &app,
-        "POST",
-        "/documents/libre-service",
-        Some(&famille.jeton),
-        Some(assiduite),
-    )
-    .await;
+    let (st, b) = appel(&app, "POST", "/documents/libre-service", Some(&famille.jeton), Some(assiduite)).await;
     assert_eq!(st, StatusCode::OK, "{b}");
 }
 
@@ -616,14 +609,12 @@ async fn envoi_par_lot_apercu_emission_et_plis() {
     .await;
     assert_eq!(st, StatusCode::OK, "{b}");
     let orphelin: Uuid = b["id"].as_str().unwrap().parse().unwrap();
-    sqlx::query(
-        "UPDATE ent_membership SET etat = 'ferme' WHERE etablissement_id = $1 AND user_id = $2",
-    )
-    .bind(etab)
-    .bind(dir.id)
-    .execute(&pool)
-    .await
-    .unwrap();
+    sqlx::query("UPDATE ent_membership SET etat = 'ferme' WHERE etablissement_id = $1 AND user_id = $2")
+        .bind(etab)
+        .bind(dir.id)
+        .execute(&pool)
+        .await
+        .unwrap();
     let moteur = crate::moteur_documents::MoteurDocuments::depuis_env();
     let bilan = ent
         .traiter_envoi(etab, orphelin, 25, &moteur.moteur())

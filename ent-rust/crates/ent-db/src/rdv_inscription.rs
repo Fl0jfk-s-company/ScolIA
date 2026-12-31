@@ -723,9 +723,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 let (p, n, dn, niv, eleve) = dossier.ok_or_else(introuvable)?;
-                if crate::inscriptions_accords::lien_ferme_tx(&mut tx, etab, eleve, &v.email)
-                    .await?
-                {
+                if crate::inscriptions_accords::lien_ferme_tx(&mut tx, etab, eleve, &v.email).await? {
                     return Err(introuvable());
                 }
                 (prenom, nom, naissance, niveau) = (p, n, dn, niv);
@@ -1013,9 +1011,7 @@ impl PgEnt {
         drop(tx);
         // Les fiches protégées ne se devinent pas par une fratrie.
         let lies: Vec<Uuid> = l.iter().flat_map(|l| l.fratrie_ids.clone()).collect();
-        let caches = self
-            .eleves_caches_au_tiers(etab, actor, role, &lies)
-            .await?;
+        let caches = self.eleves_caches_au_tiers(etab, actor, role, &lies).await?;
         Ok(l.into_iter()
             .map(|l| RdvGestionDto {
                 id: l.id,
@@ -1128,9 +1124,7 @@ impl PgEnt {
                     if b.action == "confirmer" {
                         if r.statut == "a_replanifier" {
                             if r.debut <= Utc::now() {
-                                return Err(invalide(
-                                    "cette heure est passée : choisissez un autre créneau",
-                                ));
+                                return Err(invalide("cette heure est passée : choisissez un autre créneau"));
                             }
                             // Le créneau a pu être repris par une autre famille entre-temps.
                             let (creneau,): (Option<Uuid>,) = sqlx::query_as(

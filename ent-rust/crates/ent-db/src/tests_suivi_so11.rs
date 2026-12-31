@@ -108,45 +108,19 @@ async fn une_destruction_est_rejouee_apres_une_restauration() {
         .unwrap()
     };
     poser().await;
-    ent.conservation_detruire(etab, dir, "direction", "demande", Some(demande))
-        .await
-        .unwrap();
+    ent.conservation_detruire(etab, dir, "direction", "demande", Some(demande)).await.unwrap();
     assert_eq!(presentes().await, (0, 1));
     // La base restaurée ignore la destruction : la demande est revenue, la ligne du journal a disparu.
     let mut tx = ent.pool_verif().begin().await.unwrap();
-    sqlx::query("SET LOCAL session_replication_role = replica")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    sqlx::query("DELETE FROM ent_sui_destruction WHERE objet_id = $1")
-        .bind(demande)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await.unwrap();
+    sqlx::query("DELETE FROM ent_sui_destruction WHERE objet_id = $1").bind(demande).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     poser().await;
     assert_eq!(presentes().await, (1, 0));
     let admin = PgEnt::from_pool(ent.pool_verif().clone());
-    assert_eq!(
-        admin
-            .conservation_rejouer_registre(etab, false)
-            .await
-            .unwrap()
-            .effacements,
-        1,
-        "compte seulement"
-    );
+    assert_eq!(admin.conservation_rejouer_registre(etab, false).await.unwrap().effacements, 1, "compte seulement");
     assert_eq!(presentes().await, (1, 0));
-    admin
-        .conservation_rejouer_registre(etab, true)
-        .await
-        .unwrap();
+    admin.conservation_rejouer_registre(etab, true).await.unwrap();
     assert_eq!(presentes().await, (0, 1));
-    assert_eq!(
-        admin
-            .conservation_rejouer_registre(etab, false)
-            .await
-            .unwrap(),
-        Default::default()
-    );
+    assert_eq!(admin.conservation_rejouer_registre(etab, false).await.unwrap(), Default::default());
 }

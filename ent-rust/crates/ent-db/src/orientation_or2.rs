@@ -163,23 +163,7 @@ pub struct EleveSansActivite {
     pub prenom: String,
 }
 
-type LigneActivite = (
-    Uuid,
-    Uuid,
-    Uuid,
-    String,
-    Option<String>,
-    DateTime<Utc>,
-    DateTime<Utc>,
-    Option<String>,
-    Option<i32>,
-    String,
-    bool,
-    String,
-    i32,
-    i64,
-    i64,
-);
+type LigneActivite = (Uuid, Uuid, Uuid, String, Option<String>, DateTime<Utc>, DateTime<Utc>, Option<String>, Option<i32>, String, bool, String, i32, i64, i64);
 
 const SELECT_ACTIVITE: &str =
     "SELECT a.id, a.annee_id, a.type_id, a.titre, a.description, a.debut, a.fin, a.lieu, a.capacite, a.mode_public, a.compte_demi_journee, a.etat, a.version,
@@ -188,49 +172,14 @@ const SELECT_ACTIVITE: &str =
        FROM ent_ori_activite a";
 
 fn vue(l: LigneActivite) -> ActiviteVue {
-    let (
-        id,
-        annee_id,
-        type_id,
-        titre,
-        description,
-        debut,
-        fin,
-        lieu,
-        capacite,
-        mode_public,
-        compte_demi_journee,
-        etat,
-        version,
-        participants,
-        en_attente,
-    ) = l;
-    ActiviteVue {
-        id,
-        annee_id,
-        type_id,
-        titre,
-        description,
-        debut,
-        fin,
-        lieu,
-        capacite,
-        mode_public,
-        compte_demi_journee,
-        etat,
-        version,
-        participants,
-        en_attente,
-    }
+    let (id, annee_id, type_id, titre, description, debut, fin, lieu, capacite, mode_public, compte_demi_journee, etat, version, participants, en_attente) = l;
+    ActiviteVue { id, annee_id, type_id, titre, description, debut, fin, lieu, capacite, mode_public, compte_demi_journee, etat, version, participants, en_attente }
 }
 
 pub(crate) fn erreur_garde(e: sqlx::Error) -> EntDbError {
     if let sqlx::Error::Database(d) = &e {
         if d.code().as_deref() == Some("23514") {
-            return refus(
-                RefusMetier::Conflit,
-                "L'activité n'est plus modifiable dans cet état, ou elle est complète.",
-            );
+            return refus(RefusMetier::Conflit, "L'activité n'est plus modifiable dans cet état, ou elle est complète.");
         }
         if d.is_unique_violation() {
             return refus(RefusMetier::Conflit, "Déjà présent.");
@@ -242,128 +191,65 @@ pub(crate) fn erreur_garde(e: sqlx::Error) -> EntDbError {
     db(e)
 }
 
-pub(crate) async fn annee_ou_courante(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    annee: Option<Uuid>,
-) -> Result<Uuid, EntDbError> {
+pub(crate) async fn annee_ou_courante(conn: &mut PgConnection, etab: Uuid, annee: Option<Uuid>) -> Result<Uuid, EntDbError> {
     let r: Option<Uuid> = match annee {
-        Some(a) => {
-            sqlx::query_scalar(
-                "SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2",
-            )
-            .bind(etab)
-            .bind(a)
-            .fetch_optional(conn)
-            .await
-        }
-        None => {
-            sqlx::query_scalar(
-                "SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante",
-            )
-            .bind(etab)
-            .fetch_optional(conn)
-            .await
-        }
+        Some(a) => sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(a).fetch_optional(conn).await,
+        None => sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante").bind(etab).fetch_optional(conn).await,
     }
     .map_err(db)?;
     r.ok_or_else(introuvable)
 }
 
 /// Charge l'activité (verrouillée) : (état, mode, début, version).
-async fn activite_chargee(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<(String, String, DateTime<Utc>, i32), EntDbError> {
+async fn activite_chargee(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<(String, String, DateTime<Utc>, i32), EntDbError> {
     sqlx::query_as("SELECT etat, mode_public, debut, version FROM ent_ori_activite WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE")
         .bind(etab).bind(id).fetch_optional(conn).await.map_err(db)?.ok_or_else(introuvable)
 }
 
-async fn exiger_eleve_lui_meme(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    acteur: Uuid,
-    role: &str,
-    eleve: Uuid,
-) -> Result<(), EntDbError> {
-    let (est_eleve, _) =
-        crate::examens_ex12::lien_avec_eleve(conn, etab, acteur, role, eleve).await?;
-    if est_eleve {
-        Ok(())
-    } else {
-        Err(EntDbError::Forbidden)
-    }
+async fn exiger_eleve_lui_meme(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<(), EntDbError> {
+    let (est_eleve, _) = crate::examens_ex12::lien_avec_eleve(conn, etab, acteur, role, eleve).await?;
+    if est_eleve { Ok(()) } else { Err(EntDbError::Forbidden) }
 }
 
-async fn exiger_pas_commencee(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    activite: Uuid,
-) -> Result<(), EntDbError> {
+async fn exiger_pas_commencee(conn: &mut PgConnection, etab: Uuid, activite: Uuid) -> Result<(), EntDbError> {
     let (_, _, debut, _) = activite_chargee(conn, etab, activite).await?;
     if debut <= Utc::now() {
-        return Err(refus(
-            RefusMetier::Conflit,
-            "L'activité a commencé : adressez-vous à l'équipe d'orientation.",
-        ));
+        return Err(refus(RefusMetier::Conflit, "L'activité a commencé : adressez-vous à l'équipe d'orientation."));
     }
     Ok(())
 }
 
-async fn inscrire_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    acteur: Uuid,
-    activite: Uuid,
-    eleve: Uuid,
-) -> Result<String, EntDbError> {
+async fn inscrire_tx(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, activite: Uuid, eleve: Uuid) -> Result<String, EntDbError> {
     let (etat, mode, _, _) = activite_chargee(conn, etab, activite).await?;
     if etat != "publiee" || mode != "volontaires" {
-        return Err(refus(
-            RefusMetier::Conflit,
-            "Les inscriptions ne s'ouvrent que sur une activité publiée de volontaires.",
-        ));
+        return Err(refus(RefusMetier::Conflit, "Les inscriptions ne s'ouvrent que sur une activité publiée de volontaires."));
     }
-    let (cap, pris): (Option<i32>, i64) = sqlx::query_as(
+        let (cap, pris): (Option<i32>, i64) = sqlx::query_as(
             "SELECT a.capacite, (SELECT count(*) FROM ent_ori_participation p WHERE p.etablissement_id = a.etablissement_id AND p.activite_id = a.id AND p.inscription = 'volontaire' AND p.retire_le IS NULL)
                FROM ent_ori_activite a WHERE a.etablissement_id = $1 AND a.id = $2")
             .bind(etab).bind(activite).fetch_one(&mut *conn).await.map_err(db)?;
-    let statut = if cap.is_some_and(|c| pris >= c as i64) {
-        "attente"
-    } else {
-        "volontaire"
-    };
-    let existant: Option<(Uuid, Option<DateTime<Utc>>)> = sqlx::query_as("SELECT id, retire_le FROM ent_ori_participation WHERE etablissement_id = $1 AND activite_id = $2 AND eleve_id = $3 FOR UPDATE")
+        let statut = if cap.is_some_and(|c| pris >= c as i64) { "attente" } else { "volontaire" };
+        let existant: Option<(Uuid, Option<DateTime<Utc>>)> = sqlx::query_as("SELECT id, retire_le FROM ent_ori_participation WHERE etablissement_id = $1 AND activite_id = $2 AND eleve_id = $3 FOR UPDATE")
             .bind(etab).bind(activite).bind(eleve).fetch_optional(&mut *conn).await.map_err(db)?;
-    match existant {
-        Some((_, None)) => return Err(refus(RefusMetier::Conflit, "Cet élève est déjà inscrit.")),
-        Some((id, Some(_))) => {
-            sqlx::query("UPDATE ent_ori_participation SET inscription = $3, retire_le = NULL, presence = 'inconnue', cree_le = now() WHERE etablissement_id = $1 AND id = $2")
+        match existant {
+            Some((_, None)) => return Err(refus(RefusMetier::Conflit, "Cet élève est déjà inscrit.")),
+            Some((id, Some(_))) => {
+                sqlx::query("UPDATE ent_ori_participation SET inscription = $3, retire_le = NULL, presence = 'inconnue', cree_le = now() WHERE etablissement_id = $1 AND id = $2")
                     .bind(etab).bind(id).bind(statut).execute(&mut *conn).await.map_err(erreur_garde)?;
-        }
-        None => {
-            sqlx::query("INSERT INTO ent_ori_participation (id, etablissement_id, activite_id, eleve_id, inscription) VALUES ($1, $2, $3, $4, $5)")
+            }
+            None => {
+                sqlx::query("INSERT INTO ent_ori_participation (id, etablissement_id, activite_id, eleve_id, inscription) VALUES ($1, $2, $3, $4, $5)")
                     .bind(Uuid::new_v4()).bind(etab).bind(activite).bind(eleve).bind(statut).execute(&mut *conn).await.map_err(erreur_garde)?;
+            }
         }
-    }
     ori_evenement(conn, etab, types::PARTICIPATION, activite, acteur).await?;
     Ok(statut.into())
 }
 
-async fn desinscrire_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    acteur: Uuid,
-    activite: Uuid,
-    eleve: Uuid,
-) -> Result<(), EntDbError> {
+async fn desinscrire_tx(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, activite: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
     let (etat, mode, _, _) = activite_chargee(conn, etab, activite).await?;
     if etat != "publiee" || mode != "volontaires" {
-        return Err(refus(
-            RefusMetier::Conflit,
-            "Désinscription impossible sur cette activité.",
-        ));
+        return Err(refus(RefusMetier::Conflit, "Désinscription impossible sur cette activité."));
     }
     let parti: Option<String> = sqlx::query_scalar("UPDATE ent_ori_participation SET retire_le = now(), presence = 'inconnue' WHERE etablissement_id = $1 AND activite_id = $2 AND eleve_id = $3 AND retire_le IS NULL RETURNING inscription")
         .bind(etab).bind(activite).bind(eleve).fetch_optional(&mut *conn).await.map_err(erreur_garde)?;
@@ -393,29 +279,13 @@ const DANS_LE_PUBLIC: &str = "(NOT EXISTS (SELECT 1 FROM ent_ori_activite_public
 
 /// Recalcule les participants **imposés** à la date de l'activité : ajoute les nouveaux, retire (retire_le) ceux qui ne sont
 /// plus dans le public. Sans effet pour une activité de volontaires. Rend (ajoutés, retirés).
-pub(crate) async fn recalculer_imposes(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    activite: Uuid,
-) -> Result<(i64, i64), EntDbError> {
-    let (debut, mode): (DateTime<Utc>, String) = sqlx::query_as(
-        "SELECT debut, mode_public FROM ent_ori_activite WHERE etablissement_id = $1 AND id = $2",
-    )
-    .bind(etab)
-    .bind(activite)
-    .fetch_optional(&mut *conn)
-    .await
-    .map_err(db)?
-    .ok_or_else(introuvable)?;
+pub(crate) async fn recalculer_imposes(conn: &mut PgConnection, etab: Uuid, activite: Uuid) -> Result<(i64, i64), EntDbError> {
+    let (debut, mode): (DateTime<Utc>, String) = sqlx::query_as("SELECT debut, mode_public FROM ent_ori_activite WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab).bind(activite).fetch_optional(&mut *conn).await.map_err(db)?.ok_or_else(introuvable)?;
     if mode != "impose" {
         return Ok((0, 0));
     }
-    let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)")
-        .bind(etab)
-        .bind(debut)
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(db)?;
+    let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)").bind(etab).bind(debut).fetch_one(&mut *conn).await.map_err(db)?;
     let attendus: Vec<Uuid> = sqlx::query_scalar(
         "WITH pub AS (SELECT niveau_id, classe_id, groupe_id, eleve_id FROM ent_ori_activite_public WHERE etablissement_id = $1 AND activite_id = $2),
               ids AS (
@@ -447,31 +317,14 @@ pub(crate) async fn recalculer_imposes(
 impl PgEnt {
     // ── Plan (ORI-101, 104) ──
 
-    pub async fn orientation_plan_maj_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        m: MajPlanNiveau,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_plan_maj_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, m: MajPlanNiveau) -> Result<(), EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
-        if !(0..=40).contains(&m.demi_journees_prevues)
-            || m.objectifs
-                .as_deref()
-                .is_some_and(|o| !texte_libre(o, 1500))
-        {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "De 0 à 40 demi-journées ; objectifs de 1500 caractères au plus.",
-            ));
+        if !(0..=40).contains(&m.demi_journees_prevues) || m.objectifs.as_deref().is_some_and(|o| !texte_libre(o, 1500)) {
+            return Err(refus(RefusMetier::Invalide, "De 0 à 40 demi-journées ; objectifs de 1500 caractères au plus."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, m.annee_id).await?;
-        let objectifs = m
-            .objectifs
-            .as_deref()
-            .map(str::trim)
-            .filter(|o| !o.is_empty());
+        let objectifs = m.objectifs.as_deref().map(str::trim).filter(|o| !o.is_empty());
         let v: Option<i32> = sqlx::query_scalar("SELECT version FROM ent_ori_plan_niveau WHERE etablissement_id = $1 AND annee_id = $2 AND niveau_id = $3 FOR UPDATE")
             .bind(etab).bind(annee).bind(m.niveau_id).fetch_optional(&mut *tx).await.map_err(db)?;
         match (v, m.version) {
@@ -484,12 +337,7 @@ impl PgEnt {
                               WHERE etablissement_id = $1 AND annee_id = $2 AND niveau_id = $3")
                     .bind(etab).bind(annee).bind(m.niveau_id).bind(objectifs).bind(m.demi_journees_prevues).bind(acteur).execute(&mut *tx).await.map_err(db)?;
             }
-            _ => {
-                return Err(refus(
-                    RefusMetier::Conflit,
-                    "Le plan de ce niveau a changé depuis votre lecture : rechargez.",
-                ))
-            }
+            _ => return Err(refus(RefusMetier::Conflit, "Le plan de ce niveau a changé depuis votre lecture : rechargez.")),
         }
         ori_evenement(&mut tx, etab, types::PLAN_MAJ, m.niveau_id, acteur).await?;
         tx.commit().await.map_err(db)?;
@@ -497,27 +345,13 @@ impl PgEnt {
     }
 
     /// Le plan de l'année : un niveau par ligne, avec les activités prévues et tenues ; `trou` si aucune activité ne le vise.
-    pub async fn orientation_plan_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        annee: Option<Uuid>,
-    ) -> Result<Vec<PlanNiveauVue>, EntDbError> {
+    pub async fn orientation_plan_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, annee: Option<Uuid>) -> Result<Vec<PlanNiveauVue>, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, annee).await?;
         let defaut: Option<i16> = sqlx::query_scalar("SELECT demi_journees_prevues_defaut FROM ent_ori_parametre_annee WHERE etablissement_id = $1 AND annee_id = $2")
             .bind(etab).bind(annee).fetch_optional(&mut *tx).await.map_err(db)?;
-        type L = (
-            Uuid,
-            String,
-            Option<String>,
-            Option<i16>,
-            Option<i32>,
-            i64,
-            i64,
-        );
+        type L = (Uuid, String, Option<String>, Option<i16>, Option<i32>, i64, i64);
         let l: Vec<L> = sqlx::query_as(
             "SELECT n.id, n.libelle, p.objectifs, p.demi_journees_prevues, p.version,
                     (SELECT count(DISTINCT a.id) FROM ent_ori_activite a JOIN ent_ori_activite_public ap ON ap.etablissement_id = a.etablissement_id AND ap.activite_id = a.id
@@ -532,39 +366,15 @@ impl PgEnt {
               WHERE n.etablissement_id = $1 ORDER BY n.libelle, n.id LIMIT 100")
             .bind(etab).bind(annee).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(
-                |(niveau_id, niveau, objectifs, prevues, version, planifiees, tenues)| {
-                    PlanNiveauVue {
-                        niveau_id,
-                        niveau,
-                        objectifs,
-                        demi_journees_prevues: prevues.or(defaut).unwrap_or(4),
-                        version: version.unwrap_or(0),
-                        planifiees,
-                        tenues,
-                        trou: planifiees == 0,
-                    }
-                },
-            )
-            .collect())
+        Ok(l.into_iter().map(|(niveau_id, niveau, objectifs, prevues, version, planifiees, tenues)| PlanNiveauVue {
+            niveau_id, niveau, objectifs, demi_journees_prevues: prevues.or(defaut).unwrap_or(4), version: version.unwrap_or(0), planifiees, tenues, trou: planifiees == 0 }).collect())
     }
 
     /// Reprend le plan (objectifs, demi-journées) d'une année vers une autre, sans écraser (ORI-101). Rend le nombre de niveaux copiés.
-    pub async fn orientation_plan_copier_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        de: Uuid,
-        vers: Uuid,
-    ) -> Result<i64, EntDbError> {
+    pub async fn orientation_plan_copier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, de: Uuid, vers: Uuid) -> Result<i64, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         if de == vers {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Choisissez deux années différentes.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Choisissez deux années différentes."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         annee_ou_courante(&mut tx, etab, Some(de)).await?;
@@ -582,40 +392,22 @@ impl PgEnt {
 
     // ── Activités (ORI-120, 123, 127, 129) ──
 
-    pub async fn orientation_activite_creer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: NouvelleActivite,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn orientation_activite_creer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouvelleActivite) -> Result<Uuid, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
-        if !texte_ligne(&n.titre, 1, 200)
-            || !["impose", "volontaires"].contains(&n.mode_public.as_str())
-            || n.fin <= n.debut
-            || n.description
-                .as_deref()
-                .is_some_and(|d| !texte_libre(d, 3000))
-            || n.lieu.as_deref().is_some_and(|l| !texte_ligne(l, 1, 300))
-            || n.capacite.is_some_and(|c| !(1..=2000).contains(&c))
-        {
+        if !texte_ligne(&n.titre, 1, 200) || !["impose", "volontaires"].contains(&n.mode_public.as_str()) || n.fin <= n.debut
+            || n.description.as_deref().is_some_and(|d| !texte_libre(d, 3000))
+            || n.lieu.as_deref().is_some_and(|l| !texte_ligne(l, 1, 300)) || n.capacite.is_some_and(|c| !(1..=2000).contains(&c)) {
             return Err(refus(RefusMetier::Invalide, "Titre (200 caractères), description (3000), lieu (300), capacité (1 à 2000), mode ou horaires invalides."));
         }
         if n.mode_public == "volontaires" && n.capacite.is_none() {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Une activité de volontaires porte une capacité.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Une activité de volontaires porte une capacité."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, n.annee_id).await?;
         let (demi, archive): (bool, bool) = sqlx::query_as("SELECT compte_demi_journee, archive_le IS NOT NULL FROM ent_ori_type_activite WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(n.type_id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
         if archive {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Ce type d'activité est archivé.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Ce type d'activité est archivé."));
         }
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_ori_activite (id, etablissement_id, annee_id, type_id, titre, description, debut, fin, lieu, capacite, mode_public, compte_demi_journee, cree_par)
@@ -629,13 +421,7 @@ impl PgEnt {
     }
 
     /// Qui encadre et qui est visé (gestion).
-    pub async fn orientation_equipe_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<EquipeActivite, EntDbError> {
+    pub async fn orientation_equipe_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<EquipeActivite, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         activite_chargee(&mut tx, etab, id).await?;
@@ -655,50 +441,24 @@ impl PgEnt {
         )
         .bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(EquipeActivite {
-            encadrants,
-            publics,
-        })
+        Ok(EquipeActivite { encadrants, publics })
     }
 
-    pub async fn orientation_activite_modifier_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        m: ModifActivite,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_activite_modifier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, m: ModifActivite) -> Result<(), EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
-        if !texte_ligne(&m.titre, 1, 200)
-            || m.fin <= m.debut
-            || m.lieu.as_deref().is_some_and(|l| !texte_ligne(l, 1, 300))
-            || m.capacite.is_some_and(|c| !(1..=2000).contains(&c))
-        {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Titre, lieu, capacité ou horaires invalides.",
-            ));
+        if !texte_ligne(&m.titre, 1, 200) || m.fin <= m.debut || m.lieu.as_deref().is_some_and(|l| !texte_ligne(l, 1, 300)) || m.capacite.is_some_and(|c| !(1..=2000).contains(&c)) {
+            return Err(refus(RefusMetier::Invalide, "Titre, lieu, capacité ou horaires invalides."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (etat, mode, _, version) = activite_chargee(&mut tx, etab, id).await?;
         if version != m.version {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "L'activité a changé depuis votre lecture : rechargez.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "L'activité a changé depuis votre lecture : rechargez."));
         }
         if mode == "volontaires" && m.capacite.is_none() {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Une activité de volontaires porte une capacité.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Une activité de volontaires porte une capacité."));
         }
         if etat == "tenue" || etat == "annulee" {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Une activité tenue ou annulée ne se modifie plus.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Une activité tenue ou annulée ne se modifie plus."));
         }
         sqlx::query("UPDATE ent_ori_activite SET titre = $3, description = $4, debut = $5, fin = $6, lieu = $7, capacite = $8, version = version + 1, modifie_le = now()
                       WHERE etablissement_id = $1 AND id = $2")
@@ -712,13 +472,7 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn orientation_activites_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        annee: Option<Uuid>,
-    ) -> Result<Vec<ActiviteVue>, EntDbError> {
+    pub async fn orientation_activites_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, annee: Option<Uuid>) -> Result<Vec<ActiviteVue>, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, annee).await?;
@@ -729,11 +483,7 @@ impl PgEnt {
     }
 
     /// Les activités dont la personne est encadrante (pointage mobile, ORI-126) : publiées ou tenues des trente derniers jours.
-    pub async fn orientation_mes_encadrements_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-    ) -> Result<Vec<ActiviteVue>, EntDbError> {
+    pub async fn orientation_mes_encadrements_for_actor(&self, etab: Uuid, acteur: Uuid) -> Result<Vec<ActiviteVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<LigneActivite> = sqlx::query_as(&format!(
             "{SELECT_ACTIVITE} WHERE a.etablissement_id = $1 AND a.etat IN ('publiee', 'tenue') AND a.debut > now() - interval '30 days'
@@ -744,42 +494,18 @@ impl PgEnt {
         Ok(l.into_iter().map(vue).collect())
     }
 
-    pub async fn orientation_public_ajouter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        activite: Uuid,
-        c: CibleActivite,
-    ) -> Result<i64, EntDbError> {
+    pub async fn orientation_public_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, activite: Uuid, c: CibleActivite) -> Result<i64, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
-        if [
-            c.niveau_id.is_some(),
-            c.classe_id.is_some(),
-            c.groupe_id.is_some(),
-            c.eleve_id.is_some(),
-        ]
-        .iter()
-        .filter(|x| **x)
-        .count()
-            != 1
-        {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Une cible est un niveau, une classe, un groupe ou un élève, pas plusieurs.",
-            ));
+        if [c.niveau_id.is_some(), c.classe_id.is_some(), c.groupe_id.is_some(), c.eleve_id.is_some()].iter().filter(|x| **x).count() != 1 {
+            return Err(refus(RefusMetier::Invalide, "Une cible est un niveau, une classe, un groupe ou un élève, pas plusieurs."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (etat, mode, _, _) = activite_chargee(&mut tx, etab, activite).await?;
         if mode != "impose" {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Une activité de volontaires n'a pas de public imposé.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Une activité de volontaires n'a pas de public imposé."));
         }
         if let Some(el) = c.eleve_id {
-            self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, el)
-                .await?;
+            self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, el).await?;
         }
         sqlx::query("INSERT INTO ent_ori_activite_public (id, etablissement_id, activite_id, niveau_id, classe_id, groupe_id, eleve_id, cree_par) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)")
             .bind(Uuid::new_v4()).bind(etab).bind(activite).bind(c.niveau_id).bind(c.classe_id).bind(c.groupe_id).bind(c.eleve_id).bind(acteur)
@@ -792,14 +518,7 @@ impl PgEnt {
         Ok(nb)
     }
 
-    pub async fn orientation_public_retirer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        activite: Uuid,
-        public: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_public_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, activite: Uuid, public: Uuid) -> Result<(), EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (etat, _, _, _) = activite_chargee(&mut tx, etab, activite).await?;
@@ -815,24 +534,14 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn orientation_encadrant_ajouter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        activite: Uuid,
-        user: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_encadrant_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, activite: Uuid, user: Uuid) -> Result<(), EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         activite_chargee(&mut tx, etab, activite).await?;
         let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve'))")
             .bind(etab).bind(user).fetch_one(&mut *tx).await.map_err(db)?;
         if !ok {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Cette personne n'est pas un membre du personnel de l'établissement.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Cette personne n'est pas un membre du personnel de l'établissement."));
         }
         sqlx::query("INSERT INTO ent_ori_activite_encadrant (id, etablissement_id, activite_id, user_id, cree_par) VALUES ($1, $2, $3, $4, $5)")
             .bind(Uuid::new_v4()).bind(etab).bind(activite).bind(user).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;
@@ -840,14 +549,7 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn orientation_encadrant_retirer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        activite: Uuid,
-        user: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_encadrant_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, activite: Uuid, user: Uuid) -> Result<(), EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("DELETE FROM ent_ori_activite_encadrant WHERE etablissement_id = $1 AND activite_id = $2 AND user_id = $3")
@@ -861,13 +563,7 @@ impl PgEnt {
 
     /// Publie l'activité aux élèves et aux familles (ORI-123) : elle doit avoir un public imposé (ou être de volontaires) ;
     /// les participants imposés sont calculés à la date de l'activité. Rend le nombre d'imposés.
-    pub async fn orientation_activite_publier_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<i64, EntDbError> {
+    pub async fn orientation_activite_publier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<i64, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (etat, mode, _, _) = activite_chargee(&mut tx, etab, id).await?;
@@ -882,50 +578,25 @@ impl PgEnt {
             .bind(etab).bind(id).execute(&mut *tx).await.map_err(erreur_garde)?;
         let (ajoutes, _) = recalculer_imposes(&mut tx, etab, id).await?;
         ori_evenement(&mut tx, etab, types::ACTIVITE_PUBLIEE, id, acteur).await?;
-        crate::orientation_avis::prevenir_participants(
-            &mut tx,
-            etab,
-            id,
-            "orientation.activite",
-            "Une activité d'orientation est prévue",
-            "Ouvrez ScolIA pour voir la date.",
-        )
-        .await?;
+        crate::orientation_avis::prevenir_participants(&mut tx, etab, id, "orientation.activite", "Une activité d'orientation est prévue", "Ouvrez ScolIA pour voir la date.").await?;
         tx.commit().await.map_err(db)?;
         Ok(ajoutes)
     }
 
     /// Annule une activité (ORI-129) : un brouillon ou une activité publiée ; l'événement avertit les inscrits.
-    pub async fn orientation_activite_annuler_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_activite_annuler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (etat, _, _, _) = activite_chargee(&mut tx, etab, id).await?;
         if etat != "brouillon" && etat != "publiee" {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Cette activité est déjà tenue ou annulée.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Cette activité est déjà tenue ou annulée."));
         }
         sqlx::query("UPDATE ent_ori_activite SET etat = 'annulee', version = version + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).execute(&mut *tx).await.map_err(erreur_garde)?;
         ori_evenement(&mut tx, etab, types::ACTIVITE_ANNULEE, id, acteur).await?;
         // Un brouillon n'a jamais été annoncé : son abandon ne prévient personne.
         if etat == "publiee" {
-            crate::orientation_avis::prevenir_participants(
-                &mut tx,
-                etab,
-                id,
-                "orientation.activite_annulee",
-                "Une activité d'orientation est annulée",
-                "Ouvrez ScolIA pour voir le détail.",
-            )
-            .await?;
+            crate::orientation_avis::prevenir_participants(&mut tx, etab, id, "orientation.activite_annulee", "Une activité d'orientation est annulée", "Ouvrez ScolIA pour voir le détail.").await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(())
@@ -933,21 +604,12 @@ impl PgEnt {
 
     /// Clôt une activité publiée (ORI-127) : elle passe à « tenue » ; les présences non pointées restent « inconnue » et sont
     /// rendues pour relance. Rend leur nombre.
-    pub async fn orientation_activite_clore_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<i64, EntDbError> {
+    pub async fn orientation_activite_clore_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<i64, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (etat, _, _, _) = activite_chargee(&mut tx, etab, id).await?;
         if etat != "publiee" {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Seule une activité publiée se clôt.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Seule une activité publiée se clôt."));
         }
         let non_pointes: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_ori_participation WHERE etablissement_id = $1 AND activite_id = $2 AND retire_le IS NULL AND inscription <> 'attente' AND presence = 'inconnue'")
             .bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
@@ -960,16 +622,9 @@ impl PgEnt {
 
     // ── Participations (ORI-124 à 126) ──
 
-    pub async fn orientation_participants_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        activite: Uuid,
-    ) -> Result<Vec<ParticipantVue>, EntDbError> {
+    pub async fn orientation_participants_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, activite: Uuid) -> Result<Vec<ParticipantVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.exiger_gestion_ou_encadrant(&mut tx, etab, acteur, role, activite)
-            .await?;
+        self.exiger_gestion_ou_encadrant(&mut tx, etab, acteur, role, activite).await?;
         let encadrant: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_ori_activite_encadrant WHERE etablissement_id = $1 AND activite_id = $2 AND user_id = $3)")
             .bind(etab).bind(activite).bind(acteur).fetch_one(&mut *tx).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, String, String, String, String)> = sqlx::query_as(
@@ -982,73 +637,34 @@ impl PgEnt {
             std::collections::HashSet::new()
         } else {
             let ids: Vec<Uuid> = l.iter().map(|x| x.1).collect();
-            self.eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids)
-                .await?
+            self.eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids).await?
         };
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .filter(|x| !caches.contains(&x.1))
-            .map(
-                |(participation_id, eleve_id, nom, prenom, inscription, presence)| ParticipantVue {
-                    participation_id,
-                    eleve_id,
-                    nom,
-                    prenom,
-                    inscription,
-                    presence,
-                },
-            )
-            .collect())
+        Ok(l.into_iter().filter(|x| !caches.contains(&x.1)).map(|(participation_id, eleve_id, nom, prenom, inscription, presence)| ParticipantVue { participation_id, eleve_id, nom, prenom, inscription, presence }).collect())
     }
 
     /// Droit de gestion d'orientation, ou encadrant de cette activité.
-    async fn exiger_gestion_ou_encadrant(
-        &self,
-        conn: &mut PgConnection,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        activite: Uuid,
-    ) -> Result<(), EntDbError> {
+    async fn exiger_gestion_ou_encadrant(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, activite: Uuid) -> Result<(), EntDbError> {
         if self.ori_gestion(etab, acteur, role).await.is_ok() {
             return Ok(());
         }
         let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_ori_activite_encadrant WHERE etablissement_id = $1 AND activite_id = $2 AND user_id = $3)")
             .bind(etab).bind(activite).bind(acteur).fetch_one(conn).await.map_err(db)?;
-        if ok {
-            Ok(())
-        } else {
-            Err(EntDbError::Forbidden)
-        }
+        if ok { Ok(()) } else { Err(EntDbError::Forbidden) }
     }
 
     /// Inscrit un élève comme volontaire (ORI-125) ; activité pleine : liste d'attente. Rend `volontaire` ou `attente`.
-    pub async fn orientation_inscrire_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        activite: Uuid,
-        eleve: Uuid,
-    ) -> Result<String, EntDbError> {
+    pub async fn orientation_inscrire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, activite: Uuid, eleve: Uuid) -> Result<String, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve)
-            .await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
         let statut = inscrire_tx(&mut tx, etab, acteur, activite, eleve).await?;
         tx.commit().await.map_err(db)?;
         Ok(statut)
     }
 
     /// ORI-125 : l'élève s'inscrit lui-même, jusqu'au début de l'activité.
-    pub async fn orientation_m_inscrire_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        activite: Uuid,
-        eleve: Uuid,
-    ) -> Result<String, EntDbError> {
+    pub async fn orientation_m_inscrire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, activite: Uuid, eleve: Uuid) -> Result<String, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_eleve_lui_meme(&mut tx, etab, acteur, role, eleve).await?;
         exiger_pas_commencee(&mut tx, etab, activite).await?;
@@ -1063,14 +679,7 @@ impl PgEnt {
     }
 
     /// ORI-125 : l'élève se désinscrit, jusqu'au début de l'activité.
-    pub async fn orientation_me_desinscrire_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        activite: Uuid,
-        eleve: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_me_desinscrire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, activite: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_eleve_lui_meme(&mut tx, etab, acteur, role, eleve).await?;
         exiger_pas_commencee(&mut tx, etab, activite).await?;
@@ -1081,13 +690,7 @@ impl PgEnt {
 
     /// ORI-123 : les activités publiées à venir ou suivies par cet élève, lues par lui ou ses responsables. Les activités
     /// imposées n'apparaissent que si l'élève y est attendu ; les activités de volontaires sont toutes proposées.
-    pub async fn orientation_activites_eleve_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-    ) -> Result<Vec<MonActivite>, EntDbError> {
+    pub async fn orientation_activites_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<MonActivite>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         crate::examens_ex12::lien_avec_eleve(&mut tx, etab, acteur, role, eleve).await?;
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
@@ -1102,46 +705,13 @@ impl PgEnt {
               ORDER BY a.debut, a.id LIMIT 200"))
             .bind(etab).bind(eleve).bind(annee).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(
-                |(
-                    id,
-                    titre,
-                    description,
-                    debut,
-                    fin,
-                    lieu,
-                    mode,
-                    inscription,
-                    presence,
-                    complet,
-                    ouverte,
-                )| MonActivite {
-                    id,
-                    titre,
-                    description,
-                    debut,
-                    fin,
-                    lieu,
-                    volontaires: mode == "volontaires",
-                    inscription,
-                    presence,
-                    complet,
-                    ouverte,
-                },
-            )
-            .collect())
+        Ok(l.into_iter().map(|(id, titre, description, debut, fin, lieu, mode, inscription, presence, complet, ouverte)| MonActivite {
+            id, titre, description, debut, fin, lieu, volontaires: mode == "volontaires", inscription, presence, complet, ouverte,
+        }).collect())
     }
 
     /// Désinscrit un volontaire ; le premier en attente prend la place (ORI-125, ORI-124).
-    pub async fn orientation_desinscrire_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        activite: Uuid,
-        eleve: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_desinscrire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, activite: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         desinscrire_tx(&mut tx, etab, acteur, activite, eleve).await?;
@@ -1150,30 +720,15 @@ impl PgEnt {
     }
 
     /// Pointe la présence d'un élève (ORI-126) : encadrant de l'activité ou gestionnaire ; activité publiée ou tenue.
-    pub async fn orientation_pointer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        activite: Uuid,
-        eleve: Uuid,
-        p: Pointage,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_pointer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, activite: Uuid, eleve: Uuid, p: Pointage) -> Result<(), EntDbError> {
         if !PRESENCES.contains(&p.presence.as_str()) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Présence : présent, absent ou excusé.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Présence : présent, absent ou excusé."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.exiger_gestion_ou_encadrant(&mut tx, etab, acteur, role, activite)
-            .await?;
+        self.exiger_gestion_ou_encadrant(&mut tx, etab, acteur, role, activite).await?;
         let (etat, _, _, _) = activite_chargee(&mut tx, etab, activite).await?;
         if etat != "publiee" && etat != "tenue" {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "On ne pointe qu'une activité publiée ou tenue.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "On ne pointe qu'une activité publiée ou tenue."));
         }
         let n = sqlx::query("UPDATE ent_ori_participation SET presence = $4, pointe_par = $5, pointe_le = now()
                               WHERE etablissement_id = $1 AND activite_id = $2 AND eleve_id = $3 AND retire_le IS NULL")
@@ -1187,14 +742,7 @@ impl PgEnt {
     }
 
     /// Élèves du niveau (affectation du jour) sans aucune présence pointée dans l'année (ORI-128).
-    pub async fn orientation_sans_activite_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        niveau: Uuid,
-        annee: Option<Uuid>,
-    ) -> Result<Vec<EleveSansActivite>, EntDbError> {
+    pub async fn orientation_sans_activite_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, niveau: Uuid, annee: Option<Uuid>) -> Result<Vec<EleveSansActivite>, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, annee).await?;
@@ -1209,17 +757,8 @@ impl PgEnt {
               GROUP BY e.id, e.nom, e.prenom ORDER BY e.nom, e.prenom, e.id LIMIT 2000")
             .bind(etab).bind(annee).bind(niveau).fetch_all(&mut *tx).await.map_err(db)?;
         let ids: Vec<Uuid> = l.iter().map(|x| x.0).collect();
-        let caches = self
-            .eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids)
-            .await?;
+        let caches = self.eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids).await?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .filter(|x| !caches.contains(&x.0))
-            .map(|(eleve_id, nom, prenom)| EleveSansActivite {
-                eleve_id,
-                nom,
-                prenom,
-            })
-            .collect())
+        Ok(l.into_iter().filter(|x| !caches.contains(&x.0)).map(|(eleve_id, nom, prenom)| EleveSansActivite { eleve_id, nom, prenom }).collect())
     }
 }

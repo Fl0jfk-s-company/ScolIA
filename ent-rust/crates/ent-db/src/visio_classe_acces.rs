@@ -54,8 +54,7 @@ pub(crate) async fn eleve_du_compte(
 /// Majeur à 18 ans révolus ; sans date de naissance, mineur (protection par défaut).
 pub(crate) fn qualite_eleve(naissance: Option<NaiveDate>, jour: NaiveDate) -> Qualite {
     let majeur = naissance.is_some_and(|n| {
-        let ans =
-            jour.year() - n.year() - i32::from((jour.month(), jour.day()) < (n.month(), n.day()));
+        let ans = jour.year() - n.year() - i32::from((jour.month(), jour.day()) < (n.month(), n.day()));
         ans >= 18
     });
     if majeur {
@@ -111,17 +110,7 @@ pub(crate) async fn seance_visio(
     if etat == "retiree" {
         return Err(introuvable());
     }
-    Ok((
-        jour,
-        debut,
-        fin,
-        hote,
-        if statut == "annulee" {
-            "annulee".into()
-        } else {
-            etat
-        },
-    ))
+    Ok((jour, debut, fin, hote, if statut == "annulee" { "annulee".into() } else { etat }))
 }
 
 fn seance_annulee(etat: &str) -> bool {
@@ -177,11 +166,7 @@ impl PgEnt {
                         .map(|(_, q)| q)
                         .unwrap_or(Qualite::Eleve)
                 },
-                role: if personnel {
-                    RoleSalle::Hote
-                } else {
-                    RoleSalle::Participant
-                },
+                role: if personnel { RoleSalle::Hote } else { RoleSalle::Participant },
                 horaire: None,
                 hote: Some(actor),
             }),
@@ -284,14 +269,7 @@ async fn acces_rdv(
 ) -> Result<Option<Acces>, EntDbError> {
     let personnel = est_personnel(role);
     // Créneau de la rencontre parents-professeurs.
-    type Creneau = (
-        Uuid,
-        Option<Uuid>,
-        DateTime<Utc>,
-        DateTime<Utc>,
-        String,
-        Option<Uuid>,
-    );
+    type Creneau = (Uuid, Option<Uuid>, DateTime<Utc>, DateTime<Utc>, String, Option<Uuid>);
     let creneau: Option<Creneau> = sqlx::query_as(
         "SELECT enseignant_user_id, reserve_par_user_id, debut, fin, statut, eleve_id FROM ent_creneau_rdv \
           WHERE etablissement_id = $1 AND id = $2",
@@ -307,35 +285,15 @@ async fn acces_rdv(
         }
         let h = Some((debut, fin));
         return Ok(if actor == hote && personnel {
-            Some(Acces {
-                qualite: Qualite::Personnel,
-                role: RoleSalle::Hote,
-                horaire: h,
-                hote: Some(hote),
-            })
-        } else if par == Some(actor)
-            && role == "parent"
-            && parent_autorise(c, etab, actor, eleve).await?
-        {
-            Some(Acces {
-                qualite: Qualite::Parent,
-                role: RoleSalle::Participant,
-                horaire: h,
-                hote: Some(hote),
-            })
+            Some(Acces { qualite: Qualite::Personnel, role: RoleSalle::Hote, horaire: h, hote: Some(hote) })
+        } else if par == Some(actor) && role == "parent" && parent_autorise(c, etab, actor, eleve).await? {
+            Some(Acces { qualite: Qualite::Parent, role: RoleSalle::Participant, horaire: h, hote: Some(hote) })
         } else {
             None
         });
     }
     // Rendez-vous de l'agenda (socle 19) en modalité visio.
-    type RdvAgenda = (
-        Uuid,
-        Option<DateTime<Utc>>,
-        Option<DateTime<Utc>>,
-        String,
-        String,
-        Option<Uuid>,
-    );
+    type RdvAgenda = (Uuid, Option<DateTime<Utc>>, Option<DateTime<Utc>>, String, String, Option<Uuid>);
     let rdv: Option<RdvAgenda> = sqlx::query_as(
         "SELECT hote_user_id, debut, fin, modalite, statut, eleve_id FROM ent_agenda_rdv WHERE etablissement_id = $1 AND id = $2",
     )
@@ -352,12 +310,7 @@ async fn acces_rdv(
     }
     let h = Some((debut, fin));
     if actor == hote && personnel {
-        return Ok(Some(Acces {
-            qualite: Qualite::Personnel,
-            role: RoleSalle::Hote,
-            horaire: h,
-            hote: Some(hote),
-        }));
+        return Ok(Some(Acces { qualite: Qualite::Personnel, role: RoleSalle::Hote, horaire: h, hote: Some(hote) }));
     }
     let part: Option<(String,)> = sqlx::query_as(
         "SELECT role FROM ent_agenda_rdv_participant WHERE etablissement_id = $1 AND rdv_id = $2 AND user_id = $3 \
@@ -377,21 +330,14 @@ async fn acces_rdv(
             }
             Qualite::Parent
         }
-        "eleve" => {
-            match eleve_du_compte(c, etab, actor, domain_eleve::horloge::date_paris(debut)).await? {
-                Some((_, q)) => q,
-                None => return Ok(None),
-            }
-        }
+        "eleve" => match eleve_du_compte(c, etab, actor, domain_eleve::horloge::date_paris(debut)).await? {
+            Some((_, q)) => q,
+            None => return Ok(None),
+        },
         "collegue" if personnel => Qualite::Personnel,
         _ => return Ok(None),
     };
-    Ok(Some(Acces {
-        qualite,
-        role: RoleSalle::Participant,
-        horaire: h,
-        hote: Some(hote),
-    }))
+    Ok(Some(Acces { qualite, role: RoleSalle::Participant, horaire: h, hote: Some(hote) }))
 }
 
 /// Réunion d'équipe autour d'un élève (`ent_inc_reunion`, socle 35) : durée de principe d'une heure et demie.
@@ -412,9 +358,7 @@ async fn acces_reunion(
     .fetch_optional(&mut *c)
     .await
     .map_err(db)?;
-    let Some((hote, debut, statut, eleve)) = l else {
-        return Ok(None);
-    };
+    let Some((hote, debut, statut, eleve)) = l else { return Ok(None) };
     let part: Option<(String,)> = sqlx::query_as(
         "SELECT p.qualite FROM ent_inc_reunion_participant p \
            LEFT JOIN ent_agent a ON a.etablissement_id = p.etablissement_id AND a.id = p.agent_id \
@@ -451,17 +395,8 @@ async fn acces_reunion(
             .map(|(_, q)| q)
             .unwrap_or(Qualite::Eleve)
     };
-    let role_salle = if hote_acteur {
-        RoleSalle::Hote
-    } else {
-        RoleSalle::Participant
-    };
-    Ok(Some(Acces {
-        qualite,
-        role: role_salle,
-        horaire: h,
-        hote: Some(hote),
-    }))
+    let role_salle = if hote_acteur { RoleSalle::Hote } else { RoleSalle::Participant };
+    Ok(Some(Acces { qualite, role: role_salle, horaire: h, hote: Some(hote) }))
 }
 
 /// Conseil de classe (socle 23) : président hôte, secrétaire co-hôte, membres convoqués à la date.
@@ -481,9 +416,7 @@ async fn acces_conseil(
     .fetch_optional(&mut *c)
     .await
     .map_err(db)?;
-    let Some((president, secretaire, debut, fin, etat)) = l else {
-        return Ok(None);
-    };
+    let Some((president, secretaire, debut, fin, etat)) = l else { return Ok(None) };
     let (convoque,): (bool,) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM cns_participant WHERE etablissement_id = $1 AND conseil_id = $2 AND user_id = $3)",
     )
@@ -510,18 +443,10 @@ async fn acces_conseil(
     } else if role == "parent" {
         Qualite::Parent
     } else {
-        eleve_du_compte(c, etab, actor, jour)
-            .await?
-            .map(|(_, q)| q)
-            .unwrap_or(Qualite::Eleve)
+        eleve_du_compte(c, etab, actor, jour).await?.map(|(_, q)| q).unwrap_or(Qualite::Eleve)
     };
     let fin = fin.unwrap_or(debut + Duration::hours(2));
-    Ok(Some(Acces {
-        qualite,
-        role: role_salle,
-        horaire: Some((debut, fin)),
-        hote: Some(president),
-    }))
+    Ok(Some(Acces { qualite, role: role_salle, horaire: Some((debut, fin)), hote: Some(president) }))
 }
 
 /// Instance (socle 46) : les titulaires d'un mandat à la date ; la direction qui anime l'ouvre.
@@ -541,9 +466,7 @@ async fn acces_instance(
     .fetch_optional(&mut *c)
     .await
     .map_err(db)?;
-    let Some((cree_par, etat)) = l else {
-        return Ok(None);
-    };
+    let Some((cree_par, etat)) = l else { return Ok(None) };
     let (membre,): (bool,) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM ent_mandat m JOIN ent_personne p ON p.etablissement_id = m.etablissement_id AND p.id = m.personne_id \
           WHERE m.etablissement_id = $1 AND m.instance_id = $2 AND p.user_id = $3 AND m.clos_le IS NULL AND m.du <= $4 \
@@ -577,17 +500,9 @@ async fn acces_instance(
     let qualite = match roles.as_deref() {
         Some(r) if est_personnel(r) => Qualite::Personnel,
         Some("parent") => Qualite::Parent,
-        _ => eleve_du_compte(c, etab, actor, jour)
-            .await?
-            .map(|(_, q)| q)
-            .unwrap_or(Qualite::Eleve),
+        _ => eleve_du_compte(c, etab, actor, jour).await?.map(|(_, q)| q).unwrap_or(Qualite::Eleve),
     };
-    Ok(Some(Acces {
-        qualite,
-        role: role_salle,
-        horaire: None,
-        hote: Some(cree_par),
-    }))
+    Ok(Some(Acces { qualite, role: role_salle, horaire: None, hote: Some(cree_par) }))
 }
 
 /// Appel depuis une conversation entre personnels : membres présents seulement, familles et élèves jamais.
@@ -601,22 +516,16 @@ async fn acces_fil(
     if !est_personnel(role) {
         return Ok(None);
     }
-    let (visible,): (bool,) = sqlx::query_as(
-        "SELECT EXISTS (SELECT 1 FROM ent_col_visibles($1, $2, $3) v WHERE v.conv_id = $4)",
-    )
-    .bind(etab)
-    .bind(actor)
-    .bind(role)
-    .bind(id)
-    .fetch_one(&mut *c)
-    .await
-    .map_err(db)?;
-    Ok(visible.then_some(Acces {
-        qualite: Qualite::Personnel,
-        role: RoleSalle::Participant,
-        horaire: None,
-        hote: None,
-    }))
+    let (visible,): (bool,) =
+        sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_col_visibles($1, $2, $3) v WHERE v.conv_id = $4)")
+            .bind(etab)
+            .bind(actor)
+            .bind(role)
+            .bind(id)
+            .fetch_one(&mut *c)
+            .await
+            .map_err(db)?;
+    Ok(visible.then_some(Acces { qualite: Qualite::Personnel, role: RoleSalle::Participant, horaire: None, hote: None }))
 }
 
 /// Permanence d'une boîte de service : membres désignés (hôtes), et personne ayant un fil ouvert avec la boîte.
@@ -641,12 +550,7 @@ async fn acces_permanence(
     .await
     .map_err(db)?;
     if membre {
-        return Ok(Some(Acces {
-            qualite: Qualite::Personnel,
-            role: RoleSalle::Hote,
-            horaire: None,
-            hote: Some(actor),
-        }));
+        return Ok(Some(Acces { qualite: Qualite::Personnel, role: RoleSalle::Hote, horaire: None, hote: Some(actor) }));
     }
     if !crate::msg_m3::fil_ouvert_avec_boite(c, etab, id, actor).await? {
         return Ok(None);
@@ -656,10 +560,5 @@ async fn acces_permanence(
         Some((_, q)) => q,
         None => Qualite::Parent,
     };
-    Ok(Some(Acces {
-        qualite,
-        role: RoleSalle::Participant,
-        horaire: None,
-        hote: None,
-    }))
+    Ok(Some(Acces { qualite, role: RoleSalle::Participant, horaire: None, hote: None }))
 }

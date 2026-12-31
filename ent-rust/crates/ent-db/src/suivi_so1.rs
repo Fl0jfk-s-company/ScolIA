@@ -42,9 +42,9 @@ fn erreur_ecriture(e: sqlx::Error) -> EntDbError {
         sqlx::Error::Database(d) if d.code().as_deref() == Some("23505") => conflit("déjà présent"),
         sqlx::Error::Database(d) if d.code().as_deref() == Some("23503") => introuvable(),
         sqlx::Error::Database(d) if d.code().as_deref() == Some("23514") => refus("valeur refusée"),
-        sqlx::Error::Database(d) if d.message().contains("dernier membre actif") => conflit(
-            "la cellule protection ne peut pas être vidée : désigner d'abord un autre membre",
-        ),
+        sqlx::Error::Database(d) if d.message().contains("dernier membre actif") => {
+            conflit("la cellule protection ne peut pas être vidée : désigner d'abord un autre membre")
+        }
         sqlx::Error::Database(d) if d.message().contains("au plus quatre") => {
             conflit("la cellule protection compte au plus quatre membres actifs")
         }
@@ -112,17 +112,8 @@ pub struct EntreeAcces {
 }
 
 impl PgEnt {
-    async fn suivi_exiger(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        action: Action,
-    ) -> Result<(), EntDbError> {
-        if self
-            .a_action_etablissement(etab, acteur, role, action)
-            .await?
-        {
+    async fn suivi_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
+        if self.a_action_etablissement(etab, acteur, role, action).await? {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -167,11 +158,7 @@ impl PgEnt {
     }
 
     /// Agent de l'acteur dans l'établissement (le compte relie la personne, la personne l'agent).
-    pub(crate) async fn suivi_agent_de(
-        conn: &mut sqlx::PgConnection,
-        etab: Uuid,
-        user: Uuid,
-    ) -> Result<Option<Uuid>, EntDbError> {
+    pub(crate) async fn suivi_agent_de(conn: &mut sqlx::PgConnection, etab: Uuid, user: Uuid) -> Result<Option<Uuid>, EntDbError> {
         let r: Option<(Uuid,)> = sqlx::query_as(
             "SELECT ag.id FROM ent_agent ag JOIN ent_personne pe ON pe.etablissement_id = ag.etablissement_id AND pe.id = ag.personne_id \
              WHERE ag.etablissement_id = $1 AND pe.user_id = $2 LIMIT 1",
@@ -187,14 +174,8 @@ impl PgEnt {
     // ─────────────────────────── Niveaux ───────────────────────────
 
     /// Niveaux de l'établissement : N-0 toujours actif, puis N-1 et N-2 tels que déclarés.
-    pub async fn suivi_niveaux_lire(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<NiveauSuivi>, EntDbError> {
-        self.suivi_exiger(etab, acteur, role, Action::SuiviNiveauLire)
-            .await?;
+    pub async fn suivi_niveaux_lire(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<NiveauSuivi>, EntDbError> {
+        self.suivi_exiger(etab, acteur, role, Action::SuiviNiveauLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         #[allow(clippy::type_complexity)]
         let lignes: Vec<(String, bool, Option<DateTime<Utc>>, bool, Option<String>)> = sqlx::query_as(
@@ -206,13 +187,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let mut v = vec![NiveauSuivi {
-            niveau: "n0".into(),
-            actif: true,
-            depuis: None,
-            attestation_dpo: false,
-            hebergement_hds_ref: None,
-        }];
+        let mut v = vec![NiveauSuivi { niveau: "n0".into(), actif: true, depuis: None, attestation_dpo: false, hebergement_hds_ref: None }];
         for n in NIVEAUX {
             let l = lignes.iter().find(|l| l.0 == n);
             v.push(NiveauSuivi {
@@ -236,16 +211,13 @@ impl PgEnt {
         objet_id: Uuid,
         hebergement_hds_ref: Option<&str>,
     ) -> Result<(), EntDbError> {
-        self.suivi_exiger(etab, acteur, role, Action::SuiviNiveauAttester)
-            .await?;
+        self.suivi_exiger(etab, acteur, role, Action::SuiviNiveauAttester).await?;
         if !NIVEAUX.contains(&niveau) {
             return Err(refus("niveau inconnu (n1 ou n2)"));
         }
         let hds = hebergement_hds_ref.map(str::trim).filter(|s| !s.is_empty());
         if niveau == "n2" && hds.is_none() {
-            return Err(refus(
-                "N-2 : la référence de l'hébergement HDS est obligatoire",
-            ));
+            return Err(refus("N-2 : la référence de l'hébergement HDS est obligatoire"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         Self::suivi_niveau_poser_avis(&mut tx, etab, acteur, role, niveau, objet_id, hds).await?;
@@ -264,64 +236,42 @@ impl PgEnt {
         octets: Vec<u8>,
         hebergement_hds_ref: Option<&str>,
     ) -> Result<(), EntDbError> {
-        self.suivi_exiger(etab, acteur, role, Action::SuiviNiveauAttester)
-            .await?;
+        self.suivi_exiger(etab, acteur, role, Action::SuiviNiveauAttester).await?;
         if !NIVEAUX.contains(&niveau) {
             return Err(refus("niveau inconnu (n1 ou n2)"));
         }
         let hds = hebergement_hds_ref.map(str::trim).filter(|s| !s.is_empty());
         if niveau == "n2" && hds.is_none() {
-            return Err(refus(
-                "N-2 : la référence de l'hébergement HDS est obligatoire",
-            ));
+            return Err(refus("N-2 : la référence de l'hébergement HDS est obligatoire"));
         }
-        let v = match self
-            .politique_fichiers()
-            .valider(UsageFichier::Document, nom, None, &octets)
-        {
+        let v = match self.politique_fichiers().valider(UsageFichier::Document, nom, None, &octets) {
             Ok(v) => v,
-            Err(ErreurFichier::Infecte(_)) => {
-                return Err(refus("fichier refusé par le contrôle antivirus"))
-            }
+            Err(ErreurFichier::Infecte(_)) => return Err(refus("fichier refusé par le contrôle antivirus")),
             Err(e) => return Err(EntDbError::Fichier(e)),
         };
-        if !matches!(
-            v.type_fichier,
-            TypeFichier::Pdf | TypeFichier::Png | TypeFichier::Jpeg
-        ) {
+        if !matches!(v.type_fichier, TypeFichier::Pdf | TypeFichier::Png | TypeFichier::Jpeg) {
             return Err(refus("avis du DPO : PDF, PNG ou JPEG seulement"));
         }
         let contenu = match v.type_fichier {
-            TypeFichier::Pdf => {
-                ent_pdf::piece::desarmer_pdf(&octets)
-                    .map_err(|e| EntDbError::ConflitDossierDetail(e.to_string()))?
-                    .octets
-            }
-            TypeFichier::Jpeg => {
-                ent_pdf::piece::jpeg_nettoye(&octets)
-                    .map_err(|e| EntDbError::ConflitDossierDetail(e.to_string()))?
-                    .octets
-            }
+            TypeFichier::Pdf => ent_pdf::piece::desarmer_pdf(&octets)
+                .map_err(|e| EntDbError::ConflitDossierDetail(e.to_string()))?
+                .octets,
+            TypeFichier::Jpeg => ent_pdf::piece::jpeg_nettoye(&octets)
+                .map_err(|e| EntDbError::ConflitDossierDetail(e.to_string()))?
+                .octets,
             _ => octets,
         };
-        let cle = ObjectStore::key_for(
-            etab,
-            "sui_avis_dpo",
-            Uuid::new_v4(),
-            v.type_fichier.extension(),
-        );
+        let cle = ObjectStore::key_for(etab, "sui_avis_dpo", Uuid::new_v4(), v.type_fichier.extension());
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Objet d'abord, ligne ensuite, dans la même transaction : un échec annule tout.
         let info = self.objet_put(&cle, &contenu).await?;
         crate::objets::enregistrer_objet(&mut *tx, etab, &info, Some(v.mime)).await?;
-        let objet_id: Uuid = sqlx::query_scalar(
-            "SELECT id FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2",
-        )
-        .bind(etab)
-        .bind(&cle)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let objet_id: Uuid = sqlx::query_scalar("SELECT id FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2")
+            .bind(etab)
+            .bind(&cle)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         Self::suivi_niveau_poser_avis(&mut tx, etab, acteur, role, niveau, objet_id, hds).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
@@ -350,17 +300,7 @@ impl PgEnt {
         .execute(&mut **tx)
         .await
         .map_err(erreur_ecriture)?;
-        Self::suivi_tracer(
-            tx,
-            etab,
-            acteur,
-            role,
-            "direction",
-            "niveau_attestation",
-            None,
-            Some(niveau),
-        )
-        .await
+        Self::suivi_tracer(tx, etab, acteur, role, "direction", "niveau_attestation", None, Some(niveau)).await
     }
 
     /// Active ou désactive N-1 ou N-2. Refus sans attestation du DPO ; N-2 exige N-1 actif ; N-1 ne se désactive pas sous N-2.
@@ -373,8 +313,7 @@ impl PgEnt {
         actif: bool,
         motif: Option<&str>,
     ) -> Result<(), EntDbError> {
-        self.suivi_exiger(etab, acteur, role, Action::SuiviNiveauGerer)
-            .await?;
+        self.suivi_exiger(etab, acteur, role, Action::SuiviNiveauGerer).await?;
         if !NIVEAUX.contains(&niveau) {
             return Err(refus("niveau inconnu (n1 ou n2)"));
         }
@@ -414,9 +353,7 @@ impl PgEnt {
                 return Err(conflit("niveau déjà inactif"));
             }
             if niveau == "n1" && ligne("n2").is_some_and(|l| l.1) {
-                return Err(conflit(
-                    "N-1 ne peut pas être désactivé tant que N-2 est actif",
-                ));
+                return Err(conflit("N-1 ne peut pas être désactivé tant que N-2 est actif"));
             }
         }
         sqlx::query(
@@ -442,17 +379,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(erreur_ecriture)?;
-        Self::suivi_tracer(
-            &mut tx,
-            etab,
-            acteur,
-            role,
-            "direction",
-            "niveau_changement",
-            None,
-            Some(niveau),
-        )
-        .await?;
+        Self::suivi_tracer(&mut tx, etab, acteur, role, "direction", "niveau_changement", None, Some(niveau)).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -474,23 +401,16 @@ impl PgEnt {
         if !CERCLES.contains(&cercle) {
             return Err(refus("cercle inconnu"));
         }
-        self.suivi_exiger(etab, acteur, role, Self::suivi_droit_cercle(cercle))
-            .await?;
+        self.suivi_exiger(etab, acteur, role, Self::suivi_droit_cercle(cercle)).await?;
         if !roles_admis(cercle).contains(&role_cercle) {
             return Err(refus("rôle non admis dans ce cercle"));
         }
         let id = Uuid::new_v4();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if (cercle == "psy" || cercle == "social")
-            && Self::suivi_agent_de(&mut tx, etab, acteur).await? == Some(agent_id)
-        {
-            return Err(refus(
-                "la direction ne s'inscrit pas aux cercles psy et social",
-            ));
+        if (cercle == "psy" || cercle == "social") && Self::suivi_agent_de(&mut tx, etab, acteur).await? == Some(agent_id) {
+            return Err(refus("la direction ne s'inscrit pas aux cercles psy et social"));
         }
-        if cercle == "protection"
-            && Self::suivi_agent_de(&mut tx, etab, acteur).await? == Some(agent_id)
-        {
+        if cercle == "protection" && Self::suivi_agent_de(&mut tx, etab, acteur).await? == Some(agent_id) {
             let deja_constituee: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM ent_sui_cercle_membre WHERE etablissement_id = $1 AND cercle = 'protection')",
             )
@@ -517,44 +437,24 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(erreur_ecriture)?;
-        Self::suivi_tracer(
-            &mut tx,
-            etab,
-            acteur,
-            role,
-            "direction",
-            "cercle_ajout",
-            Some(id),
-            Some(cercle),
-        )
-        .await?;
+        Self::suivi_tracer(&mut tx, etab, acteur, role, "direction", "cercle_ajout", Some(id), Some(cercle)).await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
     /// Clôt une appartenance (jamais supprimée). Refus pour le dernier membre actif de la cellule protection.
-    pub async fn suivi_cercle_retirer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        membre_id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn suivi_cercle_retirer(&self, etab: Uuid, acteur: Uuid, role: &str, membre_id: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l: Option<(String, Option<NaiveDate>)> = sqlx::query_as(
-            "SELECT cercle, au FROM ent_sui_cercle_membre WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(membre_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let l: Option<(String, Option<NaiveDate>)> =
+            sqlx::query_as("SELECT cercle, au FROM ent_sui_cercle_membre WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(membre_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         let (cercle, au) = l.ok_or_else(introuvable)?;
         // Le droit dépend du cercle : lu avant, vérifié avant toute écriture.
-        if !self
-            .a_action_etablissement(etab, acteur, role, Self::suivi_droit_cercle(&cercle))
-            .await?
-        {
+        if !self.a_action_etablissement(etab, acteur, role, Self::suivi_droit_cercle(&cercle)).await? {
             return Err(EntDbError::Forbidden);
         }
         if au.is_some() {
@@ -568,34 +468,17 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(erreur_ecriture)?;
-        Self::suivi_tracer(
-            &mut tx,
-            etab,
-            acteur,
-            role,
-            "direction",
-            "cercle_retrait",
-            Some(membre_id),
-            Some(&cercle),
-        )
-        .await?;
+        Self::suivi_tracer(&mut tx, etab, acteur, role, "direction", "cercle_retrait", Some(membre_id), Some(&cercle)).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Membres actifs d'un cercle, avec leur empêchement du jour. La lecture est tracée.
-    pub async fn suivi_cercle_lister(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        cercle: &str,
-    ) -> Result<Vec<MembreCercle>, EntDbError> {
+    pub async fn suivi_cercle_lister(&self, etab: Uuid, acteur: Uuid, role: &str, cercle: &str) -> Result<Vec<MembreCercle>, EntDbError> {
         if !CERCLES.contains(&cercle) {
             return Err(refus("cercle inconnu"));
         }
-        self.suivi_exiger(etab, acteur, role, Self::suivi_droit_cercle(cercle))
-            .await?;
+        self.suivi_exiger(etab, acteur, role, Self::suivi_droit_cercle(cercle)).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
         let v = sqlx::query_as::<_, MembreCercle>(
@@ -615,17 +498,7 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Self::suivi_tracer(
-            &mut tx,
-            etab,
-            acteur,
-            role,
-            "direction",
-            "cercle_lecture",
-            None,
-            Some(cercle),
-        )
-        .await?;
+        Self::suivi_tracer(&mut tx, etab, acteur, role, "direction", "cercle_lecture", None, Some(cercle)).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -642,8 +515,7 @@ impl PgEnt {
         motif: &str,
         au: Option<NaiveDate>,
     ) -> Result<Uuid, EntDbError> {
-        self.suivi_exiger(etab, acteur, role, Action::SuiviCelluleProtectionGerer)
-            .await?;
+        self.suivi_exiger(etab, acteur, role, Action::SuiviCelluleProtectionGerer).await?;
         if !MOTIFS_EMPECHEMENT.contains(&motif) {
             return Err(refus("motif d'empêchement inconnu"));
         }
@@ -667,9 +539,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !est_membre {
-            return Err(refus(
-                "cet agent n'est pas membre actif de la cellule protection",
-            ));
+            return Err(refus("cet agent n'est pas membre actif de la cellule protection"));
         }
         let (autres,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM ent_sui_cercle_membre m WHERE m.etablissement_id = $1 AND m.cercle = 'protection' AND m.au IS NULL \
@@ -699,42 +569,23 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(erreur_ecriture)?;
-        Self::suivi_tracer(
-            &mut tx,
-            etab,
-            acteur,
-            role,
-            "direction",
-            "empechement_declare",
-            Some(id),
-            Some(motif),
-        )
-        .await?;
+        Self::suivi_tracer(&mut tx, etab, acteur, role, "direction", "empechement_declare", Some(id), Some(motif)).await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
     /// Lève un empêchement dès aujourd'hui.
-    pub async fn suivi_empechement_lever(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        empechement_id: Uuid,
-    ) -> Result<(), EntDbError> {
-        self.suivi_exiger(etab, acteur, role, Action::SuiviCelluleProtectionGerer)
-            .await?;
+    pub async fn suivi_empechement_lever(&self, etab: Uuid, acteur: Uuid, role: &str, empechement_id: Uuid) -> Result<(), EntDbError> {
+        self.suivi_exiger(etab, acteur, role, Action::SuiviCelluleProtectionGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
         // La personne empêchée ne lève pas son propre empêchement : un autre décideur le fait (audit du 2026-12-22).
-        let vise: Option<Uuid> = sqlx::query_scalar(
-            "SELECT agent_id FROM ent_ip_empechement WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(empechement_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let vise: Option<Uuid> = sqlx::query_scalar("SELECT agent_id FROM ent_ip_empechement WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(empechement_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         if vise.is_some() && vise == Self::suivi_agent_de(&mut tx, etab, acteur).await? {
             return Err(EntDbError::Forbidden);
         }
@@ -767,44 +618,21 @@ impl PgEnt {
         if r == 0 {
             return Err(introuvable());
         }
-        Self::suivi_tracer(
-            &mut tx,
-            etab,
-            acteur,
-            role,
-            "direction",
-            "empechement_leve",
-            Some(empechement_id),
-            None,
-        )
-        .await?;
+        Self::suivi_tracer(&mut tx, etab, acteur, role, "direction", "empechement_leve", Some(empechement_id), None).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Membres de la cellule protection en mesure de décider aujourd'hui (actifs, sans empêchement). Sert aux lots suivants.
-    pub async fn suivi_cellule_decideurs(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<MembreCercle>, EntDbError> {
-        let v = self
-            .suivi_cercle_lister(etab, acteur, role, "protection")
-            .await?;
+    pub async fn suivi_cellule_decideurs(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<MembreCercle>, EntDbError> {
+        let v = self.suivi_cercle_lister(etab, acteur, role, "protection").await?;
         Ok(v.into_iter().filter(|m| !m.empeche).collect())
     }
 
     // ─────────────────────────── Paramètres, adultes de confiance ───────────────────────────
 
-    pub async fn suivi_parametre_lire(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<ParametreSuivi, EntDbError> {
-        self.suivi_exiger(etab, acteur, role, Action::SuiviParametrer)
-            .await?;
+    pub async fn suivi_parametre_lire(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<ParametreSuivi, EntDbError> {
+        self.suivi_exiger(etab, acteur, role, Action::SuiviParametrer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = sqlx::query_as::<_, ParametreSuivi>(
             "SELECT crip_libelle, crip_canal, crip_adresse, parquet_libelle, parquet_adresse, delai_prise_heures, \
@@ -827,20 +655,9 @@ impl PgEnt {
         }))
     }
 
-    pub async fn suivi_parametre_ecrire(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        p: &ParametreSuivi,
-    ) -> Result<(), EntDbError> {
-        self.suivi_exiger(etab, acteur, role, Action::SuiviParametrer)
-            .await?;
-        let net = |s: &Option<String>| {
-            s.as_ref()
-                .map(|v| v.trim().to_string())
-                .filter(|v| !v.is_empty())
-        };
+    pub async fn suivi_parametre_ecrire(&self, etab: Uuid, acteur: Uuid, role: &str, p: &ParametreSuivi) -> Result<(), EntDbError> {
+        self.suivi_exiger(etab, acteur, role, Action::SuiviParametrer).await?;
+        let net = |s: &Option<String>| s.as_ref().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_sui_parametre (etablissement_id, crip_libelle, crip_canal, crip_adresse, parquet_libelle, parquet_adresse, \
@@ -864,30 +681,13 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(erreur_ecriture)?;
-        Self::suivi_tracer(
-            &mut tx,
-            etab,
-            acteur,
-            role,
-            "direction",
-            "parametre_ecrit",
-            None,
-            None,
-        )
-        .await?;
+        Self::suivi_tracer(&mut tx, etab, acteur, role, "direction", "parametre_ecrit", None, None).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
-    pub async fn suivi_adulte_confiance_designer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        agent_id: Uuid,
-    ) -> Result<Uuid, EntDbError> {
-        self.suivi_exiger(etab, acteur, role, Action::SuiviParametrer)
-            .await?;
+    pub async fn suivi_adulte_confiance_designer(&self, etab: Uuid, acteur: Uuid, role: &str, agent_id: Uuid) -> Result<Uuid, EntDbError> {
+        self.suivi_exiger(etab, acteur, role, Action::SuiviParametrer).await?;
         let id = Uuid::new_v4();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
@@ -900,30 +700,13 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(erreur_ecriture)?;
-        Self::suivi_tracer(
-            &mut tx,
-            etab,
-            acteur,
-            role,
-            "direction",
-            "adulte_confiance_ajout",
-            Some(id),
-            None,
-        )
-        .await?;
+        Self::suivi_tracer(&mut tx, etab, acteur, role, "direction", "adulte_confiance_ajout", Some(id), None).await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
-    pub async fn suivi_adulte_confiance_retirer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
-        self.suivi_exiger(etab, acteur, role, Action::SuiviParametrer)
-            .await?;
+    pub async fn suivi_adulte_confiance_retirer(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+        self.suivi_exiger(etab, acteur, role, Action::SuiviParametrer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
         let r = sqlx::query("UPDATE ent_sui_adulte_confiance SET au = GREATEST($3, du) WHERE etablissement_id = $1 AND id = $2 AND au IS NULL")
@@ -936,29 +719,13 @@ impl PgEnt {
         if r.rows_affected() == 0 {
             return Err(introuvable());
         }
-        Self::suivi_tracer(
-            &mut tx,
-            etab,
-            acteur,
-            role,
-            "direction",
-            "adulte_confiance_retrait",
-            Some(id),
-            None,
-        )
-        .await?;
+        Self::suivi_tracer(&mut tx, etab, acteur, role, "direction", "adulte_confiance_retrait", Some(id), None).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
-    pub async fn suivi_adulte_confiance_lister(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<AdulteConfiance>, EntDbError> {
-        self.suivi_exiger(etab, acteur, role, Action::SuiviParametrer)
-            .await?;
+    pub async fn suivi_adulte_confiance_lister(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<AdulteConfiance>, EntDbError> {
+        self.suivi_exiger(etab, acteur, role, Action::SuiviParametrer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = sqlx::query_as::<_, AdulteConfiance>(
             "SELECT c.id, c.agent_id, c.du, c.au, \
@@ -990,11 +757,8 @@ impl PgEnt {
         if !CERCLES.contains(&cercle) && cercle != "direction" {
             return Err(refus("cercle inconnu"));
         }
-        self.suivi_exiger(etab, acteur, role, Action::SuiviJournalLire)
-            .await?;
-        let dpo = self
-            .a_action_etablissement(etab, acteur, role, Action::SuiviNiveauAttester)
-            .await?;
+        self.suivi_exiger(etab, acteur, role, Action::SuiviJournalLire).await?;
+        let dpo = self.a_action_etablissement(etab, acteur, role, Action::SuiviNiveauAttester).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // CSOC-02 : le journal de la cellule est invisible de la personne mise en cause.
         if cercle == "protection" {
@@ -1044,17 +808,7 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Self::suivi_tracer(
-            &mut tx,
-            etab,
-            acteur,
-            role,
-            cercle,
-            "journal_lecture",
-            None,
-            None,
-        )
-        .await?;
+        Self::suivi_tracer(&mut tx, etab, acteur, role, cercle, "journal_lecture", None, None).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }

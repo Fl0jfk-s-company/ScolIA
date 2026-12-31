@@ -35,9 +35,7 @@ async fn communes(
     _session: EntSession,
     Query(r): Query<Recherche>,
 ) -> Res<Json<Vec<Commune>>> {
-    Ok(Json(
-        s.ent.referentiel_communes(&r.q).await.map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.referentiel_communes(&r.q).await.map_err(map_db)?))
 }
 
 async fn pays(

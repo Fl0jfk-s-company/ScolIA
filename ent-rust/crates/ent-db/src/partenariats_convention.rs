@@ -214,14 +214,8 @@ impl PgEnt {
         self.ins_exiger(etab, actor, role, Action::PeriscolaireGerer)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let offre_ici: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM ent_part_offre WHERE etablissement_id = $1 AND id = $2)",
-        )
-        .bind(etab)
-        .bind(offre)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let offre_ici: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_part_offre WHERE etablissement_id = $1 AND id = $2)")
+            .bind(etab).bind(offre).fetch_one(&mut *tx).await.map_err(db)?;
         if !offre_ici {
             return Err(introuvable());
         }

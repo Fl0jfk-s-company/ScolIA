@@ -62,8 +62,7 @@ fn melanger(candidats: &[CandidatPlacement]) -> Vec<&CandidatPlacement> {
     for v in par_classe.values_mut() {
         v.sort_by_key(|c| cle_nom(c));
     }
-    let mut files: Vec<std::vec::IntoIter<&CandidatPlacement>> =
-        par_classe.into_values().map(Vec::into_iter).collect();
+    let mut files: Vec<std::vec::IntoIter<&CandidatPlacement>> = par_classe.into_values().map(Vec::into_iter).collect();
     let mut sortie = Vec::with_capacity(candidats.len());
     loop {
         let mut avance = false;
@@ -82,15 +81,8 @@ fn melanger(candidats: &[CandidatPlacement]) -> Vec<&CandidatPlacement> {
 
 /// Calcule un plan. `voisins` : paires d'**élèves** à ne pas placer côte à côte. Les candidats qui ont besoin d'une salle à
 /// part n'entrent que dans les salles à part ; les autres n'y entrent jamais.
-pub fn proposer(
-    candidats: &[CandidatPlacement],
-    salles: &[SallePlacement],
-    voisins: &[(Uuid, Uuid)],
-) -> Plan {
-    let (besoin, autres): (Vec<_>, Vec<_>) = candidats
-        .iter()
-        .cloned()
-        .partition(|c| c.besoin_salle_a_part);
+pub fn proposer(candidats: &[CandidatPlacement], salles: &[SallePlacement], voisins: &[(Uuid, Uuid)]) -> Plan {
+    let (besoin, autres): (Vec<_>, Vec<_>) = candidats.iter().cloned().partition(|c| c.besoin_salle_a_part);
     let (a_part, normales): (Vec<_>, Vec<_>) = salles.iter().cloned().partition(|s| s.a_part);
     let mut plan = placer(&autres, &normales, voisins);
     let p2 = placer(&besoin, &a_part, voisins);
@@ -100,11 +92,7 @@ pub fn proposer(
     plan
 }
 
-fn placer(
-    candidats: &[CandidatPlacement],
-    salles: &[SallePlacement],
-    voisins: &[(Uuid, Uuid)],
-) -> Plan {
+fn placer(candidats: &[CandidatPlacement], salles: &[SallePlacement], voisins: &[(Uuid, Uuid)]) -> Plan {
     let sequence = melanger(candidats);
     let mut restants = sequence.into_iter();
     let mut plan = Plan::default();
@@ -115,23 +103,15 @@ fn placer(
         dans.sort_by_key(|c| cle_nom(c));
         // Tables libres, dans l'ordre : 1, 2, 3… sauf les tables verrouillées.
         let prises: HashSet<u16> = s.tables_prises.iter().copied().collect();
-        let tables: Vec<u16> = (1u16..)
-            .filter(|t| !prises.contains(t))
-            .take(dans.len())
-            .collect();
+        let tables: Vec<u16> = (1u16..).filter(|t| !prises.contains(t)).take(dans.len()).collect();
         par_salle.push((s.salle_epreuve_id, dans, tables));
     }
     plan.sans_place = restants.map(|c| c.candidat_id).collect();
     // Réparation des voisins : à l'intérieur d'une salle, on échange le second de la paire avec une table éloignée.
-    let paires: HashSet<(Uuid, Uuid)> = voisins
-        .iter()
-        .flat_map(|(a, b)| [(*a, *b), (*b, *a)])
-        .collect();
+    let paires: HashSet<(Uuid, Uuid)> = voisins.iter().flat_map(|(a, b)| [(*a, *b), (*b, *a)]).collect();
     for (_, dans, tables) in par_salle.iter_mut() {
         for _ in 0..dans.len().saturating_mul(2) {
-            let Some((i, j)) = trouver_voisins(dans, tables, &paires) else {
-                break;
-            };
+            let Some((i, j)) = trouver_voisins(dans, tables, &paires) else { break };
             // Échange de j avec la table k la plus éloignée de i qui ne crée pas de nouveau voisinage interdit.
             let mut meilleur: Option<usize> = None;
             for k in 0..dans.len() {
@@ -155,31 +135,20 @@ fn placer(
     }
     for (salle, dans, tables) in &par_salle {
         for (c, t) in dans.iter().zip(tables) {
-            plan.places.push(PlaceCalculee {
-                candidat_id: c.candidat_id,
-                salle_epreuve_id: *salle,
-                numero_table: *t,
-            });
+            plan.places.push(PlaceCalculee { candidat_id: c.candidat_id, salle_epreuve_id: *salle, numero_table: *t });
         }
         for (i, j) in voisins_adjacents(dans, tables, &paires) {
-            plan.voisins_restants
-                .push((dans[i].candidat_id, dans[j].candidat_id));
+            plan.voisins_restants.push((dans[i].candidat_id, dans[j].candidat_id));
         }
     }
     plan
 }
 
-fn voisins_adjacents(
-    dans: &[&CandidatPlacement],
-    tables: &[u16],
-    paires: &HashSet<(Uuid, Uuid)>,
-) -> Vec<(usize, usize)> {
+fn voisins_adjacents(dans: &[&CandidatPlacement], tables: &[u16], paires: &HashSet<(Uuid, Uuid)>) -> Vec<(usize, usize)> {
     let mut v = Vec::new();
     for i in 0..dans.len() {
         for j in (i + 1)..dans.len() {
-            if tables[i].abs_diff(tables[j]) <= 1
-                && paires.contains(&(dans[i].eleve_id, dans[j].eleve_id))
-            {
+            if tables[i].abs_diff(tables[j]) <= 1 && paires.contains(&(dans[i].eleve_id, dans[j].eleve_id)) {
                 v.push((i, j));
             }
         }
@@ -187,19 +156,11 @@ fn voisins_adjacents(
     v
 }
 
-fn voisinages(
-    dans: &[&CandidatPlacement],
-    tables: &[u16],
-    paires: &HashSet<(Uuid, Uuid)>,
-) -> usize {
+fn voisinages(dans: &[&CandidatPlacement], tables: &[u16], paires: &HashSet<(Uuid, Uuid)>) -> usize {
     voisins_adjacents(dans, tables, paires).len()
 }
 
-fn trouver_voisins(
-    dans: &[&CandidatPlacement],
-    tables: &[u16],
-    paires: &HashSet<(Uuid, Uuid)>,
-) -> Option<(usize, usize)> {
+fn trouver_voisins(dans: &[&CandidatPlacement], tables: &[u16], paires: &HashSet<(Uuid, Uuid)>) -> Option<(usize, usize)> {
     voisins_adjacents(dans, tables, paires).into_iter().next()
 }
 
@@ -212,30 +173,16 @@ mod tests {
     }
 
     fn cand(i: u128, classe: u128, nom: &str) -> CandidatPlacement {
-        CandidatPlacement {
-            candidat_id: u(i),
-            eleve_id: u(1000 + i),
-            classe: Some(u(classe)),
-            nom: nom.into(),
-            prenom: "X".into(),
-            besoin_salle_a_part: false,
-        }
+        CandidatPlacement { candidat_id: u(i), eleve_id: u(1000 + i), classe: Some(u(classe)), nom: nom.into(), prenom: "X".into(), besoin_salle_a_part: false }
     }
 
     fn salle(i: u128, cap: usize) -> SallePlacement {
-        SallePlacement {
-            salle_epreuve_id: u(500 + i),
-            capacite_utile: cap,
-            a_part: false,
-            tables_prises: vec![],
-        }
+        SallePlacement { salle_epreuve_id: u(500 + i), capacite_utile: cap, a_part: false, tables_prises: vec![] }
     }
 
     #[test]
     fn deterministe_et_chaque_candidat_une_fois() {
-        let c: Vec<_> = (1..=10)
-            .map(|i| cand(i, 1 + (i % 3), &format!("N{:02}", 10 - i)))
-            .collect();
+        let c: Vec<_> = (1..=10).map(|i| cand(i, 1 + (i % 3), &format!("N{:02}", 10 - i))).collect();
         let s = vec![salle(1, 4), salle(2, 4), salle(3, 4)];
         let a = proposer(&c, &s, &[]);
         assert_eq!(a, proposer(&c, &s, &[]));
@@ -244,11 +191,7 @@ mod tests {
         let vus: HashSet<_> = a.places.iter().map(|p| p.candidat_id).collect();
         assert_eq!(vus.len(), 10);
         for sl in &s {
-            let n = a
-                .places
-                .iter()
-                .filter(|p| p.salle_epreuve_id == sl.salle_epreuve_id)
-                .count();
+            let n = a.places.iter().filter(|p| p.salle_epreuve_id == sl.salle_epreuve_id).count();
             assert!(n <= sl.capacite_utile);
         }
     }
@@ -267,38 +210,16 @@ mod tests {
         let mut s = salle(1, 5);
         s.tables_prises = vec![1, 3];
         let a = proposer(&c, &[s], &[]);
-        let t = |id: u128| {
-            a.places
-                .iter()
-                .find(|p| p.candidat_id == u(id))
-                .unwrap()
-                .numero_table
-        };
-        assert_eq!(
-            (t(2), t(3), t(1)),
-            (2, 4, 5),
-            "Adam, Moreau, Zola sur les tables libres"
-        );
+        let t = |id: u128| a.places.iter().find(|p| p.candidat_id == u(id)).unwrap().numero_table;
+        assert_eq!((t(2), t(3), t(1)), (2, 4, 5), "Adam, Moreau, Zola sur les tables libres");
     }
 
     #[test]
     fn classes_melangees() {
         // Deux classes de trois : la première salle de trois places mêle les deux classes.
-        let c = vec![
-            cand(1, 1, "A"),
-            cand(2, 1, "B"),
-            cand(3, 1, "C"),
-            cand(4, 2, "D"),
-            cand(5, 2, "E"),
-            cand(6, 2, "F"),
-        ];
+        let c = vec![cand(1, 1, "A"), cand(2, 1, "B"), cand(3, 1, "C"), cand(4, 2, "D"), cand(5, 2, "E"), cand(6, 2, "F")];
         let a = proposer(&c, &[salle(1, 3), salle(2, 3)], &[]);
-        let classes: HashSet<_> = a
-            .places
-            .iter()
-            .filter(|p| p.salle_epreuve_id == u(501))
-            .map(|p| if p.candidat_id.as_u128() <= 3 { 1 } else { 2 })
-            .collect();
+        let classes: HashSet<_> = a.places.iter().filter(|p| p.salle_epreuve_id == u(501)).map(|p| if p.candidat_id.as_u128() <= 3 { 1 } else { 2 }).collect();
         assert_eq!(classes.len(), 2);
     }
 
@@ -308,13 +229,7 @@ mod tests {
         let c: Vec<_> = (1..=6).map(|i| cand(i, 1, &format!("N{i}"))).collect();
         let a = proposer(&c, &[salle(1, 6)], &[(u(1001), u(1002))]);
         assert!(a.voisins_restants.is_empty());
-        let t = |id: u128| {
-            a.places
-                .iter()
-                .find(|p| p.candidat_id == u(id))
-                .unwrap()
-                .numero_table
-        };
+        let t = |id: u128| a.places.iter().find(|p| p.candidat_id == u(id)).unwrap().numero_table;
         assert!(t(1).abs_diff(t(2)) >= 2);
     }
 
@@ -325,18 +240,8 @@ mod tests {
         let mut part = salle(2, 3);
         part.a_part = true;
         let a = proposer(&c, &[salle(1, 5), part], &[]);
-        let dans = |salle_id: u128| -> Vec<Uuid> {
-            a.places
-                .iter()
-                .filter(|p| p.salle_epreuve_id == u(salle_id))
-                .map(|p| p.candidat_id)
-                .collect()
-        };
-        assert_eq!(
-            dans(502),
-            vec![u(1)],
-            "seul le candidat qui en a besoin est en salle à part"
-        );
+        let dans = |salle_id: u128| -> Vec<Uuid> { a.places.iter().filter(|p| p.salle_epreuve_id == u(salle_id)).map(|p| p.candidat_id).collect() };
+        assert_eq!(dans(502), vec![u(1)], "seul le candidat qui en a besoin est en salle à part");
         assert_eq!(dans(501).len(), 3);
         // Sans salle à part, le candidat reste sans place : on ne le mêle pas aux autres.
         let b = proposer(&c, &[salle(1, 5)], &[]);

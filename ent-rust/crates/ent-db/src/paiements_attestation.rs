@@ -26,9 +26,7 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
-use crate::finances::{
-    aujourd_hui, conflit, db, foyer_existe, introuvable, invalide, prochain_numero, publier_finance,
-};
+use crate::finances::{aujourd_hui, conflit, db, foyer_existe, introuvable, invalide, prochain_numero, publier_finance};
 use crate::outbox::Causalite;
 use crate::service::{EntDbError, PgEnt};
 
@@ -44,17 +42,8 @@ pub fn repartir_proportionnel(montant: i64, poids: &[i64]) -> Vec<i64> {
     }
     let signe = if montant < 0 { -1 } else { 1 };
     let m = montant.abs() as i128;
-    let mut parts: Vec<(usize, i64, i128)> = poids
-        .iter()
-        .enumerate()
-        .map(|(i, &p)| {
-            (
-                i,
-                (m * p as i128 / total as i128) as i64,
-                m * p as i128 % total as i128,
-            )
-        })
-        .collect();
+    let mut parts: Vec<(usize, i64, i128)> =
+        poids.iter().enumerate().map(|(i, &p)| (i, (m * p as i128 / total as i128) as i64, m * p as i128 % total as i128)).collect();
     let mut reste = montant.abs() - parts.iter().map(|p| p.1).sum::<i64>();
     let mut ordre: Vec<usize> = (0..parts.len()).collect();
     ordre.sort_by(|&a, &b| parts[b].2.cmp(&parts[a].2).then(a.cmp(&b)));
@@ -73,16 +62,7 @@ pub fn moins_de_six_ans(naissance: NaiveDate, annee: i32) -> bool {
     NaiveDate::from_ymd_opt(annee - 6, 1, 1).is_some_and(|seuil| naissance > seuil)
 }
 
-fn empreinte(
-    numero: &str,
-    foyer: Uuid,
-    t: &str,
-    eleve: Option<Uuid>,
-    debut: NaiveDate,
-    fin: NaiveDate,
-    total: i64,
-    lignes: &[LigneAttestationDto],
-) -> String {
+fn empreinte(numero: &str, foyer: Uuid, t: &str, eleve: Option<Uuid>, debut: NaiveDate, fin: NaiveDate, total: i64, lignes: &[LigneAttestationDto]) -> String {
     let mut s = format!(
         "scolia-attestation-v1|{numero}|{foyer}|{t}|{}|{debut}|{fin}|{total}",
         eleve.map(|u| u.to_string()).unwrap_or_default()
@@ -97,18 +77,11 @@ fn empreinte(
             l.montant_centimes
         ));
     }
-    Sha256::digest(s.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    Sha256::digest(s.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Foyers dont `user` est payeur (lien payeur, ou élève majeur payeur de son propre compte).
-async fn foyers_payeur(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    user: Uuid,
-) -> Result<Vec<Uuid>, EntDbError> {
+async fn foyers_payeur(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Vec<Uuid>, EntDbError> {
     let mut f: Vec<Uuid> = sqlx::query_as::<_, (Uuid,)>(
         // Comptes réglés par la personne (`ent_fin_payeur_compte`, droits des parents §4) : l'attestation de paiement reste au payeur,
         // elle n'est pas partagée avec l'autre adulte du foyer.
@@ -136,13 +109,7 @@ const IMPUTATION_DEJA_COMPTEE: &str = "EXISTS (SELECT 1 FROM ent_pay_credit_mouv
              WHERE m.etablissement_id = e.etablissement_id AND m.type IN ('imputation', 'reprise') AND m.encaissement_id = e.id AND c.origine <> 'trop_percu')";
 
 /// Argent rendu au foyer dans la période, avec la pièce dont il vient : l'avoir, ou la facture du prélèvement en trop.
-async fn remboursements(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    foyer: Uuid,
-    debut: NaiveDate,
-    fin: NaiveDate,
-) -> Result<Vec<(Uuid, i64, NaiveDate, String)>, EntDbError> {
+async fn remboursements(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, debut: NaiveDate, fin: NaiveDate) -> Result<Vec<(Uuid, i64, NaiveDate, String)>, EntDbError> {
     sqlx::query_as(
         "SELECT f.id, r.montant_centimes, r.execute_le, f.numero FROM ent_pay_remboursement r
            JOIN ent_pay_credit c ON c.etablissement_id = r.etablissement_id AND c.id = r.credit_id
@@ -162,13 +129,7 @@ async fn remboursements(
 
 /// Paiements nets de la période répartis par (élève, catégorie), pièce par pièce, au prorata des lignes : ce que le foyer a **versé**
 /// (jamais l'imputation d'un avoir), moins ce qui lui a été remboursé.
-async fn paiements_repartis(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    foyer: Uuid,
-    debut: NaiveDate,
-    fin: NaiveDate,
-) -> Result<Vec<(Option<Uuid>, String, i64)>, EntDbError> {
+async fn paiements_repartis(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, debut: NaiveDate, fin: NaiveDate) -> Result<Vec<(Option<Uuid>, String, i64)>, EntDbError> {
     let mut flux: Vec<(Uuid, i64)> = sqlx::query_as(&format!(
         "SELECT e.facture_id, sum(e.montant_centimes)::bigint FROM ent_fac_encaissement e
            JOIN ent_fac_facture f ON f.id = e.facture_id AND f.etablissement_id = e.etablissement_id
@@ -184,12 +145,7 @@ async fn paiements_repartis(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    flux.extend(
-        remboursements(conn, etab, foyer, debut, fin)
-            .await?
-            .into_iter()
-            .map(|r| (r.0, -r.1)),
-    );
+    flux.extend(remboursements(conn, etab, foyer, debut, fin).await?.into_iter().map(|r| (r.0, -r.1)));
     let mut cumul: BTreeMap<(Option<Uuid>, String), i64> = BTreeMap::new();
     for (piece, montant) in flux {
         if montant == 0 {
@@ -216,18 +172,10 @@ async fn paiements_repartis(
             *cumul.entry((l.0, l.1.clone())).or_default() += part;
         }
     }
-    Ok(cumul
-        .into_iter()
-        .filter(|(_, m)| *m != 0)
-        .map(|((e, c), m)| (e, c, m))
-        .collect())
+    Ok(cumul.into_iter().filter(|(_, m)| *m != 0).map(|((e, c), m)| (e, c, m)).collect())
 }
 
-async fn eleve_libelles(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    ids: &[Uuid],
-) -> Result<BTreeMap<Uuid, (String, Option<NaiveDate>)>, EntDbError> {
+async fn eleve_libelles(conn: &mut PgConnection, etab: Uuid, ids: &[Uuid]) -> Result<BTreeMap<Uuid, (String, Option<NaiveDate>)>, EntDbError> {
     let rows: Vec<(Uuid, String, Option<NaiveDate>)> =
         sqlx::query_as("SELECT id, prenom || ' ' || nom, date_naissance FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)")
             .bind(etab)
@@ -240,26 +188,12 @@ async fn eleve_libelles(
 
 impl PgEnt {
     /// Le foyer visé et si c'est le guichet qui délivre. Un payeur : un compte dont il est payeur, jamais un autre.
-    async fn attestation_foyer(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        conn: &mut PgConnection,
-        demande: Option<Uuid>,
-        action: Action,
-    ) -> Result<(Uuid, bool), EntDbError> {
-        if self
-            .a_action_etablissement(etab, actor, role, action)
-            .await?
-        {
+    async fn attestation_foyer(&self, etab: Uuid, actor: Uuid, role: &str, conn: &mut PgConnection, demande: Option<Uuid>, action: Action) -> Result<(Uuid, bool), EntDbError> {
+        if self.a_action_etablissement(etab, actor, role, action).await? {
             let f = demande.ok_or_else(|| invalide("compte (foyer) obligatoire"))?;
             foyer_existe(conn, etab, f).await?;
             // Une attestation se lit : sans `paiements.lire`, seulement pour le compte ouvert au guichet (ou le sien, plus bas).
-            match self
-                .exiger_lecture_paiements(etab, actor, role, Some(f))
-                .await
-            {
+            match self.exiger_lecture_paiements(etab, actor, role, Some(f)).await {
                 Ok(()) => return Ok((f, true)),
                 Err(EntDbError::Forbidden) => {}
                 Err(e) => return Err(e),
@@ -276,25 +210,14 @@ impl PgEnt {
     }
 
     /// PAY-180 à PAY-182 : délivre, numérote et scelle une attestation.
-    pub async fn attestation_delivrer_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        d: &AttestationDemande,
-    ) -> Result<AttestationDto, EntDbError> {
+    pub async fn attestation_delivrer_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, d: &AttestationDemande) -> Result<AttestationDto, EntDbError> {
         let t = d.type_attestation.as_str();
         if !["paiement", "frais_garde", "quitus", "releve"].contains(&t) {
             return Err(invalide("type : paiement, frais_garde, quitus, releve"));
         }
         let aujourdhui = aujourd_hui();
         let fin = d.fin.unwrap_or(aujourdhui);
-        let debut = if t == "quitus" {
-            fin
-        } else {
-            d.debut
-                .ok_or_else(|| invalide("début de période obligatoire"))?
-        };
+        let debut = if t == "quitus" { fin } else { d.debut.ok_or_else(|| invalide("début de période obligatoire"))? };
         if fin < debut {
             return Err(invalide("la fin précède le début"));
         }
@@ -308,16 +231,7 @@ impl PgEnt {
             return Err(invalide("frais de garde : une seule année civile"));
         }
         let mut tx = self.fin_tx(etab).await?;
-        let (foyer, _guichet) = self
-            .attestation_foyer(
-                etab,
-                actor,
-                role,
-                &mut tx,
-                d.foyer_id,
-                Action::PaiementsAttestation,
-            )
-            .await?;
+        let (foyer, _guichet) = self.attestation_foyer(etab, actor, role, &mut tx, d.foyer_id, Action::PaiementsAttestation).await?;
         crate::finances::verrou_foyer(&mut tx, etab, foyer).await?;
 
         let mut brut: Vec<LigneBrute> = Vec::new();
@@ -331,11 +245,7 @@ impl PgEnt {
                     rep.retain(|r| CATEGORIES_GARDE.contains(&r.1.as_str()));
                     let ids: Vec<Uuid> = rep.iter().filter_map(|r| r.0).collect();
                     let n = eleve_libelles(&mut tx, etab, &ids).await?;
-                    rep.retain(|r| {
-                        r.0.and_then(|e| n.get(&e))
-                            .and_then(|x| x.1)
-                            .is_some_and(|nais| moins_de_six_ans(nais, fin.year()))
-                    });
+                    rep.retain(|r| r.0.and_then(|e| n.get(&e)).and_then(|x| x.1).is_some_and(|nais| moins_de_six_ans(nais, fin.year())));
                 }
                 if rep.iter().map(|r| r.2).sum::<i64>() <= 0 {
                     return Err(conflit("aucun paiement correspondant sur cette période"));
@@ -436,10 +346,7 @@ impl PgEnt {
         // Le total d'un relevé est le solde de la période (factures moins paiements) ; ailleurs, la somme des montants payés.
         let total: i64 = lignes.iter().map(|l| l.montant_centimes).sum();
         let id = Uuid::new_v4();
-        let numero = format!(
-            "AT{:06}",
-            prochain_numero(&mut tx, etab, "attestation").await?
-        );
+        let numero = format!("AT{:06}", prochain_numero(&mut tx, etab, "attestation").await?);
         let sceau = empreinte(&numero, foyer, t, d.eleve_id, debut, fin, total, &lignes);
         sqlx::query(
             "INSERT INTO ent_fin_attestation (id, etablissement_id, foyer_id, type, eleve_id, periode_debut, periode_fin, numero, total_centimes, empreinte, delivre_par)
@@ -490,17 +397,7 @@ impl PgEnt {
         .await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(
-                etab,
-                Some(actor),
-                role,
-                Chemin::Finances,
-                "attestation.delivrer",
-                "attestation",
-            )
-            .objet(id)
-            .foyer(foyer)
-            .detail(&format!("{t} {numero}")),
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "attestation.delivrer", "attestation").objet(id).foyer(foyer).detail(&format!("{t} {numero}")),
         )
         .await?;
         let delivre_le = Utc::now();
@@ -521,25 +418,8 @@ impl PgEnt {
         })
     }
 
-    async fn attestations_charger(
-        &self,
-        conn: &mut PgConnection,
-        etab: Uuid,
-        filtre_foyers: &[Uuid],
-        id: Option<Uuid>,
-    ) -> Result<Vec<AttestationDto>, EntDbError> {
-        type Ligne = (
-            Uuid,
-            String,
-            Uuid,
-            String,
-            Option<Uuid>,
-            NaiveDate,
-            NaiveDate,
-            i64,
-            String,
-            chrono::DateTime<Utc>,
-        );
+    async fn attestations_charger(&self, conn: &mut PgConnection, etab: Uuid, filtre_foyers: &[Uuid], id: Option<Uuid>) -> Result<Vec<AttestationDto>, EntDbError> {
+        type Ligne = (Uuid, String, Uuid, String, Option<Uuid>, NaiveDate, NaiveDate, i64, String, chrono::DateTime<Utc>);
         let rows: Vec<Ligne> = sqlx::query_as(
             "SELECT id, numero, foyer_id, type, eleve_id, periode_debut, periode_fin, total_centimes, empreinte, delivre_le
                FROM ent_fin_attestation WHERE etablissement_id = $1 AND foyer_id = ANY($2) AND ($3::uuid IS NULL OR id = $3)
@@ -564,14 +444,7 @@ impl PgEnt {
             .map_err(db)?;
             let lignes: Vec<LigneAttestationDto> = ls
                 .into_iter()
-                .map(|l| LigneAttestationDto {
-                    rang: l.0,
-                    eleve_id: l.1,
-                    eleve_libelle: l.2,
-                    categorie: l.3,
-                    jour: l.4,
-                    montant_centimes: l.5,
-                })
+                .map(|l| LigneAttestationDto { rang: l.0, eleve_id: l.1, eleve_libelle: l.2, categorie: l.3, jour: l.4, montant_centimes: l.5 })
                 .collect();
             let conforme = empreinte(&r.1, r.2, &r.3, r.4, r.5, r.6, r.7, &lignes) == r.8;
             v.push(AttestationDto {
@@ -593,69 +466,40 @@ impl PgEnt {
     }
 
     /// Attestations déjà délivrées d'un compte (`paiements.lire`, ou le compte ouvert au guichet ; famille : ses comptes via `mes_attestations`).
-    pub async fn attestations_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        foyer: Uuid,
-    ) -> Result<Vec<AttestationDto>, EntDbError> {
-        self.exiger_lecture_paiements(etab, actor, role, Some(foyer))
-            .await?;
+    pub async fn attestations_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, foyer: Uuid) -> Result<Vec<AttestationDto>, EntDbError> {
+        self.exiger_lecture_paiements(etab, actor, role, Some(foyer)).await?;
         let mut tx = self.fin_tx(etab).await?;
-        let v = self
-            .attestations_charger(&mut tx, etab, &[foyer], None)
-            .await?;
+        let v = self.attestations_charger(&mut tx, etab, &[foyer], None).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Une attestation : `paiements.lire`, le guichet (compte ouvert) ou un payeur du compte.
-    pub async fn attestation_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<AttestationDto, EntDbError> {
+    pub async fn attestation_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<AttestationDto, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
-        let (foyer,): (Uuid,) = sqlx::query_as(
-            "SELECT foyer_id FROM ent_fin_attestation WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)?;
-        let action = if self
-            .a_action_etablissement(etab, actor, role, Action::PaiementsLire)
-            .await?
-        {
+        let (foyer,): (Uuid,) = sqlx::query_as("SELECT foyer_id FROM ent_fin_attestation WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
+        let action = if self.a_action_etablissement(etab, actor, role, Action::PaiementsLire).await? {
             Action::PaiementsLire
         } else {
             Action::PaiementsAttestation
         };
-        self.attestation_foyer(etab, actor, role, &mut tx, Some(foyer), action)
-            .await?;
-        let mut v = self
-            .attestations_charger(&mut tx, etab, &[foyer], Some(id))
-            .await?;
+        self.attestation_foyer(etab, actor, role, &mut tx, Some(foyer), action).await?;
+        let mut v = self.attestations_charger(&mut tx, etab, &[foyer], Some(id)).await?;
         tx.commit().await.map_err(db)?;
         v.pop().ok_or_else(introuvable)
     }
 
     /// Les attestations des seuls comptes dont la personne est payeuse.
-    pub async fn mes_attestations(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-    ) -> Result<Vec<AttestationDto>, EntDbError> {
+    pub async fn mes_attestations(&self, etab: Uuid, user: Uuid) -> Result<Vec<AttestationDto>, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
         let foyers = foyers_payeur(&mut tx, etab, user).await?;
-        let v = self
-            .attestations_charger(&mut tx, etab, &foyers, None)
-            .await?;
+        let v = self.attestations_charger(&mut tx, etab, &foyers, None).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -668,22 +512,11 @@ mod tests {
     #[test]
     fn la_repartition_est_exacte_et_proportionnelle() {
         assert_eq!(repartir_proportionnel(100, &[1, 1, 1]), vec![34, 33, 33]);
-        assert_eq!(
-            repartir_proportionnel(10_000, &[30_000, 10_000]),
-            vec![7_500, 2_500]
-        );
-        assert_eq!(
-            repartir_proportionnel(-100, &[1, 1, 1]),
-            vec![-34, -33, -33]
-        );
+        assert_eq!(repartir_proportionnel(10_000, &[30_000, 10_000]), vec![7_500, 2_500]);
+        assert_eq!(repartir_proportionnel(-100, &[1, 1, 1]), vec![-34, -33, -33]);
         assert_eq!(repartir_proportionnel(5, &[]), Vec::<i64>::new());
         for m in [1, 7, 999, 12_345] {
-            assert_eq!(
-                repartir_proportionnel(m, &[3, 5, 11, 2])
-                    .iter()
-                    .sum::<i64>(),
-                m
-            );
+            assert_eq!(repartir_proportionnel(m, &[3, 5, 11, 2]).iter().sum::<i64>(), m);
         }
     }
 
@@ -698,27 +531,9 @@ mod tests {
 
     #[test]
     fn l_empreinte_change_si_un_montant_change() {
-        let l = |m| {
-            vec![LigneAttestationDto {
-                rang: 1,
-                eleve_id: None,
-                eleve_libelle: None,
-                categorie: "scolarite".into(),
-                jour: None,
-                montant_centimes: m,
-            }]
-        };
-        let (f, a) = (
-            Uuid::from_u128(1),
-            NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
-        );
-        assert_ne!(
-            empreinte("AT000001", f, "paiement", None, a, a, 100, &l(100)),
-            empreinte("AT000001", f, "paiement", None, a, a, 101, &l(101))
-        );
-        assert_eq!(
-            empreinte("AT000001", f, "paiement", None, a, a, 100, &l(100)),
-            empreinte("AT000001", f, "paiement", None, a, a, 100, &l(100))
-        );
+        let l = |m| vec![LigneAttestationDto { rang: 1, eleve_id: None, eleve_libelle: None, categorie: "scolarite".into(), jour: None, montant_centimes: m }];
+        let (f, a) = (Uuid::from_u128(1), NaiveDate::from_ymd_opt(2026, 1, 1).unwrap());
+        assert_ne!(empreinte("AT000001", f, "paiement", None, a, a, 100, &l(100)), empreinte("AT000001", f, "paiement", None, a, a, 101, &l(101)));
+        assert_eq!(empreinte("AT000001", f, "paiement", None, a, a, 100, &l(100)), empreinte("AT000001", f, "paiement", None, a, a, 100, &l(100)));
     }
 }

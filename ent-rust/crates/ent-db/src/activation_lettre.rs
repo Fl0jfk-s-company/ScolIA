@@ -28,8 +28,7 @@ const CONFIRMATION_MINUTES: i64 = 10;
 /// Temps laissé pour choisir son mot de passe, une fois le code accepté.
 const JETON_MINUTES: i64 = 15;
 
-const INCONNU: &str =
-    "ce code n'est pas reconnu : vérifiez la lettre, ou demandez-en une autre à l'établissement";
+const INCONNU: &str = "ce code n'est pas reconnu : vérifiez la lettre, ou demandez-en une autre à l'établissement";
 const TROP: &str = "trop d'essais avec cette lettre : demandez-en une autre à l'établissement";
 
 /// Comptes à qui une lettre peut être remise, sur `u` (compte) et `m` (appartenance), établissement `$1`.
@@ -91,11 +90,7 @@ fn empreinte_seance(id: Uuid, code: &str) -> String {
 }
 
 /// La lettre d'un code, verrouillée le temps de la décision. Inconnue, annulée, périmée ou déjà servie : même réponse.
-async fn lettre_du_code(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    code: &str,
-) -> Result<Lettre, EntDbError> {
+async fn lettre_du_code(conn: &mut PgConnection, etab: Uuid, code: &str) -> Result<Lettre, EntDbError> {
     let propre = code_lettre_propre(code).ok_or(refus(INCONNU))?;
     let l: Option<(Uuid, Uuid, i16, i16, String, String)> = sqlx::query_as(&format!(
         "SELECT l.id, l.compte_id, l.essais, l.envois, m.role, u.email
@@ -113,14 +108,7 @@ async fn lettre_du_code(
     if essais >= ESSAIS_MAX {
         return Err(conflit(TROP));
     }
-    Ok(Lettre {
-        id,
-        compte,
-        essais,
-        envois,
-        role,
-        courriel,
-    })
+    Ok(Lettre { id, compte, essais, envois, role, courriel })
 }
 
 async fn essai_rate(mut tx: TenantTx<'_>, etab: Uuid, lettre: Uuid) -> Result<(), EntDbError> {
@@ -135,14 +123,8 @@ async fn essai_rate(mut tx: TenantTx<'_>, etab: Uuid, lettre: Uuid) -> Result<()
 
 impl PgEnt {
     /// Ce qu'il reste à activer, classe par classe.
-    pub async fn lettres_vue(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<LettresVue, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::ComptesActiverLot)
-            .await?;
+    pub async fn lettres_vue(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<LettresVue, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::ComptesActiverLot).await?;
         let el = eligible();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let classes: Vec<(Uuid, String, i64, i64)> = sqlx::query_as(&format!(
@@ -172,23 +154,13 @@ impl PgEnt {
         Ok(LettresVue {
             classes: classes
                 .into_iter()
-                .map(|(classe_id, libelle, eleves, familles)| ClasseLettres {
-                    classe_id,
-                    libelle,
-                    eleves,
-                    familles,
-                })
+                .map(|(classe_id, libelle, eleves, familles)| ClasseLettres { classe_id, libelle, eleves, familles })
                 .collect(),
             personnels,
         })
     }
 
-    async fn lettres_destinataires(
-        &self,
-        etab: Uuid,
-        role: &str,
-        b: &ImprimerLettres,
-    ) -> Result<Vec<Destinataire>, EntDbError> {
+    async fn lettres_destinataires(&self, etab: Uuid, role: &str, b: &ImprimerLettres) -> Result<Vec<Destinataire>, EntDbError> {
         let gere_personnels = Role::parse(role).is_some_and(|r| r.can_gerer_personnels());
         let el = eligible();
         // Les comptes sans lettre valable d'abord : au-delà du plafond, une seconde impression donne la suite.
@@ -248,16 +220,7 @@ impl PgEnt {
         Ok(lignes
             .into_iter()
             .filter(|l| vus.insert(l.0))
-            .map(
-                |(compte, nom, courriel, profil, eleve, remise)| Destinataire {
-                    compte,
-                    nom,
-                    courriel,
-                    profil,
-                    eleve,
-                    remise,
-                },
-            )
+            .map(|(compte, nom, courriel, profil, eleve, remise)| Destinataire { compte, nom, courriel, profil, eleve, remise })
             .collect())
     }
 
@@ -271,8 +234,7 @@ impl PgEnt {
         b: &ImprimerLettres,
         url: &str,
     ) -> Result<(Vec<u8>, usize), EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::ComptesActiverLot)
-            .await?;
+        self.exiger_action_etab(etab, acteur, role, Action::ComptesActiverLot).await?;
         if url.trim().is_empty() {
             return Err(EntDbError::EnvoiImpossible);
         }
@@ -291,9 +253,7 @@ impl PgEnt {
             }
         }
         if choisis.is_empty() {
-            return Err(conflit(
-                "aucun compte à activer : tout le monde l'est déjà, ou aucun compte n'est ouvert",
-            ));
+            return Err(conflit("aucun compte à activer : tout le monde l'est déjà, ou aucun compte n'est ouvert"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let nom_etab: String = sqlx::query_scalar("SELECT coalesce((SELECT nom FROM ent_etablissement WHERE id = $1), 'Votre établissement')")
@@ -301,21 +261,17 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-        let jours = match crate::portes::reglage(&mut tx, etab)
-            .await?
-            .invitations_jours
-        {
+        let jours = match crate::portes::reglage(&mut tx, etab).await?.invitations_jours {
             0 => 60,
             j => i64::from(j),
         };
         let expire_le = Utc::now() + Duration::days(jours);
-        let jusqu_au: String =
-            sqlx::query_scalar("SELECT to_char(ent_aujourdhui_etab($1, $2), 'DD/MM/YYYY')")
-                .bind(etab)
-                .bind(expire_le)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
+        let jusqu_au: String = sqlx::query_scalar("SELECT to_char(ent_aujourdhui_etab($1, $2), 'DD/MM/YYYY')")
+            .bind(etab)
+            .bind(expire_le)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         let mut pages = Vec::with_capacity(choisis.len());
         for d in choisis {
             let code = crate::comptes_securite::nouveau_code();
@@ -352,35 +308,17 @@ impl PgEnt {
             pages.push((d, code));
         }
         let n = pages.len();
-        journal_mes(
-            &mut tx,
-            etab,
-            Some(acteur),
-            "compte",
-            &format!("{n} lettre(s) d'activation imprimée(s)"),
-        )
-        .await?;
+        journal_mes(&mut tx, etab, Some(acteur), "compte", &format!("{n} lettre(s) d'activation imprimée(s)")).await?;
         tx.commit().await.map_err(db)?;
-        self.audit_compte(
-            etab,
-            acteur,
-            role,
-            "activation_lettres",
-            "Lettres d'activation imprimées",
-            serde_json::json!({ "nombre": n }),
-        )
-        .await;
+        self.audit_compte(etab, acteur, role, "activation_lettres", "Lettres d'activation imprimées", serde_json::json!({ "nombre": n }))
+            .await;
         let base = url.trim_end_matches('/');
         Ok((lettres_pdf(&nom_etab, etab, base, &jusqu_au, &pages)?, n))
     }
 
     /// Étape publique 1 : la personne a recopié le code de sa lettre. Avec le code de la séance en classe, elle choisit tout de suite son
     /// mot de passe ; sinon un code part vers une coordonnée qu'elle a déjà confirmée, à défaut l'adresse de son compte.
-    pub async fn lettre_saisir(
-        &self,
-        etab: Uuid,
-        b: &SaisirLettre,
-    ) -> Result<SuiteLettre, EntDbError> {
+    pub async fn lettre_saisir(&self, etab: Uuid, b: &SaisirLettre) -> Result<SuiteLettre, EntDbError> {
         let ouverture = self.ouverture(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l = lettre_du_code(&mut tx, etab, &b.code).await?;
@@ -405,17 +343,11 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-            let trouvee = code_six_chiffres(saisi).and_then(|c| {
-                ouvertes
-                    .into_iter()
-                    .find(|(id, e)| *e == empreinte_seance(*id, &c))
-                    .map(|x| x.0)
-            });
+            let trouvee = code_six_chiffres(saisi)
+                .and_then(|c| ouvertes.into_iter().find(|(id, e)| *e == empreinte_seance(*id, &c)).map(|x| x.0));
             let Some(seance) = trouvee else {
                 essai_rate(tx, etab, l.id).await?;
-                return Err(refus(
-                    "le code de la classe n'est pas le bon, ou la séance est terminée",
-                ));
+                return Err(refus("le code de la classe n'est pas le bon, ou la séance est terminée"));
             };
             return self.lettre_accepter(tx, etab, &l, Some(seance)).await;
         }
@@ -480,18 +412,11 @@ Si ce n'est pas vous, prévenez l'établissement : quelqu'un a votre lettre.\n"
             tracing::warn!("lettre d'activation : code de confirmation non envoyé");
             return Err(EntDbError::EnvoiImpossible);
         };
-        Ok(SuiteLettre {
-            envoye_a: Some(envoye_a),
-            jeton: None,
-        })
+        Ok(SuiteLettre { envoye_a: Some(envoye_a), jeton: None })
     }
 
     /// Étape publique 2 : le code reçu ouvre le choix du mot de passe.
-    pub async fn lettre_confirmer(
-        &self,
-        etab: Uuid,
-        b: &ConfirmerLettre,
-    ) -> Result<SuiteLettre, EntDbError> {
+    pub async fn lettre_confirmer(&self, etab: Uuid, b: &ConfirmerLettre) -> Result<SuiteLettre, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l = lettre_du_code(&mut tx, etab, &b.code).await?;
         let attendue: Option<String> = sqlx::query_scalar(
@@ -507,14 +432,9 @@ Si ce n'est pas vous, prévenez l'établissement : quelqu'un a votre lettre.\n"
         let Some(attendue) = attendue else {
             return Err(refus("ce code a expiré : demandez-en un nouveau"));
         };
-        if !code_six_chiffres(&b.confirmation).is_some_and(|c| empreinte_code(l.id, &c) == attendue)
-        {
+        if !code_six_chiffres(&b.confirmation).is_some_and(|c| empreinte_code(l.id, &c) == attendue) {
             essai_rate(tx, etab, l.id).await?;
-            return Err(if l.essais + 1 >= ESSAIS_MAX {
-                conflit(TROP)
-            } else {
-                refus("ce n'est pas le code envoyé")
-            });
+            return Err(if l.essais + 1 >= ESSAIS_MAX { conflit(TROP) } else { refus("ce n'est pas le code envoyé") });
         }
         if self.email_change.est_gele(l.compte).await? {
             return Err(refus(INCONNU));
@@ -524,13 +444,7 @@ Si ce n'est pas vous, prévenez l'établissement : quelqu'un a votre lettre.\n"
 
     /// Les deux preuves sont réunies : jeton de choix du mot de passe, quinze minutes, une fois. La lettre reste valable tant que le
     /// compte n'est pas activé : qui ferme la page trop tôt recommence avec un nouveau code.
-    async fn lettre_accepter(
-        &self,
-        mut tx: TenantTx<'_>,
-        etab: Uuid,
-        l: &Lettre,
-        seance: Option<Uuid>,
-    ) -> Result<SuiteLettre, EntDbError> {
+    async fn lettre_accepter(&self, mut tx: TenantTx<'_>, etab: Uuid, l: &Lettre, seance: Option<Uuid>) -> Result<SuiteLettre, EntDbError> {
         sqlx::query(
             "UPDATE mes_lettre_activation SET utilisee_le = now(), seance_id = coalesce($3, seance_id), confirmation_empreinte = NULL,
                     confirmation_expire_le = NULL WHERE etablissement_id = $1 AND id = $2",
@@ -543,45 +457,17 @@ Si ce n'est pas vous, prévenez l'établissement : quelqu'un a votre lettre.\n"
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let (brut, empreinte) = generate_reset_token();
-        self.auth
-            .create_password_reset(
-                l.compte,
-                &empreinte,
-                Utc::now() + Duration::minutes(JETON_MINUTES),
-            )
-            .await?;
-        let par = if seance.is_some() {
-            "séance en classe"
-        } else {
-            "code de confirmation"
-        };
-        self.audit_acces(
-            etab,
-            Some(l.compte),
-            &l.courriel,
-            &l.role,
-            "activation_lettre",
-            &format!("Lettre d'activation acceptée ({par})"),
-        )
-        .await;
-        Ok(SuiteLettre {
-            envoye_a: None,
-            jeton: Some(brut),
-        })
+        self.auth.create_password_reset(l.compte, &empreinte, Utc::now() + Duration::minutes(JETON_MINUTES)).await?;
+        let par = if seance.is_some() { "séance en classe" } else { "code de confirmation" };
+        self.audit_acces(etab, Some(l.compte), &l.courriel, &l.role, "activation_lettre", &format!("Lettre d'activation acceptée ({par})")).await;
+        Ok(SuiteLettre { envoye_a: None, jeton: Some(brut) })
     }
 
     // ── Séance en classe ─────────────────────────────────────────────────────────────────────────────────────────────
 
     /// Classes où l'acteur peut ouvrir une séance : toutes pour qui active les comptes, les siennes pour le professeur principal.
-    pub async fn seances_activation(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<ClasseSeance>, EntDbError> {
-        let toutes = self
-            .a_action_etablissement(etab, acteur, role, Action::ComptesActiverLot)
-            .await?;
+    pub async fn seances_activation(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<ClasseSeance>, EntDbError> {
+        let toutes = self.a_action_etablissement(etab, acteur, role, Action::ComptesActiverLot).await?;
         let el = eligible();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         type L = (Uuid, String, i64, Option<Uuid>, Option<DateTime<Utc>>, i64);
@@ -610,57 +496,32 @@ Si ce n'est pas vous, prévenez l'établissement : quelqu'un a votre lettre.\n"
             return Err(EntDbError::Forbidden);
         }
         Ok(l.into_iter()
-            .map(
-                |(classe_id, libelle, a_activer, id, expire_le, actives)| ClasseSeance {
-                    classe_id,
-                    libelle,
-                    a_activer,
-                    seance: id.zip(expire_le).map(|(id, expire_le)| SeanceEnCours {
-                        id,
-                        expire_le,
-                        actives,
-                    }),
-                },
-            )
+            .map(|(classe_id, libelle, a_activer, id, expire_le, actives)| ClasseSeance {
+                classe_id,
+                libelle,
+                a_activer,
+                seance: id.zip(expire_le).map(|(id, expire_le)| SeanceEnCours { id, expire_le, actives }),
+            })
             .collect())
     }
 
-    async fn exiger_seance_classe(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        classe: Uuid,
-    ) -> Result<(), EntDbError> {
-        if self
-            .a_action_etablissement(etab, acteur, role, Action::ComptesActiverLot)
-            .await?
-            || self.eva_est_pp(etab, acteur, classe).await?
-        {
+    async fn exiger_seance_classe(&self, etab: Uuid, acteur: Uuid, role: &str, classe: Uuid) -> Result<(), EntDbError> {
+        if self.a_action_etablissement(etab, acteur, role, Action::ComptesActiverLot).await? || self.eva_est_pp(etab, acteur, classe).await? {
             return Ok(());
         }
         Err(EntDbError::Forbidden)
     }
 
     /// Ouvre une séance de vingt minutes ; la précédente de la classe se ferme. Le code n'est montré qu'ici.
-    pub async fn seance_activation_ouvrir(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        classe: Uuid,
-    ) -> Result<SeanceOuverte, EntDbError> {
-        self.exiger_seance_classe(etab, acteur, role, classe)
-            .await?;
+    pub async fn seance_activation_ouvrir(&self, etab: Uuid, acteur: Uuid, role: &str, classe: Uuid) -> Result<SeanceOuverte, EntDbError> {
+        self.exiger_seance_classe(etab, acteur, role, classe).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let libelle: Option<String> = sqlx::query_scalar(&format!(
-            "SELECT x.libelle FROM ({CLASSES}) x WHERE x.id = $2"
-        ))
-        .bind(etab)
-        .bind(classe)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let libelle: Option<String> = sqlx::query_scalar(&format!("SELECT x.libelle FROM ({CLASSES}) x WHERE x.id = $2"))
+            .bind(etab)
+            .bind(classe)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         let libelle = libelle.ok_or(DomainError::NotFound)?;
         sqlx::query("UPDATE mes_seance_activation SET fermee_le = now() WHERE etablissement_id = $1 AND classe_id = $2 AND fermee_le IS NULL")
             .bind(etab)
@@ -682,41 +543,21 @@ Si ce n'est pas vous, prévenez l'établissement : quelqu'un a votre lettre.\n"
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        journal_mes(
-            &mut tx,
-            etab,
-            Some(acteur),
-            "compte",
-            &format!("Séance d'activation ouverte en {libelle}"),
-        )
-        .await?;
+        journal_mes(&mut tx, etab, Some(acteur), "compte", &format!("Séance d'activation ouverte en {libelle}")).await?;
         tx.commit().await.map_err(db)?;
-        Ok(SeanceOuverte {
-            id,
-            code,
-            expire_le,
-        })
+        Ok(SeanceOuverte { id, code, expire_le })
     }
 
-    pub async fn seance_activation_fermer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn seance_activation_fermer(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let classe: Option<Uuid> = sqlx::query_scalar(
-            "SELECT classe_id FROM mes_seance_activation WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let classe: Option<Uuid> = sqlx::query_scalar("SELECT classe_id FROM mes_seance_activation WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        self.exiger_seance_classe(etab, acteur, role, classe.ok_or(DomainError::NotFound)?)
-            .await?;
+        self.exiger_seance_classe(etab, acteur, role, classe.ok_or(DomainError::NotFound)?).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query("UPDATE mes_seance_activation SET fermee_le = now() WHERE etablissement_id = $1 AND id = $2 AND fermee_le IS NULL")
             .bind(etab)
@@ -728,19 +569,9 @@ Si ce n'est pas vous, prévenez l'établissement : quelqu'un a votre lettre.\n"
     }
 }
 
-fn lettres_pdf(
-    etab: &str,
-    id: Uuid,
-    base: &str,
-    jusqu_au: &str,
-    pages: &[(Destinataire, String)],
-) -> Result<Vec<u8>, EntDbError> {
-    let mut d = Document::new(Meta {
-        titre: "Lettres d'activation".into(),
-        auteur: etab.into(),
-        creation: None,
-    })
-    .avec_pied("Lettre personnelle. À remettre en main propre ou sous pli fermé.");
+fn lettres_pdf(etab: &str, id: Uuid, base: &str, jusqu_au: &str, pages: &[(Destinataire, String)]) -> Result<Vec<u8>, EntDbError> {
+    let mut d = Document::new(Meta { titre: "Lettres d'activation".into(), auteur: etab.into(), creation: None })
+        .avec_pied("Lettre personnelle. À remettre en main propre ou sous pli fermé.");
     for (i, (p, code)) in pages.iter().enumerate() {
         if i > 0 {
             d.saut_de_page();
@@ -755,16 +586,10 @@ fn lettres_pdf(
             _ => "L'ENT de l'établissement remplace nos anciens outils. Votre compte est prêt ; il reste à l'activer.",
         });
         d.espace(8.0);
-        d.paragraphe(&format!(
-            "1. Photographiez ce code avec un téléphone, ou ouvrez {base}/web/activer"
-        ));
+        d.paragraphe(&format!("1. Photographiez ce code avec un téléphone, ou ouvrez {base}/web/activer"));
         d.espace(4.0);
-        d.qr(
-            &format!("{base}/web/activer?e={id}#{code}"),
-            120.0,
-            Align::Gauche,
-        )
-        .map_err(|_| conflit("l'adresse de l'ENT est trop longue pour un code à photographier"))?;
+        d.qr(&format!("{base}/web/activer?e={id}#{code}"), 120.0, Align::Gauche)
+            .map_err(|_| conflit("l'adresse de l'ENT est trop longue pour un code à photographier"))?;
         d.espace(4.0);
         d.paragraphe("2. Vérifiez ou recopiez votre code personnel :");
         d.sous_titre(code);
@@ -775,10 +600,7 @@ fn lettres_pdf(
         });
         d.paragraphe("4. Choisissez un mot de passe. C'est fini.");
         d.espace(8.0);
-        d.paragraphe(&format!(
-            "Adresse de connexion : {}. Lettre valable jusqu'au {jusqu_au}.",
-            masquer_email(&p.courriel)
-        ));
+        d.paragraphe(&format!("Adresse de connexion : {}. Lettre valable jusqu'au {jusqu_au}.", masquer_email(&p.courriel)));
         d.filet();
         d.sous_titre("Reconnaître un vrai message");
         d.paragraphe(&format!(

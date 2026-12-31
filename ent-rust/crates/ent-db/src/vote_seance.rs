@@ -46,21 +46,13 @@ fn exiger_actif(essai: bool) -> Result<(), EntDbError> {
     if essai || vote_seance_actif() {
         Ok(())
     } else {
-        Err(refus(
-            RefusMetier::Conflit,
-            "le vote sur tablette n'est pas activé",
-        ))
+        Err(refus(RefusMetier::Conflit, "le vote sur tablette n'est pas activé"))
     }
 }
 
 /// Mandats qui votent à ce point : présents et pas repartis, ou représentés (porteur présent), non déportés, voix délibérative ; avec
 /// le compte qui exprime chaque voix (celui de l'élève pour un élève élu).
-async fn voix_attendues(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    seance: Uuid,
-    point: Uuid,
-) -> Result<Vec<(Uuid, Option<Uuid>)>, EntDbError> {
+async fn voix_attendues(conn: &mut PgConnection, etab: Uuid, seance: Uuid, point: Uuid) -> Result<Vec<(Uuid, Option<Uuid>)>, EntDbError> {
     sqlx::query_as(
         "SELECT m.id, COALESCE(porteur.user_id, ec.user_id) FROM ent_seance_presence pr
            JOIN ent_mandat m ON m.etablissement_id = pr.etablissement_id AND m.id = pr.mandat_id
@@ -91,11 +83,7 @@ async fn deja(conn: &mut PgConnection, etab: Uuid, scrutin: Uuid) -> Result<Vec<
     Ok(r.into_iter().map(|x| x.0).collect())
 }
 
-async fn scrutins(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    seance: Option<Uuid>,
-) -> Result<Vec<(ScrutinSeance, Vec<(Uuid, Option<Uuid>)>, Vec<Uuid>)>, EntDbError> {
+async fn scrutins(conn: &mut PgConnection, etab: Uuid, seance: Option<Uuid>) -> Result<Vec<(ScrutinSeance, Vec<(Uuid, Option<Uuid>)>, Vec<Uuid>)>, EntDbError> {
     let lignes = sqlx::query(
         "SELECT sc.id, sc.seance_id, sc.point_id, sc.secret, p.intitule, i.libelle FROM ent_seance_scrutin sc
            JOIN ent_seance s ON s.etablissement_id = sc.etablissement_id AND s.id = sc.seance_id
@@ -115,16 +103,7 @@ async fn scrutins(
         let attendues = voix_attendues(conn, etab, l.get("seance_id"), point).await?;
         let faits = deja(conn, etab, id).await?;
         out.push((
-            ScrutinSeance {
-                id,
-                point_id: point,
-                intitule: l.get("intitule"),
-                instance_libelle: l.get("libelle"),
-                secret: l.get("secret"),
-                votants: faits.len() as u32,
-                attendus: attendues.len() as u32,
-                mes_voix: 0,
-            },
+            ScrutinSeance { id, point_id: point, intitule: l.get("intitule"), instance_libelle: l.get("libelle"), secret: l.get("secret"), votants: faits.len() as u32, attendus: attendues.len() as u32, mes_voix: 0 },
             attendues,
             faits,
         ));
@@ -133,20 +112,9 @@ async fn scrutins(
 }
 
 impl PgEnt {
-    pub(crate) async fn vote_seance_ouvrir_avec(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        point_id: Uuid,
-        secret: bool,
-        essai: bool,
-    ) -> Result<Uuid, EntDbError> {
+    pub(crate) async fn vote_seance_ouvrir_avec(&self, etab: Uuid, acteur: Uuid, role: &str, point_id: Uuid, secret: bool, essai: bool) -> Result<Uuid, EntDbError> {
         exiger_actif(essai)?;
-        if !self
-            .a_action_etablissement(etab, acteur, role, Action::InstancesGerer)
-            .await?
-        {
+        if !self.a_action_etablissement(etab, acteur, role, Action::InstancesGerer).await? {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -162,10 +130,7 @@ impl PgEnt {
         .map_err(db)?;
         let (seance, nature, etat, vote) = p.ok_or_else(introuvable)?;
         if etat != "ouverte" || !["vote", "approbation_pv"].contains(&nature.as_str()) || vote {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "seul un point à voter, pas encore voté, d'une séance ouverte",
-            ));
+            return Err(refus(RefusMetier::Conflit, "seul un point à voter, pas encore voté, d'une séance ouverte"));
         }
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_seance_scrutin (id, etablissement_id, seance_id, point_id, secret, ouvert_par) VALUES ($1,$2,$3,$4,$5,$6)")
@@ -185,105 +150,49 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn vote_seance_ouvrir(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        point_id: Uuid,
-        secret: bool,
-    ) -> Result<Uuid, EntDbError> {
-        self.vote_seance_ouvrir_avec(etab, acteur, role, point_id, secret, false)
-            .await
+    pub async fn vote_seance_ouvrir(&self, etab: Uuid, acteur: Uuid, role: &str, point_id: Uuid, secret: bool) -> Result<Uuid, EntDbError> {
+        self.vote_seance_ouvrir_avec(etab, acteur, role, point_id, secret, false).await
     }
 
     /// Scrutins ouverts où j'ai encore une voix à exprimer.
-    pub(crate) async fn mes_votes_seance_avec(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        essai: bool,
-    ) -> Result<VoteSeanceEtat, EntDbError> {
+    pub(crate) async fn mes_votes_seance_avec(&self, etab: Uuid, acteur: Uuid, essai: bool) -> Result<VoteSeanceEtat, EntDbError> {
         if exiger_actif(essai).is_err() {
-            return Ok(VoteSeanceEtat {
-                actif: false,
-                scrutins: Vec::new(),
-            });
+            return Ok(VoteSeanceEtat { actif: false, scrutins: Vec::new() });
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut out = Vec::new();
         for (mut s, attendues, faits) in scrutins(&mut tx, etab, None).await? {
-            s.mes_voix = attendues
-                .iter()
-                .filter(|(m, u)| *u == Some(acteur) && !faits.contains(m))
-                .count() as u32;
+            s.mes_voix = attendues.iter().filter(|(m, u)| *u == Some(acteur) && !faits.contains(m)).count() as u32;
             if s.mes_voix > 0 {
                 out.push(s);
             }
         }
-        Ok(VoteSeanceEtat {
-            actif: true,
-            scrutins: out,
-        })
+        Ok(VoteSeanceEtat { actif: true, scrutins: out })
     }
 
-    pub async fn mes_votes_seance(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-    ) -> Result<VoteSeanceEtat, EntDbError> {
+    pub async fn mes_votes_seance(&self, etab: Uuid, acteur: Uuid) -> Result<VoteSeanceEtat, EntDbError> {
         self.mes_votes_seance_avec(etab, acteur, false).await
     }
 
     /// Participation des scrutins ouverts d'une séance, pour le président (sans aucun résultat).
-    pub(crate) async fn vote_seance_suivi_avec(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        seance: Uuid,
-        essai: bool,
-    ) -> Result<VoteSeanceEtat, EntDbError> {
-        if !self
-            .a_action_etablissement(etab, acteur, role, Action::InstancesGerer)
-            .await?
-        {
+    pub(crate) async fn vote_seance_suivi_avec(&self, etab: Uuid, acteur: Uuid, role: &str, seance: Uuid, essai: bool) -> Result<VoteSeanceEtat, EntDbError> {
+        if !self.a_action_etablissement(etab, acteur, role, Action::InstancesGerer).await? {
             return Err(EntDbError::Forbidden);
         }
         if exiger_actif(essai).is_err() {
-            return Ok(VoteSeanceEtat {
-                actif: false,
-                scrutins: Vec::new(),
-            });
+            return Ok(VoteSeanceEtat { actif: false, scrutins: Vec::new() });
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let s = scrutins(&mut tx, etab, Some(seance)).await?;
-        Ok(VoteSeanceEtat {
-            actif: true,
-            scrutins: s.into_iter().map(|x| x.0).collect(),
-        })
+        Ok(VoteSeanceEtat { actif: true, scrutins: s.into_iter().map(|x| x.0).collect() })
     }
 
-    pub async fn vote_seance_suivi(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        seance: Uuid,
-    ) -> Result<VoteSeanceEtat, EntDbError> {
-        self.vote_seance_suivi_avec(etab, acteur, role, seance, false)
-            .await
+    pub async fn vote_seance_suivi(&self, etab: Uuid, acteur: Uuid, role: &str, seance: Uuid) -> Result<VoteSeanceEtat, EntDbError> {
+        self.vote_seance_suivi_avec(etab, acteur, role, seance, false).await
     }
 
     /// Mon bulletin : une voix (la mienne d'abord, puis mes procurations) par appel.
-    pub(crate) async fn vote_seance_voter_avec(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        scrutin: Uuid,
-        choix: &str,
-        essai: bool,
-    ) -> Result<(), EntDbError> {
+    pub(crate) async fn vote_seance_voter_avec(&self, etab: Uuid, acteur: Uuid, scrutin: Uuid, choix: &str, essai: bool) -> Result<(), EntDbError> {
         exiger_actif(essai)?;
         if !["pour", "contre", "abstention", "refus"].contains(&choix) {
             return Err(refus(RefusMetier::Invalide, "choix inconnu"));
@@ -301,14 +210,8 @@ impl PgEnt {
         }
         let attendues = voix_attendues(&mut tx, etab, seance, point).await?;
         let faits = deja(&mut tx, etab, scrutin).await?;
-        let Some((mandat, _)) = attendues
-            .iter()
-            .find(|(m, u)| *u == Some(acteur) && !faits.contains(m))
-        else {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "vous n'avez plus de voix à exprimer sur ce point",
-            ));
+        let Some((mandat, _)) = attendues.iter().find(|(m, u)| *u == Some(acteur) && !faits.contains(m)) else {
+            return Err(refus(RefusMetier::Conflit, "vous n'avez plus de voix à exprimer sur ce point"));
         };
         sqlx::query("INSERT INTO ent_seance_scrutin_emargement (etablissement_id, scrutin_id, mandat_id) VALUES ($1,$2,$3)")
             .bind(etab)
@@ -330,30 +233,14 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn vote_seance_voter(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        scrutin: Uuid,
-        choix: &str,
-    ) -> Result<(), EntDbError> {
-        self.vote_seance_voter_avec(etab, acteur, scrutin, choix, false)
-            .await
+    pub async fn vote_seance_voter(&self, etab: Uuid, acteur: Uuid, scrutin: Uuid, choix: &str) -> Result<(), EntDbError> {
+        self.vote_seance_voter_avec(etab, acteur, scrutin, choix, false).await
     }
 
     /// Abandonne un vote ouvert (quorum perdu, erreur) : ses bulletins ne comptent pas et le point redevient à voter.
     /// Permis même si la plateforme vient d'éteindre le vote : sans cela, le point resterait bloqué.
-    pub async fn vote_seance_annuler(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        scrutin: Uuid,
-    ) -> Result<(), EntDbError> {
-        if !self
-            .a_action_etablissement(etab, acteur, role, Action::InstancesGerer)
-            .await?
-        {
+    pub async fn vote_seance_annuler(&self, etab: Uuid, acteur: Uuid, role: &str, scrutin: Uuid) -> Result<(), EntDbError> {
+        if !self.a_action_etablissement(etab, acteur, role, Action::InstancesGerer).await? {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -372,20 +259,9 @@ impl PgEnt {
 
     /// Clôture : les totaux passent par le vote de séance ordinaire, dans la même transaction. Si celui-ci refuse
     /// (quorum perdu), rien n'est écrit et le scrutin reste ouvert.
-    pub(crate) async fn vote_seance_clore_avec(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        scrutin: Uuid,
-        preponderante_pour: bool,
-        essai: bool,
-    ) -> Result<Option<DeliberationVue>, EntDbError> {
+    pub(crate) async fn vote_seance_clore_avec(&self, etab: Uuid, acteur: Uuid, role: &str, scrutin: Uuid, preponderante_pour: bool, essai: bool) -> Result<Option<DeliberationVue>, EntDbError> {
         exiger_actif(essai)?;
-        if !self
-            .a_action_etablissement(etab, acteur, role, Action::InstancesGerer)
-            .await?
-        {
+        if !self.a_action_etablissement(etab, acteur, role, Action::InstancesGerer).await? {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -400,14 +276,12 @@ impl PgEnt {
         if etat != "ouvert" {
             return Err(refus(RefusMetier::Conflit, "ce vote n'est pas ouvert"));
         }
-        sqlx::query(
-            "UPDATE ent_seance_scrutin SET etat = 'clos' WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(scrutin)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        sqlx::query("UPDATE ent_seance_scrutin SET etat = 'clos' WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(scrutin)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         let comptes: Vec<(String, i64)> = sqlx::query_as("SELECT choix, count(*) FROM ent_seance_scrutin_bulletin WHERE etablissement_id = $1 AND scrutin_id = $2 GROUP BY choix")
             .bind(etab)
             .bind(scrutin)
@@ -415,31 +289,13 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let n = |c: &str| comptes.iter().find(|x| x.0 == c).map_or(0, |x| x.1 as u32);
-        let cmd = Voter {
-            secret,
-            pour: n("pour"),
-            contre: n("contre"),
-            abstentions: n("abstention"),
-            refus: n("refus"),
-            preponderante_pour,
-            texte: None,
-            nominative: false,
-            portee: None,
-        };
+        let cmd = Voter { secret, pour: n("pour"), contre: n("contre"), abstentions: n("abstention"), refus: n("refus"), preponderante_pour, texte: None, nominative: false, portee: None };
         let r = enregistrer_vote(&mut tx, etab, acteur, point, cmd).await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
     }
 
-    pub async fn vote_seance_clore(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        scrutin: Uuid,
-        preponderante_pour: bool,
-    ) -> Result<Option<DeliberationVue>, EntDbError> {
-        self.vote_seance_clore_avec(etab, acteur, role, scrutin, preponderante_pour, false)
-            .await
+    pub async fn vote_seance_clore(&self, etab: Uuid, acteur: Uuid, role: &str, scrutin: Uuid, preponderante_pour: bool) -> Result<Option<DeliberationVue>, EntDbError> {
+        self.vote_seance_clore_avec(etab, acteur, role, scrutin, preponderante_pour, false).await
     }
 }

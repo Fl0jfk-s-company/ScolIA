@@ -38,13 +38,7 @@ async fn ctx() -> Option<Ctx> {
     ent.set_oidc_transport(transport.clone());
     let slug = "idp-secu".to_string();
     let direction = ent
-        .register_user(
-            &format!("dir-{}@ent.local", Uuid::new_v4()),
-            "SsoSecu1!SsoSecu",
-            Some("Direction"),
-            etab,
-            Role::Direction.as_str(),
-        )
+        .register_user(&format!("dir-{}@ent.local", Uuid::new_v4()), "SsoSecu1!SsoSecu", Some("Direction"), etab, Role::Direction.as_str())
         .await
         .expect("direction")
         .id;
@@ -64,17 +58,9 @@ async fn ctx() -> Option<Ctx> {
     )
     .await
     .expect("config SSO");
-    ent.sso_reglage_definir_a(
-        etab,
-        direction,
-        Role::Direction.as_str(),
-        SsoReglage {
-            actif: true,
-            passkey_personnel: false,
-        },
-    )
-    .await
-    .expect("ouverture");
+    ent.sso_reglage_definir_a(etab, direction, Role::Direction.as_str(), SsoReglage { actif: true, passkey_personnel: false })
+        .await
+        .expect("ouverture");
     Some(Ctx {
         ent,
         etab,
@@ -100,23 +86,11 @@ impl Ctx {
 
     /// La personne connectée lie le compte que le faux IdP affirme en ce moment.
     async fn lier(&self, user: Uuid) {
-        let (url, lien) = self
-            .ent
-            .oidc_lier_start(self.etab, user, &self.slug)
-            .await
-            .expect("liaison");
+        let (url, lien) = self.ent.oidc_lier_start(self.etab, user, &self.slug).await.expect("liaison");
         self.transport.arm_nonce(&param(&url, "nonce"));
-        self.transport
-            .arm_code_challenge(&param(&url, "code_challenge"));
+        self.transport.arm_code_challenge(&param(&url, "code_challenge"));
         self.ent
-            .oidc_lier_terminer(
-                self.etab,
-                user,
-                "prof",
-                "code",
-                &param(&url, "state"),
-                &lien,
-            )
+            .oidc_lier_terminer(self.etab, user, "prof", "code", &param(&url, "state"), &lien)
             .await
             .expect("liaison terminée");
     }
@@ -243,20 +217,11 @@ async fn sso_changement_de_client_purge_identites_et_parcours() {
     };
     c.compte_lie(&c.idp.email).await;
     let (state, lien) = c.demarrer().await;
-    c.ent
-        .oidc_complete("code", &state, &lien)
-        .await
-        .expect("connexion");
+    c.ent.oidc_complete("code", &state, &lien).await.expect("connexion");
     c.demarrer().await; // parcours laissé en attente
     let direction = c
         .ent
-        .register_user(
-            &format!("dir2-{}@ent.local", Uuid::new_v4()),
-            "SsoSecu1!SsoSecu",
-            Some("Direction"),
-            c.etab,
-            Role::Direction.as_str(),
-        )
+        .register_user(&format!("dir2-{}@ent.local", Uuid::new_v4()), "SsoSecu1!SsoSecu", Some("Direction"), c.etab, Role::Direction.as_str())
         .await
         .expect("direction")
         .id;
@@ -283,22 +248,12 @@ async fn sso_changement_de_client_purge_identites_et_parcours() {
     };
     // Permis : même émetteur et même client, rien n'est perdu.
     c.ent
-        .upsert_oidc_provider_for_actor(
-            c.etab,
-            direction,
-            Role::Direction.as_str(),
-            params(c.idp.client_id.clone()),
-        )
+        .upsert_oidc_provider_for_actor(c.etab, direction, Role::Direction.as_str(), params(c.idp.client_id.clone()))
         .await
         .expect("mise à jour");
     assert_eq!(compter().await, (1, 1));
     c.ent
-        .upsert_oidc_provider_for_actor(
-            c.etab,
-            direction,
-            Role::Direction.as_str(),
-            params("autre-client".into()),
-        )
+        .upsert_oidc_provider_for_actor(c.etab, direction, Role::Direction.as_str(), params("autre-client".into()))
         .await
         .expect("changement de client");
     assert_eq!(compter().await, (0, 0));
@@ -316,10 +271,7 @@ async fn sso_jamais_de_rattachement_sur_la_seule_adresse() {
         c.transport.set_email_verified(verifie);
         let (state, lien) = c.demarrer().await;
         let r = c.ent.oidc_complete("code", &state, &lien).await;
-        assert!(
-            matches!(r, Err(EntDbError::OidcCompteInconnu)),
-            "email_verified={verifie:?} : {r:?}"
-        );
+        assert!(matches!(r, Err(EntDbError::OidcCompteInconnu)), "email_verified={verifie:?} : {r:?}");
     }
     let nb: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_oidc_identity WHERE user_id=$1")
         .bind(user)
@@ -331,23 +283,13 @@ async fn sso_jamais_de_rattachement_sur_la_seule_adresse() {
     // La personne connectée lie son compte : la connexion ouvre alors sa session.
     c.lier(user).await;
     let (state, lien) = c.demarrer().await;
-    match c
-        .ent
-        .oidc_complete("code", &state, &lien)
-        .await
-        .expect("connexion")
-    {
+    match c.ent.oidc_complete("code", &state, &lien).await.expect("connexion") {
         LoginOutcome::Session(s) => assert_eq!(s.user_id, user),
         other => panic!("session attendue : {other:?}"),
     }
     // MB0 (M5) : le SSO est toujours une session web (durée web, délai d'inactivité), jamais « mobile ».
     let (state, lien) = c.demarrer().await;
-    match c
-        .ent
-        .oidc_complete("code", &state, &lien)
-        .await
-        .expect("SSO")
-    {
+    match c.ent.oidc_complete("code", &state, &lien).await.expect("SSO") {
         LoginOutcome::Session(s) => {
             assert_eq!(s.client, ClientSession::Web);
             assert_eq!(s.assurance, AssuranceSession::Sso);
@@ -542,46 +484,21 @@ async fn sso_eteint_rien_ne_part_ni_ne_revient() {
     let (state, lien) = c.demarrer().await;
     let direction = c
         .ent
-        .register_user(
-            &format!("dir3-{}@ent.local", Uuid::new_v4()),
-            "SsoSecu1!SsoSecu",
-            Some("Direction"),
-            c.etab,
-            Role::Direction.as_str(),
-        )
+        .register_user(&format!("dir3-{}@ent.local", Uuid::new_v4()), "SsoSecu1!SsoSecu", Some("Direction"), c.etab, Role::Direction.as_str())
         .await
         .expect("direction")
         .id;
     c.ent
-        .sso_reglage_definir_a(
-            c.etab,
-            direction,
-            Role::Direction.as_str(),
-            SsoReglage {
-                actif: false,
-                passkey_personnel: false,
-            },
-        )
+        .sso_reglage_definir_a(c.etab, direction, Role::Direction.as_str(), SsoReglage { actif: false, passkey_personnel: false })
         .await
         .unwrap();
-    assert!(c
-        .ent
-        .list_oidc_providers_public(c.etab)
-        .await
-        .unwrap()
-        .is_empty());
+    assert!(c.ent.list_oidc_providers_public(c.etab).await.unwrap().is_empty());
     assert!(c.ent.oidc_start(c.etab, &c.slug).await.is_err());
     assert!(c.ent.oidc_lier_start(c.etab, user, &c.slug).await.is_err());
     // Un parcours déjà ouvert ne se termine plus.
     assert!(c.ent.oidc_complete("code", &state, &lien).await.is_err());
     // Un établissement qui n'a rien réglé est éteint.
-    assert!(
-        !c.ent
-            .sso_reglage_a(Uuid::new_v4(), Role::Direction.as_str())
-            .await
-            .unwrap()
-            .actif
-    );
+    assert!(!c.ent.sso_reglage_a(Uuid::new_v4(), Role::Direction.as_str()).await.unwrap().actif);
     assert!(matches!(
         c.ent.sso_reglage_a(c.etab, Role::Prof.as_str()).await,
         Err(EntDbError::Forbidden)
@@ -597,15 +514,9 @@ async fn sso_liaison_et_connexion_ne_se_confondent_pas() {
     // Un parcours de liaison ne connecte personne.
     let (url, lien) = c.ent.oidc_lier_start(c.etab, user, &c.slug).await.unwrap();
     assert!(param(&url, "state").starts_with("lier."));
-    assert!(c
-        .ent
-        .oidc_complete("code", &param(&url, "state"), &lien)
-        .await
-        .is_err());
+    assert!(c.ent.oidc_complete("code", &param(&url, "state"), &lien).await.is_err());
     // Il ne se termine que par celui qui l'a lancé.
-    let autre = c
-        .compte_local(&format!("autre-{}@ent.local", Uuid::new_v4()))
-        .await;
+    let autre = c.compte_local(&format!("autre-{}@ent.local", Uuid::new_v4())).await;
     let (url, lien) = c.ent.oidc_lier_start(c.etab, user, &c.slug).await.unwrap();
     assert!(c
         .ent
@@ -616,12 +527,9 @@ async fn sso_liaison_et_connexion_ne_se_confondent_pas() {
     c.lier(user).await;
     let (url, lien) = c.ent.oidc_lier_start(c.etab, autre, &c.slug).await.unwrap();
     c.transport.arm_nonce(&param(&url, "nonce"));
-    c.transport
-        .arm_code_challenge(&param(&url, "code_challenge"));
+    c.transport.arm_code_challenge(&param(&url, "code_challenge"));
     assert!(matches!(
-        c.ent
-            .oidc_lier_terminer(c.etab, autre, "prof", "code", &param(&url, "state"), &lien)
-            .await,
+        c.ent.oidc_lier_terminer(c.etab, autre, "prof", "code", &param(&url, "state"), &lien).await,
         Err(EntDbError::OidcCompteInconnu)
     ));
     // Un seul compte externe par fournisseur : lier le nouveau retire l'ancien.
@@ -635,29 +543,13 @@ async fn sso_liaison_et_connexion_ne_se_confondent_pas() {
     assert_eq!(n, 1);
     c.transport.set_subject(&c.idp.subject);
     let (state, lien) = c.demarrer().await;
-    assert!(
-        matches!(
-            c.ent.oidc_complete("code", &state, &lien).await,
-            Err(EntDbError::OidcCompteInconnu)
-        ),
-        "ancien compte externe"
-    );
+    assert!(matches!(c.ent.oidc_complete("code", &state, &lien).await, Err(EntDbError::OidcCompteInconnu)), "ancien compte externe");
     c.lier(user).await;
     // Le titulaire peut délier : la connexion est alors refusée.
-    assert_eq!(
-        c.ent.sso_mes_liens_a(c.etab, user).await.unwrap(),
-        vec![c.slug.clone()]
-    );
-    assert!(c
-        .ent
-        .sso_delier_a(c.etab, user, "prof", &c.slug)
-        .await
-        .unwrap());
+    assert_eq!(c.ent.sso_mes_liens_a(c.etab, user).await.unwrap(), vec![c.slug.clone()]);
+    assert!(c.ent.sso_delier_a(c.etab, user, "prof", &c.slug).await.unwrap());
     let (state, lien) = c.demarrer().await;
-    assert!(matches!(
-        c.ent.oidc_complete("code", &state, &lien).await,
-        Err(EntDbError::OidcCompteInconnu)
-    ));
+    assert!(matches!(c.ent.oidc_complete("code", &state, &lien).await, Err(EntDbError::OidcCompteInconnu)));
 }
 
 /// Un établissement qui se servait déjà de son fournisseur avant X8 garde la connexion ; un autre reste éteint.
@@ -673,61 +565,25 @@ async fn sso_deja_utilise_reste_ouvert_apres_la_migration() {
             .execute(c.ent.pool())
             .await
             .unwrap();
-        sqlx::raw_sql(migration)
-            .execute(c.ent.pool())
-            .await
-            .unwrap();
-        c.ent
-            .sso_reglage_a(c.etab, Role::Direction.as_str())
-            .await
-            .unwrap()
+        sqlx::raw_sql(migration).execute(c.ent.pool()).await.unwrap();
+        c.ent.sso_reglage_a(c.etab, Role::Direction.as_str()).await.unwrap()
     };
-    assert!(
-        !oublier().await.actif,
-        "fournisseur déclaré, jamais utilisé : éteint"
-    );
+    assert!(!oublier().await.actif, "fournisseur déclaré, jamais utilisé : éteint");
     c.ent
-        .sso_reglage_definir_a(
-            c.etab,
-            Uuid::new_v4(),
-            Role::Direction.as_str(),
-            SsoReglage {
-                actif: true,
-                passkey_personnel: false,
-            },
-        )
+        .sso_reglage_definir_a(c.etab, Uuid::new_v4(), Role::Direction.as_str(), SsoReglage { actif: true, passkey_personnel: false })
         .await
         .unwrap();
     let user = c.compte_lie(&c.idp.email).await;
     assert!(oublier().await.actif, "déjà utilisé : reste ouvert");
     let (state, lien) = c.demarrer().await;
-    assert!(
-        matches!(c.ent.oidc_complete("code", &state, &lien).await, Ok(crate::LoginOutcome::Session(s)) if s.user_id == user)
-    );
+    assert!(matches!(c.ent.oidc_complete("code", &state, &lien).await, Ok(crate::LoginOutcome::Session(s)) if s.user_id == user));
     // Rejouée, elle ne rallume pas ce que la direction a éteint.
     c.ent
-        .sso_reglage_definir_a(
-            c.etab,
-            Uuid::new_v4(),
-            Role::Direction.as_str(),
-            SsoReglage {
-                actif: false,
-                passkey_personnel: true,
-            },
-        )
+        .sso_reglage_definir_a(c.etab, Uuid::new_v4(), Role::Direction.as_str(), SsoReglage { actif: false, passkey_personnel: true })
         .await
         .unwrap();
-    sqlx::raw_sql(migration)
-        .execute(c.ent.pool())
-        .await
-        .unwrap();
-    assert!(
-        !c.ent
-            .sso_reglage_a(c.etab, Role::Direction.as_str())
-            .await
-            .unwrap()
-            .actif
-    );
+    sqlx::raw_sql(migration).execute(c.ent.pool()).await.unwrap();
+    assert!(!c.ent.sso_reglage_a(c.etab, Role::Direction.as_str()).await.unwrap().actif);
 }
 
 /// ITP-77, ITP-81, ITP-135 : la direction suspend, réactive, révoque ; chaque refus est journalisé sans donnée du

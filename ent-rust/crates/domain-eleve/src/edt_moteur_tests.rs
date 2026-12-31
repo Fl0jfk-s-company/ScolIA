@@ -8,9 +8,7 @@ fn id(n: u128) -> Uuid {
 fn entree() -> Entree {
     Entree {
         jours: vec![1, 2, 3, 4, 5],
-        demi_journees: (0..8)
-            .map(|i| if i < 4 { "matin" } else { "apres_midi" }.to_string())
-            .collect(),
+        demi_journees: (0..8).map(|i| if i < 4 { "matin" } else { "apres_midi" }.to_string()).collect(),
         ..Default::default()
     }
 }
@@ -48,14 +46,8 @@ fn verifier(e: &Entree, r: &Resultat) {
         let (da, ca) = (piece(*a), cours(piece(*a).cours_id));
         for k in pa.debut..pa.debut + da.duree {
             assert!(!e.interdits.contains(&(pa.jour, k)), "plage fermée");
-            assert_eq!(
-                e.demi_journees[k], e.demi_journees[pa.debut],
-                "bloc coupé par midi"
-            );
-            assert!(ca
-                .intervenants
-                .iter()
-                .all(|x| !e.indispos.get(x).is_some_and(|s| s.contains(&(pa.jour, k)))));
+            assert_eq!(e.demi_journees[k], e.demi_journees[pa.debut], "bloc coupé par midi");
+            assert!(ca.intervenants.iter().all(|x| !e.indispos.get(x).is_some_and(|s| s.contains(&(pa.jour, k)))));
         }
         for (b, pb) in &r.placements[i + 1..] {
             let (db, cb) = (piece(*b), cours(piece(*b).cours_id));
@@ -67,14 +59,8 @@ fn verifier(e: &Entree, r: &Resultat) {
                 continue;
             }
             assert!(ca.classe_id != cb.classe_id, "classe en double");
-            assert!(
-                ca.intervenants.iter().all(|x| !cb.intervenants.contains(x)),
-                "professeur en double"
-            );
-            assert!(
-                pa.lieux.iter().all(|x| !pb.lieux.contains(x)),
-                "salle en double"
-            );
+            assert!(ca.intervenants.iter().all(|x| !cb.intervenants.contains(x)), "professeur en double");
+            assert!(pa.lieux.iter().all(|x| !pb.lieux.contains(x)), "salle en double");
         }
     }
 }
@@ -105,20 +91,8 @@ fn un_college_est_place_en_entier_sans_conflit() {
 #[test]
 fn meme_graine_meme_resultat() {
     let e = college();
-    let a = generer(
-        &e,
-        Reglage {
-            graine: 7,
-            ..Default::default()
-        },
-    );
-    let b = generer(
-        &e,
-        Reglage {
-            graine: 7,
-            ..Default::default()
-        },
-    );
+    let a = generer(&e, Reglage { graine: 7, ..Default::default() });
+    let b = generer(&e, Reglage { graine: 7, ..Default::default() });
     assert_eq!(a, b);
 }
 
@@ -127,8 +101,7 @@ fn les_contraintes_dures_sont_respectees() {
     let mut e = college();
     // Mercredi après-midi fermé, professeur 1 absent le lundi.
     e.interdits.extend((4..8).map(|k| (3, k)));
-    e.indispos
-        .insert(id(2001), (0..8).map(|k| (1, k)).collect());
+    e.indispos.insert(id(2001), (0..8).map(|k| (1, k)).collect());
     let r = generer(&e, Reglage::default());
     verifier(&e, &r);
     assert!(r.non_placees.is_empty(), "{:?}", r.non_placees);
@@ -137,25 +110,12 @@ fn les_contraintes_dures_sont_respectees() {
 #[test]
 fn un_verrou_ne_bouge_jamais() {
     let mut e = college();
-    let place = Position {
-        jour: 4,
-        debut: 6,
-        lieux: vec![],
-    };
+    let place = Position { jour: 4, debut: 6, lieux: vec![] };
     e.pieces[0].actuelle = Some(place.clone());
     e.pieces[0].verrouillee = true;
     for mode in [Mode::Completer, Mode::Recalculer, Mode::Reparer] {
-        let r = generer(
-            &e,
-            Reglage {
-                mode,
-                ..Default::default()
-            },
-        );
-        assert!(
-            r.placements.contains(&(e.pieces[0].id, place.clone())),
-            "{mode:?}"
-        );
+        let r = generer(&e, Reglage { mode, ..Default::default() });
+        assert!(r.placements.contains(&(e.pieces[0].id, place.clone())), "{mode:?}");
         verifier(&e, &r);
     }
 }
@@ -209,15 +169,10 @@ fn la_reparation_ne_deplace_que_le_necessaire() {
     let mut e = college();
     let r = generer(&e, Reglage::default());
     for p in &mut e.pieces {
-        p.actuelle = r
-            .placements
-            .iter()
-            .find(|(i, _)| *i == p.id)
-            .map(|(_, x)| x.clone());
+        p.actuelle = r.placements.iter().find(|(i, _)| *i == p.id).map(|(_, x)| x.clone());
     }
     // Le professeur 1 devient indisponible le mardi.
-    e.indispos
-        .insert(id(2001), (0..8).map(|k| (2, k)).collect());
+    e.indispos.insert(id(2001), (0..8).map(|k| (2, k)).collect());
     let touchees = e
         .pieces
         .iter()
@@ -227,20 +182,10 @@ fn la_reparation_ne_deplace_que_le_necessaire() {
         })
         .count() as u32;
     assert!(touchees > 0);
-    let r2 = generer(
-        &e,
-        Reglage {
-            mode: Mode::Reparer,
-            ..Default::default()
-        },
-    );
+    let r2 = generer(&e, Reglage { mode: Mode::Reparer, ..Default::default() });
     verifier(&e, &r2);
     assert!(r2.non_placees.is_empty(), "{:?}", r2.non_placees);
-    assert!(
-        r2.deplacees >= touchees && r2.deplacees <= touchees * 3,
-        "{} pour {touchees}",
-        r2.deplacees
-    );
+    assert!(r2.deplacees >= touchees && r2.deplacees <= touchees * 3, "{} pour {touchees}", r2.deplacees);
 }
 
 #[test]
@@ -259,13 +204,7 @@ fn les_semaines_a_et_b_partagent_une_case() {
 #[test]
 fn le_budget_borne_le_calcul() {
     let e = college();
-    let r = generer(
-        &e,
-        Reglage {
-            budget: 50,
-            ..Default::default()
-        },
-    );
+    let r = generer(&e, Reglage { budget: 50, ..Default::default() });
     assert!(r.budget_epuise);
     verifier(&e, &r);
 }
@@ -276,16 +215,7 @@ fn un_grand_college_reste_rapide() {
     let mut e = entree();
     let mut n = 1;
     for classe in 1..=24u128 {
-        for (matiere, heures) in [
-            (1, 4),
-            (2, 4),
-            (3, 4),
-            (4, 3),
-            (5, 3),
-            (6, 3),
-            (7, 2),
-            (8, 2),
-        ] {
+        for (matiere, heures) in [(1, 4), (2, 4), (3, 4), (4, 3), (5, 3), (6, 3), (7, 2), (8, 2)] {
             // Un professeur pour quatre classes dans chaque matière.
             let prof = matiere * 100 + (classe - 1) / 4;
             e.cours.push(cours(n, classe, &[prof]));
@@ -303,11 +233,7 @@ fn un_grand_college_reste_rapide() {
         debut.elapsed()
     );
     verifier(&e, &r);
-    assert!(
-        r.non_placees.len() * 50 < e.pieces.len(),
-        "{}",
-        r.non_placees.len()
-    );
+    assert!(r.non_placees.len() * 50 < e.pieces.len(), "{}", r.non_placees.len());
 }
 
 /// Des séances de trop pour la semaine : l'essai échoue sans faire perdre leur place aux autres.
@@ -317,24 +243,13 @@ fn un_ajout_impossible_ne_deloge_personne() {
         let mut e = college();
         let r = generer(&e, Reglage::default());
         for p in &mut e.pieces {
-            p.actuelle = r
-                .placements
-                .iter()
-                .find(|(i, _)| *i == p.id)
-                .map(|(_, x)| x.clone());
+            p.actuelle = r.placements.iter().find(|(i, _)| *i == p.id).map(|(_, x)| x.clone());
         }
         let avant = e.pieces.len();
         // La classe 1 a 18 heures : 30 de plus ne tiennent pas dans 40 créneaux.
         e.cours.push(cours(900, 1, &[9]));
         pieces(&mut e, 900, 30, 1);
-        let r2 = generer(
-            &e,
-            Reglage {
-                mode: Mode::Reparer,
-                graine,
-                ..Default::default()
-            },
-        );
+        let r2 = generer(&e, Reglage { mode: Mode::Reparer, graine, ..Default::default() });
         verifier(&e, &r2);
         assert_eq!(r2.placements.len(), avant + 22, "graine {graine}");
     }
@@ -344,68 +259,37 @@ fn un_ajout_impossible_ne_deloge_personne() {
 #[test]
 fn un_verrou_hors_des_jours_ouvres_reste() {
     let mut e = college();
-    let place = Position {
-        jour: 6,
-        debut: 1,
-        lieux: vec![],
-    };
+    let place = Position { jour: 6, debut: 1, lieux: vec![] };
     e.pieces[0].actuelle = Some(place.clone());
     e.pieces[0].verrouillee = true;
-    let r = generer(
-        &e,
-        Reglage {
-            mode: Mode::Recalculer,
-            ..Default::default()
-        },
-    );
-    assert!(r
-        .placements
-        .iter()
-        .any(|(i, p)| *i == e.pieces[0].id && *p == place));
+    let r = generer(&e, Reglage { mode: Mode::Recalculer, ..Default::default() });
+    assert!(r.placements.iter().any(|(i, p)| *i == e.pieces[0].id && *p == place));
 }
+
 
 /// Matin 8 h-13 h (le dernier créneau déborde sur midi), après-midi à partir de 13 h.
 fn avec_horaires(e: &mut Entree) {
-    e.demi_journees = [
-        "matin",
-        "matin",
-        "matin",
-        "matin",
-        "matin",
-        "apres_midi",
-        "apres_midi",
-        "apres_midi",
-    ]
-    .map(String::from)
-    .to_vec();
+    e.demi_journees = ["matin", "matin", "matin", "matin", "matin", "apres_midi", "apres_midi", "apres_midi"]
+        .map(String::from)
+        .to_vec();
     e.horaires = (0..8).map(|i| (480 + 60 * i, 540 + 60 * i)).collect();
 }
 
 fn seuil(minutes: u16, obligatoire: bool) -> Option<Seuil> {
-    Some(Seuil {
-        minutes,
-        obligatoire,
-        poids: 30,
-    })
+    Some(Seuil { minutes, obligatoire, poids: 30 })
 }
 
 #[test]
 fn la_pause_de_midi_et_l_amplitude_obligatoires_sont_tenues() {
     let mut e = college();
     avec_horaires(&mut e);
-    let l = Limite {
-        pause: seuil(60, true),
-        amplitude: seuil(540, true),
-    };
+    let l = Limite { pause: seuil(60, true), amplitude: seuil(540, true) };
     e.limites_cours = e.cours.iter().map(|c| (c.id, l)).collect();
     e.limite_profs = l;
     let r = generer(&e, Reglage::default());
     verifier(&e, &r);
     assert!(r.non_placees.is_empty(), "{:?}", r.non_placees);
-    assert_eq!(
-        (r.qualite.pauses_courtes, r.qualite.journees_longues),
-        (0, 0)
-    );
+    assert_eq!((r.qualite.pauses_courtes, r.qualite.journees_longues), (0, 0));
 }
 
 #[test]
@@ -415,23 +299,11 @@ fn une_limite_impossible_est_dite_et_une_limite_souhaitee_ne_bloque_pas() {
     e.jours = vec![1];
     e.cours.push(cours(1, 1, &[1]));
     pieces(&mut e, 1, 4, 1);
-    e.limites_cours.insert(
-        id(1),
-        Limite {
-            pause: None,
-            amplitude: seuil(120, true),
-        },
-    );
+    e.limites_cours.insert(id(1), Limite { pause: None, amplitude: seuil(120, true) });
     let r = generer(&e, Reglage::default());
     assert_eq!(r.placements.len(), 2);
     assert!(r.non_placees[0].raison.journee_hors_limite > 0);
-    e.limites_cours.insert(
-        id(1),
-        Limite {
-            pause: None,
-            amplitude: seuil(120, false),
-        },
-    );
+    e.limites_cours.insert(id(1), Limite { pause: None, amplitude: seuil(120, false) });
     let r = generer(&e, Reglage::default());
     assert!(r.non_placees.is_empty());
     assert_eq!(r.qualite.journees_longues, 1);

@@ -733,10 +733,7 @@ impl PgEnt {
             return Ok(());
         }
         for a in [Action::InternatAppel, Action::InternatGerer] {
-            if self
-                .a_action_etablissement_conn(&mut *conn, etab, actor, role, a)
-                .await?
-            {
+            if self.a_action_etablissement_conn(&mut *conn, etab, actor, role, a).await? {
                 return Ok(());
             }
         }
@@ -769,11 +766,7 @@ impl PgEnt {
             .fetch_one(&mut *conn)
             .await
             .map_err(db)?;
-            if !existe
-                || self
-                    .eleve_cache_au_tiers_conn(&mut *conn, etab, actor, role, *e)
-                    .await?
-            {
+            if !existe || self.eleve_cache_au_tiers_conn(&mut *conn, etab, actor, role, *e).await? {
                 ecartes.push(EcarteDto {
                     eleve_id: *e,
                     motif: "inconnu".into(),
@@ -885,8 +878,7 @@ impl PgEnt {
         b: &SortieGroupeSaisieDto,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser_sortie(etab, actor, role, None)
-            .await?;
+        self.groupe_organiser_sortie(etab, actor, role, None).await?;
         if b.eleves.len() > GROUPE_MAX_ELEVES || b.encadrants.len() > GROUPE_MAX_ENCADRANTS {
             return Err(refus("trop d'élèves ou d'accompagnateurs pour une sortie"));
         }
@@ -954,8 +946,7 @@ impl PgEnt {
         b: &SortieGroupeSaisieDto,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser_sortie(etab, actor, role, Some(id))
-            .await?;
+        self.groupe_organiser_sortie(etab, actor, role, Some(id)).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let g = groupe_tx(&mut tx, etab, id, true).await?;
         if g.statut != "brouillon" {
@@ -1007,8 +998,7 @@ impl PgEnt {
         user: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser_sortie(etab, actor, role, Some(id))
-            .await?;
+        self.groupe_organiser_sortie(etab, actor, role, Some(id)).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let g = groupe_tx(&mut tx, etab, id, true).await?;
         if !matches!(g.statut.as_str(), "brouillon" | "soumise" | "acceptee")
@@ -1040,8 +1030,7 @@ impl PgEnt {
         user: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser_sortie(etab, actor, role, Some(id))
-            .await?;
+        self.groupe_organiser_sortie(etab, actor, role, Some(id)).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let g = groupe_tx(&mut tx, etab, id, true).await?;
         if !matches!(g.statut.as_str(), "brouillon" | "soumise" | "acceptee")
@@ -1108,8 +1097,7 @@ impl PgEnt {
         b: &ElevesAjoutDto,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser_sortie(etab, actor, role, Some(id))
-            .await?;
+        self.groupe_organiser_sortie(etab, actor, role, Some(id)).await?;
         if b.eleves.len() > GROUPE_MAX_ELEVES {
             return Err(refus("trop d'élèves en une fois"));
         }
@@ -1229,8 +1217,7 @@ impl PgEnt {
         eleve: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser_sortie(etab, actor, role, Some(id))
-            .await?;
+        self.groupe_organiser_sortie(etab, actor, role, Some(id)).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let g = groupe_tx(&mut tx, etab, id, true).await?;
         if !matches!(g.statut.as_str(), "brouillon" | "soumise" | "acceptee") {
@@ -1295,8 +1282,7 @@ impl PgEnt {
         id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser_sortie(etab, actor, role, Some(id))
-            .await?;
+        self.groupe_organiser_sortie(etab, actor, role, Some(id)).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let g = groupe_tx(&mut tx, etab, id, true).await?;
         if g.statut != "brouillon" {
@@ -1471,8 +1457,7 @@ impl PgEnt {
         b: &AnnulationGroupeDto,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser_sortie(etab, actor, role, Some(id))
-            .await?;
+        self.groupe_organiser_sortie(etab, actor, role, Some(id)).await?;
         if !MOTIFS_ANNULATION.contains(&b.motif_code.as_str()) {
             return Err(refus("motif d'annulation inconnu"));
         }
@@ -1559,8 +1544,7 @@ impl PgEnt {
         b: &DuplicationGroupeDto,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser_sortie(etab, actor, role, Some(id))
-            .await?;
+        self.groupe_organiser_sortie(etab, actor, role, Some(id)).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let src = groupe_tx(&mut tx, etab, id, false).await?;
         let (titre, lieu) = valider_horaires(&src.titre, &src.lieu, b.debut, b.fin, maintenant)?;
@@ -2522,8 +2506,7 @@ impl PgEnt {
         b: &RemplacementEncadrantDto,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser_sortie(etab, actor, role, Some(id))
-            .await?;
+        self.groupe_organiser_sortie(etab, actor, role, Some(id)).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let g = groupe_tx(&mut tx, etab, id, true).await?;
         if !matches!(g.statut.as_str(), "brouillon" | "soumise" | "acceptee")
@@ -2722,9 +2705,7 @@ impl PgEnt {
         }
         // Le professeur qui a préparé la sortie (réglage d'établissement) la lit en entier.
         if super::avis::professeur_autorise_tx(conn, etab, role).await?
-            && groupe_tx(conn, etab, id, false)
-                .await
-                .is_ok_and(|g| compte_auteur(g.cree_par, actor))
+            && groupe_tx(conn, etab, id, false).await.is_ok_and(|g| compte_auteur(g.cree_par, actor))
         {
             return Ok(None);
         }

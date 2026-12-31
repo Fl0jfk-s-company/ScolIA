@@ -132,10 +132,7 @@ const COLONNES: &str = "id, annee_id, nature, site_id, site2_id, niveau_id, clas
     heure_debut, heure_fin, valeur, valable_du, valable_au, libelle, force, niveau, origine, cree_le, retiree_le";
 
 fn nb_cibles(c: &CmdContrainteEtab) -> usize {
-    [c.site_id, c.niveau_id, c.classe_id, c.groupe_id, c.lieu_id]
-        .iter()
-        .filter(|x| x.is_some())
-        .count()
+    [c.site_id, c.niveau_id, c.classe_id, c.groupe_id, c.lieu_id].iter().filter(|x| x.is_some()).count()
 }
 
 /// Contrôle de forme d'une commande, sans base (les contraintes de la table le redisent).
@@ -216,12 +213,7 @@ async fn existe(
 ) -> Result<(), EntDbError> {
     let Some(id) = id else { return Ok(()) };
     let sql = format!("SELECT count(*) FROM {table} WHERE id = $1 AND etablissement_id = $2");
-    let n: i64 = sqlx::query_scalar(&sql)
-        .bind(id)
-        .bind(etab)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(db)?;
+    let n: i64 = sqlx::query_scalar(&sql).bind(id).bind(etab).fetch_one(&mut **tx).await.map_err(db)?;
     if n == 0 {
         return Err(invalide());
     }
@@ -229,12 +221,10 @@ async fn existe(
 }
 
 async fn annee_de_l_etab(tx: &mut TenantTx<'_>, etab: Uuid, annee: Uuid) -> Result<(), EntDbError> {
-    existe(tx, "ent_annee_scolaire", etab, Some(annee))
-        .await
-        .map_err(|e| match e {
-            EntDbError::Domain(_) => introuvable(),
-            autre => autre,
-        })
+    existe(tx, "ent_annee_scolaire", etab, Some(annee)).await.map_err(|e| match e {
+        EntDbError::Domain(_) => introuvable(),
+        autre => autre,
+    })
 }
 
 impl PgEnt {
@@ -348,11 +338,7 @@ impl PgEnt {
     }
 
     /// Retire une contrainte (la ligne reste). 404 si inconnue ou d'un autre établissement ; 409 si déjà retirée.
-    pub async fn edt_contrainte_etab_retirer(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn edt_contrainte_etab_retirer(&self, a: &Acteur<'_>, id: Uuid) -> Result<(), EntDbError> {
         self.exiger_edt(a, Action::EdtContraintesGerer).await?;
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;
@@ -408,24 +394,14 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let debut = |id: Uuid| {
-            debuts
-                .iter()
-                .find(|(i, _)| *i == id)
-                .map(|(_, d)| *d)
-                .ok_or_else(introuvable)
-        };
+        let debut = |id: Uuid| debuts.iter().find(|(i, _)| *i == id).map(|(_, d)| *d).ok_or_else(introuvable);
         let ecart = i64::from(debut(cible)?.year() - debut(source)?.year());
         let sql = format!(
             "SELECT {COLONNES} FROM ent_edt_contrainte_etab
               WHERE etablissement_id = $1 AND annee_id = $2 AND retiree_le IS NULL ORDER BY cree_le, id"
         );
-        let anciennes: Vec<ContrainteEtab> = sqlx::query_as(&sql)
-            .bind(e)
-            .bind(source)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let anciennes: Vec<ContrainteEtab> =
+            sqlx::query_as(&sql).bind(e).bind(source).fetch_all(&mut *tx).await.map_err(db)?;
         let mut rapport = RapportReconduction::default();
         for c in anciennes {
             if c.classe_id.is_some() || c.groupe_id.is_some() {
@@ -433,10 +409,7 @@ impl PgEnt {
                 continue;
             }
             let decale = |d: Option<NaiveDate>| {
-                d.map(|d| {
-                    d.with_year(d.year() + ecart as i32)
-                        .unwrap_or_else(|| d + chrono::Duration::days(365 * ecart))
-                })
+                d.map(|d| d.with_year(d.year() + ecart as i32).unwrap_or_else(|| d + chrono::Duration::days(365 * ecart)))
             };
             let (du, au) = (decale(c.valable_du), decale(c.valable_au));
             let deja: i64 = sqlx::query_scalar(
@@ -512,22 +485,15 @@ impl PgEnt {
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;
         annee_de_l_etab(&mut tx, e, annee_id).await?;
-        let lignes: Vec<(
-            Uuid,
-            String,
-            Option<String>,
-            Option<i16>,
-            Option<NaiveTime>,
-            Option<NaiveTime>,
-            String,
-        )> = sqlx::query_as(
-            "SELECT id, kind, salle_code, jour_semaine, heure_debut, heure_fin, detail
+        let lignes: Vec<(Uuid, String, Option<String>, Option<i16>, Option<NaiveTime>, Option<NaiveTime>, String)> =
+            sqlx::query_as(
+                "SELECT id, kind, salle_code, jour_semaine, heure_debut, heure_fin, detail
                    FROM ent_edt_contrainte WHERE etablissement_id = $1 ORDER BY created_at, id",
-        )
-        .bind(e)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
+            )
+            .bind(e)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
         let mut r = RapportReprise083::default();
         for (id, kind, salle, jour, debut, fin, detail) in lignes {
             if kind != "salle_indispo" {
@@ -561,13 +527,8 @@ impl PgEnt {
                 r.salle_inconnue += 1;
                 continue;
             };
-            let heures_ok = matches!((debut, fin), (Some(d), Some(f)) if f > d)
-                || (debut.is_none() && fin.is_none());
-            let (debut, fin) = if heures_ok {
-                (debut, fin)
-            } else {
-                (None, None)
-            };
+            let heures_ok = matches!((debut, fin), (Some(d), Some(f)) if f > d) || (debut.is_none() && fin.is_none());
+            let (debut, fin) = if heures_ok { (debut, fin) } else { (None, None) };
             let libelle: String = if detail.trim().is_empty() {
                 format!("Reprise : {libelle_lieu} indisponible")
             } else {
@@ -608,12 +569,7 @@ mod tests {
     }
 
     fn base(nature: &str) -> CmdContrainteEtab {
-        CmdContrainteEtab {
-            annee_id: Uuid::new_v4(),
-            nature: nature.into(),
-            libelle: "x".into(),
-            ..Default::default()
-        }
+        CmdContrainteEtab { annee_id: Uuid::new_v4(), nature: nature.into(), libelle: "x".into(), ..Default::default() }
     }
 
     #[test]
@@ -632,10 +588,7 @@ mod tests {
         let mut c = base("pause_minimale");
         c.valeur = Some(60);
         c.force = Some("souple".into());
-        assert_eq!(
-            verifier_commande(&c).unwrap(),
-            ("souple".to_string(), Some("normal".to_string()))
-        );
+        assert_eq!(verifier_commande(&c).unwrap(), ("souple".to_string(), Some("normal".to_string())));
         c.niveau = Some("fort".into());
         assert_eq!(verifier_commande(&c).unwrap().1.as_deref(), Some("fort"));
         c.niveau = Some("10".into());

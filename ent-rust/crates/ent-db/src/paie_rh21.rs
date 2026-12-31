@@ -101,9 +101,9 @@ impl PgEnt {
         let mut v: Vec<String> = CATALOGUE_NATIONAL
             .iter()
             .filter(|(code, _, ccn, _)| {
-                !presents.iter().any(|(c, avec_idcc, du)| {
-                    c == code && avec_idcc == ccn && vaut_pour(c, *du, annee)
-                })
+                !presents
+                    .iter()
+                    .any(|(c, avec_idcc, du)| c == code && avec_idcc == ccn && vaut_pour(c, *du, annee))
             })
             .map(|(code, _, _, _)| (*code).to_string())
             .collect();

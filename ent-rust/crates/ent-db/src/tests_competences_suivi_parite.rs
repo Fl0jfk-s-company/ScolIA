@@ -11,11 +11,7 @@ use crate::competences_c3::{Proposition, SyntheseVue, ValiderSynthese};
 fn relu<S: serde::Serialize, D: serde::de::DeserializeOwned + serde::Serialize>(v: &S) {
     let avant = serde_json::to_value(v).unwrap();
     let d: D = serde_json::from_value(avant.clone()).unwrap();
-    assert_eq!(
-        serde_json::to_value(&d).unwrap(),
-        avant,
-        "aucun champ ne se perd"
-    );
+    assert_eq!(serde_json::to_value(&d).unwrap(), avant, "aucun champ ne se perd");
 }
 
 #[test]
@@ -47,32 +43,11 @@ fn json_des_vues_relu_par_le_web() {
         element_retire: true,
     };
     relu::<_, t::PositionnementDto>(&p);
-    let v = VersionPositionnement {
-        version: 1,
-        statut: "non_evalue".into(),
-        niveau_code: None,
-        auteur_user_id: Uuid::new_v4(),
-        saisi_le: Utc::now(),
-        remplace_le: Utc::now(),
-    };
+    let v = VersionPositionnement { version: 1, statut: "non_evalue".into(), niveau_code: None, auteur_user_id: Uuid::new_v4(), saisi_le: Utc::now(), remplace_le: Utc::now() };
     relu::<_, t::VersionPositionnementDto>(&v);
-    let prop = Proposition {
-        rang: Some(3),
-        niveau_code: Some("satisfaisante".into()),
-        nb_elements: 3,
-        nb_positionnements: 5,
-        methode: "plus_recent".into(),
-        explication: "…".into(),
-    };
+    let prop = Proposition { rang: Some(3), niveau_code: Some("satisfaisante".into()), nb_elements: 3, nb_positionnements: 5, methode: "plus_recent".into(), explication: "…".into() };
     relu::<_, t::PropositionSyntheseDto>(&prop);
-    let vide = Proposition {
-        rang: None,
-        niveau_code: None,
-        nb_elements: 1,
-        nb_positionnements: 1,
-        methode: "meilleur".into(),
-        explication: "…".into(),
-    };
+    let vide = Proposition { rang: None, niveau_code: None, nb_elements: 1, nb_positionnements: 1, methode: "meilleur".into(), explication: "…".into() };
     relu::<_, t::PropositionSyntheseDto>(&vide);
     let s = SyntheseVue {
         id: Uuid::new_v4(),
@@ -93,37 +68,13 @@ fn json_des_vues_relu_par_le_web() {
 /// Les commandes écrites par le web se relisent dans celles du serveur.
 #[test]
 fn commandes_du_web_relues_par_le_serveur() {
-    let c = t::PositionnerDto {
-        eleve_id: Uuid::new_v4(),
-        element_id: Uuid::new_v4(),
-        date: Some(NaiveDate::from_ymd_opt(2026, 12, 3).unwrap()),
-        statut: "positionne".into(),
-        niveau: Some("fragile".into()),
-        motif: None,
-    };
+    let c = t::PositionnerDto { eleve_id: Uuid::new_v4(), element_id: Uuid::new_v4(), date: Some(NaiveDate::from_ymd_opt(2026, 12, 3).unwrap()), statut: "positionne".into(), niveau: Some("fragile".into()), motif: None };
     let s: Positionner = serde_json::from_value(serde_json::to_value(&c).unwrap()).unwrap();
-    assert_eq!(
-        (s.statut.as_str(), s.niveau.as_deref(), s.date),
-        ("positionne", Some("fragile"), c.date)
-    );
-    let sans_date = t::PositionnerDto {
-        date: None,
-        niveau: None,
-        statut: "non_evalue".into(),
-        ..c
-    };
+    assert_eq!((s.statut.as_str(), s.niveau.as_deref(), s.date), ("positionne", Some("fragile"), c.date));
+    let sans_date = t::PositionnerDto { date: None, niveau: None, statut: "non_evalue".into(), ..c };
     let s: Positionner = serde_json::from_value(serde_json::to_value(&sans_date).unwrap()).unwrap();
     assert_eq!((s.date, s.niveau), (None, None));
-    let v = t::ValiderSyntheseDto {
-        eleve_id: Uuid::new_v4(),
-        matiere_id: Uuid::new_v4(),
-        periode_id: Uuid::new_v4(),
-        statut: "valide".into(),
-        niveau: Some("fragile".into()),
-    };
+    let v = t::ValiderSyntheseDto { eleve_id: Uuid::new_v4(), matiere_id: Uuid::new_v4(), periode_id: Uuid::new_v4(), statut: "valide".into(), niveau: Some("fragile".into()) };
     let s: ValiderSynthese = serde_json::from_value(serde_json::to_value(&v).unwrap()).unwrap();
-    assert_eq!(
-        (s.statut.as_str(), s.niveau.as_deref()),
-        ("valide", Some("fragile"))
-    );
+    assert_eq!((s.statut.as_str(), s.niveau.as_deref()), ("valide", Some("fragile")));
 }

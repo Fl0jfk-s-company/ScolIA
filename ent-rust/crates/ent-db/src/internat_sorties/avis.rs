@@ -39,11 +39,7 @@ struct Sortie {
     cree_par: Uuid,
 }
 
-async fn sortie_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<Option<Sortie>, EntDbError> {
+async fn sortie_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Option<Sortie>, EntDbError> {
     let r: Option<(String, String, String, Uuid)> = sqlx::query_as(
         "SELECT g.titre, to_char(g.debut AT TIME ZONE COALESCE( \
                     (SELECT p.fuseau FROM ent_etablissement_parametre p WHERE p.etablissement_id = g.etablissement_id), \
@@ -55,13 +51,7 @@ async fn sortie_tx(
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(r.map(|(titre, quand, statut, cree_par)| Sortie {
-        id,
-        titre,
-        quand,
-        statut,
-        cree_par,
-    }))
+    Ok(r.map(|(titre, quand, statut, cree_par)| Sortie { id, titre, quand, statut, cree_par }))
 }
 
 /// Identifiant déterministe d'un avis planifié ou relancé : un même avis ne part pas deux fois.
@@ -155,8 +145,7 @@ pub(crate) async fn comptes_famille_tx(
     .map_err(db)?;
     let mut out = Vec::new();
     for u in candidats {
-        if titulaire_libre_tx(conn, etab, QuiTitulaire::Compte(u), eleve, jour).await? == Some(true)
-        {
+        if titulaire_libre_tx(conn, etab, QuiTitulaire::Compte(u), eleve, jour).await? == Some(true) {
             out.push(u);
         }
     }
@@ -208,13 +197,7 @@ async fn prevenir_direction_tx(
         if u == s.cree_par {
             continue;
         }
-        let a = Avis {
-            nature,
-            titre,
-            corps,
-            eleve: None,
-            source,
-        };
+        let a = Avis { nature, titre, corps, eleve: None, source };
         n += u32::from(prevenir_tx(conn, etab, u, &a, maintenant).await?);
     }
     Ok(n)
@@ -240,10 +223,7 @@ async fn eleves_en_etat_tx(
     .map_err(db)
 }
 
-async fn traiter_evenement(
-    conn: &mut PgConnection,
-    evt: &EvenementDistribue,
-) -> Result<(), EntDbError> {
+async fn traiter_evenement(conn: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), EntDbError> {
     let etab = evt.etablissement_id();
     let e = evt.event();
     let maintenant = Utc::now();
@@ -265,22 +245,10 @@ async fn traiter_evenement(
         // Des élèves ajoutés après l'acceptation remettent aussi la sortie à décider (« nouvelle_decision »).
         if matches!(texte("cause"), "soumission" | "nouvelle_decision") && s.statut == "soumise" {
             let corps = format!("La sortie d'internat {nom} attend la décision de la direction.");
-            prevenir_direction_tx(
-                conn,
-                etab,
-                &s,
-                "internat_sortie_a_decider",
-                "Sortie d'internat à décider",
-                &corps,
-                e.id,
-                maintenant,
-            )
-            .await?;
+            prevenir_direction_tx(conn, etab, &s, "internat_sortie_a_decider", "Sortie d'internat à décider", &corps, e.id, maintenant).await?;
         }
     } else if e.type_name == types::INTERNAT_SORTIE_GROUPE_AUTORISATION {
-        let Some(eleve) = e.eleve_id else {
-            return Ok(());
-        };
+        let Some(eleve) = e.eleve_id else { return Ok(()) };
         let (nature, titre, corps) = match (texte("etat"), texte("cause")) {
             ("en_attente", _) => (
                 "internat_sortie_accord",
@@ -318,20 +286,12 @@ async fn traiter_evenement(
         };
         // Une réponse déjà donnée entre-temps ne relance pas la demande.
         if texte("etat") == "en_attente"
-            && !eleves_en_etat_tx(conn, etab, s.id, &["en_attente"])
-                .await?
-                .contains(&eleve)
+            && !eleves_en_etat_tx(conn, etab, s.id, &["en_attente"]).await?.contains(&eleve)
         {
             return Ok(());
         }
         for u in comptes_famille_tx(conn, etab, eleve, jour).await? {
-            let a = Avis {
-                nature,
-                titre,
-                corps: &corps,
-                eleve: Some(eleve),
-                source: e.id,
-            };
+            let a = Avis { nature, titre, corps: &corps, eleve: Some(eleve), source: e.id };
             prevenir_tx(conn, etab, u, &a, maintenant).await?;
         }
     } else if e.type_name == types::INTERNAT_SORTIE_GROUPE_DECIDEE {
@@ -341,25 +301,13 @@ async fn traiter_evenement(
         } else {
             format!("La direction a refusé la sortie d'internat {nom}.")
         };
-        let a = Avis {
-            nature: "internat_sortie_decision",
-            titre: "Décision de la direction",
-            corps: &corps,
-            eleve: None,
-            source: e.id,
-        };
+        let a = Avis { nature: "internat_sortie_decision", titre: "Décision de la direction", corps: &corps, eleve: None, source: e.id };
         prevenir_tx(conn, etab, s.cree_par, &a, maintenant).await?;
         if !accepte {
             let corps = format!("La sortie d'internat {nom} n'aura pas lieu.");
             for eleve in eleves_en_etat_tx(conn, etab, s.id, &["en_attente", "autorise"]).await? {
                 for u in comptes_famille_tx(conn, etab, eleve, jour).await? {
-                    let a = Avis {
-                        nature: "internat_sortie_annulee",
-                        titre: "Sortie d'internat annulée",
-                        corps: &corps,
-                        eleve: Some(eleve),
-                        source: e.id,
-                    };
+                    let a = Avis { nature: "internat_sortie_annulee", titre: "Sortie d'internat annulée", corps: &corps, eleve: Some(eleve), source: e.id };
                     prevenir_tx(conn, etab, u, &a, maintenant).await?;
                 }
             }
@@ -373,13 +321,7 @@ async fn traiter_evenement(
             if e.actor_user_id.as_deref() == Some(u.to_string().as_str()) {
                 continue;
             }
-            let a = Avis {
-                nature: "internat_sortie_annulee",
-                titre: "Sortie d'internat annulée",
-                corps: &corps,
-                eleve: None,
-                source: e.id,
-            };
+            let a = Avis { nature: "internat_sortie_annulee", titre: "Sortie d'internat annulée", corps: &corps, eleve: None, source: e.id };
             prevenir_tx(conn, etab, u, &a, maintenant).await?;
         }
     }
@@ -397,11 +339,7 @@ impl Consommateur for AvisSorties {
         TYPES
     }
 
-    fn traiter<'a>(
-        &'a self,
-        tx: &'a mut PgConnection,
-        evt: &'a EvenementDistribue,
-    ) -> FutureTraitement<'a> {
+    fn traiter<'a>(&'a self, tx: &'a mut PgConnection, evt: &'a EvenementDistribue) -> FutureTraitement<'a> {
         Box::pin(async move { traiter_evenement(tx, evt).await.map_err(|e| e.to_string()) })
     }
 }
@@ -441,10 +379,7 @@ impl PgEnt {
         role: &str,
         id: Option<Uuid>,
     ) -> Result<(), EntDbError> {
-        match self
-            .fin_exiger(etab, actor, role, Action::InternatGerer)
-            .await
-        {
+        match self.fin_exiger(etab, actor, role, Action::InternatGerer).await {
             Ok(()) => return Ok(()),
             Err(EntDbError::Forbidden) => {}
             Err(e) => return Err(e),
@@ -480,18 +415,14 @@ impl PgEnt {
         role: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<PreparationSortieDto, EntDbError> {
-        let gestionnaire = match self
-            .fin_exiger(etab, actor, role, Action::InternatGerer)
-            .await
-        {
+        let gestionnaire = match self.fin_exiger(etab, actor, role, Action::InternatGerer).await {
             Ok(()) => true,
             Err(EntDbError::Forbidden) => false,
             Err(e) => return Err(e),
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let regle = professeurs_creent_tx(&mut tx, etab).await?;
-        let peut_preparer =
-            gestionnaire || (matches!(Role::parse(role), Some(Role::Prof)) && regle);
+        let peut_preparer = gestionnaire || (matches!(Role::parse(role), Some(Role::Prof)) && regle);
         let mut internes = Vec::new();
         if peut_preparer {
             let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
@@ -508,14 +439,8 @@ impl PgEnt {
             .await
             .map_err(db)?;
             for (id, prenom, nom) in lignes {
-                if !self
-                    .eleve_cache_au_tiers_conn(&mut tx, etab, actor, role, id)
-                    .await?
-                {
-                    internes.push(InterneInvitableDto {
-                        eleve_id: id,
-                        nom_affiche: format!("{nom} {prenom}"),
-                    });
+                if !self.eleve_cache_au_tiers_conn(&mut tx, etab, actor, role, id).await? {
+                    internes.push(InterneInvitableDto { eleve_id: id, nom_affiche: format!("{nom} {prenom}") });
                 }
             }
         }
@@ -536,8 +461,7 @@ impl PgEnt {
         role: &str,
         autorise: bool,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_internat_parametres_vie (etablissement_id, groupe_professeurs_creent) VALUES ($1, $2) \
@@ -563,8 +487,7 @@ impl PgEnt {
         b: &RelanceSortieDto,
         maintenant: DateTime<Utc>,
     ) -> Result<ResultatRelanceDto, EntDbError> {
-        self.groupe_organiser_sortie(etab, actor, role, Some(id))
-            .await?;
+        self.groupe_organiser_sortie(etab, actor, role, Some(id)).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let Some(s) = sortie_tx(&mut tx, etab, id).await? else {
             return Err(DomainError::NotFound.into());
@@ -588,8 +511,7 @@ impl PgEnt {
                 if !matches!(s.statut.as_str(), "soumise" | "acceptee") {
                     return Err(conflit("cette sortie n'attend pas de réponse"));
                 }
-                let corps =
-                    format!("Rappel : votre réponse est attendue pour la sortie d'internat {nom}.");
+                let corps = format!("Rappel : votre réponse est attendue pour la sortie d'internat {nom}.");
                 for eleve in eleves_en_etat_tx(&mut tx, etab, id, &["en_attente"]).await? {
                     let comptes = comptes_famille_tx(&mut tx, etab, eleve, jour).await?;
                     if comptes.is_empty() {
@@ -597,13 +519,7 @@ impl PgEnt {
                     }
                     let source = uuid_de_cle(&format!("relance:{id}:{eleve}:{jour}"));
                     for u in comptes {
-                        let a = Avis {
-                            nature: "internat_sortie_relance",
-                            titre: "Réponse attendue",
-                            corps: &corps,
-                            eleve: Some(eleve),
-                            source,
-                        };
+                        let a = Avis { nature: "internat_sortie_relance", titre: "Réponse attendue", corps: &corps, eleve: Some(eleve), source };
                         if prevenir_tx(&mut tx, etab, u, &a, maintenant).await? {
                             r.destinataires += 1;
                         } else {
@@ -618,17 +534,7 @@ impl PgEnt {
                 }
                 let corps = format!("Rappel : la sortie d'internat {nom} attend toujours la décision de la direction.");
                 let source = uuid_de_cle(&format!("relance-direction:{id}:{jour}"));
-                r.destinataires = prevenir_direction_tx(
-                    &mut tx,
-                    etab,
-                    &s,
-                    "internat_sortie_relance_direction",
-                    "Décision attendue",
-                    &corps,
-                    source,
-                    maintenant,
-                )
-                .await?;
+                r.destinataires = prevenir_direction_tx(&mut tx, etab, &s, "internat_sortie_relance_direction", "Décision attendue", &corps, source, maintenant).await?;
             }
             _ => return Err(refus("cible de relance inconnue (familles, direction)")),
         }
@@ -661,22 +567,14 @@ impl PgEnt {
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
         let mut n = 0;
         for (id, j2, veille) in sorties {
-            let Some(s) = sortie_tx(&mut tx, etab, id).await? else {
-                continue;
-            };
+            let Some(s) = sortie_tx(&mut tx, etab, id).await? else { continue };
             let nom = format!("« {} » ({})", s.titre, s.quand);
             if j2 {
                 let corps = format!("Rappel : votre réponse est attendue pour la sortie d'internat {nom}. Sans réponse, le départ ne sera pas possible.");
                 let source = uuid_de_cle(&format!("j2:{id}"));
                 for eleve in eleves_en_etat_tx(&mut tx, etab, id, &["en_attente"]).await? {
                     for u in comptes_famille_tx(&mut tx, etab, eleve, jour).await? {
-                        let a = Avis {
-                            nature: "internat_sortie_rappel",
-                            titre: "Réponse attendue",
-                            corps: &corps,
-                            eleve: Some(eleve),
-                            source,
-                        };
+                        let a = Avis { nature: "internat_sortie_rappel", titre: "Réponse attendue", corps: &corps, eleve: Some(eleve), source };
                         n += usize::from(prevenir_tx(&mut tx, etab, u, &a, maintenant).await?);
                     }
                 }
@@ -692,21 +590,11 @@ impl PgEnt {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(db)?;
-                let decision = if s.statut == "soumise" {
-                    " La direction n'a pas encore décidé."
-                } else {
-                    ""
-                };
+                let decision = if s.statut == "soumise" { " La direction n'a pas encore décidé." } else { "" };
                 let corps = format!(
                     "Point sur la sortie d'internat {nom} : {autorises} autorisé(s), {attente} sans réponse, {refus_n} ne partira(ont) pas.{decision}"
                 );
-                let a = Avis {
-                    nature: "internat_sortie_veille",
-                    titre: "Sortie d'internat demain",
-                    corps: &corps,
-                    eleve: None,
-                    source: uuid_de_cle(&format!("veille:{id}")),
-                };
+                let a = Avis { nature: "internat_sortie_veille", titre: "Sortie d'internat demain", corps: &corps, eleve: None, source: uuid_de_cle(&format!("veille:{id}")) };
                 n += usize::from(prevenir_tx(&mut tx, etab, s.cree_par, &a, maintenant).await?);
             }
         }

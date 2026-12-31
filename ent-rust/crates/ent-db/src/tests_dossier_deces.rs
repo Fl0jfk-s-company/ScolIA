@@ -21,8 +21,14 @@ async fn deces_d_un_responsable_coupe_les_envois_et_clot_les_liens() {
     .unwrap();
     let hier = domain_eleve::today_utc() - chrono::Duration::days(1);
     assert!(matches!(
-        ent.declarer_deces_personne_for_actor(etab, parent, Role::Parent.as_str(), personne, hier)
-            .await,
+        ent.declarer_deces_personne_for_actor(
+            etab,
+            parent,
+            Role::Parent.as_str(),
+            personne,
+            hier
+        )
+        .await,
         Err(EntDbError::Forbidden)
     ));
     let r = ent

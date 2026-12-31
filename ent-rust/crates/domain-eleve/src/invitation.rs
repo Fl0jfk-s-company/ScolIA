@@ -247,8 +247,7 @@ mod tests {
             plan_inviter_compte_eleve(&e, false, cmd(None), false).unwrap_err(),
             DomainError::InvitationEmailInvalide
         );
-        let plan =
-            plan_inviter_compte_eleve(&e, false, cmd(Some("Eleve@Exemple.fr")), false).unwrap();
+        let plan = plan_inviter_compte_eleve(&e, false, cmd(Some("Eleve@Exemple.fr")), false).unwrap();
         assert_eq!(plan.email, "eleve@exemple.fr");
         assert!(!plan.email.ends_with("@ent.lab"));
     }

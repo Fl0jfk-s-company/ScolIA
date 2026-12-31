@@ -24,12 +24,7 @@ use crate::vie_scolaire::db;
 use ent_auth::Action;
 
 pub const NATURES_ALERTE: [&str; 3] = ["proche_seuil", "absences_repetees", "retards_repetes"];
-pub const ISSUES_ALERTE: [&str; 4] = [
-    "entretien_prevu",
-    "famille_contactee",
-    "dossier_ouvert",
-    "sans_suite",
-];
+pub const ISSUES_ALERTE: [&str; 4] = ["entretien_prevu", "famille_contactee", "dossier_ouvert", "sans_suite"];
 
 pub fn libelle_nature(n: &str) -> &'static str {
     match n {
@@ -81,15 +76,8 @@ fn bornes(jour: NaiveDate) -> (NaiveDate, NaiveDate) {
 
 /// Texte de cellule CSV : guillemets doublés, et neutralisation d'une formule de tableur (`= + - @`).
 pub fn cellule_csv(s: &str) -> String {
-    let net: String = s
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    let net = if matches!(net.chars().next(), Some('=' | '+' | '-' | '@')) {
-        format!("'{net}")
-    } else {
-        net
-    };
+    let net: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let net = if matches!(net.chars().next(), Some('=' | '+' | '-' | '@')) { format!("'{net}") } else { net };
     format!("\"{}\"", net.replace('"', "\"\""))
 }
 
@@ -145,10 +133,7 @@ impl ExportSignalement {
             format!("Signalement d'assiduité — {}", self.mois.format("%m/%Y")),
             "---".to_string(),
             format!("Élève : {}", self.eleve_nom),
-            format!(
-                "Demi-journées non justifiées dans le mois : {} (seuil : {})",
-                self.demi_journees, self.seuil
-            ),
+            format!("Demi-journées non justifiées dans le mois : {} (seuil : {})", self.demi_journees, self.seuil),
             format!("État : {}", libelle_statut(&self.statut)),
         ];
         l.push(match &self.transmission {
@@ -159,12 +144,7 @@ impl ExportSignalement {
         l.push("Demi-journées concernées".to_string());
         l.push("---".to_string());
         for (jour, periode, minutes) in &self.lignes {
-            l.push(format!(
-                "{} — {} — {} min manquées",
-                jour.format("%d/%m/%Y"),
-                libelle_periode(periode),
-                minutes
-            ));
+            l.push(format!("{} — {} — {} min manquées", jour.format("%d/%m/%Y"), libelle_periode(periode), minutes));
         }
         l.push(String::new());
         l.push("Document établi par l'établissement ; la décision et la transmission restent celles de la direction.".to_string());
@@ -186,24 +166,13 @@ impl ExportSignalement {
 
 impl PgEnt {
     /// Recalcule les alertes du mois de `jour` (idempotent). Droit `assiduite.suivre`.
-    pub async fn alertes_suivi_recalculer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        jour: NaiveDate,
-    ) -> Result<BilanRecalcul, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre)
-            .await?;
+    pub async fn alertes_suivi_recalculer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, jour: NaiveDate) -> Result<BilanRecalcul, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre).await?;
         self.alertes_suivi_recalculer(etab, jour).await
     }
 
     /// Recalcul sans contrôle de droit : appelé par un service autorisé ou une tâche planifiée.
-    pub async fn alertes_suivi_recalculer(
-        &self,
-        etab: Uuid,
-        jour: NaiveDate,
-    ) -> Result<BilanRecalcul, EntDbError> {
+    pub async fn alertes_suivi_recalculer(&self, etab: Uuid, jour: NaiveDate) -> Result<BilanRecalcul, EntDbError> {
         let (debut, fin) = bornes(jour);
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let seuils: Option<(i32, i32, i32)> = sqlx::query_as(
@@ -243,14 +212,7 @@ impl PgEnt {
         ];
         let mut bilan = BilanRecalcul::default();
         for (nature, seuil, requete) in faits {
-            let lignes = sqlx::query(requete)
-                .bind(etab)
-                .bind(debut)
-                .bind(fin)
-                .bind(seuil)
-                .fetch_all(&mut *tx)
-                .await
-                .map_err(db)?;
+            let lignes = sqlx::query(requete).bind(etab).bind(debut).bind(fin).bind(seuil).fetch_all(&mut *tx).await.map_err(db)?;
             let mut eleves: Vec<Uuid> = Vec::with_capacity(lignes.len());
             for r in &lignes {
                 let eleve: Uuid = r.get("eleve_id");
@@ -295,16 +257,8 @@ impl PgEnt {
     }
 
     /// Alertes du mois de `jour` (ouvertes d'abord). `seulement_ouvertes` : la file à traiter. Droit `assiduite.suivre`.
-    pub async fn alertes_suivi_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        jour: NaiveDate,
-        seulement_ouvertes: bool,
-    ) -> Result<Vec<AlerteSuiviVue>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre)
-            .await?;
+    pub async fn alertes_suivi_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, jour: NaiveDate, seulement_ouvertes: bool) -> Result<Vec<AlerteSuiviVue>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre).await?;
         let (debut, _) = bornes(jour);
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let rows = sqlx::query(
@@ -341,22 +295,13 @@ impl PgEnt {
                 }
             })
             .collect();
-        self.retirer_eleves_caches(etab, acteur, role, &mut alertes, |x| x.eleve_id)
-            .await?;
+        self.retirer_eleves_caches(etab, acteur, role, &mut alertes, |x| x.eleve_id).await?;
         Ok(alertes)
     }
 
     /// Traite une alerte ouverte avec une issue de la liste fermée (une seule fois). Droit `assiduite.suivre`.
-    pub async fn alerte_suivi_traiter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-        t: TraiterAlerte,
-    ) -> Result<(), EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre)
-            .await?;
+    pub async fn alerte_suivi_traiter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, t: TraiterAlerte) -> Result<(), EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre).await?;
         if !ISSUES_ALERTE.contains(&t.issue.as_str()) {
             return Err(EntDbError::SaisieInvalide("issue inconnue"));
         }
@@ -373,14 +318,12 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if res.rows_affected() == 0 {
-            let existe: Option<(String,)> = sqlx::query_as(
-                "SELECT etat FROM ent_asd_alerte_suivi WHERE etablissement_id = $1 AND id = $2",
-            )
-            .bind(etab)
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+            let existe: Option<(String,)> = sqlx::query_as("SELECT etat FROM ent_asd_alerte_suivi WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
             tx.commit().await?;
             return Err(match existe {
                 None => EntDbError::Domain(domain_eleve::DomainError::NotFound),
@@ -392,15 +335,8 @@ impl PgEnt {
     }
 
     /// Données d'export d'un signalement validé ou émis. Droit `discipline.gerer` (la direction décide, la direction exporte).
-    pub async fn signalement_export_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        signalement: Uuid,
-    ) -> Result<ExportSignalement, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::DisciplineGerer)
-            .await?;
+    pub async fn signalement_export_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, signalement: Uuid) -> Result<ExportSignalement, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::DisciplineGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let s = sqlx::query(
             "SELECT s.mois, s.demi_journees, s.seuil, s.statut,
@@ -416,9 +352,7 @@ impl PgEnt {
         let statut: String = s.get("statut");
         if statut != "valide" && statut != "emis" {
             tx.commit().await?;
-            return Err(EntDbError::ConflitDossier(
-                "seul un signalement validé ou transmis s'exporte",
-            ));
+            return Err(EntDbError::ConflitDossier("seul un signalement validé ou transmis s'exporte"));
         }
         let lignes = sqlx::query(
             "SELECT jour, periode, minutes FROM ent_signalement_assiduite_detail WHERE etablissement_id = $1 AND signalement_id = $2 ORDER BY jour, periode",
@@ -439,11 +373,7 @@ impl PgEnt {
             let outil: String = r.get("outil_code");
             let le: NaiveDate = r.get("transmis_le");
             let reference: Option<String> = r.get("reference");
-            let mut t = format!(
-                "transmis le {} par {}",
-                le.format("%d/%m/%Y"),
-                crate::assiduite_as9::libelle_outil(&outil)
-            );
+            let mut t = format!("transmis le {} par {}", le.format("%d/%m/%Y"), crate::assiduite_as9::libelle_outil(&outil));
             if let Some(r) = reference.filter(|r| !r.trim().is_empty()) {
                 t.push_str(&format!(" (référence {r})"));
             }
@@ -455,10 +385,7 @@ impl PgEnt {
             demi_journees: s.get("demi_journees"),
             seuil: s.get("seuil"),
             statut,
-            lignes: lignes
-                .iter()
-                .map(|r| (r.get("jour"), r.get("periode"), r.get("minutes")))
-                .collect(),
+            lignes: lignes.iter().map(|r| (r.get("jour"), r.get("periode"), r.get("minutes"))).collect(),
             transmission,
         })
     }
@@ -471,10 +398,7 @@ mod tests {
     #[test]
     fn csv_neutralise_les_formules_et_les_guillemets() {
         assert_eq!(cellule_csv("=SOMME(A1)"), "\"'=SOMME(A1)\"");
-        assert_eq!(
-            cellule_csv("Jean \"JJ\" Dupont"),
-            "\"Jean \"\"JJ\"\" Dupont\""
-        );
+        assert_eq!(cellule_csv("Jean \"JJ\" Dupont"), "\"Jean \"\"JJ\"\" Dupont\"");
         assert_eq!(cellule_csv("a\nb"), "\"a b\"");
     }
 
@@ -486,11 +410,7 @@ mod tests {
             demi_journees: 4,
             seuil: 4,
             statut: "emis".into(),
-            lignes: vec![(
-                NaiveDate::from_ymd_opt(2026, 10, 5).unwrap(),
-                "matin".into(),
-                120,
-            )],
+            lignes: vec![(NaiveDate::from_ymd_opt(2026, 10, 5).unwrap(), "matin".into(), 120)],
             transmission: Some("transmis le 20/10/2026 par ADESCO".into()),
         };
         let csv = e.csv();

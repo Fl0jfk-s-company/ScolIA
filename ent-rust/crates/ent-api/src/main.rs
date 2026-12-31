@@ -2,8 +2,8 @@ use ent_api::{app, boot_from_env};
 
 // Console de l'éditeur : violations de la plateforme (socle 27, complément G5 ; pas de route HTTP).
 mod console_contacts;
-mod console_contrat;
 mod console_referentiels;
+mod console_contrat;
 mod console_support;
 mod console_suppression;
 mod console_violations;
@@ -177,11 +177,7 @@ async fn plateforme_domaine(args: &[String]) -> i32 {
                         .ajouter_operateur_plateforme(&args[1], &args[2], le, creer_compte)
                         .await
                         .map(|o| {
-                            let compte = if o.compte_cree {
-                                " (compte créé, sans mot de passe utilisable)"
-                            } else {
-                                ""
-                            };
+                            let compte = if o.compte_cree { " (compte créé, sans mot de passe utilisable)" } else { "" };
                             format!("opérateur {} actif{compte}", o.user_id)
                         })
                         .map_err(|e| e.to_string()),
@@ -279,36 +275,20 @@ async fn plateforme_domaine(args: &[String]) -> i32 {
 }
 
 /// MS1a : `preparer` / `creer-complet`. Options `--clé=valeur` ; aucune donnée personnelle n'est lue ni écrite.
-async fn cli_creation(
-    ent: &ent_db::PgEnt,
-    commande: &str,
-    opts: &[String],
-) -> Result<String, String> {
+async fn cli_creation(ent: &ent_db::PgEnt, commande: &str, opts: &[String]) -> Result<String, String> {
     use ent_db::mise_en_service::{DemandeCreation, EtatContrat, Secteur, SousTraitance};
     const OPTIONS: [&str; 9] = [
-        "slug",
-        "nom",
-        "uai",
-        "secteur",
-        "contrat",
-        "sous-traitance",
-        "degres",
-        "fuseau",
-        "offre",
+        "slug", "nom", "uai", "secteur", "contrat", "sous-traitance", "degres", "fuseau", "offre",
     ];
     for o in opts {
-        let cle = o
-            .strip_prefix("--")
-            .and_then(|o| o.split_once('='))
-            .map(|(c, _)| c);
+        let cle = o.strip_prefix("--").and_then(|o| o.split_once('=')).map(|(c, _)| c);
         if !cle.is_some_and(|c| c == "domaine-base" || OPTIONS.contains(&c)) {
             return Err(format!("option inconnue : {o} (voir --aide)"));
         }
     }
     let get = |cle: &str| -> Option<String> {
         let prefixe = format!("--{cle}=");
-        opts.iter()
-            .find_map(|o| o.strip_prefix(&prefixe).map(str::to_string))
+        opts.iter().find_map(|o| o.strip_prefix(&prefixe).map(str::to_string))
     };
     let requis = |cle: &str| get(cle).ok_or_else(|| format!("option --{cle} requise"));
     let secteur = match get("secteur").as_deref() {
@@ -332,11 +312,7 @@ async fn cli_creation(
         nom: requis("nom")?,
         uai: get("uai"),
         secteur,
-        degres: requis("degres")?
-            .split(',')
-            .map(|d| d.trim().to_string())
-            .filter(|d| !d.is_empty())
-            .collect(),
+        degres: requis("degres")?.split(',').map(|d| d.trim().to_string()).filter(|d| !d.is_empty()).collect(),
         fuseau: get("fuseau"),
         contrat,
         offre_code: get("offre"),
@@ -344,35 +320,16 @@ async fn cli_creation(
         sous_traitance,
     };
     let base = requis("domaine-base")?;
-    let prep = ent
-        .preparer_creation_etablissement(&demande, &base)
-        .await
-        .map_err(|e| e.to_string())?;
+    let prep = ent.preparer_creation_etablissement(&demande, &base).await.map_err(|e| e.to_string())?;
     if !prep.prete() {
-        let liste: Vec<String> = prep
-            .problemes
-            .iter()
-            .map(|p| format!("  - {} : {}", p.code, p.message))
-            .collect();
+        let liste: Vec<String> = prep.problemes.iter().map(|p| format!("  - {} : {}", p.code, p.message)).collect();
         return Err(format!("création impossible :\n{}", liste.join("\n")));
     }
     if commande == "preparer" {
-        return Ok(format!(
-            "prête : le domaine servi serait {}",
-            prep.domaine.unwrap_or_default()
-        ));
+        return Ok(format!("prête : le domaine servi serait {}", prep.domaine.unwrap_or_default()));
     }
-    let info = ent
-        .creer_etablissement_complet(&demande, &base)
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(format!(
-        "établissement {} créé : {} ({}) — domaine {}",
-        info.id,
-        info.slug,
-        info.nom,
-        prep.domaine.unwrap_or_default()
-    ))
+    let info = ent.creer_etablissement_complet(&demande, &base).await.map_err(|e| e.to_string())?;
+    Ok(format!("établissement {} créé : {} ({}) — domaine {}", info.id, info.slug, info.nom, prep.domaine.unwrap_or_default()))
 }
 
 fn erreur_plateforme(msg: &str) -> i32 {
@@ -423,10 +380,7 @@ async fn reprise_pieces(args: &[String]) -> i32 {
                 },
                 None => return erreur_reprise("--table attend une valeur"),
             },
-            "--lot" => match valeur()
-                .and_then(|v| v.parse::<i64>().ok())
-                .filter(|n| *n >= 1)
-            {
+            "--lot" => match valeur().and_then(|v| v.parse::<i64>().ok()).filter(|n| *n >= 1) {
                 Some(n) => options.taille_lot = n,
                 None => return erreur_reprise("--lot attend un entier >= 1"),
             },
@@ -467,10 +421,7 @@ async fn reprise_pieces(args: &[String]) -> i32 {
             return erreur_reprise("--analyser exige CLAMAV_ADDR (fermé par défaut : sans antivirus, rien ne sort de quarantaine)");
         };
         let bilan = match etab {
-            Some(e) => {
-                ent.analyser_pieces_messagerie_etablissement(e, av, 500)
-                    .await
-            }
+            Some(e) => ent.analyser_pieces_messagerie_etablissement(e, av, 500).await,
             None => ent.analyser_pieces_messagerie_tache(av, 500).await,
         };
         match bilan {
@@ -490,11 +441,7 @@ async fn reprise_pieces(args: &[String]) -> i32 {
         "Total : {} pièce(s) en échec, {} avec octets encore en base{}",
         echecs,
         restantes,
-        if options.simulation {
-            " (simulation : rien n'a été écrit)"
-        } else {
-            ""
-        }
+        if options.simulation { " (simulation : rien n'a été écrit)" } else { "" }
     );
     i32::from(echecs > 0) * 2
 }
@@ -549,11 +496,7 @@ async fn run_api() {
                 fournisseur = sms.fournisseur(),
                 reel = sms.is_live(),
                 "SMS : {}",
-                if sms.is_live() {
-                    "envoi réel"
-                } else {
-                    "mode simulé"
-                }
+                if sms.is_live() { "envoi réel" } else { "mode simulé" }
             );
         }
     }

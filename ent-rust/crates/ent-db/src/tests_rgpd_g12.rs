@@ -15,7 +15,10 @@ const ADM: &str = "administratif";
 
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    Some(crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {}).await)
+    Some(
+        crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {})
+        .await,
+    )
 }
 
 async fn n(ent: &PgEnt, sql: &str, etab: Uuid, a: Uuid, b: Uuid) -> i64 {
@@ -76,9 +79,7 @@ const AVIS: &str = "SELECT count(*) FROM ent_notification
 
 #[tokio::test]
 async fn g12_fermeture_apres_delai_puis_retour() {
-    let Some((ent, cast)) = labo().await else {
-        return;
-    };
+    let Some((ent, cast)) = labo().await else { return };
     let etab = cast.etablissement_id;
     let e = neville(&cast);
     let (compte, parent) = (e.compte.as_ref().unwrap().user_id, e.parent.user_id);
@@ -89,25 +90,10 @@ async fn g12_fermeture_apres_delai_puis_retour() {
     // Réglage par défaut (trois mois) : tout reste ouvert, la famille et l'élève sont prévenus.
     assert_eq!(n(&ent, COMPTE, etab, e.id, compte).await, 1);
     assert_eq!(n(&ent, ESPACE, etab, e.id, parent).await, 1);
-    assert_eq!(
-        n(&ent, AVIS, etab, e.id, compte).await,
-        1,
-        "l'élève est prévenu"
-    );
-    assert_eq!(
-        n(&ent, AVIS, etab, e.id, parent).await,
-        1,
-        "la famille est prévenue"
-    );
-    let vue = ent
-        .sorties_acces(etab, cast.direction.user_id, DIR)
-        .await
-        .unwrap();
-    let s = &vue
-        .iter()
-        .find(|s| s.sortie.eleve_id == e.id)
-        .unwrap()
-        .sortie;
+    assert_eq!(n(&ent, AVIS, etab, e.id, compte).await, 1, "l'élève est prévenu");
+    assert_eq!(n(&ent, AVIS, etab, e.id, parent).await, 1, "la famille est prévenue");
+    let vue = ent.sorties_acces(etab, cast.direction.user_id, DIR).await.unwrap();
+    let s = &vue.iter().find(|s| s.sortie.eleve_id == e.id).unwrap().sortie;
     let ferme = jour.checked_add_months(Months::new(3)).unwrap();
     assert_eq!((s.acces_ferme_le, s.famille_ferme_le), (ferme, Some(ferme)));
 
@@ -118,32 +104,16 @@ async fn g12_fermeture_apres_delai_puis_retour() {
     assert!(notifier_brut(&ent, etab, e.id, cast.cpe.user_id, "cahier.devoir").await);
 
     // La veille de l'échéance : rien. Le jour dit : tout se ferme, sans toucher au lien ni aux factures.
-    ent.conservation_executer_sorties(etab, ferme - Days::new(1), &ports)
-        .await
-        .unwrap();
+    ent.conservation_executer_sorties(etab, ferme - Days::new(1), &ports).await.unwrap();
     assert_eq!(n(&ent, COMPTE, etab, e.id, compte).await, 1);
     for _ in 0..2 {
-        ent.conservation_executer_sorties(etab, ferme, &ports)
-            .await
-            .unwrap();
+        ent.conservation_executer_sorties(etab, ferme, &ports).await.unwrap();
     }
     assert_eq!(n(&ent, COMPTE, etab, e.id, compte).await, 0);
     assert_eq!(n(&ent, ADHESION, etab, e.id, compte).await, 0);
-    assert_eq!(
-        n(&ent, ESPACE, etab, e.id, parent).await,
-        0,
-        "espace famille fermé"
-    );
-    assert_eq!(
-        n(&ent, LIEN, etab, e.id, parent).await,
-        1,
-        "le lien de responsabilité demeure"
-    );
-    assert_eq!(
-        n(&ent, ADHESION, etab, e.id, parent).await,
-        1,
-        "le compte du parent demeure (factures, autres enfants)"
-    );
+    assert_eq!(n(&ent, ESPACE, etab, e.id, parent).await, 0, "espace famille fermé");
+    assert_eq!(n(&ent, LIEN, etab, e.id, parent).await, 1, "le lien de responsabilité demeure");
+    assert_eq!(n(&ent, ADHESION, etab, e.id, parent).await, 1, "le compte du parent demeure (factures, autres enfants)");
 
     // Retour de l'élève par un chemin ordinaire : tout se rouvre sans geste supplémentaire.
     ent.change_status(ChangeStatus {
@@ -159,117 +129,63 @@ async fn g12_fermeture_apres_delai_puis_retour() {
     assert_eq!(n(&ent, ADHESION, etab, e.id, compte).await, 1);
     assert_eq!(n(&ent, ESPACE, etab, e.id, parent).await, 1);
     assert!(notifier_brut(&ent, etab, e.id, parent, "cahier.devoir").await);
-    assert_eq!(
-        n(&ent, AVIS, etab, e.id, parent).await,
-        2,
-        "le maintien de l'accès est annoncé"
-    );
+    assert_eq!(n(&ent, AVIS, etab, e.id, parent).await, 2, "le maintien de l'accès est annoncé");
 }
 
 #[tokio::test]
 async fn g12_un_autre_role_garde_son_compte() {
-    let Some((ent, cast)) = labo().await else {
-        return;
-    };
+    let Some((ent, cast)) = labo().await else { return };
     let etab = cast.etablissement_id;
     let e = neville(&cast);
     let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
     let compte = e.compte.as_ref().unwrap().user_id;
     // Ancien élève devenu surveillant : le même compte sert aux deux.
-    sqlx::query(
-        "UPDATE ent_membership SET role = 'personnel' WHERE etablissement_id = $1 AND user_id = $2",
-    )
-    .bind(etab)
-    .bind(compte)
-    .execute(ent.pool_verif())
-    .await
-    .unwrap();
-    sortir(&ent, &cast, e.id, jour).await;
-    let ports = PortsSortieEnt::new(ent.pool().clone());
-    ent.conservation_executer_sorties(etab, jour + Months::new(3), &ports)
+    sqlx::query("UPDATE ent_membership SET role = 'personnel' WHERE etablissement_id = $1 AND user_id = $2")
+        .bind(etab)
+        .bind(compte)
+        .execute(ent.pool_verif())
         .await
         .unwrap();
-    assert_eq!(
-        n(&ent, COMPTE, etab, e.id, compte).await,
-        0,
-        "plus d'accès au dossier d'élève"
-    );
-    assert_eq!(
-        n(&ent, ADHESION, etab, e.id, compte).await,
-        1,
-        "le rôle de surveillant demeure"
-    );
+    sortir(&ent, &cast, e.id, jour).await;
+    let ports = PortsSortieEnt::new(ent.pool().clone());
+    ent.conservation_executer_sorties(etab, jour + Months::new(3), &ports).await.unwrap();
+    assert_eq!(n(&ent, COMPTE, etab, e.id, compte).await, 0, "plus d'accès au dossier d'élève");
+    assert_eq!(n(&ent, ADHESION, etab, e.id, compte).await, 1, "le rôle de surveillant demeure");
 }
 
 #[tokio::test]
 async fn g12_dates_choisies_a_la_main() {
-    let Some((ent, cast)) = labo().await else {
-        return;
-    };
+    let Some((ent, cast)) = labo().await else { return };
     let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
     let e = neville(&cast);
     let (compte, parent) = (e.compte.as_ref().unwrap().user_id, e.parent.user_id);
     let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
     sortir(&ent, &cast, e.id, jour).await;
 
-    let maintenant = DatesFermeture {
-        eleve: jour,
-        famille: Some(jour),
-    };
-    assert!(ent
-        .sortie_choisir_dates(etab, cast.prof.user_id, "prof", e.id, maintenant, "motif")
-        .await
-        .is_err());
-    assert!(ent
-        .sorties_acces(etab, cast.prof.user_id, "prof")
-        .await
-        .is_err());
-    assert!(
-        ent.sortie_choisir_dates(etab, dir, DIR, e.id, maintenant, " ")
-            .await
-            .is_err(),
-        "motif exigé"
-    );
-    let hier = DatesFermeture {
-        eleve: jour - Days::new(1),
-        famille: None,
-    };
-    assert!(ent
-        .sortie_choisir_dates(etab, dir, DIR, e.id, hier, "avant la sortie")
-        .await
-        .is_err());
+    let maintenant = DatesFermeture { eleve: jour, famille: Some(jour) };
+    assert!(ent.sortie_choisir_dates(etab, cast.prof.user_id, "prof", e.id, maintenant, "motif").await.is_err());
+    assert!(ent.sorties_acces(etab, cast.prof.user_id, "prof").await.is_err());
+    assert!(ent.sortie_choisir_dates(etab, dir, DIR, e.id, maintenant, " ").await.is_err(), "motif exigé");
+    let hier = DatesFermeture { eleve: jour - Days::new(1), famille: None };
+    assert!(ent.sortie_choisir_dates(etab, dir, DIR, e.id, hier, "avant la sortie").await.is_err());
 
-    let s = ent
-        .sortie_choisir_dates(etab, dir, DIR, e.id, maintenant, "demande de la famille")
-        .await
-        .unwrap();
+    let s = ent.sortie_choisir_dates(etab, dir, DIR, e.id, maintenant, "demande de la famille").await.unwrap();
     assert!(s.compte_desactive && s.famille_fermee && s.dates_manuelles);
     assert_eq!(n(&ent, COMPTE, etab, e.id, compte).await, 0);
     assert_eq!(n(&ent, ESPACE, etab, e.id, parent).await, 0);
 
     // Prolonger rouvre ; sans date, la famille garde son accès.
-    let plus_tard = DatesFermeture {
-        eleve: jour + Days::new(30),
-        famille: None,
-    };
-    let s = ent
-        .sortie_choisir_dates(etab, dir, DIR, e.id, plus_tard, "dossier à récupérer")
-        .await
-        .unwrap();
+    let plus_tard = DatesFermeture { eleve: jour + Days::new(30), famille: None };
+    let s = ent.sortie_choisir_dates(etab, dir, DIR, e.id, plus_tard, "dossier à récupérer").await.unwrap();
     assert!(!s.compte_desactive && !s.famille_fermee);
     assert_eq!(n(&ent, COMPTE, etab, e.id, compte).await, 1);
     assert_eq!(n(&ent, ESPACE, etab, e.id, parent).await, 1);
-    assert!(
-        !notifier_brut(&ent, etab, e.id, parent, "cahier.devoir").await,
-        "les avis quotidiens restent arrêtés"
-    );
+    assert!(!notifier_brut(&ent, etab, e.id, parent, "cahier.devoir").await, "les avis quotidiens restent arrêtés");
 }
 
 #[tokio::test]
 async fn g12_un_depart_a_venir_annule_ne_ferme_rien() {
-    let Some((ent, cast)) = labo().await else {
-        return;
-    };
+    let Some((ent, cast)) = labo().await else { return };
     let etab = cast.etablissement_id;
     let e = neville(&cast);
     let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
@@ -284,9 +200,7 @@ async fn g12_un_depart_a_venir_annule_ne_ferme_rien() {
     .expect("départ annulé");
     ent.tache_conformite_etablissement(etab).await.unwrap();
     let ports = PortsSortieEnt::new(ent.pool().clone());
-    ent.conservation_executer_sorties(etab, jour + Months::new(12), &ports)
-        .await
-        .unwrap();
+    ent.conservation_executer_sorties(etab, jour + Months::new(12), &ports).await.unwrap();
     let compte = e.compte.as_ref().unwrap().user_id;
     assert_eq!(n(&ent, COMPTE, etab, e.id, compte).await, 1);
     assert_eq!(n(&ent, ESPACE, etab, e.id, e.parent.user_id).await, 1);
@@ -366,125 +280,56 @@ const PHOTOS: &str =
 
 #[tokio::test]
 async fn g12_effacement_prepare_puis_valide_par_une_autre_personne() {
-    let Some((ent, cast)) = labo().await else {
-        return;
-    };
-    let (etab, dir, adm) = (
-        cast.etablissement_id,
-        cast.direction.user_id,
-        cast.administratif.user_id,
-    );
+    let Some((ent, cast)) = labo().await else { return };
+    let (etab, dir, adm) = (cast.etablissement_id, cast.direction.user_id, cast.administratif.user_id);
     let (vise, autre) = (cast.eleve_tom_id, cast.eleve_lea_id);
     photo(&ent, etab, vise).await;
     photo(&ent, etab, autre).await;
     let d = demande(&ent, &cast, vise, "effacement").await;
     let codes = vec!["eleve_photo".to_string()];
-    assert!(
-        ent.effacement_preparer(etab, adm, ADM, d, &codes)
-            .await
-            .is_err(),
-        "droit pas encore accordé"
-    );
+    assert!(ent.effacement_preparer(etab, adm, ADM, d, &codes).await.is_err(), "droit pas encore accordé");
     accorder(&ent, &cast, d).await;
 
     let v = ent.effacement_dossier(etab, adm, ADM, d).await.unwrap();
-    assert!(
-        v.blocage.is_none()
-            && v.propositions
-                .iter()
-                .any(|p| p.code == "eleve_photo" && p.nombre == 1)
-    );
-    assert!(ent
-        .effacement_dossier(etab, cast.prof.user_id, "prof", d)
-        .await
-        .is_err());
-    assert!(ent
-        .effacement_preparer(etab, adm, ADM, d, &["bulletins".to_string()])
-        .await
-        .is_err());
+    assert!(v.blocage.is_none() && v.propositions.iter().any(|p| p.code == "eleve_photo" && p.nombre == 1));
+    assert!(ent.effacement_dossier(etab, cast.prof.user_id, "prof", d).await.is_err());
+    assert!(ent.effacement_preparer(etab, adm, ADM, d, &["bulletins".to_string()]).await.is_err());
 
     // Une préparation annulée n'efface rien.
-    ent.effacement_preparer(etab, adm, ADM, d, &codes)
-        .await
-        .unwrap();
-    ent.effacement_annuler(etab, adm, ADM, d, "erreur de saisie")
-        .await
-        .unwrap();
-    assert!(
-        ent.effacement_valider(etab, dir, DIR, d).await.is_err(),
-        "rien à valider"
-    );
+    ent.effacement_preparer(etab, adm, ADM, d, &codes).await.unwrap();
+    ent.effacement_annuler(etab, adm, ADM, d, "erreur de saisie").await.unwrap();
+    assert!(ent.effacement_valider(etab, dir, DIR, d).await.is_err(), "rien à valider");
 
     // Celui qui prépare ne valide pas, quel que soit son droit.
-    ent.effacement_preparer(etab, dir, DIR, d, &codes)
-        .await
-        .unwrap();
-    assert!(
-        !ent.effacement_dossier(etab, dir, DIR, d)
-            .await
-            .unwrap()
-            .peut_valider
-    );
+    ent.effacement_preparer(etab, dir, DIR, d, &codes).await.unwrap();
+    assert!(!ent.effacement_dossier(etab, dir, DIR, d).await.unwrap().peut_valider);
     assert!(ent.effacement_valider(etab, dir, DIR, d).await.is_err());
-    ent.effacement_annuler(etab, dir, DIR, d, "reprise par le secrétariat")
-        .await
-        .unwrap();
+    ent.effacement_annuler(etab, dir, DIR, d, "reprise par le secrétariat").await.unwrap();
 
-    let v = ent
-        .effacement_preparer(etab, adm, ADM, d, &codes)
-        .await
-        .unwrap();
+    let v = ent.effacement_preparer(etab, adm, ADM, d, &codes).await.unwrap();
     assert!(!v.peut_valider && v.peut_annuler);
-    assert!(
-        ent.effacement_valider(etab, adm, ADM, d).await.is_err(),
-        "le secrétariat n'arbitre pas"
-    );
+    assert!(ent.effacement_valider(etab, adm, ADM, d).await.is_err(), "le secrétariat n'arbitre pas");
     ent.tache_conformite_etablissement(etab).await.unwrap();
-    assert_eq!(
-        n(&ent, PHOTOS, etab, vise, vise).await,
-        1,
-        "la tâche n'exécute rien sans validation"
-    );
+    assert_eq!(n(&ent, PHOTOS, etab, vise, vise).await, 1, "la tâche n'exécute rien sans validation");
 
     let v = ent.effacement_valider(etab, dir, DIR, d).await.unwrap();
-    assert!(v
-        .lignes
-        .iter()
-        .any(|l| l.etat == "execute" && l.valide_par.is_some()));
+    assert!(v.lignes.iter().any(|l| l.etat == "execute" && l.valide_par.is_some()));
     assert_eq!(n(&ent, PHOTOS, etab, vise, vise).await, 0);
-    assert_eq!(
-        n(&ent, PHOTOS, etab, autre, autre).await,
-        1,
-        "l'autre élève n'est pas touché"
-    );
+    assert_eq!(n(&ent, PHOTOS, etab, autre, autre).await, 1, "l'autre élève n'est pas touché");
     // Hors de cet effacement, une photo ne se supprime toujours pas.
-    assert!(
-        sqlx::query("DELETE FROM ent_eleve_photo WHERE eleve_id = $1")
-            .bind(autre)
-            .execute(ent.pool_verif())
-            .await
-            .is_err()
-    );
+    assert!(sqlx::query("DELETE FROM ent_eleve_photo WHERE eleve_id = $1").bind(autre).execute(ent.pool_verif()).await.is_err());
 }
 
 #[tokio::test]
 async fn g12_un_gel_ou_une_autre_demande_arrete_l_effacement_apres_la_preparation() {
-    let Some((ent, cast)) = labo().await else {
-        return;
-    };
-    let (etab, dir, adm) = (
-        cast.etablissement_id,
-        cast.direction.user_id,
-        cast.administratif.user_id,
-    );
+    let Some((ent, cast)) = labo().await else { return };
+    let (etab, dir, adm) = (cast.etablissement_id, cast.direction.user_id, cast.administratif.user_id);
     let vise = cast.eleve_tom_id;
     let codes = vec!["eleve_photo".to_string()];
     photo(&ent, etab, vise).await;
     let d = demande(&ent, &cast, vise, "effacement").await;
     accorder(&ent, &cast, d).await;
-    ent.effacement_preparer(etab, adm, ADM, d, &codes)
-        .await
-        .unwrap();
+    ent.effacement_preparer(etab, adm, ADM, d, &codes).await.unwrap();
 
     // Le gel de l'élève, posé après la préparation, protège ses photos.
     let j = ent.aujourdhui_etablissement(etab).await.unwrap();
@@ -507,14 +352,10 @@ async fn g12_un_gel_ou_une_autre_demande_arrete_l_effacement_apres_la_preparatio
     let v = ent.effacement_valider(etab, dir, DIR, d).await.unwrap();
     assert!(v.blocage.is_some() && v.lignes.iter().all(|l| l.etat == "refuse"));
     assert_eq!(n(&ent, PHOTOS, etab, vise, vise).await, 1);
-    ent.conservation_lever_gel(etab, dir, DIR, gel.id, "litige clos")
-        .await
-        .unwrap();
+    ent.conservation_lever_gel(etab, dir, DIR, gel.id, "litige clos").await.unwrap();
 
     // Une demande d'accès ouverte entre-temps : on ne détruit pas ce qu'elle réclame.
-    ent.effacement_preparer(etab, adm, ADM, d, &codes)
-        .await
-        .unwrap();
+    ent.effacement_preparer(etab, adm, ADM, d, &codes).await.unwrap();
     let acces = demande(&ent, &cast, vise, "acces").await;
     let v = ent.effacement_valider(etab, dir, DIR, d).await.unwrap();
     assert!(v.blocage.is_some());
@@ -525,16 +366,10 @@ async fn g12_un_gel_ou_une_autre_demande_arrete_l_effacement_apres_la_preparatio
 /// Un gel posé pendant une destruction attend sa fin : il n'est jamais accepté sur une donnée en cours d'effacement.
 #[tokio::test]
 async fn g12_le_gel_et_la_destruction_ne_se_croisent_pas() {
-    let Some((ent, cast)) = labo().await else {
-        return;
-    };
+    let Some((ent, cast)) = labo().await else { return };
     let etab = cast.etablissement_id;
     let mut destruction = ent.pool_verif().begin().await.unwrap();
-    sqlx::query("SELECT cons_verrou_destruction($1)")
-        .bind(etab)
-        .execute(&mut *destruction)
-        .await
-        .unwrap();
+    sqlx::query("SELECT cons_verrou_destruction($1)").bind(etab).execute(&mut *destruction).await.unwrap();
     let gel = |id: Uuid| {
         sqlx::query(
             "INSERT INTO cons_gel (id, etablissement_id, objet_type, objet_id, motif, pose_origine, reference_id, revue_le)
@@ -545,57 +380,25 @@ async fn g12_le_gel_et_la_destruction_ne_se_croisent_pas() {
         .bind(Uuid::new_v4())
     };
     let mut pose = ent.pool_verif().begin().await.unwrap();
-    sqlx::query("SET LOCAL lock_timeout = '300ms'")
-        .execute(&mut *pose)
-        .await
-        .unwrap();
-    let e = gel(Uuid::new_v4())
-        .execute(&mut *pose)
-        .await
-        .expect_err("le gel attend");
-    assert_eq!(
-        e.as_database_error().and_then(|d| d.code()).as_deref(),
-        Some("55P03"),
-        "{e}"
-    );
+    sqlx::query("SET LOCAL lock_timeout = '300ms'").execute(&mut *pose).await.unwrap();
+    let e = gel(Uuid::new_v4()).execute(&mut *pose).await.expect_err("le gel attend");
+    assert_eq!(e.as_database_error().and_then(|d| d.code()).as_deref(), Some("55P03"), "{e}");
     pose.rollback().await.unwrap();
     destruction.commit().await.unwrap();
-    gel(Uuid::new_v4())
-        .execute(ent.pool_verif())
-        .await
-        .expect("le gel passe ensuite");
+    gel(Uuid::new_v4()).execute(ent.pool_verif()).await.expect("le gel passe ensuite");
 }
 
 /// Effacer les avis de la vie quotidienne ne détruit jamais la preuve que la famille a été avertie d'une absence ou d'un
 /// passage à l'infirmerie, ni un avis d'argent, ni une nature que personne n'a déclarée effaçable.
 #[tokio::test]
 async fn g12_l_effacement_des_avis_garde_absences_sante_et_argent() {
-    let Some((ent, cast)) = labo().await else {
-        return;
-    };
-    let (etab, dir, adm) = (
-        cast.etablissement_id,
-        cast.direction.user_id,
-        cast.administratif.user_id,
-    );
+    let Some((ent, cast)) = labo().await else { return };
+    let (etab, dir, adm) = (cast.etablissement_id, cast.direction.user_id, cast.administratif.user_id);
     let (vise, parent) = (cast.eleve_tom_id, cast.parent_tom.user_id);
     const UN: &str = "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND eleve_id = $2 AND destinataire_user_id = $3 AND kind = ";
-    let gardes = [
-        "absence_constatee",
-        "vie_scolaire.absence_inquietante",
-        "retard",
-        "sante.passage_infirmerie",
-        "infirmerie_passage",
-        "accueil_sortie",
-        "regie",
-        "postbac_bts",
-        "facture.emise",
-        "nature_inconnue",
-    ];
-    for k in gardes
-        .iter()
-        .chain(&["annonce", "rdv_pris", "travail_retire"])
-    {
+    let gardes = ["absence_constatee", "vie_scolaire.absence_inquietante", "retard", "sante.passage_infirmerie",
+                  "infirmerie_passage", "accueil_sortie", "regie", "postbac_bts", "facture.emise", "nature_inconnue"];
+    for k in gardes.iter().chain(&["annonce", "rdv_pris", "travail_retire"]) {
         assert!(notifier_brut(&ent, etab, vise, parent, k).await, "{k}");
     }
     let mut avant = Vec::new();
@@ -604,36 +407,23 @@ async fn g12_l_effacement_des_avis_garde_absences_sante_et_argent() {
     }
     let d = demande(&ent, &cast, vise, "effacement").await;
     accorder(&ent, &cast, d).await;
-    ent.effacement_preparer(etab, adm, ADM, d, &["eleve_notifications".to_string()])
-        .await
-        .unwrap();
+    ent.effacement_preparer(etab, adm, ADM, d, &["eleve_notifications".to_string()]).await.unwrap();
     let v = ent.effacement_valider(etab, dir, DIR, d).await.unwrap();
     assert!(v.lignes.iter().all(|l| l.etat == "execute"));
     for (k, nb) in gardes.into_iter().zip(avant) {
-        assert_eq!(
-            n(&ent, &format!("{UN}'{k}'"), etab, vise, parent).await,
-            nb,
-            "{k} se conserve"
-        );
+        assert_eq!(n(&ent, &format!("{UN}'{k}'"), etab, vise, parent).await, nb, "{k} se conserve");
     }
     for k in ["annonce", "rdv_pris", "travail_retire"] {
-        assert_eq!(
-            n(&ent, &format!("{UN}'{k}'"), etab, vise, parent).await,
-            0,
-            "{k} est effacé"
-        );
+        assert_eq!(n(&ent, &format!("{UN}'{k}'"), etab, vise, parent).await, 0, "{k} est effacé");
     }
 }
 
 #[tokio::test]
 async fn b5_un_role_inconnu_est_refuse_par_la_base() {
-    let Some((ent, cast)) = labo().await else {
-        return;
-    };
-    let r =
-        sqlx::query("UPDATE ent_membership SET role = 'surveillant' WHERE etablissement_id = $1")
-            .bind(cast.etablissement_id)
-            .execute(ent.pool_verif())
-            .await;
+    let Some((ent, cast)) = labo().await else { return };
+    let r = sqlx::query("UPDATE ent_membership SET role = 'surveillant' WHERE etablissement_id = $1")
+        .bind(cast.etablissement_id)
+        .execute(ent.pool_verif())
+        .await;
     assert!(r.is_err(), "rôle hors liste refusé");
 }

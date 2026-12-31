@@ -224,11 +224,7 @@ pub fn controle_jour_dispense_regle(
                 return Err(RefusRepas::DispenseJourPasse);
             }
             // « La veille » : la limite tombe le jour précédant le repas.
-            let dernier_jour = if veille {
-                jour - Duration::days(1)
-            } else {
-                jour
-            };
+            let dernier_jour = if veille { jour - Duration::days(1) } else { jour };
             if aujourdhui > dernier_jour
                 || (aujourdhui == dernier_jour && heure_paris(maintenant).time() >= limite)
             {
@@ -476,23 +472,13 @@ mod tests {
     fn annulation_la_veille() {
         let l = heure_limite_defaut();
         let j = |d| NaiveDate::from_ymd_opt(2026, 12, d).expect("date");
-        let t = |s: &str| {
-            DateTime::parse_from_rfc3339(s)
-                .expect("instant")
-                .with_timezone(&Utc)
-        };
+        let t = |s: &str| DateTime::parse_from_rfc3339(s).expect("instant").with_timezone(&Utc);
         let regle = |jour, instant: &str| {
             controle_jour_dispense_regle(DispenseSource::Parent, jour, t(instant), l, true)
         };
         // Le 2 à 8 h (Paris) : le repas du 3 s'annule encore, celui du 2 non.
         assert_eq!(regle(j(3), "2026-12-02T07:00:00Z"), Ok(()));
-        assert_eq!(
-            regle(j(2), "2026-12-02T07:00:00Z"),
-            Err(RefusRepas::DispenseHeureLimite)
-        );
-        assert_eq!(
-            regle(j(3), "2026-12-02T09:00:00Z"),
-            Err(RefusRepas::DispenseHeureLimite)
-        );
+        assert_eq!(regle(j(2), "2026-12-02T07:00:00Z"), Err(RefusRepas::DispenseHeureLimite));
+        assert_eq!(regle(j(3), "2026-12-02T09:00:00Z"), Err(RefusRepas::DispenseHeureLimite));
     }
 }

@@ -67,11 +67,7 @@ pub fn render_facture_pdf(
     mentions: &MentionsFacture,
 ) -> Vec<u8> {
     // Un avoir est une pièce aux montants négatifs : il ne doit pas s'intituler « Facture ».
-    let piece = if mentions.avoir || facture.total_centimes < 0 {
-        "Avoir"
-    } else {
-        "Facture"
-    };
+    let piece = if mentions.avoir || facture.total_centimes < 0 { "Avoir" } else { "Facture" };
     let jour = |d: NaiveDate| d.format("%d/%m/%Y").to_string();
     let mut d = Document::habille(
         crate::pdf_commun::meta(&format!("{piece} {}", facture.numero), None),
@@ -248,13 +244,7 @@ mod tests {
             quantite: 20,
             montant_unitaire_centimes: 450,
         }];
-        let pdf = render_facture_pdf(
-            &Habillage::simple("Collège Test"),
-            &f,
-            &lignes,
-            0,
-            &MentionsFacture::default(),
-        );
+        let pdf = render_facture_pdf(&Habillage::simple("Collège Test"), &f, &lignes, 0, &MentionsFacture::default());
         assert!(pdf.starts_with(b"%PDF-1.4"));
         let s = String::from_utf8_lossy(&pdf);
         assert!(s.contains("F-PDF-1"));
@@ -297,10 +287,7 @@ mod tests {
             preleve: true,
             ..Default::default()
         });
-        assert!(
-            t.contains("prélèvement") && !t.contains("OGEC Test") && !t.contains("FR76"),
-            "{t}"
-        );
+        assert!(t.contains("prélèvement") && !t.contains("OGEC Test") && !t.contains("FR76"), "{t}");
     }
 
     #[test]
@@ -329,13 +316,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        let t = texte(&render_facture_pdf(
-            &Habillage::simple("Collège Test"),
-            &f,
-            &[],
-            0,
-            &m,
-        ));
+        let t = texte(&render_facture_pdf(&Habillage::simple("Collège Test"), &f, &[], 0, &m));
         for attendu in ["73282932000074", "BC-2030-17", "40", "L441-10"] {
             assert!(t.contains(attendu), "{attendu} : {t}");
         }
@@ -420,11 +401,7 @@ mod tests {
             emise_at: Utc::now(),
             created_by_user_id: None,
         };
-        let tq = texte(&render_quittance_pdf(
-            &Habillage::simple("Collège Test"),
-            &q,
-            "F-É-1",
-        ));
+        let tq = texte(&render_quittance_pdf(&Habillage::simple("Collège Test"), &q, "F-É-1"));
         assert!(
             tq.contains("Reçu de paiement") && tq.contains("Émise le"),
             "{tq}"

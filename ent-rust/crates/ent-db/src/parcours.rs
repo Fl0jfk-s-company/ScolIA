@@ -790,9 +790,7 @@ impl PgEnt {
             donnees.push(donnee(format!("{PREFIXE_SIGNATAIRE}{i:02}"), s.nom));
         }
         // Élève majeur : son propre exemplaire ; sinon les titulaires de l'autorité parentale.
-        let majeur =
-            crate::eleve_photo::majeur_ou_emancipe_tx(&mut tx, a.etablissement_id, eleve, jour)
-                .await?;
+        let majeur = crate::eleve_photo::majeur_ou_emancipe_tx(&mut tx, a.etablissement_id, eleve, jour).await?;
         let destinataires: Vec<DestinataireDoc> = if majeur {
             let p: Option<(Uuid, bool)> = sqlx::query_as(
                 "SELECT id, user_id IS NOT NULL FROM ent_personne

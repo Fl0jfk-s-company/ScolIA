@@ -187,9 +187,7 @@ pub(crate) async fn reprendre_place_designee_tx(
         dossier,
         "liste_attente",
         None,
-        Some(&format!(
-            "Admission directe sur une place désignée à la liste d'attente : {motif}"
-        )),
+        Some(&format!("Admission directe sur une place désignée à la liste d'attente : {motif}")),
         false,
         None,
     )
@@ -613,7 +611,7 @@ pub(crate) async fn preparer_proposition_tx(
             )
             .await?;
         } else {
-            sqlx::query(
+        sqlx::query(
             "UPDATE ent_inscription_proposition_place SET decision_id = $3, offre_id = COALESCE($4, offre_id)
               WHERE etablissement_id = $1 AND id = $2",
         )
@@ -624,7 +622,7 @@ pub(crate) async fn preparer_proposition_tx(
         .execute(&mut *conn)
         .await
         .map_err(db)?;
-            return Ok(());
+        return Ok(());
         }
     }
     sqlx::query(
@@ -1011,9 +1009,7 @@ fn proposition_dto(r: LignePropositionBrute, jour: NaiveDate, voit_motif: bool) 
     let a_rappeler = r.7 == "envoyee"
         && !a_constater
         && r.14.is_none()
-        && r.11.is_some_and(|j| {
-            j <= jour + chrono::Duration::days(crate::suivi_inscriptions::PREAVIS_JOURS)
-        });
+        && r.11.is_some_and(|j| j <= jour + chrono::Duration::days(crate::suivi_inscriptions::PREAVIS_JOURS));
     PropositionDto {
         id: r.0,
         dossier_id: r.1,
@@ -1093,15 +1089,7 @@ async fn verrouiller_proposition_tx(
     let offres: Vec<Uuid> = offre.into_iter().collect();
     verrouiller_dossiers_tx(conn, etab, None, &[dossier], &offres).await?;
     dossier_tx(conn, etab, dossier).await?;
-    let p: Option<(
-        Uuid,
-        Option<Uuid>,
-        String,
-        String,
-        Option<i32>,
-        Option<NaiveDate>,
-        Option<Uuid>,
-    )> = sqlx::query_as(
+    let p: Option<(Uuid, Option<Uuid>, String, String, Option<i32>, Option<NaiveDate>, Option<Uuid>)> = sqlx::query_as(
         "SELECT dossier_id, offre_id, origine, statut, rang_au_moment, repondre_avant, decision_id
            FROM ent_inscription_proposition_place
           WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -1223,8 +1211,7 @@ impl PgEnt {
         self.ins_personnel(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = dossier_visible_tx(&mut tx, etab, actor, id).await?;
-        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id)
-            .await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id).await?;
         let (mut conditions, _) = evaluer_conditions_tx(&mut tx, etab, &d, false).await?;
         let toutes = conditions.iter().all(|c| c.remplie);
         conditions.sort_by_key(|c| c.remplie);
@@ -1247,8 +1234,7 @@ impl PgEnt {
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         dossier_visible_tx(&mut tx, etab, actor, id).await?;
-        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id)
-            .await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id).await?;
         let r = reevaluer_tx(&mut tx, etab, id, Some(actor), false).await?;
         commit(tx).await?;
         Ok(r)
@@ -1285,8 +1271,7 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         dossier_visible_tx(&mut tx, etab, actor, id).await?;
-        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id)
-            .await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id).await?;
         let n = sqlx::query(
             "UPDATE ent_inscription_condition
                 SET remplie = true, remplie_le = $7, remplie_par = $4,
@@ -1315,10 +1300,7 @@ impl PgEnt {
             id,
             code,
             "remplie",
-            motif
-                .as_deref()
-                .filter(|m| m.chars().count() >= 3)
-                .unwrap_or("Constat sans motif"),
+            motif.as_deref().filter(|m| m.chars().count() >= 3).unwrap_or("Constat sans motif"),
             actor,
             b.source_ref,
             maintenant,
@@ -1359,8 +1341,7 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         dossier_visible_tx(&mut tx, etab, actor, id).await?;
-        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id)
-            .await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id).await?;
         let n = sqlx::query(
             "UPDATE ent_inscription_condition
                 SET remplie = true, remplie_le = $6, remplie_par = $4, source = 'levee', source_ref = NULL,
@@ -1382,19 +1363,14 @@ impl PgEnt {
         }
         // D-069 M7 : la levée est **journalisée en ajout seul** (code, motif, auteur). La condition peut être
         // réinitialisée ensuite (nouvelle proposition, nouvelle réserve) : cette trace, elle, reste.
-        journaliser_condition_tx(
-            &mut tx, etab, id, code, "levee", motif, actor, None, maintenant,
-        )
-        .await?;
+        journaliser_condition_tx(&mut tx, etab, id, code, "levee", motif, actor, None, maintenant).await?;
         suivi_tx(
             &mut tx,
             etab,
             id,
             "condition",
             None,
-            Some(&format!(
-                "Condition « {code} » levée par la direction (motif au journal des levées)"
-            )),
+            Some(&format!("Condition « {code} » levée par la direction (motif au journal des levées)")),
             false,
             Some(actor),
         )
@@ -1416,8 +1392,7 @@ impl PgEnt {
         self.ins_personnel(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut r = liste_attente_tx(&mut tx, etab, actor, offre).await?;
-        self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut r.lignes, |l| l.dossier_id)
-            .await?;
+        self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut r.lignes, |l| l.dossier_id).await?;
         Ok(r)
     }
 
@@ -1436,8 +1411,7 @@ impl PgEnt {
         verrouiller_dans_l_ordre_tx(&mut tx, etab, None, &[offre], &[]).await?;
         designer_suivants_tx(&mut tx, etab, offre, &[]).await?;
         let mut r = liste_attente_tx(&mut tx, etab, actor, offre).await?;
-        self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut r.lignes, |l| l.dossier_id)
-            .await?;
+        self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut r.lignes, |l| l.dossier_id).await?;
         commit(tx).await?;
         Ok(r)
     }
@@ -1477,14 +1451,8 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let mut deportes: Vec<Uuid> = ecartes_parmi(&mut tx, etab, actor, &candidats)
-            .await?
-            .into_iter()
-            .collect();
-        deportes.extend(
-            self.dossiers_caches_tx(&mut tx, etab, actor, role, &candidats)
-                .await?,
-        );
+        let mut deportes: Vec<Uuid> = ecartes_parmi(&mut tx, etab, actor, &candidats).await?.into_iter().collect();
+        deportes.extend(self.dossiers_caches_tx(&mut tx, etab, actor, role, &candidats).await?);
         let rows = sqlx::query_as::<_, LignePropositionBrute>(&format!(
             "{SELECT_PROPOSITION}
               WHERE p.etablissement_id = $1 AND ($2::uuid IS NULL OR d.campagne_id = $2)
@@ -1525,13 +1493,8 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = verrouiller_proposition_tx(&mut tx, etab, actor, id).await?;
-        let (dossier, offre, origine, statut, rang) = (
-            p.dossier_id,
-            p.offre_id,
-            p.origine,
-            p.statut,
-            p.rang_au_moment,
-        );
+        let (dossier, offre, origine, statut, rang) =
+            (p.dossier_id, p.offre_id, p.origine, p.statut, p.rang_au_moment);
         if statut != "designee" || origine != "liste_attente" {
             return Err(conflit(
                 "seule une place désignée depuis la liste d'attente s'envoie",
@@ -1651,16 +1614,11 @@ impl PgEnt {
         b: &MotifBody,
         maintenant: DateTime<Utc>,
     ) -> Result<PropositionDto, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
-            .await?;
-        let voit_motif = self
-            .ins_peut(etab, actor, role, Action::InscriptionsDecider)
-            .await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
+        let voit_motif = self.ins_peut(etab, actor, role, Action::InscriptionsDecider).await?;
         let motif = b.motif.trim();
         if motif.chars().count() < 3 || motif.chars().count() > 500 {
-            return Err(invalide(
-                "motif : de 3 à 500 caractères (comment la famille a répondu)",
-            ));
+            return Err(invalide("motif : de 3 à 500 caractères (comment la famille a répondu)"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_tx(&mut tx, etab, maintenant).await?;
@@ -1669,25 +1627,14 @@ impl PgEnt {
         match p.statut.as_str() {
             "envoyee" => {}
             "acceptee" | "declinee" => return Err(conflit("proposition déjà répondue")),
-            "designee" => {
-                return Err(conflit(
-                    "place désignée, pas encore envoyée à la famille : rien à accepter",
-                ))
-            }
-            "expiree" => {
-                return Err(conflit(
-                    "proposition expirée : le délai de réponse a été constaté dépassé",
-                ))
-            }
+            "designee" => return Err(conflit("place désignée, pas encore envoyée à la famille : rien à accepter")),
+            "expiree" => return Err(conflit("proposition expirée : le délai de réponse a été constaté dépassé")),
             _ => return Err(conflit("proposition annulée ou écartée : rien à accepter")),
         }
         let d = dossier_visible_tx(&mut tx, etab, actor, p.dossier_id).await?;
-        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, p.dossier_id)
-            .await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, p.dossier_id).await?;
         if d.etat != "admis" {
-            return Err(conflit(
-                "le dossier n'est plus à l'état admis : aucune place à accepter",
-            ));
+            return Err(conflit("le dossier n'est plus à l'état admis : aucune place à accepter"));
         }
         // Passé `repondre_avant`, le guichet n'accepte plus tant que l'expiration n'est pas constatée : la direction la
         // constate (puis décide), le secrétariat n'efface pas un délai par un motif.
@@ -1780,9 +1727,7 @@ impl PgEnt {
     ) -> Result<PropositionDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
             .await?;
-        let voit_motif = self
-            .ins_peut(etab, actor, role, Action::InscriptionsDecider)
-            .await?;
+        let voit_motif = self.ins_peut(etab, actor, role, Action::InscriptionsDecider).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_tx(&mut tx, etab, maintenant).await?;
         let p = verrouiller_proposition_tx(&mut tx, etab, actor, id).await?;
@@ -1893,8 +1838,7 @@ impl PgEnt {
             return Err(conflit("le délai de réponse n'est pas dépassé"));
         }
         let d = dossier_visible_tx(&mut tx, etab, actor, dossier).await?;
-        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, dossier)
-            .await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, dossier).await?;
         if d.etat != "admis" {
             return Err(conflit(
                 "le dossier n'est plus à l'état admis : l'expiration ne s'applique pas",

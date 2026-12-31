@@ -4,7 +4,6 @@
 
 use crate::outbox::{Causalite, Publier};
 use crate::service::{EntDbError, PgEnt};
-use crate::tenant_tx::TenantTx;
 use crate::vie_scolaire::{db, introuvable, invalide, types_vs};
 use chrono::NaiveDate;
 use domain_eleve::DomainError;
@@ -13,6 +12,7 @@ use ent_events::{AggregateKind, MetierEventDraft};
 use serde::Serialize;
 use serde_json::json;
 use uuid::Uuid;
+use crate::tenant_tx::TenantTx;
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct SignalementAssiduite {
@@ -82,9 +82,7 @@ impl PgEnt {
                 .iter()
                 .filter(|d| d.eleve_id == e.eleve_id && d.non_justifiee)
                 .collect();
-            let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-                .await
-                .map_err(db)?;
+            let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
             // Une proposition déjà décidée n'est pas modifiée (aucune ligne renvoyée).
             let ecrit: Option<(Uuid,)> = sqlx::query_as(
                 "INSERT INTO ent_signalement_assiduite
@@ -136,15 +134,8 @@ impl PgEnt {
         }
         // Absences justifiées ou corrigées depuis : une proposition non décidée qui n'atteint plus le seuil disparaît,
         // sinon la direction validerait un signalement qui n'a plus lieu d'être.
-        let atteints: Vec<Uuid> = decompte
-            .eleves
-            .iter()
-            .filter(|e| e.seuil_atteint)
-            .map(|e| e.eleve_id)
-            .collect();
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let atteints: Vec<Uuid> = decompte.eleves.iter().filter(|e| e.seuil_atteint).map(|e| e.eleve_id).collect();
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         sqlx::query(
             "DELETE FROM ent_signalement_assiduite
               WHERE etablissement_id = $1 AND mois = $2 AND statut = 'propose' AND NOT (eleve_id = ANY($3))",
@@ -192,11 +183,13 @@ impl PgEnt {
         etablissement_id: Uuid,
         mois: NaiveDate,
     ) -> Result<Vec<SignalementAssiduite>, EntDbError> {
-        sqlx::query_as::<_, SignalementAssiduite>(&format!(
+        sqlx::query_as::<_, SignalementAssiduite>(
+            &format!(
             "{SELECT_SIGNALEMENT}
               WHERE s.etablissement_id = $1 AND s.mois = $2
               ORDER BY s.demi_journees DESC, s.eleve_id"
-        ))
+        ),
+        )
         .bind(etablissement_id)
         .bind(mois)
         .fetch_all(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
@@ -237,13 +230,13 @@ impl PgEnt {
             "emettre" => ("valide", "emis"),
             _ => return Err(invalide()),
         };
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
-        let s = sqlx::query_as::<_, SignalementAssiduite>(&format!(
-            "{SELECT_SIGNALEMENT}
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let s = sqlx::query_as::<_, SignalementAssiduite>(
+            &format!(
+                "{SELECT_SIGNALEMENT}
               WHERE s.etablissement_id = $1 AND s.id = $2 FOR UPDATE OF s"
-        ))
+            ),
+        )
         .bind(etablissement_id)
         .bind(signalement_id)
         .fetch_optional(&mut *tx)

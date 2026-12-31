@@ -54,12 +54,11 @@ async fn facture_a_venir(ent: &PgEnt, etab: Uuid, foyer: Uuid, total: i64) -> Uu
 
 async fn avoir(ent: &PgEnt, etab: Uuid, foyer: Uuid, total: i64) -> Uuid {
     let pool = ent.pool_verif();
-    let (eleve,): (Uuid,) =
-        sqlx::query_as("SELECT eleve_id FROM ent_eleve_lien WHERE foyer_id = $1")
-            .bind(foyer)
-            .fetch_one(pool)
-            .await
-            .unwrap();
+    let (eleve,): (Uuid,) = sqlx::query_as("SELECT eleve_id FROM ent_eleve_lien WHERE foyer_id = $1")
+        .bind(foyer)
+        .fetch_one(pool)
+        .await
+        .unwrap();
     let id = Uuid::new_v4();
     sqlx::query("INSERT INTO ent_fac_facture (id, etablissement_id, foyer_id, numero, libelle, statut, type_piece, total_centimes) VALUES ($1,$2,$3,$4,'Avoir','brouillon','avoir',$5)")
         .bind(id)
@@ -241,10 +240,7 @@ async fn un_credit_repris_au_registre_n_est_plus_deductible() {
     .await
     .unwrap();
     ent.ouvrir_credits_for_actor(etab, u, r).await.unwrap();
-    assert_eq!(
-        credit_du_foyer(&ent, &c, g.foyer).await.reste_centimes,
-        2_000
-    );
+    assert_eq!(credit_du_foyer(&ent, &c, g.foyer).await.reste_centimes, 2_000);
 }
 
 /// Seule l'imputation d'un trop-perçu de règlement écrit en trésorerie.
@@ -289,17 +285,7 @@ async fn imputer_un_credit_ne_cree_pas_d_argent() {
     }
 
     let sec = c.administratif.user_id;
-    donner(
-        &ent,
-        etab,
-        sec,
-        &[
-            "comptabilite.parametrer",
-            "comptabilite.saisir",
-            "comptabilite.lire",
-        ],
-    )
-    .await;
+    donner(&ent, etab, sec, &["comptabilite.parametrer", "comptabilite.saisir", "comptabilite.lire"]).await;
     let jour = aujourd_hui();
     ent.cg_creer_entite_a(
         etab,
@@ -364,10 +350,7 @@ async fn imputer_un_credit_ne_cree_pas_d_argent() {
     );
     // CG0 : l'export de facturation ne compte en trésorerie que le trop-perçu, pas les autres imputations.
     let mut tx = ent.pool_verif().begin().await.unwrap();
-    sqlx::query("SET LOCAL session_replication_role = replica")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await.unwrap();
     sqlx::query("UPDATE ent_fac_encaissement SET encaisse_at = now() - interval '1 day' WHERE etablissement_id = $1")
         .bind(etab)
         .execute(&mut *tx)
@@ -376,17 +359,9 @@ async fn imputer_un_credit_ne_cree_pas_d_argent() {
     tx.commit().await.unwrap();
     let (du, dr) = crate::tests_paiements_p3::direction(&c);
     let hier = aujourd_hui() - Duration::days(1);
-    ent.exporter_comptabilite_for_actor(
-        etab,
-        du,
-        dr,
-        &ent_types::finances::ExportComptableBody {
-            debut: hier - Duration::days(5),
-            fin: hier,
-        },
-    )
-    .await
-    .unwrap();
+    ent.exporter_comptabilite_for_actor(etab, du, dr, &ent_types::finances::ExportComptableBody { debut: hier - Duration::days(5), fin: hier })
+        .await
+        .unwrap();
     let mut exportes = Vec::new();
     for &enc in &encaissements {
         exportes.push(compter(&ent, "SELECT count(*) FROM ent_fin_export_piece WHERE piece_type = 'encaissement' AND piece_id = $1", enc).await);

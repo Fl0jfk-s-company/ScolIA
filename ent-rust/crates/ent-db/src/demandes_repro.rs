@@ -559,16 +559,13 @@ pub(crate) async fn ecrire_volet(
     .bind(v.site_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let (couleur_a_valider, perforation, plastification, reliure, a3) =
-        offre.unwrap_or((true, true, true, true, true));
+    let (couleur_a_valider, perforation, plastification, reliure, a3) = offre.unwrap_or((true, true, true, true, true));
     if (v.finitions.perforation && !perforation)
         || (v.finitions.plastification && !plastification)
         || (v.finitions.reliure && !reliure)
         || (v.format == "a3" && !a3)
     {
-        return Err(RefusDemande::Invalide(
-            "Ce site ne propose pas cette finition ou ce format.",
-        ));
+        return Err(RefusDemande::Invalide("Ce site ne propose pas cette finition ou ce format."));
     }
     let validation = (v.couleur && couleur_a_valider) || copies > i64::from(seuil);
     // Avertissements, jamais un refus (DEM-293, DEM-294) : délai plus court que celui du site ; plafonds CFC.
@@ -622,9 +619,7 @@ pub(crate) async fn ecrire_volet(
     .fetch_all(&mut *conn)
     .await?;
     if deja.iter().any(|(r,)| r.is_some()) {
-        return Err(RefusDemande::Conflit(
-            "Un de ces fichiers est déjà dans une demande : déposez-le de nouveau.",
-        ));
+        return Err(RefusDemande::Conflit("Un de ces fichiers est déjà dans une demande : déposez-le de nouveau."));
     }
     sqlx::query("UPDATE ent_dem_repro_fichier SET rattache_le = now() WHERE etablissement_id = $1 AND id = ANY($2)")
         .bind(ctx.etab)
@@ -1227,11 +1222,10 @@ impl PgEnt {
         let a = acces_repro(self, &mut tx, etab, user_id, role, id, false).await?;
         // Le fichier se lit par le réceptionnaire du site (une fois la demande acceptée), par son demandeur, et par
         // le valideur tant qu'il doit décider (on ne valide pas à l'aveugle).
-        let lisible =
-            (a.est(ProfilRepro::Validateur) && a.etat == "a_valider" && !a.demandeur_ou_deposant())
-                || (a.est(ProfilRepro::Receptionnaire)
-                    && matches!(a.etat.as_str(), "a_imprimer" | "en_impression" | "prete"))
-                || a.demandeur_ou_deposant();
+        let lisible = (a.est(ProfilRepro::Validateur) && a.etat == "a_valider" && !a.demandeur_ou_deposant())
+            || (a.est(ProfilRepro::Receptionnaire)
+            && matches!(a.etat.as_str(), "a_imprimer" | "en_impression" | "prete"))
+            || a.demandeur_ou_deposant();
         if !lisible {
             return Err(RefusDemande::Introuvable);
         }
@@ -1696,9 +1690,7 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await?;
         if manque {
-            return Err(RefusDemande::Conflit(
-                "Ce site ne propose pas le format ou la finition demandée.",
-            ));
+            return Err(RefusDemande::Conflit("Ce site ne propose pas le format ou la finition demandée."));
         }
         let n = sqlx::query(
             "UPDATE ent_dem_repro SET site_id = $3, retrait_lieu_id = NULL, etat = 'a_imprimer', en_impression_le = NULL

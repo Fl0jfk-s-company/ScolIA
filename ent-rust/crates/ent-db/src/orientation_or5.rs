@@ -132,16 +132,10 @@ pub struct AffecteNonInscrit {
 fn erreur_garde(e: sqlx::Error) -> EntDbError {
     if let sqlx::Error::Database(d) = &e {
         if d.code().as_deref() == Some("23514") {
-            return refus(
-                RefusMetier::Conflit,
-                "L'état actuel ne permet plus cette action.",
-            );
+            return refus(RefusMetier::Conflit, "L'état actuel ne permet plus cette action.");
         }
         if d.is_unique_violation() {
-            return refus(
-                RefusMetier::Conflit,
-                "Ce rang ou cette formation est déjà pris pour cet élève.",
-            );
+            return refus(RefusMetier::Conflit, "Ce rang ou cette formation est déjà pris pour cet élève.");
         }
         if d.is_foreign_key_violation() {
             return introuvable();
@@ -150,85 +144,33 @@ fn erreur_garde(e: sqlx::Error) -> EntDbError {
     db(e)
 }
 
-type LigneVoeu = (
-    Uuid,
-    i16,
-    Uuid,
-    String,
-    String,
-    Option<String>,
-    Option<String>,
-    String,
-    String,
-    Option<NaiveDate>,
-);
+type LigneVoeu = (Uuid, i16, Uuid, String, String, Option<String>, Option<String>, String, String, Option<NaiveDate>);
 
 const SELECT_VOEU: &str = "SELECT v.id, v.rang, v.formation_id, f.libelle, f.etablissement_libelle, f.uai, f.code_bcn, f.statut, v.origine, v.demarche_faite_le
     FROM ent_ori_aff_voeu v JOIN ent_ori_formation_cible f ON f.etablissement_id = v.etablissement_id AND f.id = v.formation_id";
 
 fn vue_voeu(l: LigneVoeu) -> VoeuVue {
-    let (
-        id,
-        rang,
-        formation_id,
-        formation,
-        etablissement,
-        uai,
-        code_bcn,
-        statut,
-        origine,
-        demarche_faite_le,
-    ) = l;
+    let (id, rang, formation_id, formation, etablissement, uai, code_bcn, statut, origine, demarche_faite_le) = l;
     let demarche_requise = statut.starts_with("prive");
-    VoeuVue {
-        id,
-        rang,
-        formation_id,
-        formation,
-        etablissement,
-        uai,
-        code_bcn,
-        statut,
-        origine,
-        demarche_requise,
-        demarche_faite_le,
-    }
+    VoeuVue { id, rang, formation_id, formation, etablissement, uai, code_bcn, statut, origine, demarche_requise, demarche_faite_le }
 }
 
 /// Campagne de l'année : (id, nombre maximal de vœux).
-async fn campagne_de(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    annee: Option<Uuid>,
-) -> Result<(Uuid, Uuid, i16), EntDbError> {
+async fn campagne_de(conn: &mut PgConnection, etab: Uuid, annee: Option<Uuid>) -> Result<(Uuid, Uuid, i16), EntDbError> {
     let annee = annee_ou_courante(conn, etab, annee).await?;
     let c: Option<(Uuid, i16)> = sqlx::query_as("SELECT id, nb_voeux_max FROM ent_ori_aff_campagne WHERE etablissement_id = $1 AND annee_id = $2").bind(etab).bind(annee).fetch_optional(conn).await.map_err(db)?;
-    let (id, nb) = c.ok_or_else(|| {
-        refus(
-            RefusMetier::Conflit,
-            "Aucune campagne d'affectation n'est ouverte pour cette année.",
-        )
-    })?;
+    let (id, nb) = c.ok_or_else(|| refus(RefusMetier::Conflit, "Aucune campagne d'affectation n'est ouverte pour cette année."))?;
     Ok((id, annee, nb))
 }
 
 impl PgEnt {
     // ── Campagne (ORI-200) ──
 
-    pub async fn orientation_aff_campagne_ouvrir_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        o: OuvertureCampagne,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn orientation_aff_campagne_ouvrir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, o: OuvertureCampagne) -> Result<Uuid, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let nb = o.nb_voeux_max.unwrap_or(10);
         if !(1..=30).contains(&nb) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Le nombre maximal de vœux va de 1 à 30.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Le nombre maximal de vœux va de 1 à 30."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, o.annee_id).await?;
@@ -241,13 +183,7 @@ impl PgEnt {
     }
 
     /// La campagne de l'année avec ses effectifs (gestionnaires).
-    pub async fn orientation_aff_campagne_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        annee: Option<Uuid>,
-    ) -> Result<CampagneAff, EntDbError> {
+    pub async fn orientation_aff_campagne_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, annee: Option<Uuid>) -> Result<CampagneAff, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (id, annee, nb) = campagne_de(&mut tx, etab, annee).await?;
@@ -262,40 +198,18 @@ impl PgEnt {
                     (SELECT count(*) FROM ent_ori_aff_resultat WHERE etablissement_id = $1 AND campagne_id = $2 AND retire_le IS NULL AND issue = 'affecte' AND inscrit_le IS NULL)")
             .bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(CampagneAff {
-            id,
-            annee_id: annee,
-            nb_voeux_max: nb,
-            eleves_avec_voeux: l.0,
-            saisis: l.1,
-            saisies_demandees_non_saisies: l.2,
-            affectes: l.3,
-            liste_supplementaire: l.4,
-            non_affectes: l.5,
-            affectes_non_inscrits: l.6,
-        })
+        Ok(CampagneAff { id, annee_id: annee, nb_voeux_max: nb, eleves_avec_voeux: l.0, saisis: l.1, saisies_demandees_non_saisies: l.2, affectes: l.3, liste_supplementaire: l.4, non_affectes: l.5, affectes_non_inscrits: l.6 })
     }
 
     // ── Vœux (ORI-202, 203) ──
 
     /// Ajoute un vœu : l'équipe (gestionnaire ou professeur principal) le prépare ; la famille copie ce qu'elle a saisi au téléservice (facultatif).
-    pub async fn orientation_aff_voeu_ajouter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: NouveauVoeu,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn orientation_aff_voeu_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouveauVoeu) -> Result<Uuid, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let acces = self
-            .ori_acces_eleve(&mut tx, etab, acteur, role, n.eleve_id)
-            .await?;
+        let acces = self.ori_acces_eleve(&mut tx, etab, acteur, role, n.eleve_id).await?;
         let (campagne, _, nb) = campagne_de(&mut tx, etab, None).await?;
         if !(1..=nb).contains(&n.rang) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Rang hors du nombre de vœux autorisés par la campagne.",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Rang hors du nombre de vœux autorisés par la campagne."));
         }
         let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_ori_formation_cible WHERE etablissement_id = $1 AND id = $2 AND archive_le IS NULL)").bind(etab).bind(n.formation_id).fetch_one(&mut *tx).await.map_err(db)?;
         if !ok {
@@ -313,30 +227,15 @@ impl PgEnt {
     }
 
     /// Retire un vœu : un gestionnaire ou le professeur principal retire tout ; la famille ne retire que ce qu'elle a déclaré.
-    pub async fn orientation_aff_voeu_retirer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_aff_voeu_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (eleve, campagne, origine): (Uuid, Uuid, String) = sqlx::query_as("SELECT eleve_id, campagne_id, origine FROM ent_ori_aff_voeu WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL FOR NO KEY UPDATE")
             .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
-        let acces = self
-            .ori_acces_eleve(&mut tx, etab, acteur, role, eleve)
-            .await?;
+        let acces = self.ori_acces_eleve(&mut tx, etab, acteur, role, eleve).await?;
         if acces == Acces::Famille && origine != "famille" {
             return Err(EntDbError::Forbidden);
         }
-        sqlx::query(
-            "UPDATE ent_ori_aff_voeu SET retire_le = now() WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .map_err(erreur_garde)?;
+        sqlx::query("UPDATE ent_ori_aff_voeu SET retire_le = now() WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(id).execute(&mut *tx).await.map_err(erreur_garde)?;
         sqlx::query("UPDATE ent_ori_aff_suivi SET saisi_le = NULL, saisi_par = NULL, modifie_le = now() WHERE etablissement_id = $1 AND campagne_id = $2 AND eleve_id = $3 AND saisi_le IS NOT NULL")
             .bind(etab).bind(campagne).bind(eleve).execute(&mut *tx).await.map_err(erreur_garde)?;
         tx.commit().await.map_err(db)?;
@@ -344,16 +243,9 @@ impl PgEnt {
     }
 
     /// Les vœux d'un élève (équipe habilitée ou famille), par rang.
-    pub async fn orientation_aff_voeux_eleve_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-    ) -> Result<Vec<VoeuVue>, EntDbError> {
+    pub async fn orientation_aff_voeux_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<VoeuVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.ori_acces_eleve(&mut tx, etab, acteur, role, eleve)
-            .await?;
+        self.ori_acces_eleve(&mut tx, etab, acteur, role, eleve).await?;
         let (campagne, _, _) = campagne_de(&mut tx, etab, None).await?;
         let l: Vec<LigneVoeu> = sqlx::query_as(&format!("{SELECT_VOEU} WHERE v.etablissement_id = $1 AND v.campagne_id = $2 AND v.eleve_id = $3 AND v.retire_le IS NULL ORDER BY v.rang LIMIT 40"))
             .bind(etab).bind(campagne).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
@@ -362,30 +254,16 @@ impl PgEnt {
     }
 
     /// Marque la démarche directe faite auprès d'un établissement privé (ORI-208, R-OR15).
-    pub async fn orientation_aff_demarche_faite_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        voeu: Uuid,
-        le: NaiveDate,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_aff_demarche_faite_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, voeu: Uuid, le: NaiveDate) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (eleve, statut): (Uuid, String) = sqlx::query_as("SELECT v.eleve_id, f.statut FROM ent_ori_aff_voeu v JOIN ent_ori_formation_cible f ON f.etablissement_id = v.etablissement_id AND f.id = v.formation_id
                                                                WHERE v.etablissement_id = $1 AND v.id = $2 AND v.retire_le IS NULL FOR NO KEY UPDATE OF v")
             .bind(etab).bind(voeu).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
-        if self
-            .ori_acces_eleve(&mut tx, etab, acteur, role, eleve)
-            .await?
-            == Acces::Famille
-        {
+        if self.ori_acces_eleve(&mut tx, etab, acteur, role, eleve).await? == Acces::Famille {
             return Err(EntDbError::Forbidden);
         }
         if !statut.starts_with("prive") {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Seul un vœu vers le privé appelle une démarche directe.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Seul un vœu vers le privé appelle une démarche directe."));
         }
         sqlx::query("UPDATE ent_ori_aff_voeu SET demarche_faite_le = $3 WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(voeu).bind(le).execute(&mut *tx).await.map_err(erreur_garde)?;
         tx.commit().await.map_err(db)?;
@@ -395,19 +273,9 @@ impl PgEnt {
     // ── Liste de saisie et trace « saisi dans Affelnet » (ORI-204, 206, 207, 218) ──
 
     /// La famille demande que l'établissement saisisse à sa place.
-    pub async fn orientation_aff_saisie_demander_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_aff_saisie_demander_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if self
-            .ori_acces_eleve(&mut tx, etab, acteur, role, eleve)
-            .await?
-            != Acces::Famille
-        {
+        if self.ori_acces_eleve(&mut tx, etab, acteur, role, eleve).await? != Acces::Famille {
             return Err(EntDbError::Forbidden);
         }
         let (campagne, _, _) = campagne_de(&mut tx, etab, None).await?;
@@ -422,29 +290,17 @@ impl PgEnt {
     }
 
     /// Coche « saisi dans Affelnet » (horodaté, par qui) : l'élève doit avoir au moins un vœu.
-    pub async fn orientation_aff_saisie_cocher_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_aff_saisie_cocher_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<(), EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (campagne, _, _) = campagne_de(&mut tx, etab, None).await?;
         let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_ori_aff_voeu WHERE etablissement_id = $1 AND campagne_id = $2 AND eleve_id = $3 AND retire_le IS NULL").bind(etab).bind(campagne).bind(eleve).fetch_one(&mut *tx).await.map_err(db)?;
         if n == 0 {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Aucun vœu à saisir pour cet élève.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Aucun vœu à saisir pour cet élève."));
         }
         let deja: Option<DateTime<Utc>> = sqlx::query_scalar("SELECT saisi_le FROM ent_ori_aff_suivi WHERE etablissement_id = $1 AND campagne_id = $2 AND eleve_id = $3").bind(etab).bind(campagne).bind(eleve).fetch_optional(&mut *tx).await.map_err(db)?.flatten();
         if deja.is_some() {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Déjà coché ; corrigez avec un motif pour le refaire.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Déjà coché ; corrigez avec un motif pour le refaire."));
         }
         sqlx::query("INSERT INTO ent_ori_aff_suivi (etablissement_id, campagne_id, eleve_id, saisi_le, saisi_par) VALUES ($1, $2, $3, now(), $4)
                      ON CONFLICT (etablissement_id, campagne_id, eleve_id) DO UPDATE SET saisi_le = now(), saisi_par = $4, modifie_le = now()")
@@ -457,30 +313,17 @@ impl PgEnt {
     }
 
     /// Corrige une saisie cochée par erreur (motif obligatoire, COR-37) : la coche est levée, la trace garde l'historique.
-    pub async fn orientation_aff_saisie_corriger_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-        motif: String,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_aff_saisie_corriger_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid, motif: String) -> Result<(), EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         if !texte_libre(&motif, 500) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "Le motif est obligatoire (500 caractères au plus).",
-            ));
+            return Err(refus(RefusMetier::Invalide, "Le motif est obligatoire (500 caractères au plus)."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (campagne, _, _) = campagne_de(&mut tx, etab, None).await?;
         let n = sqlx::query("UPDATE ent_ori_aff_suivi SET saisi_le = NULL, saisi_par = NULL, modifie_le = now() WHERE etablissement_id = $1 AND campagne_id = $2 AND eleve_id = $3 AND saisi_le IS NOT NULL")
             .bind(etab).bind(campagne).bind(eleve).execute(&mut *tx).await.map_err(erreur_garde)?.rows_affected();
         if n == 0 {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Rien n'est coché pour cet élève.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Rien n'est coché pour cet élève."));
         }
         sqlx::query("INSERT INTO ent_ori_aff_trace (id, etablissement_id, campagne_id, eleve_id, action, motif, par) VALUES ($1, $2, $3, $4, 'correction', $5, $6)")
             .bind(Uuid::new_v4()).bind(etab).bind(campagne).bind(eleve).bind(motif.trim()).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;
@@ -489,23 +332,11 @@ impl PgEnt {
     }
 
     /// La liste de saisie du secrétariat : les élèves qui ont des vœux ou dont la famille demande la saisie, avec ce qui manque.
-    pub async fn orientation_aff_liste_saisie_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<LigneSaisie>, EntDbError> {
+    pub async fn orientation_aff_liste_saisie_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<LigneSaisie>, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (campagne, annee, _) = campagne_de(&mut tx, etab, None).await?;
-        type E = (
-            Uuid,
-            String,
-            String,
-            Option<String>,
-            bool,
-            Option<DateTime<Utc>>,
-        );
+        type E = (Uuid, String, String, Option<String>, bool, Option<DateTime<Utc>>);
         let eleves: Vec<E> = sqlx::query_as(
             "SELECT e.id, e.nom, e.prenom, e.ine, COALESCE(s.saisie_demandee, false), s.saisi_le
                FROM ent_eleve e LEFT JOIN ent_ori_aff_suivi s ON s.etablissement_id = e.etablissement_id AND s.campagne_id = $2 AND s.eleve_id = e.id
@@ -518,75 +349,33 @@ impl PgEnt {
                FROM ent_ori_aff_voeu v JOIN ent_ori_formation_cible f ON f.etablissement_id = v.etablissement_id AND f.id = v.formation_id
               WHERE v.etablissement_id = $1 AND v.campagne_id = $2 AND v.eleve_id = ANY($3) AND v.retire_le IS NULL ORDER BY v.eleve_id, v.rang")
             .bind(etab).bind(campagne).bind(&ids).fetch_all(&mut *tx).await.map_err(db)?;
-        let coherences =
-            crate::orientation_or5_suite::coherence_voeux(&mut tx, etab, annee, &ids).await?;
+        let coherences = crate::orientation_or5_suite::coherence_voeux(&mut tx, etab, annee, &ids).await?;
         tx.commit().await.map_err(db)?;
-        Ok(eleves
-            .into_iter()
-            .map(|(eleve_id, nom, prenom, ine, saisie_demandee, saisi_le)| {
-                let v: Vec<VoeuVue> = voeux
-                    .iter()
-                    .filter(|x| x.0 == eleve_id)
-                    .map(|x| {
-                        vue_voeu((
-                            x.1,
-                            x.2,
-                            x.3,
-                            x.4.clone(),
-                            x.5.clone(),
-                            x.6.clone(),
-                            x.7.clone(),
-                            x.8.clone(),
-                            x.9.clone(),
-                            x.10,
-                        ))
-                    })
-                    .collect();
-                let mut manque = Vec::new();
-                if v.is_empty() {
-                    manque.push("aucun_voeu".to_string());
+        Ok(eleves.into_iter().map(|(eleve_id, nom, prenom, ine, saisie_demandee, saisi_le)| {
+            let v: Vec<VoeuVue> = voeux.iter().filter(|x| x.0 == eleve_id).map(|x| vue_voeu((x.1, x.2, x.3, x.4.clone(), x.5.clone(), x.6.clone(), x.7.clone(), x.8.clone(), x.9.clone(), x.10))).collect();
+            let mut manque = Vec::new();
+            if v.is_empty() {
+                manque.push("aucun_voeu".to_string());
+            }
+            for x in &v {
+                if x.code_bcn.is_none() {
+                    manque.push(format!("code_bcn_manquant:{}", x.rang));
                 }
-                for x in &v {
-                    if x.code_bcn.is_none() {
-                        manque.push(format!("code_bcn_manquant:{}", x.rang));
-                    }
-                    if x.uai.is_none() {
-                        manque.push(format!("uai_manquant:{}", x.rang));
-                    }
+                if x.uai.is_none() {
+                    manque.push(format!("uai_manquant:{}", x.rang));
                 }
-                let coherence = coherences.get(&eleve_id).cloned();
-                LigneSaisie {
-                    eleve_id,
-                    nom,
-                    prenom,
-                    ine,
-                    voeux: v,
-                    manque,
-                    saisie_demandee,
-                    saisi_le,
-                    coherence,
-                }
-            })
-            .collect())
+            }
+            let coherence = coherences.get(&eleve_id).cloned();
+            LigneSaisie { eleve_id, nom, prenom, ine, voeux: v, manque, saisie_demandee, saisi_le, coherence }
+        }).collect())
     }
 
     // ── Résultats et inscription (ORI-211, 213, 215, 217) ──
 
-    pub(crate) async fn resultat_inserer(
-        &self,
-        tx: &mut PgConnection,
-        etab: Uuid,
-        acteur: Uuid,
-        n: &NouveauResultat,
-        declare_par: &str,
-    ) -> Result<Uuid, EntDbError> {
-        if !(1..=3).contains(&n.tour)
-            || !ISSUES.contains(&n.issue.as_str())
-            || (n.issue == "affecte") != n.formation_id.is_some()
-                && n.issue != "liste_supplementaire"
-            || (n.issue == "liste_supplementaire") != n.rang_liste.is_some()
-            || n.rang_liste.is_some_and(|r| !(1..=9999).contains(&r))
-        {
+    pub(crate) async fn resultat_inserer(&self, tx: &mut PgConnection, etab: Uuid, acteur: Uuid, n: &NouveauResultat, declare_par: &str) -> Result<Uuid, EntDbError> {
+        if !(1..=3).contains(&n.tour) || !ISSUES.contains(&n.issue.as_str())
+            || (n.issue == "affecte") != n.formation_id.is_some() && n.issue != "liste_supplementaire"
+            || (n.issue == "liste_supplementaire") != n.rang_liste.is_some() || n.rang_liste.is_some_and(|r| !(1..=9999).contains(&r)) {
             return Err(refus(RefusMetier::Invalide, "Tour de 1 à 3 ; affecté : formation ; liste supplémentaire : rang saisi ; non affecté : rien d'autre."));
         }
         if let Some(f) = n.formation_id {
@@ -601,10 +390,7 @@ impl PgEnt {
         if let Some((id, par)) = actif {
             // Une déclaration de la famille n'efface jamais une saisie du secrétariat (R-OR30) ; l'inverse remplace, l'historique reste (R-OR14).
             if declare_par == "famille" && par == "secretariat" {
-                return Err(refus(
-                    RefusMetier::Conflit,
-                    "Le secrétariat a déjà saisi ce tour.",
-                ));
+                return Err(refus(RefusMetier::Conflit, "Le secrétariat a déjà saisi ce tour."));
             }
             sqlx::query("UPDATE ent_ori_aff_resultat SET retire_le = now() WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(id).execute(&mut *tx).await.map_err(erreur_garde)?;
         }
@@ -616,64 +402,31 @@ impl PgEnt {
     }
 
     /// Saisit le résultat d'un tour pour un élève (secrétariat) ; remplace le précédent du même tour, l'historique reste.
-    pub async fn orientation_aff_resultat_saisir_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: NouveauResultat,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn orientation_aff_resultat_saisir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouveauResultat) -> Result<Uuid, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let ok: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
-        )
-        .bind(etab)
-        .bind(n.eleve_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)").bind(etab).bind(n.eleve_id).fetch_one(&mut *tx).await.map_err(db)?;
         if !ok {
             return Err(introuvable());
         }
-        let id = self
-            .resultat_inserer(&mut tx, etab, acteur, &n, "secretariat")
-            .await?;
+        let id = self.resultat_inserer(&mut tx, etab, acteur, &n, "secretariat").await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
     /// La famille déclare le résultat reçu au téléservice : marqué « déclaré par la famille » jusqu'à confirmation (R-OR30).
-    pub async fn orientation_aff_resultat_declarer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: NouveauResultat,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn orientation_aff_resultat_declarer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouveauResultat) -> Result<Uuid, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if self
-            .ori_acces_eleve(&mut tx, etab, acteur, role, n.eleve_id)
-            .await?
-            != Acces::Famille
-        {
+        if self.ori_acces_eleve(&mut tx, etab, acteur, role, n.eleve_id).await? != Acces::Famille {
             return Err(EntDbError::Forbidden);
         }
-        let id = self
-            .resultat_inserer(&mut tx, etab, acteur, &n, "famille")
-            .await?;
+        let id = self.resultat_inserer(&mut tx, etab, acteur, &n, "famille").await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
     /// Le secrétariat confirme une déclaration de famille (ORI-371).
-    pub async fn orientation_aff_resultat_confirmer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_aff_resultat_confirmer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_ori_aff_resultat SET confirme_par = $3, confirme_le = now() WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL AND confirme_le IS NULL")
@@ -687,32 +440,11 @@ impl PgEnt {
 
     /// Les résultats d'un élève. L'équipe habilitée voit tout ; la famille ne voit les résultats du secrétariat qu'**à la date nationale**
     /// du calendrier (R-OR16) et ses propres déclarations à tout moment.
-    pub async fn orientation_aff_resultats_eleve_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        eleve: Uuid,
-    ) -> Result<Vec<ResultatVue>, EntDbError> {
+    pub async fn orientation_aff_resultats_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<ResultatVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let acces = self
-            .ori_acces_eleve(&mut tx, etab, acteur, role, eleve)
-            .await?;
+        let acces = self.ori_acces_eleve(&mut tx, etab, acteur, role, eleve).await?;
         let (campagne, annee, _) = campagne_de(&mut tx, etab, None).await?;
-        type L = (
-            Uuid,
-            i16,
-            String,
-            Option<Uuid>,
-            Option<String>,
-            Option<String>,
-            Option<i16>,
-            String,
-            bool,
-            Option<NaiveDate>,
-            bool,
-            DateTime<Utc>,
-        );
+        type L = (Uuid, i16, String, Option<Uuid>, Option<String>, Option<String>, Option<i16>, String, bool, Option<NaiveDate>, bool, DateTime<Utc>);
         let l: Vec<L> = sqlx::query_as(
             "SELECT r.id, r.tour, r.issue, r.formation_id, f.libelle, f.etablissement_libelle, r.rang_liste, r.declare_par, r.confirme_le IS NOT NULL, r.inscrit_le, r.retire_le IS NULL, r.cree_le
                FROM ent_ori_aff_resultat r LEFT JOIN ent_ori_formation_cible f ON f.etablissement_id = r.etablissement_id AND f.id = r.formation_id
@@ -722,79 +454,32 @@ impl PgEnt {
               ORDER BY r.tour, r.cree_le, r.id LIMIT 100")
             .bind(etab).bind(campagne).bind(eleve).bind(acces != Acces::Famille).bind(annee).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .filter(|x| acces != Acces::Famille || x.10)
-            .map(
-                |(
-                    id,
-                    tour,
-                    issue,
-                    formation_id,
-                    formation,
-                    etablissement,
-                    rang_liste,
-                    declare_par,
-                    confirme,
-                    inscrit_le,
-                    actif,
-                    cree_le,
-                )| ResultatVue {
-                    id,
-                    tour,
-                    issue,
-                    formation_id,
-                    formation,
-                    etablissement,
-                    rang_liste,
-                    declare_par,
-                    confirme,
-                    inscrit_le,
-                    actif,
-                    cree_le,
-                },
-            )
-            .collect())
+        Ok(l.into_iter().filter(|x| acces != Acces::Famille || x.10).map(|(id, tour, issue, formation_id, formation, etablissement, rang_liste, declare_par, confirme, inscrit_le, actif, cree_le)|
+            ResultatVue { id, tour, issue, formation_id, formation, etablissement, rang_liste, declare_par, confirme, inscrit_le, actif, cree_le }).collect())
     }
 
     /// Déclare l'inscription effective au lycée d'accueil (ORI-215) : la famille (résultat visible pour elle) ou le secrétariat ; une seule fois.
-    pub async fn orientation_aff_inscription_declarer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        resultat: Uuid,
-        le: Option<NaiveDate>,
-    ) -> Result<(), EntDbError> {
+    pub async fn orientation_aff_inscription_declarer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, resultat: Uuid, le: Option<NaiveDate>) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (eleve, issue, par, inscrit): (Uuid, String, String, Option<NaiveDate>) = sqlx::query_as(
             "SELECT eleve_id, issue, declare_par, inscrit_le FROM ent_ori_aff_resultat WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL FOR NO KEY UPDATE")
             .bind(etab).bind(resultat).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
-        let acces = self
-            .ori_acces_eleve(&mut tx, etab, acteur, role, eleve)
-            .await?;
+        let acces = self.ori_acces_eleve(&mut tx, etab, acteur, role, eleve).await?;
         if acces == Acces::ProfPrincipal {
             return Err(EntDbError::Forbidden);
         }
         if acces == Acces::Famille && par != "famille" {
             // Une famille ne déclare l'inscription que d'un résultat qu'elle peut voir (publié) ; on réutilise la lecture filtrée.
-            let vu = self
-                .orientation_aff_resultats_eleve_for_actor(etab, acteur, role, eleve)
-                .await?;
+            let vu = self.orientation_aff_resultats_eleve_for_actor(etab, acteur, role, eleve).await?;
             if !vu.iter().any(|v| v.id == resultat) {
                 return Err(introuvable());
             }
         }
         if issue != "affecte" {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "Seul un élève affecté s'inscrit.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "Seul un élève affecté s'inscrit."));
         }
         if inscrit.is_some() {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "L'inscription est déjà déclarée.",
-            ));
+            return Err(refus(RefusMetier::Conflit, "L'inscription est déjà déclarée."));
         }
         sqlx::query("UPDATE ent_ori_aff_resultat SET inscrit_le = COALESCE($3, ent_aujourdhui_etab($1)), inscription_declaree_par = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(resultat).bind(le).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;
@@ -804,12 +489,7 @@ impl PgEnt {
     }
 
     /// Les affectés pas encore inscrits (ORI-217) : liste de relance du secrétariat et de la direction.
-    pub async fn orientation_aff_non_inscrits_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<AffecteNonInscrit>, EntDbError> {
+    pub async fn orientation_aff_non_inscrits_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<AffecteNonInscrit>, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (campagne, _, _) = campagne_de(&mut tx, etab, None).await?;
@@ -821,17 +501,6 @@ impl PgEnt {
               ORDER BY e.nom, e.prenom, e.id LIMIT 1000")
             .bind(etab).bind(campagne).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(
-                |(eleve_id, nom, prenom, tour, formation, etablissement)| AffecteNonInscrit {
-                    eleve_id,
-                    nom,
-                    prenom,
-                    tour,
-                    formation,
-                    etablissement,
-                },
-            )
-            .collect())
+        Ok(l.into_iter().map(|(eleve_id, nom, prenom, tour, formation, etablissement)| AffecteNonInscrit { eleve_id, nom, prenom, tour, formation, etablissement }).collect())
     }
 }

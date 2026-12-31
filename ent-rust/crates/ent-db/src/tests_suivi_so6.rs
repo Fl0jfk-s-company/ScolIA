@@ -91,32 +91,14 @@ async fn fonds_social_anonyme_decision_urgence_credits_et_application() {
         .await
         .is_err());
     // La direction ne lit pas la liste nominative : elle inscrit et décide en urgence depuis les dossiers anonymes en attente.
-    assert!(ent
-        .so6_demandes_nominatives(etab, direction, "direction")
-        .await
-        .is_err());
-    let attente = ent
-        .so6_en_attente(etab, direction, "direction")
-        .await
-        .unwrap();
-    assert!(attente
-        .iter()
-        .any(|d| d.demande_id == demande && d.avis_ass.as_deref() == Some("favorable")));
-    assert!(
-        !serde_json::to_string(&attente)
-            .unwrap()
-            .contains(&cast.eleve_lea_id.to_string()),
-        "aucune identité"
-    );
+    assert!(ent.so6_demandes_nominatives(etab, direction, "direction").await.is_err());
+    let attente = ent.so6_en_attente(etab, direction, "direction").await.unwrap();
+    assert!(attente.iter().any(|d| d.demande_id == demande && d.avis_ass.as_deref() == Some("favorable")));
+    assert!(!serde_json::to_string(&attente).unwrap().contains(&cast.eleve_lea_id.to_string()), "aucune identité");
     for (qui, role) in [(parent, "parent"), (ass, "psy"), (compta, "compta")] {
         assert!(ent.so6_en_attente(etab, qui, role).await.is_err(), "{role}");
     }
-    assert!(!ent
-        .so6_demandes_nominatives(etab, ass, "psy")
-        .await
-        .unwrap()[0]
-        .eleve_nom
-        .is_empty());
+    assert!(!ent.so6_demandes_nominatives(etab, ass, "psy").await.unwrap()[0].eleve_nom.is_empty());
     // Séance : la commission ne voit que des dossiers anonymes.
     let seance = ent
         .so6_commission_creer(
@@ -163,13 +145,7 @@ async fn fonds_social_anonyme_decision_urgence_credits_et_application() {
         .so6_decider(etab, membre, "cpe", seance, demande, 1_000, "cantine")
         .await
         .is_err());
-    assert!(
-        ent.so6_en_attente(etab, direction, "direction")
-            .await
-            .unwrap()
-            .is_empty(),
-        "décidé : plus en attente"
-    );
+    assert!(ent.so6_en_attente(etab, direction, "direction").await.unwrap().is_empty(), "décidé : plus en attente");
     // Application : réservée au gestionnaire, une fois ; l'identité n'apparaît qu'ici.
     assert!(ent.so6_a_appliquer(etab, membre, "cpe").await.is_err());
     let a_faire = ent.so6_a_appliquer(etab, compta, "compta").await.unwrap();
@@ -210,73 +186,35 @@ async fn fonds_social_anonyme_decision_urgence_credits_et_application() {
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    let a_ratifier = ent
-        .so6_urgences_a_ratifier(etab, membre, "cpe")
-        .await
-        .unwrap();
-    assert!(a_ratifier
-        .iter()
-        .any(|u| u.decision_id == urgente && u.montant_accorde_centimes == 1_000));
-    let r = ent
-        .so6_ratifier(etab, direction, "direction", urgente)
-        .await;
+    let a_ratifier = ent.so6_urgences_a_ratifier(etab, membre, "cpe").await.unwrap();
+    assert!(a_ratifier.iter().any(|u| u.decision_id == urgente && u.montant_accorde_centimes == 1_000));
+    let r = ent.so6_ratifier(etab, direction, "direction", urgente).await;
     assert!(
-        matches!(
-            r,
-            Err(crate::service::EntDbError::Refus(
-                crate::service::RefusMetier::Conflit,
-                _
-            ))
-        ),
+        matches!(r, Err(crate::service::EntDbError::Refus(crate::service::RefusMetier::Conflit, _))),
         "{r:?}"
     );
     ent.so6_ratifier(etab, membre, "cpe", urgente)
         .await
         .expect("ratification par un autre");
     // SOC-319 : procès-verbal anonyme, réservé à la gestion du fonds.
-    let pv = ent
-        .so6_proces_verbal(etab, direction, "direction", seance)
-        .await
-        .unwrap();
+    let pv = ent.so6_proces_verbal(etab, direction, "direction", seance).await.unwrap();
     assert_eq!(pv.len(), 1);
     assert_eq!(pv[0].montant_accorde_centimes, 25_000);
-    assert!(!serde_json::to_string(&pv)
-        .unwrap()
-        .contains(&cast.eleve_lea_id.to_string()));
-    assert!(ent
-        .so6_proces_verbal(etab, membre, "cpe", seance)
-        .await
-        .is_err());
+    assert!(!serde_json::to_string(&pv).unwrap().contains(&cast.eleve_lea_id.to_string()));
+    assert!(ent.so6_proces_verbal(etab, membre, "cpe", seance).await.is_err());
     // SOC-318 : le commissaire qui reconnaît la famille se retire ; le dossier sort de sa vue, pas de celle des autres.
-    assert!(ent
-        .so6_retirer(etab, parent, "parent", demande)
-        .await
-        .is_err());
+    assert!(ent.so6_retirer(etab, parent, "parent", demande).await.is_err());
     ent.so6_retirer(etab, membre, "cpe", demande).await.unwrap();
-    assert!(ent
-        .so6_commission_dossiers(etab, membre, "cpe", seance)
-        .await
-        .unwrap()
-        .is_empty());
-    assert_eq!(
-        ent.so6_commission_dossiers(etab, direction, "direction", seance)
-            .await
-            .unwrap()
-            .len(),
-        1
-    );
+    assert!(ent.so6_commission_dossiers(etab, membre, "cpe", seance).await.unwrap().is_empty());
+    assert_eq!(ent.so6_commission_dossiers(etab, direction, "direction", seance).await.unwrap().len(), 1);
     assert!(matches!(
-        ent.so6_decider(etab, membre, "cpe", seance, demande, 1_000, "cantine")
-            .await,
+        ent.so6_decider(etab, membre, "cpe", seance, demande, 1_000, "cantine").await,
         Err(crate::service::EntDbError::Forbidden)
     ));
     // Retiré : les urgences de ce dossier sortent aussi de sa liste, et il ne le décide pas en urgence.
-    ent.so6_retirer(etab, direction, "direction", demande)
-        .await
-        .unwrap();
+    ent.so6_retirer(etab, direction, "direction", demande).await.unwrap();
     assert!(matches!(
-        ent.so6_decision_urgence(etab, direction, "direction", demande, 1_000, "cantine")
-            .await,
+        ent.so6_decision_urgence(etab, direction, "direction", demande, 1_000, "cantine").await,
         Err(crate::service::EntDbError::Forbidden)
     ));
 
@@ -317,33 +255,12 @@ async fn fonds_social_anonyme_decision_urgence_credits_et_application() {
         .await
         .unwrap();
     let a_faire = ent.so6_a_appliquer(etab, compta, "compta").await.unwrap();
-    let proposees: Vec<_> = a_faire
-        .iter()
-        .find(|a| a.decision_id == urgente)
-        .unwrap()
-        .factures
-        .iter()
-        .map(|f| f.facture_id)
-        .collect();
-    assert!(
-        proposees.contains(&factures[0]) && !proposees.contains(&factures[1]),
-        "{a_faire:?}"
-    );
-    donner(
-        &ent,
-        etab,
-        compta,
-        &["suivi.fonds_social.appliquer", "facturation.avoirs"],
-    )
-    .await;
+    let proposees: Vec<_> = a_faire.iter().find(|a| a.decision_id == urgente).unwrap().factures.iter().map(|f| f.facture_id).collect();
+    assert!(proposees.contains(&factures[0]) && !proposees.contains(&factures[1]), "{a_faire:?}");
+    donner(&ent, etab, compta, &["suivi.fonds_social.appliquer", "facturation.avoirs"]).await;
     // Refusée : rien n'est marqué appliqué, on peut recommencer sur la bonne facture.
-    assert!(ent
-        .so6_appliquer(etab, compta, "compta", urgente, Some(factures[1]))
-        .await
-        .is_err());
-    ent.so6_appliquer(etab, compta, "compta", urgente, Some(factures[0]))
-        .await
-        .unwrap();
+    assert!(ent.so6_appliquer(etab, compta, "compta", urgente, Some(factures[1])).await.is_err());
+    ent.so6_appliquer(etab, compta, "compta", urgente, Some(factures[0])).await.unwrap();
     let avoirs: Vec<(String, i64, String)> = sqlx::query_as(
         "SELECT statut, total_centimes, libelle FROM ent_fac_facture WHERE etablissement_id = $1 AND facture_origine_id = $2 AND type_piece = 'avoir'",
     )
@@ -354,14 +271,7 @@ async fn fonds_social_anonyme_decision_urgence_credits_et_application() {
     .unwrap();
     assert_eq!(avoirs.len(), 1);
     assert_eq!((avoirs[0].0.as_str(), avoirs[0].1), ("brouillon", -1_000));
-    assert!(
-        !avoirs[0].2.to_lowercase().contains("social"),
-        "libellé neutre : {}",
-        avoirs[0].2
-    );
+    assert!(!avoirs[0].2.to_lowercase().contains("social"), "libellé neutre : {}", avoirs[0].2);
     // Une seule application, donc un seul avoir.
-    assert!(ent
-        .so6_appliquer(etab, compta, "compta", urgente, Some(factures[0]))
-        .await
-        .is_err());
+    assert!(ent.so6_appliquer(etab, compta, "compta", urgente, Some(factures[0])).await.is_err());
 }

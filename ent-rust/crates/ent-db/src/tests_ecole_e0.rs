@@ -78,15 +78,7 @@ pub(crate) fn saisie(site: Uuid, type_ecole: &str) -> EcoleProfilSaisi {
         type_ecole: type_ecole.into(),
         uai_ecole: Some("0761234A".into()),
         directeur_user_id: None,
-        jours: JoursMasque {
-            lun: true,
-            mar: true,
-            mer: false,
-            jeu: true,
-            ven: true,
-            sam: false,
-            dim: false,
-        },
+        jours: JoursMasque { lun: true, mar: true, mer: false, jeu: true, ven: true, sam: false, dim: false },
         seuil_signalement: None,
         mois_signalement: None,
         heure_limite_matin: None,
@@ -105,75 +97,40 @@ async fn profil_d_ecole_regles_droits_et_idempotence() {
 
     // Une famille ne touche pas au profil.
     assert!(matches!(
-        ent.ecole_profil_poser_for_actor(etab, "parent", saisie(s, "elementaire"))
-            .await,
+        ent.ecole_profil_poser_for_actor(etab, "parent", saisie(s, "elementaire")).await,
         Err(EntDbError::Forbidden)
     ));
     // Refus de saisie.
     for mauvais in [
+        EcoleProfilSaisi { type_ecole: "college".into(), ..saisie(s, "elementaire") },
+        EcoleProfilSaisi { uai_ecole: Some("abc".into()), ..saisie(s, "elementaire") },
+        EcoleProfilSaisi { seuil_signalement: Some(0), ..saisie(s, "elementaire") },
+        EcoleProfilSaisi { mois_signalement: Some("annee".into()), ..saisie(s, "elementaire") },
         EcoleProfilSaisi {
-            type_ecole: "college".into(),
-            ..saisie(s, "elementaire")
-        },
-        EcoleProfilSaisi {
-            uai_ecole: Some("abc".into()),
-            ..saisie(s, "elementaire")
-        },
-        EcoleProfilSaisi {
-            seuil_signalement: Some(0),
-            ..saisie(s, "elementaire")
-        },
-        EcoleProfilSaisi {
-            mois_signalement: Some("annee".into()),
-            ..saisie(s, "elementaire")
-        },
-        EcoleProfilSaisi {
-            jours: JoursMasque {
-                lun: false,
-                mar: false,
-                mer: false,
-                jeu: false,
-                ven: false,
-                sam: false,
-                dim: false,
-            },
+            jours: JoursMasque { lun: false, mar: false, mer: false, jeu: false, ven: false, sam: false, dim: false },
             ..saisie(s, "elementaire")
         },
         saisie(Uuid::new_v4(), "elementaire"), // site inconnu
     ] {
         assert!(matches!(
-            ent.ecole_profil_poser_for_actor(etab, "direction", mauvais)
-                .await,
+            ent.ecole_profil_poser_for_actor(etab, "direction", mauvais).await,
             Err(EntDbError::Refus(RefusMetier::Invalide, _))
         ));
     }
     // Création puis mise à jour : une seule ligne par site.
-    let p = ent
-        .ecole_profil_poser_for_actor(etab, "direction", saisie(s, "elementaire"))
-        .await
-        .unwrap();
+    let p = ent.ecole_profil_poser_for_actor(etab, "direction", saisie(s, "elementaire")).await.unwrap();
     assert_eq!(p.seuil_signalement, 4);
     assert_eq!(p.mois_signalement, "civil");
     assert!(!p.jours.mer && p.jours.lun);
     let p2 = ent
-        .ecole_profil_poser_for_actor(
-            etab,
-            "direction",
-            EcoleProfilSaisi {
-                seuil_signalement: Some(3),
-                ..saisie(s, "elementaire")
-            },
-        )
+        .ecole_profil_poser_for_actor(etab, "direction", EcoleProfilSaisi { seuil_signalement: Some(3), ..saisie(s, "elementaire") })
         .await
         .unwrap();
     assert_eq!(p2.id, p.id);
     assert_eq!(p2.seuil_signalement, 3);
     let liste = ent.ecoles_lister(etab, "direction").await.unwrap();
     assert_eq!(liste.iter().filter(|e| e.site_id == s).count(), 1);
-    assert!(matches!(
-        ent.ecoles_lister(etab, "parent").await,
-        Err(EntDbError::Forbidden)
-    ));
+    assert!(matches!(ent.ecoles_lister(etab, "parent").await, Err(EntDbError::Forbidden)));
 }
 
 #[tokio::test]
@@ -194,64 +151,31 @@ async fn niveaux_d_une_classe_plusieurs_niveaux_et_compatibilite() {
     );
     // Site sans profil d'école : refus.
     assert!(matches!(
-        ent.classe_niveaux_poser_for_actor(etab, "direction", c, &[ce1])
-            .await,
+        ent.classe_niveaux_poser_for_actor(etab, "direction", c, &[ce1]).await,
         Err(EntDbError::Refus(RefusMetier::Invalide, _))
     ));
-    ent.ecole_profil_poser_for_actor(etab, "direction", saisie(s, "elementaire"))
-        .await
-        .unwrap();
+    ent.ecole_profil_poser_for_actor(etab, "direction", saisie(s, "elementaire")).await.unwrap();
 
     // CE1-CE2 : deux niveaux, relus dans l'ordre.
-    let v = ent
-        .classe_niveaux_poser_for_actor(etab, "direction", c, &[ce2, ce1])
-        .await
-        .unwrap();
-    assert_eq!(
-        v.iter().map(|n| n.code.as_str()).collect::<Vec<_>>(),
-        ["CE1", "CE2"]
-    );
+    let v = ent.classe_niveaux_poser_for_actor(etab, "direction", c, &[ce2, ce1]).await.unwrap();
+    assert_eq!(v.iter().map(|n| n.code.as_str()).collect::<Vec<_>>(), ["CE1", "CE2"]);
     // Remplacement, pas cumul.
-    let v = ent
-        .classe_niveaux_poser_for_actor(etab, "direction", c, &[cm1])
-        .await
-        .unwrap();
+    let v = ent.classe_niveaux_poser_for_actor(etab, "direction", c, &[cm1]).await.unwrap();
     assert_eq!(v.len(), 1);
     // Refus : vide, quatre niveaux, doublon, niveau du second degré, maternelle dans une élémentaire.
-    for mauvais in [
-        vec![],
-        vec![ce1, ce2, cm1, cm2],
-        vec![ce1, ce1],
-        vec![six],
-        vec![ps],
-    ] {
-        assert!(
-            matches!(
-                ent.classe_niveaux_poser_for_actor(etab, "direction", c, &mauvais)
-                    .await,
-                Err(EntDbError::Refus(RefusMetier::Invalide, _))
-            ),
-            "{mauvais:?}"
-        );
+    for mauvais in [vec![], vec![ce1, ce2, cm1, cm2], vec![ce1, ce1], vec![six], vec![ps]] {
+        assert!(matches!(
+            ent.classe_niveaux_poser_for_actor(etab, "direction", c, &mauvais).await,
+            Err(EntDbError::Refus(RefusMetier::Invalide, _))
+        ), "{mauvais:?}");
     }
     // Un refus ne casse rien : l'état précédent reste.
-    assert_eq!(
-        ent.classe_niveaux_lister(etab, "direction", c)
-            .await
-            .unwrap()
-            .len(),
-        1
-    );
+    assert_eq!(ent.classe_niveaux_lister(etab, "direction", c).await.unwrap().len(), 1);
     // Une famille ne pose rien.
-    assert!(matches!(
-        ent.classe_niveaux_poser_for_actor(etab, "parent", c, &[ce1])
-            .await,
-        Err(EntDbError::Forbidden)
-    ));
+    assert!(matches!(ent.classe_niveaux_poser_for_actor(etab, "parent", c, &[ce1]).await, Err(EntDbError::Forbidden)));
     // Le type d'école ne peut plus changer au détriment des niveaux posés.
     assert!(matches!(
-        ent.ecole_profil_poser_for_actor(etab, "direction", saisie(s, "maternelle"))
-            .await,
+        ent.ecole_profil_poser_for_actor(etab, "direction", saisie(s, "maternelle")).await,
         Err(EntDbError::Refus(RefusMetier::Conflit, _))
     ));
     // La base refuse un quatrième niveau et un site qui n'est pas une école, même en contournant le service.
@@ -264,11 +188,7 @@ async fn niveaux_d_une_classe_plusieurs_niveaux_et_compatibilite() {
         .await;
     assert!(r.is_err(), "le site de la classe n'est pas une école");
     // Un autre établissement ne voit rien.
-    assert!(ent
-        .classe_niveaux_lister(Uuid::new_v4(), "direction", c)
-        .await
-        .map(|v| v.is_empty())
-        .unwrap_or(true));
+    assert!(ent.classe_niveaux_lister(Uuid::new_v4(), "direction", c).await.map(|v| v.is_empty()).unwrap_or(true));
 }
 
 #[tokio::test]
@@ -278,9 +198,7 @@ async fn les_ecrans_de_l_ecole_ne_proposent_ni_college_ni_lycee() {
     };
     let etab = cast.etablissement_id;
     let s = site(&ent, etab).await;
-    ent.ecole_profil_poser_for_actor(etab, "direction", saisie(s, "primaire"))
-        .await
-        .unwrap();
+    ent.ecole_profil_poser_for_actor(etab, "direction", saisie(s, "primaire")).await.unwrap();
     let ecole = classe(&ent, etab, s).await;
     let autre_site = site(&ent, etab).await;
     let lycee = classe(&ent, etab, autre_site).await;
@@ -293,27 +211,14 @@ async fn les_ecrans_de_l_ecole_ne_proposent_ni_college_ni_lycee() {
     // Une classe de sixième sur le même site n'est pas proposée ; une classe d'école pas encore réglée l'est.
     let sixieme = classe(&ent, etab, s).await;
     let n6 = niveau("6E").await.unwrap();
-    sqlx::query("UPDATE ent_classe SET niveau_id = $2 WHERE id = $1")
-        .bind(sixieme)
-        .bind(n6)
-        .execute(ent.pool_verif())
-        .await
-        .unwrap();
+    sqlx::query("UPDATE ent_classe SET niveau_id = $2 WHERE id = $1").bind(sixieme).bind(n6).execute(ent.pool_verif()).await.unwrap();
     // Un CP sans site, et un niveau au libellé propre à l'école (« CP-CE1 ») : proposés tous les deux.
     let poser = |c: Uuid, n: Uuid, site: Option<Uuid>| {
-        sqlx::query("UPDATE ent_classe SET niveau_id = $2, site_id = $3 WHERE id = $1")
-            .bind(c)
-            .bind(n)
-            .bind(site)
-            .execute(ent.pool_verif())
+        sqlx::query("UPDATE ent_classe SET niveau_id = $2, site_id = $3 WHERE id = $1").bind(c).bind(n).bind(site).execute(ent.pool_verif())
     };
     let (sans_site, double) = (classe(&ent, etab, s).await, classe(&ent, etab, s).await);
-    poser(sans_site, niveau("CP").await.unwrap(), None)
-        .await
-        .unwrap();
-    poser(double, niveau("CP-CE1").await.unwrap(), Some(s))
-        .await
-        .unwrap();
+    poser(sans_site, niveau("CP").await.unwrap(), None).await.unwrap();
+    poser(double, niveau("CP-CE1").await.unwrap(), Some(s)).await.unwrap();
     let ids = ent.ecole_classes_ids(etab).await.unwrap();
     assert!(ids.contains(&sans_site) && ids.contains(&double), "{ids:?}");
     assert!(ids.contains(&ecole));

@@ -2,11 +2,12 @@
 //! écrire ; puis la création des seuls agents absents. Une ressemblance avec une personne déjà connue n'est
 //! jamais tranchée d'office : la ligne reste « à vérifier ». Aucune invitation n'est envoyée.
 
-use ent_auth::Action;
 use ent_types::personnels::{
-    AgentFonctionBody, CreerAgentBody, EngagementBody, ImportPersonnelBody, LigneImportDto,
-    ModifierIdentiteBody, PersonneAgentBody, ResultatImportPersonnelDto,
+    AgentFonctionBody,
+    CreerAgentBody, EngagementBody, ImportPersonnelBody, LigneImportDto, ModifierIdentiteBody, PersonneAgentBody,
+    ResultatImportPersonnelDto,
 };
+use ent_auth::Action;
 use uuid::Uuid;
 
 use crate::personnels::{invalide, ResultatCreationAgent};
@@ -70,29 +71,16 @@ fn lire(contenu: &str) -> Result<Vec<(u32, Saisie)>, &'static str> {
         .lines()
         .enumerate()
         .filter(|(_, l)| !l.trim().is_empty());
-    let (_, entete) = lignes
-        .next()
-        .ok_or("Collez le tableau, avec sa ligne de titres.")?;
+    let (_, entete) = lignes.next().ok_or("Collez le tableau, avec sa ligne de titres.")?;
     let sep = ['\t', ';', ',']
         .into_iter()
         .find(|s| entete.contains(*s))
         .unwrap_or(';');
-    let titres: Vec<String> = cellules(entete, sep)
-        .iter()
-        .map(|t| sans_accents(t))
-        .collect();
+    let titres: Vec<String> = cellules(entete, sep).iter().map(|t| sans_accents(t)).collect();
     let colonne = |noms: &[&str]| titres.iter().position(|t| noms.contains(&t.as_str()));
-    let nom = colonne(&["nom", "nom de famille", "nom d'usage"])
-        .ok_or("La première ligne doit contenir une colonne « Nom ».")?;
+    let nom = colonne(&["nom", "nom de famille", "nom d'usage"]).ok_or("La première ligne doit contenir une colonne « Nom ».")?;
     let prenom = colonne(&["prenom"]);
-    let email = colonne(&[
-        "email",
-        "e-mail",
-        "mail",
-        "courriel",
-        "adresse mail",
-        "adresse e-mail",
-    ]);
+    let email = colonne(&["email", "e-mail", "mail", "courriel", "adresse mail", "adresse e-mail"]);
     let fonction = colonne(&["fonction", "poste", "metier"]);
     let matricule = colonne(&["matricule", "matricule interne"]);
     let telephone = colonne(&["telephone", "tel", "portable", "mobile"]);
@@ -138,15 +126,12 @@ const SYNONYMES_FONCTION: &[(&str, &str)] = &[
 
 const A_COMPLETER: &str = "Fiche existante sans adresse : l'adresse du fichier y sera ajoutée.";
 
-const A_VERIFIER: &str =
-    "Ressemble à une personne déjà connue : à créer depuis « Accueillir un agent ».";
+const A_VERIFIER: &str = "Ressemble à une personne déjà connue : à créer depuis « Accueillir un agent ».";
 
 /// Le message d'un refus métier ; jamais le détail technique d'une panne.
 fn motif(e: EntDbError) -> String {
     match e {
-        EntDbError::Sqlx(_) => {
-            "Erreur interne : réessayez, ou créez cet agent à la main.".to_string()
-        }
+        EntDbError::Sqlx(_) => "Erreur interne : réessayez, ou créez cet agent à la main.".to_string(),
         e => e.to_string(),
     }
 }
@@ -171,12 +156,9 @@ impl PgEnt {
         role: &str,
         body: &ImportPersonnelBody,
     ) -> Result<ResultatImportPersonnelDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer)
-            .await?;
+        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer).await?;
         let saisies = lire(&body.contenu).map_err(invalide)?;
-        let mut tx = TenantTx::begin(self.pool(), etab)
-            .await
-            .map_err(crate::personnels::db)?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(crate::personnels::db)?;
         let connus: Vec<(Option<String>, Option<String>)> = sqlx::query_as(
             "SELECT lower(p.email), a.matricule_interne FROM ent_agent a
                JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
@@ -230,22 +212,12 @@ impl PgEnt {
             } else if let Ok(code) = &code {
                 if let Some(agent_id) = self.agent_a_completer(etab, &s).await? {
                     if body.appliquer {
-                        self.completer_une_ligne(
-                            etab,
-                            actor,
-                            role,
-                            body,
-                            agent_id,
-                            &s,
-                            code.clone(),
-                        )
-                        .await
+                        self.completer_une_ligne(etab, actor, role, body, agent_id, &s, code.clone()).await
                     } else {
                         ("a_completer", A_COMPLETER.to_string())
                     }
                 } else if body.appliquer {
-                    self.importer_une_ligne(etab, actor, role, body, &s, code.clone())
-                        .await
+                    self.importer_une_ligne(etab, actor, role, body, &s, code.clone()).await
                 } else {
                     self.apercu_une_ligne(etab, &s).await
                 }
@@ -280,9 +252,7 @@ impl PgEnt {
         if s.email.is_empty() || s.prenom.is_empty() {
             return Ok(None);
         }
-        let mut tx = TenantTx::begin(self.pool(), etab)
-            .await
-            .map_err(crate::personnels::db)?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(crate::personnels::db)?;
         let adresse_prise: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_personne
               WHERE etablissement_id = $1 AND lower(email) = $2 AND fusionnee_dans IS NULL)",
@@ -329,10 +299,7 @@ impl PgEnt {
         s: &Saisie,
         fonction_code: Option<String>,
     ) -> (&'static str, String) {
-        let fiche = match self
-            .fiche_agent_for_actor(etab, actor, role, agent_id)
-            .await
-        {
+        let fiche = match self.fiche_agent_for_actor(etab, actor, role, agent_id).await {
             Ok(f) => f,
             Err(e) => return ("erreur", motif(e)),
         };
@@ -347,65 +314,34 @@ impl PgEnt {
             telephone: importe.telephone,
             adresse: importe.adresse,
         };
-        let mut ecrit = self
-            .modifier_identite_agent_for_actor(etab, actor, role, agent_id, &corps)
-            .await;
+        let mut ecrit = self.modifier_identite_agent_for_actor(etab, actor, role, agent_id, &corps).await;
         // Le téléphone demande un droit de plus : l'adresse passe quand même.
         if matches!(ecrit, Err(EntDbError::Forbidden)) && corps.telephone.is_some() {
             corps.telephone = None;
             corps.coordonnees_inchangees = true;
-            ecrit = self
-                .modifier_identite_agent_for_actor(etab, actor, role, agent_id, &corps)
-                .await;
+            ecrit = self.modifier_identite_agent_for_actor(etab, actor, role, agent_id, &corps).await;
         }
         if let Err(e) = ecrit {
             return ("erreur", motif(e));
         }
         if let Some(fonction_code) = fonction_code.filter(|_| fiche.fonctions.is_empty()) {
-            let f = AgentFonctionBody {
-                fonction_code,
-                principale: true,
-                du: None,
-                au: None,
-            };
-            if let Err(e) = self
-                .ajouter_fonction_agent_for_actor(etab, actor, role, agent_id, &f)
-                .await
-            {
-                return (
-                    "complete",
-                    format!("Adresse ajoutée, fonction à saisir : {}", motif(e)),
-                );
+            let f = AgentFonctionBody { fonction_code, principale: true, du: None, au: None };
+            if let Err(e) = self.ajouter_fonction_agent_for_actor(etab, actor, role, agent_id, &f).await {
+                return ("complete", format!("Adresse ajoutée, fonction à saisir : {}", motif(e)));
             }
         }
         if fiche.engagements.is_empty() {
-            if let Err(e) = self
-                .ajouter_engagement_importe(etab, actor, role, body, agent_id)
-                .await
-            {
-                return (
-                    "complete",
-                    format!("Adresse ajoutée, engagement à saisir : {}", motif(e)),
-                );
+            if let Err(e) = self.ajouter_engagement_importe(etab, actor, role, body, agent_id).await {
+                return ("complete", format!("Adresse ajoutée, engagement à saisir : {}", motif(e)));
             }
         }
         if !s.matricule.is_empty()
             && fiche.matricule_interne.is_none()
-            && !matches!(
-                self.poser_matricule_agent(etab, agent_id, &s.matricule)
-                    .await,
-                Ok(true)
-            )
+            && !matches!(self.poser_matricule_agent(etab, agent_id, &s.matricule).await, Ok(true))
         {
-            return (
-                "complete",
-                format!("Adresse ajoutée ; matricule {} non repris.", s.matricule),
-            );
+            return ("complete", format!("Adresse ajoutée ; matricule {} non repris.", s.matricule));
         }
-        (
-            "complete",
-            "Adresse ajoutée à la fiche existante.".to_string(),
-        )
+        ("complete", "Adresse ajoutée à la fiche existante.".to_string())
     }
 
     /// Ce que ferait la création de cette ligne, sans rien écrire : la même recherche de ressemblances.
@@ -434,23 +370,16 @@ impl PgEnt {
             fonction_code,
             ..Default::default()
         };
-        let agent_id = match self
-            .creer_agent_for_actor(etab, actor, role, &creation)
-            .await
-        {
+        let agent_id = match self.creer_agent_for_actor(etab, actor, role, &creation).await {
             Ok(ResultatCreationAgent::Cree(a)) => a.agent_id,
-            Ok(ResultatCreationAgent::AConfirmer(_)) => return ("a_verifier", A_VERIFIER.into()),
+            Ok(ResultatCreationAgent::AConfirmer(_)) => {
+                return ("a_verifier", A_VERIFIER.into())
+            }
             Err(e) => return ("erreur", motif(e)),
         };
-        match self
-            .ajouter_engagement_importe(etab, actor, role, body, agent_id)
-            .await
-        {
+        match self.ajouter_engagement_importe(etab, actor, role, body, agent_id).await {
             Ok(()) => ("cree", String::new()),
-            Err(e) => (
-                "cree",
-                format!("Agent créé, engagement à saisir : {}", motif(e)),
-            ),
+            Err(e) => ("cree", format!("Agent créé, engagement à saisir : {}", motif(e))),
         }
     }
 
@@ -472,9 +401,7 @@ impl PgEnt {
             employeur_type: body.employeur_type.clone().unwrap_or_default(),
             ..Default::default()
         };
-        self.ajouter_engagement_for_actor(etab, actor, role, agent_id, &engagement)
-            .await
-            .map(|_| ())
+        self.ajouter_engagement_for_actor(etab, actor, role, agent_id, &engagement).await.map(|_| ())
     }
 }
 
@@ -484,16 +411,11 @@ mod tests {
 
     #[test]
     fn lit_un_collage_de_tableur_et_refuse_sans_colonne_nom() {
-        let v =
-            lire("\u{feff}Nom\tPrénom\tCourriel\tFonction\nDurand\tAna\tA@X.fr\tProfesseur\n\n")
-                .unwrap();
+        let v = lire("\u{feff}Nom\tPrénom\tCourriel\tFonction\nDurand\tAna\tA@X.fr\tProfesseur\n\n").unwrap();
         assert_eq!(v.len(), 1);
         assert_eq!((v[0].0, v[0].1.email.as_str()), (2, "a@x.fr"));
         let v = lire("nom;prenom\n\"Dupont; fils\";\"Jo\"\"e\"").unwrap();
-        assert_eq!(
-            (v[0].1.nom.as_str(), v[0].1.prenom.as_str()),
-            ("Dupont; fils", "Jo\"e")
-        );
+        assert_eq!((v[0].1.nom.as_str(), v[0].1.prenom.as_str()), ("Dupont; fils", "Jo\"e"));
         assert!(lire("prenom;email\nA;b@c.fr").is_err());
         assert!(lire("nom").is_err());
     }

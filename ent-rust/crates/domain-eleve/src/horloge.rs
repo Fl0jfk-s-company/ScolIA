@@ -89,31 +89,17 @@ mod tests {
     use super::*;
 
     fn utc(s: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(s)
-            .expect("rfc3339")
-            .with_timezone(&Utc)
+        DateTime::parse_from_rfc3339(s).expect("rfc3339").with_timezone(&Utc)
     }
 
     #[test]
     fn minuit_paris_hiver_et_ete() {
         // Hiver (UTC+1) : 23 h 30 UTC = 0 h 30 le lendemain à Paris.
-        assert_eq!(
-            date_paris(utc("2026-11-10T23:30:00Z")),
-            NaiveDate::from_ymd_opt(2026, 11, 11).unwrap()
-        );
-        assert_eq!(
-            date_paris(utc("2026-11-10T22:59:59Z")),
-            NaiveDate::from_ymd_opt(2026, 11, 10).unwrap()
-        );
+        assert_eq!(date_paris(utc("2026-11-10T23:30:00Z")), NaiveDate::from_ymd_opt(2026, 11, 11).unwrap());
+        assert_eq!(date_paris(utc("2026-11-10T22:59:59Z")), NaiveDate::from_ymd_opt(2026, 11, 10).unwrap());
         // Été (UTC+2) : la bascule est à 22 h UTC.
-        assert_eq!(
-            date_paris(utc("2026-07-14T22:00:00Z")),
-            NaiveDate::from_ymd_opt(2026, 7, 15).unwrap()
-        );
-        assert_eq!(
-            date_paris(utc("2026-07-14T21:59:59Z")),
-            NaiveDate::from_ymd_opt(2026, 7, 14).unwrap()
-        );
+        assert_eq!(date_paris(utc("2026-07-14T22:00:00Z")), NaiveDate::from_ymd_opt(2026, 7, 15).unwrap());
+        assert_eq!(date_paris(utc("2026-07-14T21:59:59Z")), NaiveDate::from_ymd_opt(2026, 7, 14).unwrap());
     }
 
     #[test]
@@ -124,23 +110,14 @@ mod tests {
         assert_eq!(decalage_paris_heures(utc("2026-10-25T00:59:59Z")), 2);
         assert_eq!(decalage_paris_heures(utc("2026-10-25T01:00:00Z")), 1);
         // Changement d'année : 31 décembre 23 h UTC = 1er janvier à Paris.
-        assert_eq!(
-            date_paris(utc("2026-12-31T23:00:00Z")),
-            NaiveDate::from_ymd_opt(2027, 1, 1).unwrap()
-        );
+        assert_eq!(date_paris(utc("2026-12-31T23:00:00Z")), NaiveDate::from_ymd_opt(2027, 1, 1).unwrap());
     }
 
     #[test]
     fn horloge_fixe_injectable() {
         let h = Fixe(utc("2026-11-10T23:30:00Z"));
-        assert_eq!(
-            h.maintenant().date_naive(),
-            NaiveDate::from_ymd_opt(2026, 11, 10).unwrap()
-        );
-        assert_eq!(
-            jour_paris_a(&h),
-            NaiveDate::from_ymd_opt(2026, 11, 11).unwrap()
-        );
+        assert_eq!(h.maintenant().date_naive(), NaiveDate::from_ymd_opt(2026, 11, 10).unwrap());
+        assert_eq!(jour_paris_a(&h), NaiveDate::from_ymd_opt(2026, 11, 11).unwrap());
     }
 
     /// Scénario du constat CI : à 23 h 30 UTC, « le retour est demain » (UTC) est en réalité
@@ -159,11 +136,7 @@ mod tests {
                 date_sortie: Some(jour_utc),
                 motif_sortie: None,
             },
-            PeriodeScolarisation {
-                date_entree: jour_utc + Duration::days(1),
-                date_sortie: None,
-                motif_sortie: None,
-            },
+            PeriodeScolarisation { date_entree: jour_utc + Duration::days(1), date_sortie: None, motif_sortie: None },
         ];
         assert_eq!(statut_derive(&periodes, jour_etab), StatutEleve::Scolarise);
         // Un test qui raisonnerait en UTC attendrait « a_venir » : c'était le défaut des tests.

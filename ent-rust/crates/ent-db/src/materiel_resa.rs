@@ -172,14 +172,7 @@ impl PgEnt {
         let gerer = self.materiel_signaler(a).await?;
         let mut t = tx(self, a).await?;
         if gerer {
-            crate::materiel_pilotage::materiel_pilotage_tracer(
-                &mut t,
-                a,
-                "reservations",
-                None,
-                None,
-            )
-            .await?;
+            crate::materiel_pilotage::materiel_pilotage_tracer(&mut t, a, "reservations", None, None).await?;
         }
         let reglage = reglage(&mut t, a.etablissement_id).await?;
         let l = sqlx::query_as::<_, LigneResa>(
@@ -589,8 +582,7 @@ impl PgEnt {
         }
         let mut t = tx(self, a).await?;
         if gerer {
-            crate::materiel_pilotage::materiel_pilotage_tracer(&mut t, a, "carnet", None, None)
-                .await?;
+            crate::materiel_pilotage::materiel_pilotage_tracer(&mut t, a, "carnet", None, None).await?;
         }
         let l = sqlx::query_as::<_, Ligne>(
             "SELECT b.etiquette, c.le, c.km_depart, c.km_retour, c.incident, c.observation,

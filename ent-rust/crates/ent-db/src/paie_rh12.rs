@@ -325,11 +325,7 @@ fn anciennete_annees(depuis: NaiveDate, au: NaiveDate) -> u32 {
 }
 
 /// Moyenne des salaires des périodes, pondérée par leurs jours dans `[du, au]` ; `None` si une seule période (ou aucune).
-fn salaire_pondere(
-    segments: &[(NaiveDate, Option<NaiveDate>, i64)],
-    du: NaiveDate,
-    au: NaiveDate,
-) -> Option<i64> {
+fn salaire_pondere(segments: &[(NaiveDate, Option<NaiveDate>, i64)], du: NaiveDate, au: NaiveDate) -> Option<i64> {
     if segments.len() < 2 {
         return None;
     }
@@ -758,15 +754,7 @@ impl PgEnt {
         if crate::paie_rh3b::est_soi_meme(&mut tx, etab, salarie, actor).await? {
             return Err(EntDbError::Forbidden);
         }
-        type L = (
-            Uuid,
-            NaiveDate,
-            Option<NaiveDate>,
-            String,
-            Option<String>,
-            bool,
-            bool,
-        );
+        type L = (Uuid, NaiveDate, Option<NaiveDate>, String, Option<String>, bool, bool);
         let lignes: Vec<L> = sqlx::query_as(
             "SELECT id, du, au, population, classification, couvert_prevoyance, couvert_mutuelle FROM ent_paie_profil \
              WHERE etablissement_id = $1 AND contrat_id = $2 ORDER BY du DESC",
@@ -824,26 +812,16 @@ impl PgEnt {
         Ok(ProfilsContratDto {
             profils: lignes
                 .into_iter()
-                .map(
-                    |(
-                        id,
-                        du,
-                        au,
-                        population,
-                        classification,
-                        couvert_prevoyance,
-                        couvert_mutuelle,
-                    )| ProfilDto {
-                        id,
-                        contrat_id,
-                        du,
-                        au,
-                        population,
-                        classification,
-                        couvert_prevoyance,
-                        couvert_mutuelle,
-                    },
-                )
+                .map(|(id, du, au, population, classification, couvert_prevoyance, couvert_mutuelle)| ProfilDto {
+                    id,
+                    contrat_id,
+                    du,
+                    au,
+                    population,
+                    classification,
+                    couvert_prevoyance,
+                    couvert_mutuelle,
+                })
                 .collect(),
             proposition,
         })
@@ -1036,11 +1014,7 @@ impl PgEnt {
                 EntDbError::ConflitDossierDetail(motifs_ecartes.join(" ; "))
             });
         }
-        for v in s
-            .variables
-            .iter()
-            .filter(|v| !ecartes.contains(&v.salarie_id))
-        {
+        for v in s.variables.iter().filter(|v| !ecartes.contains(&v.salarie_id)) {
             if !charges.iter().any(|c| c.salarie == v.salarie_id) {
                 return Err(refus(
                     "variables fournies pour un salarié sans contrat ce mois-là",
@@ -1146,8 +1120,7 @@ impl PgEnt {
             ));
         }
         let sans_bulletin =
-            sous_contrat_sans_bulletin(&mut tx, etab, s.employeur_id, calcul_id, debut, fin)
-                .await?;
+            sous_contrat_sans_bulletin(&mut tx, etab, s.employeur_id, calcul_id, debut, fin).await?;
         tx.commit().await.map_err(db)?;
         Ok(CalculPaieDto {
             sans_bulletin,
@@ -1286,25 +1259,26 @@ impl PgEnt {
         for id in &ids {
             crate::paie_bulletin_fige::figer(&mut tx, etab, *id, maintenant).await?;
             // Chacun apprend que son bulletin est là (sans aucun montant).
-            let salarie: Uuid = sqlx::query_scalar(
-                "SELECT salarie_id FROM ent_paie_bulletin WHERE etablissement_id = $1 AND id = $2",
-            )
-            .bind(etab)
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+            let salarie: Uuid = sqlx::query_scalar("SELECT salarie_id FROM ent_paie_bulletin WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
             let avis = crate::paie_rh_avis::Avis {
                 kind: "rh_bulletin",
                 titre: "Votre bulletin de paie est disponible",
                 corps: "Il se consulte dans « Mes bulletins de paie ».",
             };
-            crate::paie_rh_avis::avertir_salarie(&mut tx, etab, salarie, avis, *id, maintenant)
-                .await?;
+            crate::paie_rh_avis::avertir_salarie(&mut tx, etab, salarie, avis, *id, maintenant).await?;
         }
         let dto = lire_calcul(&mut tx, etab, calcul_id).await?;
         tx.commit().await.map_err(db)?;
-        Ok(if voit_impot { dto } else { expurger_impot(dto) })
+        Ok(if voit_impot {
+            dto
+        } else {
+            expurger_impot(dto)
+        })
     }
 
     /// Annule un calcul **non validé** (`paie.calculer`), motif obligatoire ; un calcul validé se régularise le mois suivant (R-RH60).
@@ -1355,21 +1329,11 @@ impl PgEnt {
 
     /// Les lectures qui rendent le net ou l'impôt de tous les salariés sont réservées à qui établit la paie (`paie.calculer` ou
     /// `paie.valider`) : `paie.bulletins.lire` seul (direction) passe par la consultation motivée, sans rien sur l'impôt (R-RH58).
-    pub(crate) async fn paie_exiger_montants(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<(), EntDbError> {
-        if self
-            .fin_exiger(etab, actor, role, Action::PaieCalculer)
-            .await
-            .is_ok()
-        {
+    pub(crate) async fn paie_exiger_montants(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
+        if self.fin_exiger(etab, actor, role, Action::PaieCalculer).await.is_ok() {
             return Ok(());
         }
-        self.fin_exiger(etab, actor, role, Action::PaieValider)
-            .await
+        self.fin_exiger(etab, actor, role, Action::PaieValider).await
     }
 
     /// R-RH58 : le taux et les montants d'impôt ne sont visibles que du salarié et de qui établit la paie (`paie.calculer`), jamais
@@ -1678,13 +1642,14 @@ async fn relire(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Relu, E
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    let contrat_du: NaiveDate =
-        sqlx::query_scalar("SELECT du FROM ent_rh_contrat WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(row.try_get::<Uuid, _>("contrat_id").map_err(db)?)
-            .fetch_one(&mut *conn)
-            .await
-            .map_err(db)?;
+    let contrat_du: NaiveDate = sqlx::query_scalar(
+        "SELECT du FROM ent_rh_contrat WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(row.try_get::<Uuid, _>("contrat_id").map_err(db)?)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
     e.apprentissage_avant_mars_2025 = apprentissage_ancien(population, contrat_du);
     let mut cumuls = paie::Cumuls::vides(annee);
     let mut apres = paie::Cumuls::vides(annee);
@@ -1890,10 +1855,7 @@ mod tests_plafond_absences {
     fn entrees() -> paie::Entrees {
         paie::Entrees::simple(
             "s",
-            paie::Periode {
-                annee: 2026,
-                mois: 4,
-            },
+            paie::Periode { annee: 2026, mois: 4 },
             paie::Population::NonCadre,
             200_000,
         )

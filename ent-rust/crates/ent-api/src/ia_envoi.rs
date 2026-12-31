@@ -49,11 +49,7 @@ impl Fournisseur for ModeleSimule {
         requete: &'a RequeteModele,
     ) -> Pin<Box<dyn Future<Output = Result<ReponseModele, ErreurModele>> + Send + 'a>> {
         Box::pin(async move {
-            let caracteres: usize = requete
-                .messages
-                .iter()
-                .map(|m| m.contenu.chars().count())
-                .sum();
+            let caracteres: usize = requete.messages.iter().map(|m| m.contenu.chars().count()).sum();
             let corps = match requete.tache_code {
                 "message.preparer" => format!(
                     "Objet : Message d'essai\n\n{MARQUE_SIMULE}\nMadame, Monsieur,\n\nVoici à quoi ressemblera le message rédigé à partir de votre consigne.\n\nCordialement"
@@ -82,11 +78,8 @@ pub(crate) fn modele_branche() -> Option<Arc<dyn Fournisseur>> {
     if let Some(m) = mistral() {
         return Some(Arc::new(AdaptateurMistral(m)));
     }
-    simulation_autorisee(
-        std::env::var("ENT_IA_SIMULE").ok().as_deref(),
-        std::env::var("ENT_ENV").ok().as_deref(),
-    )
-    .then(|| Arc::new(ModeleSimule) as Arc<dyn Fournisseur>)
+    simulation_autorisee(std::env::var("ENT_IA_SIMULE").ok().as_deref(), std::env::var("ENT_ENV").ok().as_deref())
+        .then(|| Arc::new(ModeleSimule) as Arc<dyn Fournisseur>)
 }
 
 /// Mistral vu par le cœur : mêmes messages, aucun réessai, aucune erreur détaillée.
@@ -292,12 +285,7 @@ mod tests {
     /// Les réponses du faux modèle passent la même validation que celles d'un vrai modèle.
     #[tokio::test]
     async fn les_reponses_simulees_sont_montrables() {
-        for code in [
-            "messagerie.fil_resumer",
-            "message.preparer",
-            "texte.reformuler",
-            "conversation.repondre",
-        ] {
+        for code in ["messagerie.fil_resumer", "message.preparer", "texte.reformuler", "conversation.repondre"] {
             let d = ent_ia::DemandeEnvoi {
                 tache: ent_ia::tache(code).unwrap(),
                 consigne: "Aide.",

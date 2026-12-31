@@ -16,10 +16,9 @@
 
 use chrono::{DateTime, NaiveDate, Utc};
 use domain_eleve::{
-    code_barres_depuis_numero, code_barres_saisi_admis, isbn13_depuis, issn_depuis,
-    normaliser_texte, normaliser_titre, refus_transition_statut, Adaptation, DevenirRetrait,
-    DomaineExemplaire, EtatExemplaire, ModeAcquisition, NatureNotice, NiveauLecture, RoleAuteur,
-    StatutExemplaire,
+    code_barres_depuis_numero, code_barres_saisi_admis, isbn13_depuis, issn_depuis, normaliser_texte, normaliser_titre,
+    refus_transition_statut, Adaptation, DevenirRetrait, DomaineExemplaire, EtatExemplaire, ModeAcquisition, NatureNotice,
+    NiveauLecture, RoleAuteur, StatutExemplaire,
 };
 use ent_auth::Action;
 use serde::{Deserialize, Serialize};
@@ -279,11 +278,7 @@ fn conflit(m: &'static str) -> EntDbError {
     refus(RefusMetier::Conflit, m)
 }
 
-fn opt_texte(
-    t: &Option<String>,
-    max: usize,
-    m: &'static str,
-) -> Result<Option<String>, EntDbError> {
+fn opt_texte(t: &Option<String>, max: usize, m: &'static str) -> Result<Option<String>, EntDbError> {
     match t.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         None => Ok(None),
         Some(s) if texte_ligne(s, 1, max) => Ok(Some(s.to_string())),
@@ -321,22 +316,17 @@ pub(crate) struct NoticeValide {
 }
 
 pub(crate) fn valider_notice(n: &NoticeSaisie) -> Result<NoticeValide, EntDbError> {
-    let nature =
-        NatureNotice::parse(&n.nature).ok_or_else(|| invalide("nature de notice inconnue"))?;
+    let nature = NatureNotice::parse(&n.nature).ok_or_else(|| invalide("nature de notice inconnue"))?;
     if !texte_ligne(&n.titre, 1, 500) {
         return Err(invalide("titre : 1 à 500 caractères sur une ligne"));
     }
     let isbn13 = match n.isbn.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         None => None,
-        Some(i) => Some(
-            isbn13_depuis(i).ok_or_else(|| invalide("ISBN invalide (forme ou clé de contrôle)"))?,
-        ),
+        Some(i) => Some(isbn13_depuis(i).ok_or_else(|| invalide("ISBN invalide (forme ou clé de contrôle)"))?),
     };
     let issn = match n.issn.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         None => None,
-        Some(i) => Some(
-            issn_depuis(i).ok_or_else(|| invalide("ISSN invalide (forme ou clé de contrôle)"))?,
-        ),
+        Some(i) => Some(issn_depuis(i).ok_or_else(|| invalide("ISSN invalide (forme ou clé de contrôle)"))?),
     };
     if let Some(a) = n.annee {
         if !(1400..=2200).contains(&a) {
@@ -346,9 +336,7 @@ pub(crate) fn valider_notice(n: &NoticeSaisie) -> Result<NoticeValide, EntDbErro
     if matches!(n.pages, Some(p) if !(1..=100_000).contains(&p)) {
         return Err(invalide("nombre de pages invalide"));
     }
-    if matches!(n.rang_serie, Some(r) if !(0..=10_000).contains(&r))
-        || (n.rang_serie.is_some() && n.serie_id.is_none())
-    {
+    if matches!(n.rang_serie, Some(r) if !(0..=10_000).contains(&r)) || (n.rang_serie.is_some() && n.serie_id.is_none()) {
         return Err(invalide("rang de série invalide (une série est requise)"));
     }
     let niveau = match n.niveau.as_deref() {
@@ -360,10 +348,7 @@ pub(crate) fn valider_notice(n: &NoticeSaisie) -> Result<NoticeValide, EntDbErro
         Some(s) => Adaptation::parse(s).ok_or_else(|| invalide("adaptation inconnue"))?,
     };
     let origine = n.origine.clone().unwrap_or_else(|| "saisie".into());
-    if !matches!(
-        origine.as_str(),
-        "saisie" | "import_bnf" | "import_sigb" | "ia_valide"
-    ) {
+    if !matches!(origine.as_str(), "saisie" | "import_bnf" | "import_sigb" | "ia_valide") {
         return Err(invalide("origine de notice inconnue"));
     }
     let langue = n.langue.clone().unwrap_or_else(|| "fr".into());
@@ -372,9 +357,7 @@ pub(crate) fn valider_notice(n: &NoticeSaisie) -> Result<NoticeValide, EntDbErro
     }
     let lien = opt_texte(&n.lien_ressource, 500, "lien : 500 caractères au plus")?;
     if matches!(&lien, Some(l) if !l.starts_with("https://")) {
-        return Err(invalide(
-            "le lien d'une ressource doit commencer par https://",
-        ));
+        return Err(invalide("le lien d'une ressource doit commencer par https://"));
     }
     if n.auteurs.len() > 30 || n.sujets.len() > 30 {
         return Err(invalide("30 auteurs et 30 sujets au plus par notice"));
@@ -386,40 +369,24 @@ pub(crate) fn valider_notice(n: &NoticeSaisie) -> Result<NoticeValide, EntDbErro
         nature,
         titre: n.titre.trim().to_string(),
         titre_normalise: normaliser_titre(&n.titre),
-        sous_titre: opt_texte(
-            &n.sous_titre,
-            500,
-            "sous-titre : 500 caractères sur une ligne",
-        )?,
+        sous_titre: opt_texte(&n.sous_titre, 500, "sous-titre : 500 caractères sur une ligne")?,
         isbn13,
         issn,
         langue,
         niveau,
         adaptation,
         editeur: opt_texte(&n.editeur, 200, "éditeur : 200 caractères sur une ligne")?,
-        collection: opt_texte(
-            &n.collection,
-            200,
-            "collection : 200 caractères sur une ligne",
-        )?,
+        collection: opt_texte(&n.collection, 200, "collection : 200 caractères sur une ligne")?,
         genre_code: opt_texte(&n.genre_code, 60, "genre : 60 caractères sur une ligne")?,
         resume: opt_bloc(&n.resume, 4000, "résumé : 4000 caractères au plus")?,
         cote: opt_texte(&n.cote, 60, "cote : 60 caractères sur une ligne")?,
-        avertissement: opt_bloc(
-            &n.avertissement,
-            500,
-            "avertissement : 500 caractères au plus",
-        )?,
+        avertissement: opt_bloc(&n.avertissement, 500, "avertissement : 500 caractères au plus")?,
         lien,
         origine,
     })
 }
 
-pub(crate) async fn manuel_non_remis(
-    c: &mut PgConnection,
-    etab: Uuid,
-    exemplaire: Uuid,
-) -> Result<(), EntDbError> {
+pub(crate) async fn manuel_non_remis(c: &mut PgConnection, etab: Uuid, exemplaire: Uuid) -> Result<(), EntDbError> {
     let remis: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_manuel_remise WHERE etablissement_id = $1 AND exemplaire_id = $2 AND rendu_le IS NULL)")
         .bind(etab)
         .bind(exemplaire)
@@ -427,9 +394,7 @@ pub(crate) async fn manuel_non_remis(
         .await
         .map_err(db)?;
     if remis {
-        return Err(conflit(
-            "ce manuel est entre les mains d'un élève : enregistrez d'abord son retour",
-        ));
+        return Err(conflit("ce manuel est entre les mains d'un élève : enregistrez d'abord son retour"));
     }
     Ok(())
 }
@@ -495,17 +460,8 @@ fn exemplaire_depuis(r: &sqlx::postgres::PgRow) -> ExemplaireVue {
 // ---------------------------------------------------------------------------------------------------------------
 
 impl PgEnt {
-    async fn cdi_exiger(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        action: Action,
-    ) -> Result<(), EntDbError> {
-        if self
-            .a_action_etablissement(etab, acteur, role, action)
-            .await?
-        {
+    async fn cdi_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
+        if self.a_action_etablissement(etab, acteur, role, action).await? {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -514,12 +470,7 @@ impl PgEnt {
 
     // ── CDI-100, CDI-102 : paramètres ──
 
-    pub async fn cdi_parametres_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<ParametresCdi, EntDbError> {
+    pub async fn cdi_parametres_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<ParametresCdi, EntDbError> {
         self.cdi_exiger(etab, acteur, role, Action::CdiLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query(
@@ -539,13 +490,7 @@ impl PgEnt {
                 version: r.get("version"),
             },
             // Jamais réglé : module inactif, valeurs par défaut de la conception (R-CDI2 : 30 jours).
-            None => ParametresCdi {
-                actif: false,
-                catalogue_public: false,
-                delai_deliement_jours: 30,
-                mode: "sigb".into(),
-                version: 0,
-            },
+            None => ParametresCdi { actif: false, catalogue_public: false, delai_deliement_jours: 30, mode: "sigb".into(), version: 0 },
         })
     }
 
@@ -556,8 +501,7 @@ impl PgEnt {
         role: &str,
         p: ReglerParametresCdi,
     ) -> Result<ParametresCdi, EntDbError> {
-        self.cdi_exiger(etab, acteur, role, Action::CdiParametrer)
-            .await?;
+        self.cdi_exiger(etab, acteur, role, Action::CdiParametrer).await?;
         if !matches!(p.mode.as_str(), "sigb" | "passerelle") {
             return Err(invalide("mode : sigb ou passerelle"));
         }
@@ -569,13 +513,11 @@ impl PgEnt {
             return Err(invalide("le catalogue public suppose un module actif"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let existant: Option<i32> = sqlx::query_scalar(
-            "SELECT version FROM ent_cdi_parametres WHERE etablissement_id = $1 FOR UPDATE",
-        )
-        .bind(etab)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let existant: Option<i32> = sqlx::query_scalar("SELECT version FROM ent_cdi_parametres WHERE etablissement_id = $1 FOR UPDATE")
+            .bind(etab)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         let version = match existant {
             None => {
                 sqlx::query(
@@ -595,9 +537,7 @@ impl PgEnt {
             }
             Some(v) => {
                 if p.version != Some(v) {
-                    return Err(conflit(
-                        "les paramètres ont changé : relire avant d'enregistrer",
-                    ));
+                    return Err(conflit("les paramètres ont changé : relire avant d'enregistrer"));
                 }
                 sqlx::query(
                     "UPDATE ent_cdi_parametres SET actif = $2, catalogue_public = $3, delai_deliement_jours = $4, mode = $5,
@@ -628,12 +568,7 @@ impl PgEnt {
 
     // ── CDI-101 : localisations ──
 
-    pub async fn cdi_localisations_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<LocalisationVue>, EntDbError> {
+    pub async fn cdi_localisations_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<LocalisationVue>, EntDbError> {
         self.cdi_exiger(etab, acteur, role, Action::CdiLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query("SELECT id, libelle, site_id, salle_id, actif FROM ent_cdi_localisation WHERE etablissement_id = $1 ORDER BY libelle_normalise")
@@ -661,12 +596,9 @@ impl PgEnt {
         role: &str,
         l: PoserLocalisationCdi,
     ) -> Result<LocalisationVue, EntDbError> {
-        self.cdi_exiger(etab, acteur, role, Action::CdiParametrer)
-            .await?;
+        self.cdi_exiger(etab, acteur, role, Action::CdiParametrer).await?;
         if !texte_ligne(&l.libelle, 1, 120) {
-            return Err(invalide(
-                "libellé de localisation : 1 à 120 caractères sur une ligne",
-            ));
+            return Err(invalide("libellé de localisation : 1 à 120 caractères sur une ligne"));
         }
         let libelle = l.libelle.trim().to_string();
         let norm = normaliser_texte(&libelle);
@@ -722,31 +654,16 @@ impl PgEnt {
             }
         };
         tx.commit().await.map_err(db)?;
-        Ok(LocalisationVue {
-            id,
-            libelle,
-            site_id: l.site_id,
-            salle_id: l.salle_id,
-            actif: l.actif,
-        })
+        Ok(LocalisationVue { id, libelle, site_id: l.site_id, salle_id: l.salle_id, actif: l.actif })
     }
 
     // ── CDI-119, CDI-120, CDI-125 : autorités, sujets, séries ──
 
     /// Retourne l'autorité existante (même nom normalisé, prénom normalisé compris) ou la crée.
-    pub async fn cdi_autorite_creer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        a: CreerAutorite,
-    ) -> Result<AutoriteVue, EntDbError> {
-        self.cdi_exiger(etab, acteur, role, Action::CdiCataloguer)
-            .await?;
+    pub async fn cdi_autorite_creer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, a: CreerAutorite) -> Result<AutoriteVue, EntDbError> {
+        self.cdi_exiger(etab, acteur, role, Action::CdiCataloguer).await?;
         if !texte_ligne(&a.nom, 1, 200) {
-            return Err(invalide(
-                "nom de l'auteur : 1 à 200 caractères sur une ligne",
-            ));
+            return Err(invalide("nom de l'auteur : 1 à 200 caractères sur une ligne"));
         }
         let prenom = opt_texte(&a.prenom, 200, "prénom : 200 caractères sur une ligne")?;
         let norm = normaliser_texte(&format!("{} {}", a.nom, prenom.as_deref().unwrap_or("")));
@@ -760,11 +677,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let v = if let Some(r) = existe {
-            AutoriteVue {
-                id: r.get("id"),
-                nom: r.get("nom"),
-                prenom: r.get("prenom"),
-            }
+            AutoriteVue { id: r.get("id"), nom: r.get("nom"), prenom: r.get("prenom") }
         } else {
             let id = Uuid::new_v4();
             sqlx::query("INSERT INTO ent_cdi_autorite (id, etablissement_id, nom, prenom, nom_normalise, cree_par) VALUES ($1,$2,$3,$4,$5,$6)")
@@ -777,23 +690,13 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-            AutoriteVue {
-                id,
-                nom: a.nom.trim().to_string(),
-                prenom,
-            }
+            AutoriteVue { id, nom: a.nom.trim().to_string(), prenom }
         };
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
-    pub async fn cdi_autorites_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        q: Option<&str>,
-    ) -> Result<Vec<AutoriteVue>, EntDbError> {
+    pub async fn cdi_autorites_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, q: Option<&str>) -> Result<Vec<AutoriteVue>, EntDbError> {
         self.cdi_exiger(etab, acteur, role, Action::CdiLire).await?;
         let motif = format!("%{}%", normaliser_texte(q.unwrap_or("")));
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -807,14 +710,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(rows
-            .iter()
-            .map(|r| AutoriteVue {
-                id: r.get("id"),
-                nom: r.get("nom"),
-                prenom: r.get("prenom"),
-            })
-            .collect())
+        Ok(rows.iter().map(|r| AutoriteVue { id: r.get("id"), nom: r.get("nom"), prenom: r.get("prenom") }).collect())
     }
 
     pub async fn cdi_sujet_creer_for_actor(
@@ -825,8 +721,7 @@ impl PgEnt {
         libelle: &str,
         parent_id: Option<Uuid>,
     ) -> Result<SujetVue, EntDbError> {
-        self.cdi_exiger(etab, acteur, role, Action::CdiCataloguer)
-            .await?;
+        self.cdi_exiger(etab, acteur, role, Action::CdiCataloguer).await?;
         if !texte_ligne(libelle, 1, 200) {
             return Err(invalide("sujet : 1 à 200 caractères sur une ligne"));
         }
@@ -859,19 +754,10 @@ impl PgEnt {
         }
         r.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(SujetVue {
-            id,
-            libelle: libelle.trim().to_string(),
-            parent_id,
-        })
+        Ok(SujetVue { id, libelle: libelle.trim().to_string(), parent_id })
     }
 
-    pub async fn cdi_sujets_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<SujetVue>, EntDbError> {
+    pub async fn cdi_sujets_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<SujetVue>, EntDbError> {
         self.cdi_exiger(etab, acteur, role, Action::CdiLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query("SELECT id, libelle, parent_id FROM ent_cdi_sujet WHERE etablissement_id = $1 ORDER BY libelle_normalise LIMIT 2000")
@@ -880,29 +766,13 @@ impl PgEnt {
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(rows
-            .iter()
-            .map(|r| SujetVue {
-                id: r.get("id"),
-                libelle: r.get("libelle"),
-                parent_id: r.get("parent_id"),
-            })
-            .collect())
+        Ok(rows.iter().map(|r| SujetVue { id: r.get("id"), libelle: r.get("libelle"), parent_id: r.get("parent_id") }).collect())
     }
 
-    pub async fn cdi_serie_creer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        titre: &str,
-    ) -> Result<SerieVue, EntDbError> {
-        self.cdi_exiger(etab, acteur, role, Action::CdiCataloguer)
-            .await?;
+    pub async fn cdi_serie_creer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, titre: &str) -> Result<SerieVue, EntDbError> {
+        self.cdi_exiger(etab, acteur, role, Action::CdiCataloguer).await?;
         if !texte_ligne(titre, 1, 300) {
-            return Err(invalide(
-                "titre de la série : 1 à 300 caractères sur une ligne",
-            ));
+            return Err(invalide("titre de la série : 1 à 300 caractères sur une ligne"));
         }
         let norm = normaliser_titre(titre);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -927,18 +797,10 @@ impl PgEnt {
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(SerieVue {
-            id,
-            titre: titre.trim().to_string(),
-        })
+        Ok(SerieVue { id, titre: titre.trim().to_string() })
     }
 
-    pub async fn cdi_series_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<SerieVue>, EntDbError> {
+    pub async fn cdi_series_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<SerieVue>, EntDbError> {
         self.cdi_exiger(etab, acteur, role, Action::CdiLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query("SELECT id, titre FROM ent_cdi_serie WHERE etablissement_id = $1 ORDER BY titre_normalise LIMIT 2000")
@@ -947,42 +809,16 @@ impl PgEnt {
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(rows
-            .iter()
-            .map(|r| SerieVue {
-                id: r.get("id"),
-                titre: r.get("titre"),
-            })
-            .collect())
+        Ok(rows.iter().map(|r| SerieVue { id: r.get("id"), titre: r.get("titre") }).collect())
     }
 
     // ── CDI-114 à CDI-118, CDI-121 à CDI-125 : notices ──
 
     /// Écrit les liens auteurs et sujets d'une notice (remplacement complet) et vérifie que chacun existe dans
     /// l'établissement : une clé étrangère composite refuserait de toute façon, mais avec un message de base.
-    async fn cdi_lier_notice(
-        c: &mut PgConnection,
-        etab: Uuid,
-        notice: Uuid,
-        auteurs: &[AuteurSaisi],
-        sujets: &[Uuid],
-    ) -> Result<(), EntDbError> {
-        sqlx::query(
-            "DELETE FROM ent_cdi_notice_auteur WHERE etablissement_id = $1 AND notice_id = $2",
-        )
-        .bind(etab)
-        .bind(notice)
-        .execute(&mut *c)
-        .await
-        .map_err(db)?;
-        sqlx::query(
-            "DELETE FROM ent_cdi_notice_sujet WHERE etablissement_id = $1 AND notice_id = $2",
-        )
-        .bind(etab)
-        .bind(notice)
-        .execute(&mut *c)
-        .await
-        .map_err(db)?;
+    async fn cdi_lier_notice(c: &mut PgConnection, etab: Uuid, notice: Uuid, auteurs: &[AuteurSaisi], sujets: &[Uuid]) -> Result<(), EntDbError> {
+        sqlx::query("DELETE FROM ent_cdi_notice_auteur WHERE etablissement_id = $1 AND notice_id = $2").bind(etab).bind(notice).execute(&mut *c).await.map_err(db)?;
+        sqlx::query("DELETE FROM ent_cdi_notice_sujet WHERE etablissement_id = $1 AND notice_id = $2").bind(etab).bind(notice).execute(&mut *c).await.map_err(db)?;
         for (i, a) in auteurs.iter().enumerate() {
             let r = sqlx::query(
                 "INSERT INTO ent_cdi_notice_auteur (id, etablissement_id, notice_id, autorite_id, role_code, ordre)
@@ -1023,15 +859,8 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn cdi_notice_creer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        n: NoticeSaisie,
-    ) -> Result<NoticeVue, EntDbError> {
-        self.cdi_exiger(etab, acteur, role, Action::CdiCataloguer)
-            .await?;
+    pub async fn cdi_notice_creer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NoticeSaisie) -> Result<NoticeVue, EntDbError> {
+        self.cdi_exiger(etab, acteur, role, Action::CdiCataloguer).await?;
         let v = valider_notice(&n)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // CCD-16 : l'ISBN identifie une notice active.
@@ -1045,9 +874,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if existe.is_some() {
-                return Err(conflit(
-                    "une notice active porte déjà cet ISBN : ajouter un exemplaire à cette notice",
-                ));
+                return Err(conflit("une notice active porte déjà cet ISBN : ajouter un exemplaire à cette notice"));
             }
         }
         // Doublon probable : même titre normalisé et même premier auteur (ou deux notices sans auteur), sans ISBN
@@ -1131,11 +958,8 @@ impl PgEnt {
         id: Uuid,
         n: NoticeSaisie,
     ) -> Result<NoticeVue, EntDbError> {
-        self.cdi_exiger(etab, acteur, role, Action::CdiCataloguer)
-            .await?;
-        let version = n
-            .version
-            .ok_or_else(|| invalide("version de la notice requise (verrou optimiste)"))?;
+        self.cdi_exiger(etab, acteur, role, Action::CdiCataloguer).await?;
+        let version = n.version.ok_or_else(|| invalide("version de la notice requise (verrou optimiste)"))?;
         let v = valider_notice(&n)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let actuel = sqlx::query("SELECT version, etat FROM ent_cdi_notice WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
@@ -1149,9 +973,7 @@ impl PgEnt {
             return Err(conflit("une notice retirée ne se modifie plus"));
         }
         if actuel.get::<i32, _>("version") != version {
-            return Err(conflit(
-                "la notice a changé depuis sa lecture : relire avant d'enregistrer",
-            ));
+            return Err(conflit("la notice a changé depuis sa lecture : relire avant d'enregistrer"));
         }
         let r = sqlx::query(
             "UPDATE ent_cdi_notice SET nature_code=$3, titre=$4, sous_titre=$5, titre_normalise=$6, serie_id=$7, rang_serie=$8, editeur=$9,
@@ -1203,24 +1025,15 @@ impl PgEnt {
     }
 
     /// CDI-118 : retire une notice qui n'a plus d'exemplaire en inventaire. Pas de `DELETE` (E6).
-    pub async fn cdi_notice_retirer_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
-        self.cdi_exiger(etab, acteur, role, Action::CdiCataloguer)
-            .await?;
+    pub async fn cdi_notice_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+        self.cdi_exiger(etab, acteur, role, Action::CdiCataloguer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let etat: Option<String> = sqlx::query_scalar(
-            "SELECT etat FROM ent_cdi_notice WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
-        )
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let etat: Option<String> = sqlx::query_scalar("SELECT etat FROM ent_cdi_notice WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+            .bind(etab)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         match etat.as_deref() {
             None => return Err(introuvable()),
             Some("retiree") => return Err(conflit("la notice est déjà retirée")),
@@ -1233,9 +1046,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if n > 0 {
-            return Err(conflit(
-                "la notice a encore des exemplaires en inventaire : les désherber d'abord",
-            ));
+            return Err(conflit("la notice a encore des exemplaires en inventaire : les désherber d'abord"));
         }
         sqlx::query("UPDATE ent_cdi_notice SET etat = 'retiree', retiree_le = now(), version = version + 1, modifie_le = now(), modifie_par = $3 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -1248,11 +1059,7 @@ impl PgEnt {
         Ok(())
     }
 
-    async fn cdi_notice_lire_tx(
-        c: &mut PgConnection,
-        etab: Uuid,
-        id: Uuid,
-    ) -> Result<NoticeVue, EntDbError> {
+    async fn cdi_notice_lire_tx(c: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<NoticeVue, EntDbError> {
         let r = sqlx::query(
             "SELECT n.*,
                     (SELECT count(*) FROM ent_exemplaire e WHERE e.etablissement_id = n.etablissement_id AND e.notice_id = n.id AND e.statut <> 'retire') AS nb,
@@ -1312,33 +1119,15 @@ impl PgEnt {
             version: r.get("version"),
             auteurs: auteurs
                 .iter()
-                .map(|a| AuteurNotice {
-                    autorite_id: a.get("autorite_id"),
-                    nom: a.get("nom"),
-                    prenom: a.get("prenom"),
-                    role: a.get("role_code"),
-                })
+                .map(|a| AuteurNotice { autorite_id: a.get("autorite_id"), nom: a.get("nom"), prenom: a.get("prenom"), role: a.get("role_code") })
                 .collect(),
-            sujets: sujets
-                .iter()
-                .map(|s| SujetVue {
-                    id: s.get("id"),
-                    libelle: s.get("libelle"),
-                    parent_id: s.get("parent_id"),
-                })
-                .collect(),
+            sujets: sujets.iter().map(|s| SujetVue { id: s.get("id"), libelle: s.get("libelle"), parent_id: s.get("parent_id") }).collect(),
             exemplaires: r.get("nb"),
             disponibles: r.get("dispo"),
         })
     }
 
-    pub async fn cdi_notice_lire_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<NoticeVue, EntDbError> {
+    pub async fn cdi_notice_lire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<NoticeVue, EntDbError> {
         self.cdi_exiger(etab, acteur, role, Action::CdiLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = Self::cdi_notice_lire_tx(&mut tx, etab, id).await?;
@@ -1407,39 +1196,27 @@ impl PgEnt {
         role: &str,
         c: CreerExemplaires,
     ) -> Result<Vec<ExemplaireVue>, EntDbError> {
-        self.cdi_exiger(etab, acteur, role, Action::CdiExemplaires)
-            .await?;
+        self.cdi_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
         if !(1..=EXEMPLAIRES_PAR_LOT_MAX).contains(&c.nombre) {
             return Err(invalide("nombre d'exemplaires : 1 à 200"));
         }
         let etat = match c.etat.as_deref() {
             None => EtatExemplaire::Bon,
-            Some(s) => {
-                EtatExemplaire::parse(s).ok_or_else(|| invalide("état d'exemplaire inconnu"))?
-            }
+            Some(s) => EtatExemplaire::parse(s).ok_or_else(|| invalide("état d'exemplaire inconnu"))?,
         };
         let mode = match c.acquisition_mode.as_deref() {
             None => ModeAcquisition::Achat,
-            Some(s) => {
-                ModeAcquisition::parse(s).ok_or_else(|| invalide("mode d'acquisition inconnu"))?
-            }
+            Some(s) => ModeAcquisition::parse(s).ok_or_else(|| invalide("mode d'acquisition inconnu"))?,
         };
         if matches!(c.prix_centimes, Some(p) if p < 0) {
             return Err(invalide("prix négatif"));
         }
         let cote = opt_texte(&c.cote, 60, "cote : 60 caractères sur une ligne")?;
-        let saisi = match c
-            .code_barres
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
+        let saisi = match c.code_barres.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             None => None,
             Some(code) => {
                 if c.nombre != 1 {
-                    return Err(invalide(
-                        "un code-barres saisi ne vaut que pour un seul exemplaire",
-                    ));
+                    return Err(invalide("un code-barres saisi ne vaut que pour un seul exemplaire"));
                 }
                 if !code_barres_saisi_admis(code) {
                     return Err(invalide("code-barres saisi : 3 à 40 caractères visibles, sans espace, sans le préfixe CDI"));
@@ -1456,25 +1233,19 @@ impl PgEnt {
             .map_err(db)?
             .ok_or_else(introuvable)?;
         if notice.get::<String, _>("etat") != "active" {
-            return Err(conflit(
-                "on ne crée pas d'exemplaire sur une notice retirée",
-            ));
+            return Err(conflit("on ne crée pas d'exemplaire sur une notice retirée"));
         }
         let nature = NatureNotice::parse(&notice.get::<String, _>("nature_code"));
         if matches!(nature, Some(n) if !n.physique()) {
-            return Err(conflit(
-                "cette nature de notice n'a pas d'exemplaire physique",
-            ));
+            return Err(conflit("cette nature de notice n'a pas d'exemplaire physique"));
         }
         let cote = cote.or_else(|| notice.get::<Option<String>, _>("cote"));
-        let loc_actif: Option<bool> = sqlx::query_scalar(
-            "SELECT actif FROM ent_cdi_localisation WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(c.localisation_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let loc_actif: Option<bool> = sqlx::query_scalar("SELECT actif FROM ent_cdi_localisation WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(c.localisation_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         match loc_actif {
             None => return Err(invalide("localisation inconnue")),
             Some(false) => return Err(conflit("localisation désactivée")),
@@ -1501,8 +1272,7 @@ impl PgEnt {
                         }
                         _ => db(e),
                     })?;
-                    code_barres_depuis_numero(n as u64)
-                        .ok_or_else(|| conflit("le compteur de codes-barres est épuisé"))?
+                    code_barres_depuis_numero(n as u64).ok_or_else(|| conflit("le compteur de codes-barres est épuisé"))?
                 }
             };
             let id = Uuid::new_v4();
@@ -1531,21 +1301,7 @@ impl PgEnt {
                 }
             }
             r.map_err(db)?;
-            journaliser_exemplaire(
-                &mut tx,
-                etab,
-                id,
-                "creation",
-                None,
-                Some(&format!(
-                    "{}/{}",
-                    StatutExemplaire::Disponible.code(),
-                    etat.code()
-                )),
-                acteur,
-                None,
-            )
-            .await?;
+            journaliser_exemplaire(&mut tx, etab, id, "creation", None, Some(&format!("{}/{}", StatutExemplaire::Disponible.code(), etat.code())), acteur, None).await?;
             ids.push(id);
         }
         let rows = sqlx::query(&format!("{SELECT_EXEMPLAIRE} WHERE e.etablissement_id = $1 AND e.id = ANY($2) ORDER BY e.code_barres"))
@@ -1578,37 +1334,22 @@ impl PgEnt {
     }
 
     /// Lecture au scanner : un code-barres, un exemplaire.
-    pub async fn cdi_exemplaire_par_code_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        code: &str,
-    ) -> Result<ExemplaireVue, EntDbError> {
+    pub async fn cdi_exemplaire_par_code_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, code: &str) -> Result<ExemplaireVue, EntDbError> {
         self.cdi_exiger(etab, acteur, role, Action::CdiLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let r = sqlx::query(&format!(
-            "{SELECT_EXEMPLAIRE} WHERE e.etablissement_id = $1 AND e.code_barres = $2"
-        ))
-        .bind(etab)
-        .bind(code.trim())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)?;
+        let r = sqlx::query(&format!("{SELECT_EXEMPLAIRE} WHERE e.etablissement_id = $1 AND e.code_barres = $2"))
+            .bind(etab)
+            .bind(code.trim())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
         Ok(exemplaire_depuis(&r))
     }
 
-    pub async fn cdi_exemplaire_faits_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<Vec<FaitExemplaire>, EntDbError> {
-        self.cdi_exiger(etab, acteur, role, Action::CdiExemplaires)
-            .await?;
+    pub async fn cdi_exemplaire_faits_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<Vec<FaitExemplaire>, EntDbError> {
+        self.cdi_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
             "SELECT a, type, avant, apres, acteur_user_id, motif FROM ent_exemplaire_fait WHERE etablissement_id = $1 AND exemplaire_id = $2 ORDER BY a, id",
@@ -1647,22 +1388,13 @@ impl PgEnt {
             .map_err(db)?
             .ok_or_else(introuvable)?;
         if r.get::<i32, _>("version") != version {
-            return Err(conflit(
-                "l'exemplaire a changé depuis sa lecture : relire avant d'enregistrer",
-            ));
+            return Err(conflit("l'exemplaire a changé depuis sa lecture : relire avant d'enregistrer"));
         }
         let statut: String = r.get("statut");
         if statut == "retire" {
-            return Err(conflit(
-                "un exemplaire retiré de l'inventaire ne se modifie plus",
-            ));
+            return Err(conflit("un exemplaire retiré de l'inventaire ne se modifie plus"));
         }
-        Ok((
-            statut,
-            r.get("etat"),
-            r.get("localisation_id"),
-            r.get("cote"),
-        ))
+        Ok((statut, r.get("etat"), r.get("localisation_id"), r.get("cote")))
     }
 
     /// CDI-133 : localisation, état, cote. Chaque changement écrit son fait.
@@ -1674,40 +1406,18 @@ impl PgEnt {
         id: Uuid,
         m: ModifierExemplaire,
     ) -> Result<ExemplaireVue, EntDbError> {
-        self.cdi_exiger(etab, acteur, role, Action::CdiExemplaires)
-            .await?;
+        self.cdi_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
         let nouvel_etat = match m.etat.as_deref() {
             None => None,
-            Some(s) => Some(
-                EtatExemplaire::parse(s).ok_or_else(|| invalide("état d'exemplaire inconnu"))?,
-            ),
+            Some(s) => Some(EtatExemplaire::parse(s).ok_or_else(|| invalide("état d'exemplaire inconnu"))?),
         };
         let cote = opt_texte(&m.cote, 60, "cote : 60 caractères sur une ligne")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (_statut, etat, loc, cote_av) =
-            Self::cdi_exemplaire_verrou(&mut tx, etab, id, m.version).await?;
+        let (_statut, etat, loc, cote_av) = Self::cdi_exemplaire_verrou(&mut tx, etab, id, m.version).await?;
         if let Some(n) = nouvel_etat {
             if n.code() != etat {
-                sqlx::query(
-                    "UPDATE ent_exemplaire SET etat = $3 WHERE etablissement_id = $1 AND id = $2",
-                )
-                .bind(etab)
-                .bind(id)
-                .bind(n.code())
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
-                journaliser_exemplaire(
-                    &mut tx,
-                    etab,
-                    id,
-                    "etat",
-                    Some(&etat),
-                    Some(n.code()),
-                    acteur,
-                    None,
-                )
-                .await?;
+                sqlx::query("UPDATE ent_exemplaire SET etat = $3 WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(id).bind(n.code()).execute(&mut *tx).await.map_err(db)?;
+                journaliser_exemplaire(&mut tx, etab, id, "etat", Some(&etat), Some(n.code()), acteur, None).await?;
             }
         }
         if let Some(l) = m.localisation_id {
@@ -1724,40 +1434,12 @@ impl PgEnt {
                     Some(true) => {}
                 }
                 sqlx::query("UPDATE ent_exemplaire SET localisation_id = $3 WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(id).bind(l).execute(&mut *tx).await.map_err(db)?;
-                journaliser_exemplaire(
-                    &mut tx,
-                    etab,
-                    id,
-                    "localisation",
-                    Some(&loc.to_string()),
-                    Some(&l.to_string()),
-                    acteur,
-                    None,
-                )
-                .await?;
+                journaliser_exemplaire(&mut tx, etab, id, "localisation", Some(&loc.to_string()), Some(&l.to_string()), acteur, None).await?;
             }
         }
         if cote.is_some() && cote != cote_av {
-            sqlx::query(
-                "UPDATE ent_exemplaire SET cote = $3 WHERE etablissement_id = $1 AND id = $2",
-            )
-            .bind(etab)
-            .bind(id)
-            .bind(&cote)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-            journaliser_exemplaire(
-                &mut tx,
-                etab,
-                id,
-                "cote",
-                cote_av.as_deref(),
-                cote.as_deref(),
-                acteur,
-                None,
-            )
-            .await?;
+            sqlx::query("UPDATE ent_exemplaire SET cote = $3 WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(id).bind(&cote).execute(&mut *tx).await.map_err(db)?;
+            journaliser_exemplaire(&mut tx, etab, id, "cote", cote_av.as_deref(), cote.as_deref(), acteur, None).await?;
         }
         sqlx::query("UPDATE ent_exemplaire SET version = version + 1, modifie_le = now(), modifie_par = $3 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -1766,14 +1448,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let r = sqlx::query(&format!(
-            "{SELECT_EXEMPLAIRE} WHERE e.etablissement_id = $1 AND e.id = $2"
-        ))
-        .bind(etab)
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let r = sqlx::query(&format!("{SELECT_EXEMPLAIRE} WHERE e.etablissement_id = $1 AND e.id = $2")).bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(exemplaire_depuis(&r))
     }
@@ -1787,20 +1462,16 @@ impl PgEnt {
         id: Uuid,
         s: ChangerStatut,
     ) -> Result<ExemplaireVue, EntDbError> {
-        self.cdi_exiger(etab, acteur, role, Action::CdiExemplaires)
-            .await?;
-        let vers = StatutExemplaire::parse(&s.statut)
-            .ok_or_else(|| invalide("statut d'exemplaire inconnu"))?;
+        self.cdi_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
+        let vers = StatutExemplaire::parse(&s.statut).ok_or_else(|| invalide("statut d'exemplaire inconnu"))?;
         let motif = opt_texte(&s.motif, 300, "motif : 300 caractères sur une ligne")?;
         // Déclarer un exemplaire perdu est une décision : le motif est exigé (R-CDI12 : aucun statut changé sans décision).
         if vers == StatutExemplaire::Perdu && motif.is_none() {
             return Err(invalide("déclarer un exemplaire perdu demande un motif"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (statut, _etat, _loc, _cote) =
-            Self::cdi_exemplaire_verrou(&mut tx, etab, id, s.version).await?;
-        let de =
-            StatutExemplaire::parse(&statut).ok_or_else(|| invalide("statut actuel inconnu"))?;
+        let (statut, _etat, _loc, _cote) = Self::cdi_exemplaire_verrou(&mut tx, etab, id, s.version).await?;
+        let de = StatutExemplaire::parse(&statut).ok_or_else(|| invalide("statut actuel inconnu"))?;
         if let Some(m) = refus_transition_statut(de, vers) {
             return Err(conflit(m));
         }
@@ -1813,25 +1484,8 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser_exemplaire(
-            &mut tx,
-            etab,
-            id,
-            "statut",
-            Some(de.code()),
-            Some(vers.code()),
-            acteur,
-            motif.as_deref(),
-        )
-        .await?;
-        let r = sqlx::query(&format!(
-            "{SELECT_EXEMPLAIRE} WHERE e.etablissement_id = $1 AND e.id = $2"
-        ))
-        .bind(etab)
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        journaliser_exemplaire(&mut tx, etab, id, "statut", Some(de.code()), Some(vers.code()), acteur, motif.as_deref()).await?;
+        let r = sqlx::query(&format!("{SELECT_EXEMPLAIRE} WHERE e.etablissement_id = $1 AND e.id = $2")).bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(exemplaire_depuis(&r))
     }
@@ -1845,22 +1499,15 @@ impl PgEnt {
         id: Uuid,
         r: RetirerExemplaire,
     ) -> Result<ExemplaireVue, EntDbError> {
-        self.cdi_exiger(etab, acteur, role, Action::CdiExemplaires)
-            .await?;
-        let devenir = DevenirRetrait::parse(&r.devenir)
-            .ok_or_else(|| invalide("devenir inconnu (pilon, don, vente, transfert, archive)"))?;
+        self.cdi_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
+        let devenir = DevenirRetrait::parse(&r.devenir).ok_or_else(|| invalide("devenir inconnu (pilon, don, vente, transfert, archive)"))?;
         if !texte_ligne(&r.motif, 3, 300) {
-            return Err(invalide(
-                "motif du retrait : 3 à 300 caractères sur une ligne",
-            ));
+            return Err(invalide("motif du retrait : 3 à 300 caractères sur une ligne"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (statut, _e, _l, _c) =
-            Self::cdi_exemplaire_verrou(&mut tx, etab, id, r.version).await?;
+        let (statut, _e, _l, _c) = Self::cdi_exemplaire_verrou(&mut tx, etab, id, r.version).await?;
         if matches!(statut.as_str(), "en_pret" | "reserve") {
-            return Err(conflit(
-                "enregistrer d'abord le retour ou l'annulation de la réservation",
-            ));
+            return Err(conflit("enregistrer d'abord le retour ou l'annulation de la réservation"));
         }
         manuel_non_remis(&mut tx, etab, id).await?;
         sqlx::query(
@@ -1876,25 +1523,8 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_exemplaire(
-            &mut tx,
-            etab,
-            id,
-            "retrait",
-            Some(&statut),
-            Some(devenir.code()),
-            acteur,
-            Some(r.motif.trim()),
-        )
-        .await?;
-        let row = sqlx::query(&format!(
-            "{SELECT_EXEMPLAIRE} WHERE e.etablissement_id = $1 AND e.id = $2"
-        ))
-        .bind(etab)
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        journaliser_exemplaire(&mut tx, etab, id, "retrait", Some(&statut), Some(devenir.code()), acteur, Some(r.motif.trim())).await?;
+        let row = sqlx::query(&format!("{SELECT_EXEMPLAIRE} WHERE e.etablissement_id = $1 AND e.id = $2")).bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(exemplaire_depuis(&row))
     }
@@ -1963,10 +1593,7 @@ mod tests {
         n.langue = Some("FR".into());
         assert!(valider_notice(&n).is_err());
         let mut n = saisie();
-        n.auteurs = vec![AuteurSaisi {
-            autorite_id: Uuid::new_v4(),
-            role: "mécène".into(),
-        }];
+        n.auteurs = vec![AuteurSaisi { autorite_id: Uuid::new_v4(), role: "mécène".into() }];
         assert!(valider_notice(&n).is_err(), "rôle d'auteur fermé");
     }
 }

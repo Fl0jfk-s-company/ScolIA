@@ -51,11 +51,7 @@ async fn compter(conn: &mut PgConnection, etab: Uuid) -> Result<PurgeStages, Ent
     {
         n[i] = sqlx::query_scalar(sql).bind(etab).fetch_one(&mut *conn).await.map_err(ecriture)?;
     }
-    Ok(PurgeStages {
-        liens_tuteur: n[0],
-        contacts: n[1],
-        offres: n[2],
-    })
+    Ok(PurgeStages { liens_tuteur: n[0], contacts: n[1], offres: n[2] })
 }
 
 async fn purger(conn: &mut PgConnection, etab: Uuid) -> Result<PurgeStages, EntDbError> {
@@ -80,23 +76,13 @@ async fn purger(conn: &mut PgConnection, etab: Uuid) -> Result<PurgeStages, EntD
     {
         n[i] = sqlx::query(sql).bind(etab).execute(&mut *conn).await.map_err(ecriture)?.rows_affected() as i64;
     }
-    Ok(PurgeStages {
-        liens_tuteur: n[0],
-        contacts: n[1],
-        offres: n[3],
-    })
+    Ok(PurgeStages { liens_tuteur: n[0], contacts: n[1], offres: n[3] })
 }
 
 impl PgEnt {
     /// STG-305 : ce que la prochaine purge retirerait, pour la direction, sans rien modifier.
-    pub async fn stages_purge_simuler_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<PurgeStages, EntDbError> {
-        self.exiger_stage(etab, acteur, role, Action::StagesParametrer)
-            .await?;
+    pub async fn stages_purge_simuler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<PurgeStages, EntDbError> {
+        self.exiger_stage(etab, acteur, role, Action::StagesParametrer).await?;
         let mut tx = tenant(self.pool(), etab).await?;
         let r = compter(&mut tx, etab).await?;
         fin(tx).await?;

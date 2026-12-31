@@ -171,9 +171,7 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             loop {
                 if let Err(e) = ent
                     .tache_de_fond("edt.accuses", &instance_id(), || async {
-                        ent.edt_alerter_non_accuses(chrono::Utc::now())
-                            .await
-                            .map(|n| n as i64)
+                        ent.edt_alerter_non_accuses(chrono::Utc::now()).await.map(|n| n as i64)
                     })
                     .await
                 {
@@ -643,9 +641,7 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         tokio::spawn(async move {
             loop {
                 if let Some(Err(e)) = ent
-                    .tache_de_fond_valeur("repas.previsions", &instance_id(), || {
-                        ent.repas_previsions_tache()
-                    })
+                    .tache_de_fond_valeur("repas.previsions", &instance_id(), || ent.repas_previsions_tache())
                     .await
                     .transpose()
                 {
@@ -661,16 +657,12 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         tokio::spawn(async move {
             loop {
                 if let Some(r) = ent
-                    .tache_de_fond_valeur("repas.inscriptions", &instance_id(), || {
-                        ent.repas_inscriptions_tache()
-                    })
+                    .tache_de_fond_valeur("repas.inscriptions", &instance_id(), || ent.repas_inscriptions_tache())
                     .await
                     .transpose()
                 {
                     match r {
-                        Ok(n) if n > 0 => {
-                            tracing::info!(eleves = n, "inscriptions à la restauration posées")
-                        }
+                        Ok(n) if n > 0 => tracing::info!(eleves = n, "inscriptions à la restauration posées"),
                         Ok(_) => {}
                         Err(e) => tracing::warn!("inscriptions à la restauration : {e}"),
                     }
@@ -1249,23 +1241,11 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                if let Some(Err(e)) = ent
-                    .tache_de_fond_valeur("suivi.alertes_dossier", &instance_id(), || {
-                        ent.so9_alertes_tache()
-                    })
-                    .await
-                    .transpose()
-                {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("suivi.alertes_dossier", &instance_id(), || ent.so9_alertes_tache()).await.transpose() {
                     tracing::warn!("alertes de dossier : {e}");
                 }
                 // SOC-246 : trop de dossiers ouverts en une heure par un même compte.
-                if let Some(Err(e)) = ent
-                    .tache_de_fond_valeur("suivi.lecture_massive", &instance_id(), || {
-                        ent.suivi_lectures_massives_tache()
-                    })
-                    .await
-                    .transpose()
-                {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("suivi.lecture_massive", &instance_id(), || ent.suivi_lectures_massives_tache()).await.transpose() {
                     tracing::warn!("alerte de lecture massive : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
@@ -1276,13 +1256,7 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                if let Some(Err(e)) = ent
-                    .tache_de_fond_valeur("stages.purge", &instance_id(), || {
-                        ent.stages_purge_tache()
-                    })
-                    .await
-                    .transpose()
-                {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("stages.purge", &instance_id(), || ent.stages_purge_tache()).await.transpose() {
                     tracing::warn!("purge des données de stage : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(86400)).await;
@@ -1293,13 +1267,7 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                if let Some(Err(e)) = ent
-                    .tache_de_fond_valeur("stages.conventions_incompletes", &instance_id(), || {
-                        ent.stages_alertes_incompletes_tache()
-                    })
-                    .await
-                    .transpose()
-                {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("stages.conventions_incompletes", &instance_id(), || ent.stages_alertes_incompletes_tache()).await.transpose() {
                     tracing::warn!("conventions incomplètes : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
@@ -1310,13 +1278,7 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                if let Some(Err(e)) = ent
-                    .tache_de_fond_valeur("examens.campagnes_relances", &instance_id(), || {
-                        ent.examens_campagnes_tache()
-                    })
-                    .await
-                    .transpose()
-                {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("examens.campagnes_relances", &instance_id(), || ent.examens_campagnes_tache()).await.transpose() {
                     tracing::warn!("relances d'aménagements : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
@@ -1327,13 +1289,7 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                if let Some(Err(e)) = ent
-                    .tache_de_fond_valeur("examens.rappel_veille", &instance_id(), || {
-                        ent.examens_rappels_tache()
-                    })
-                    .await
-                    .transpose()
-                {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("examens.rappel_veille", &instance_id(), || ent.examens_rappels_tache()).await.transpose() {
                     tracing::warn!("rappels d'épreuves : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
@@ -1345,13 +1301,7 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                if let Some(Err(e)) = ent
-                    .tache_de_fond_valeur("orientation.rappels", &instance_id(), || {
-                        ent.orientation_rappels_tache()
-                    })
-                    .await
-                    .transpose()
-                {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("orientation.rappels", &instance_id(), || ent.orientation_rappels_tache()).await.transpose() {
                     tracing::warn!("rappels d'orientation : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
@@ -2032,9 +1982,7 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         tokio::spawn(async move {
             loop {
                 match ent.expirer_circuits_tous_etablissements().await {
-                    Ok(n) if n > 0 => {
-                        tracing::info!(expires = n, "signatures : circuits échus clos")
-                    }
+                    Ok(n) if n > 0 => tracing::info!(expires = n, "signatures : circuits échus clos"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("signatures : expiration des circuits : {e}"),
                 }
@@ -2175,7 +2123,9 @@ fn valeur_desactivante(v: &str) -> bool {
 /// Résultat d'un passage à plusieurs étapes : en échec si l'une d'elles a échoué (journal des tâches de fond).
 fn etapes(echec: bool) -> Result<i64, ent_db::EntDbError> {
     if echec {
-        return Err(ent_db::EntDbError::ConflitDossier("une étape a échoué"));
+        return Err(ent_db::EntDbError::ConflitDossier(
+            "une étape a échoué",
+        ));
     }
     Ok(0)
 }
@@ -2226,20 +2176,9 @@ mod tests_declarations {
         let source = include_str!("taches.rs");
         let mut vus = 0;
         for morceau in source.split(".tache_de_fond").skip(1) {
-            let Some(reste) = morceau.split_once('(').map(|(_, r)| r.trim_start()) else {
-                continue;
-            };
-            let Some(code) = reste
-                .strip_prefix('"')
-                .and_then(|r| r.split_once('"'))
-                .map(|(c, _)| c)
-            else {
-                continue;
-            };
-            assert!(
-                ent_db::auto_taches::tache_declaree(code).is_some(),
-                "tâche non déclarée : {code}"
-            );
+            let Some(reste) = morceau.split_once('(').map(|(_, r)| r.trim_start()) else { continue };
+            let Some(code) = reste.strip_prefix('"').and_then(|r| r.split_once('"')).map(|(c, _)| c) else { continue };
+            assert!(ent_db::auto_taches::tache_declaree(code).is_some(), "tâche non déclarée : {code}");
             vus += 1;
         }
         assert!(vus > 5, "lecture des tâches lancées");

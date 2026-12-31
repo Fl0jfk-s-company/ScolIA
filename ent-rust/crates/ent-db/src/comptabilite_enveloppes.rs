@@ -36,11 +36,7 @@ fn montant(v: i64) -> Result<i64, EntDbError> {
 }
 
 /// Verrou et responsable de l'enveloppe ; plus rien ne bouge sur un exercice clos.
-async fn verrouiller(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<Option<Uuid>, EntDbError> {
+async fn verrouiller(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Option<Uuid>, EntDbError> {
     let r: Option<(Option<Uuid>, String)> = sqlx::query_as(
         "SELECT v.responsable_user_id, x.etat FROM ent_cg_enveloppe v \
            JOIN ent_cg_exercice x ON x.etablissement_id = v.etablissement_id AND x.id = v.exercice_id \
@@ -59,12 +55,7 @@ async fn verrouiller(
 }
 
 /// Crédits et engagé d'une enveloppe, hors la demande indiquée.
-async fn solde(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-    hors: Option<Uuid>,
-) -> Result<(i64, i64), EntDbError> {
+async fn solde(conn: &mut PgConnection, etab: Uuid, id: Uuid, hors: Option<Uuid>) -> Result<(i64, i64), EntDbError> {
     sqlx::query_as(&format!(
         "SELECT COALESCE((SELECT sum(montant_centimes) FROM ent_cg_enveloppe_credit WHERE etablissement_id = $1 AND enveloppe_id = $2), 0)::BIGINT, \
                 COALESCE((SELECT sum(d.total_ht_centimes + d.total_tva_centimes) FROM ent_cg_demande_enveloppe r \
@@ -81,11 +72,7 @@ async fn solde(
 }
 
 /// À la soumission d'une demande rattachée : elle doit tenir dans le disponible de son enveloppe (CGA-137).
-pub(crate) async fn controler_demande(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    demande: Uuid,
-) -> Result<(), EntDbError> {
+pub(crate) async fn controler_demande(conn: &mut PgConnection, etab: Uuid, demande: Uuid) -> Result<(), EntDbError> {
     let r: Option<(Uuid, i64)> = sqlx::query_as(
         "SELECT r.enveloppe_id, d.total_ht_centimes + d.total_tva_centimes FROM ent_cg_demande_enveloppe r \
            JOIN ent_cg_demande d ON d.etablissement_id = r.etablissement_id AND d.id = r.demande_id \
@@ -96,9 +83,7 @@ pub(crate) async fn controler_demande(
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    let Some((enveloppe, total)) = r else {
-        return Ok(());
-    };
+    let Some((enveloppe, total)) = r else { return Ok(()) };
     verrouiller(conn, etab, enveloppe).await?;
     let (credits, engage) = solde(conn, etab, enveloppe, Some(demande)).await?;
     if engage.saturating_add(total) > credits {
@@ -143,29 +128,17 @@ impl PgEnt {
     }
 
     /// Enveloppes d'un exercice (par défaut le dernier exercice ouvert) : toutes pour qui prépare ou vote le budget, sinon celles dont la personne est responsable ou membre.
-    pub async fn cg_enveloppes_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        exercice: Option<Uuid>,
-        maintenant: DateTime<Utc>,
-    ) -> Result<EnveloppesDto, EntDbError> {
-        let prepare = self
-            .cg_peut(etab, actor, role, Action::BudgetPreparer)
-            .await;
+    pub async fn cg_enveloppes_a(&self, etab: Uuid, actor: Uuid, role: &str, exercice: Option<Uuid>, maintenant: DateTime<Utc>) -> Result<EnveloppesDto, EntDbError> {
+        let prepare = self.cg_peut(etab, actor, role, Action::BudgetPreparer).await;
         let tout = prepare || self.cg_peut(etab, actor, role, Action::BudgetVoter).await;
         if !tout {
-            self.fin_exiger(etab, actor, role, Action::AchatsDemander)
-                .await?;
+            self.fin_exiger(etab, actor, role, Action::AchatsDemander).await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let exercice = match exercice {
             Some(x) => Some(x),
-            None => exercice_courant(&mut tx, etab, entite, maintenant)
-                .await?
-                .map(|x| x.0),
+            None => exercice_courant(&mut tx, etab, entite, maintenant).await?.map(|x| x.0),
         };
         let rows: Vec<(Uuid, String, String, Option<Uuid>)> = sqlx::query_as(
             "SELECT e.id, e.nature, e.libelle, e.responsable_user_id FROM ent_cg_enveloppe e \
@@ -231,65 +204,26 @@ impl PgEnt {
                 id,
                 nature,
                 libelle,
-                responsable: responsable.map(|p| PersonneEnveloppeDto {
-                    user_id: p.user_id,
-                    nom: p.nom,
-                }),
-                membres: membres
-                    .into_iter()
-                    .map(|p| PersonneEnveloppeDto {
-                        user_id: p.user_id,
-                        nom: p.nom,
-                    })
-                    .collect(),
-                postes: postes
-                    .into_iter()
-                    .map(|(poste, montant_centimes)| PosteEnveloppeDto {
-                        poste,
-                        montant_centimes,
-                    })
-                    .collect(),
+                responsable: responsable.map(|p| PersonneEnveloppeDto { user_id: p.user_id, nom: p.nom }),
+                membres: membres.into_iter().map(|p| PersonneEnveloppeDto { user_id: p.user_id, nom: p.nom }).collect(),
+                postes: postes.into_iter().map(|(poste, montant_centimes)| PosteEnveloppeDto { poste, montant_centimes }).collect(),
                 credits_centimes: credits,
                 engage_centimes: engage,
                 disponible_centimes: credits - engage,
                 demandes: demandes
                     .into_iter()
-                    .map(
-                        |(demande_id, objet, etat, montant_centimes)| DemandeEnveloppeDto {
-                            demande_id,
-                            objet,
-                            etat,
-                            montant_centimes,
-                        },
-                    )
+                    .map(|(demande_id, objet, etat, montant_centimes)| DemandeEnveloppeDto { demande_id, objet, etat, montant_centimes })
                     .collect(),
                 est_responsable,
                 depassements: depassements
                     .into_iter()
-                    .map(
-                        |(id, poste, montant_centimes, motif, demandeur)| DemandeDepassementDto {
-                            id,
-                            poste,
-                            montant_centimes,
-                            motif,
-                            demandeur,
-                        },
-                    )
+                    .map(|(id, poste, montant_centimes, motif, demandeur)| DemandeDepassementDto { id, poste, montant_centimes, motif, demandeur })
                     .collect(),
             });
         }
         let possibles = if prepare {
-            let ids = self
-                .porteurs_du_droit_conn(&mut tx, etab, Action::AchatsDemander)
-                .await?;
-            personnes(&mut tx, &ids)
-                .await?
-                .into_iter()
-                .map(|p| PersonneEnveloppeDto {
-                    user_id: p.user_id,
-                    nom: p.nom,
-                })
-                .collect()
+            let ids = self.porteurs_du_droit_conn(&mut tx, etab, Action::AchatsDemander).await?;
+            personnes(&mut tx, &ids).await?.into_iter().map(|p| PersonneEnveloppeDto { user_id: p.user_id, nom: p.nom }).collect()
         } else {
             Vec::new()
         };
@@ -313,14 +247,7 @@ impl PgEnt {
             possibles,
             mes_demandes: miennes
                 .into_iter()
-                .map(
-                    |(demande_id, objet, etat, montant_centimes)| DemandeEnveloppeDto {
-                        demande_id,
-                        objet,
-                        etat,
-                        montant_centimes,
-                    },
-                )
+                .map(|(demande_id, objet, etat, montant_centimes)| DemandeEnveloppeDto { demande_id, objet, etat, montant_centimes })
                 .collect(),
         })
     }
@@ -334,13 +261,9 @@ impl PgEnt {
         b: &CreerEnveloppeBody,
         maintenant: DateTime<Utc>,
     ) -> Result<EnveloppesDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::BudgetPreparer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::BudgetPreparer).await?;
         let libelle = texte(&b.libelle, 120, "libellé : 1 à 120 caractères")?;
-        if !matches!(
-            b.nature.as_str(),
-            "pole" | "discipline" | "sejour" | "projet"
-        ) {
+        if !matches!(b.nature.as_str(), "pole" | "discipline" | "sejour" | "projet") {
             return Err(refus("nature d'enveloppe inconnue"));
         }
         if b.postes.is_empty() || b.postes.len() > 50 || b.membres.len() > 100 {
@@ -360,17 +283,9 @@ impl PgEnt {
         if ouvert.as_deref() != Some("ouvert") {
             return Err(refus("exercice inconnu ou fermé"));
         }
-        let possibles = self
-            .porteurs_du_droit_conn(&mut tx, etab, Action::AchatsDemander)
-            .await?;
-        if b.responsable_user_id
-            .iter()
-            .chain(&b.membres)
-            .any(|u| !possibles.contains(u))
-        {
-            return Err(refus(
-                "responsable et membres : des personnels qui peuvent demander des achats",
-            ));
+        let possibles = self.porteurs_du_droit_conn(&mut tx, etab, Action::AchatsDemander).await?;
+        if b.responsable_user_id.iter().chain(&b.membres).any(|u| !possibles.contains(u)) {
+            return Err(refus("responsable et membres : des personnels qui peuvent demander des achats"));
         }
         let id = Uuid::new_v4();
         let cree = sqlx::query(
@@ -404,32 +319,11 @@ impl PgEnt {
         }
         for p in &b.postes {
             let poste = texte(&p.poste, 120, "poste : 1 à 120 caractères")?;
-            crediter(
-                &mut tx,
-                etab,
-                id,
-                poste,
-                "dotation",
-                montant(p.montant_centimes)?,
-                None,
-                actor,
-                maintenant,
-            )
-            .await?;
+            crediter(&mut tx, etab, id, poste, "dotation", montant(p.montant_centimes)?, None, actor, maintenant).await?;
         }
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "enveloppe_creee",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "enveloppe_creee", Some(id), None, maintenant).await?;
         tx.commit().await.map_err(db)?;
-        self.cg_enveloppes_a(etab, actor, role, Some(b.exercice_id), maintenant)
-            .await
+        self.cg_enveloppes_a(etab, actor, role, Some(b.exercice_id), maintenant).await
     }
 
     /// Virement entre postes (CGA-134) : le responsable au sein de son enveloppe, qui prépare le budget entre enveloppes.
@@ -441,12 +335,9 @@ impl PgEnt {
         b: &VirementEnveloppeBody,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        let prepare = self
-            .cg_peut(etab, actor, role, Action::BudgetPreparer)
-            .await;
+        let prepare = self.cg_peut(etab, actor, role, Action::BudgetPreparer).await;
         if !prepare {
-            self.fin_exiger(etab, actor, role, Action::AchatsDemander)
-                .await?;
+            self.fin_exiger(etab, actor, role, Action::AchatsDemander).await?;
         }
         let montant = montant(b.montant_centimes)?;
         let motif = texte(&b.motif, 300, "motif : 1 à 300 caractères")?;
@@ -461,9 +352,7 @@ impl PgEnt {
         ids.sort_unstable();
         for id in ids {
             let responsable = verrouiller(&mut tx, etab, id).await?;
-            if !prepare
-                && (b.source_enveloppe_id != b.cible_enveloppe_id || responsable != Some(actor))
-            {
+            if !prepare && (b.source_enveloppe_id != b.cible_enveloppe_id || responsable != Some(actor)) {
                 return Err(refus("seul le responsable vire au sein de son enveloppe"));
             }
         }
@@ -489,50 +378,13 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (credits, engage) = solde(&mut tx, etab, b.source_enveloppe_id, None).await?;
-        let libre = if b.source_enveloppe_id == b.cible_enveloppe_id {
-            sur_poste
-        } else {
-            sur_poste.min(credits - engage)
-        };
+        let libre = if b.source_enveloppe_id == b.cible_enveloppe_id { sur_poste } else { sur_poste.min(credits - engage) };
         if montant > libre {
-            return Err(conflit(
-                "le poste ou l'enveloppe de départ n'a pas assez de crédits disponibles",
-            ));
+            return Err(conflit("le poste ou l'enveloppe de départ n'a pas assez de crédits disponibles"));
         }
-        crediter(
-            &mut tx,
-            etab,
-            b.source_enveloppe_id,
-            source_poste,
-            "virement",
-            -montant,
-            Some(motif),
-            actor,
-            maintenant,
-        )
-        .await?;
-        crediter(
-            &mut tx,
-            etab,
-            b.cible_enveloppe_id,
-            cible_poste,
-            "virement",
-            montant,
-            Some(motif),
-            actor,
-            maintenant,
-        )
-        .await?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "enveloppe_virement",
-            Some(b.source_enveloppe_id),
-            None,
-            maintenant,
-        )
-        .await?;
+        crediter(&mut tx, etab, b.source_enveloppe_id, source_poste, "virement", -montant, Some(motif), actor, maintenant).await?;
+        crediter(&mut tx, etab, b.cible_enveloppe_id, cible_poste, "virement", montant, Some(motif), actor, maintenant).await?;
+        geste(&mut tx, etab, actor, "enveloppe_virement", Some(b.source_enveloppe_id), None, maintenant).await?;
         tx.commit().await.map_err(db)
     }
 
@@ -545,8 +397,7 @@ impl PgEnt {
         enveloppe: Uuid,
         b: &RattacherDemandeBody,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AchatsDemander)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::AchatsDemander).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let responsable = verrouiller(&mut tx, etab, enveloppe).await?;
         let membre: bool = sqlx::query_scalar(
@@ -559,9 +410,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !membre && responsable != Some(actor) {
-            return Err(refus(
-                "enveloppe réservée à son responsable et à ses membres",
-            ));
+            return Err(refus("enveloppe réservée à son responsable et à ses membres"));
         }
         let ok: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_cg_demande WHERE etablissement_id = $1 AND id = $2 AND demandeur_user_id = $3 \
@@ -574,9 +423,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !ok {
-            return Err(refus(
-                "seul le demandeur rattache sa demande, avant de la soumettre",
-            ));
+            return Err(refus("seul le demandeur rattache sa demande, avant de la soumettre"));
         }
         sqlx::query(
             "INSERT INTO ent_cg_demande_enveloppe (etablissement_id, demande_id, enveloppe_id) VALUES ($1, $2, $3) \
@@ -601,12 +448,9 @@ impl PgEnt {
         b: &DepassementEnveloppeBody,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        let prepare = self
-            .cg_peut(etab, actor, role, Action::BudgetPreparer)
-            .await;
+        let prepare = self.cg_peut(etab, actor, role, Action::BudgetPreparer).await;
         if !prepare {
-            self.fin_exiger(etab, actor, role, Action::AchatsDemander)
-                .await?;
+            self.fin_exiger(etab, actor, role, Action::AchatsDemander).await?;
         }
         let montant = montant(b.montant_centimes)?;
         let poste = texte(&b.poste, 120, "poste : 1 à 120 caractères")?;
@@ -623,9 +467,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !prepare && !membre && responsable != Some(actor) {
-            return Err(refus(
-                "enveloppe réservée à son responsable et à ses membres",
-            ));
+            return Err(refus("enveloppe réservée à son responsable et à ses membres"));
         }
         sqlx::query(
             "INSERT INTO ent_cg_enveloppe_depassement (id, etablissement_id, enveloppe_id, poste, montant_centimes, motif, demande_par_user_id, demande_le) \
@@ -655,8 +497,7 @@ impl PgEnt {
         b: &DeciderDepassementBody,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::BudgetVoter)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::BudgetVoter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r: Option<(Uuid, String, i64, String, Uuid, Option<bool>)> = sqlx::query_as(
             "SELECT enveloppe_id, poste, montant_centimes, motif, demande_par_user_id, accorde FROM ent_cg_enveloppe_depassement \
@@ -667,8 +508,7 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (enveloppe, poste, montant, motif, demandeur, deja) =
-            r.ok_or_else(|| refus("demande de dépassement inconnue"))?;
+        let (enveloppe, poste, montant, motif, demandeur, deja) = r.ok_or_else(|| refus("demande de dépassement inconnue"))?;
         if deja.is_some() {
             return Err(conflit("demande déjà décidée"));
         }
@@ -689,34 +529,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if b.accorde {
-            crediter(
-                &mut tx,
-                etab,
-                enveloppe,
-                &poste,
-                "depassement",
-                montant,
-                Some(&motif),
-                actor,
-                maintenant,
-            )
-            .await?;
+            crediter(&mut tx, etab, enveloppe, &poste, "depassement", montant, Some(&motif), actor, maintenant).await?;
         }
-        let action = if b.accorde {
-            "enveloppe_depassement"
-        } else {
-            "enveloppe_depassement_refuse"
-        };
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            action,
-            Some(enveloppe),
-            None,
-            maintenant,
-        )
-        .await?;
+        let action = if b.accorde { "enveloppe_depassement" } else { "enveloppe_depassement_refuse" };
+        geste(&mut tx, etab, actor, action, Some(enveloppe), None, maintenant).await?;
         tx.commit().await.map_err(db)
     }
 }

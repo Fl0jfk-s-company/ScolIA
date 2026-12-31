@@ -19,13 +19,7 @@ fn db(e: sqlx::Error) -> EntDbError {
     EntDbError::Domain(crate::pg_err::map_sqlx("ecole_e5", e))
 }
 
-pub const FONCTIONS_EQUIPE: [&str; 5] = [
-    "titulaire",
-    "remplacant",
-    "decloisonne",
-    "decharge",
-    "atsem",
-];
+pub const FONCTIONS_EQUIPE: [&str; 5] = ["titulaire", "remplacant", "decloisonne", "decharge", "atsem"];
 
 #[derive(Debug, Clone, Serialize)]
 pub struct MembreEquipeClasse {
@@ -93,13 +87,9 @@ impl PgEnt {
         if !est_prof(role) {
             return Ok(false);
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
-        Ok(
-            Self::tient_la_classe(&mut tx, etablissement_id, user_id, classe_id, jour).await?
-                || Self::dirige_la_classe(&mut tx, etablissement_id, user_id, classe_id).await?,
-        )
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        Ok(Self::tient_la_classe(&mut tx, etablissement_id, user_id, classe_id, jour).await?
+            || Self::dirige_la_classe(&mut tx, etablissement_id, user_id, classe_id).await?)
     }
 
     /// Contrôle de portée : détenteur de `tout` d'établissement, ou professeur affecté à la classe ce jour-là
@@ -114,11 +104,7 @@ impl PgEnt {
         tout: Action,
     ) -> Result<(), EntDbError> {
         if !est_prof(role) {
-            return if Self::peut_etablissement(role, tout) {
-                Ok(())
-            } else {
-                Err(EntDbError::Forbidden)
-            };
+            return if Self::peut_etablissement(role, tout) { Ok(()) } else { Err(EntDbError::Forbidden) };
         }
         // Le directeur d'école (souvent professeur) voit et supplée toutes les classes de son école (E50-0).
         if Self::tient_la_classe(tx, etab, user_id, classe_id, jour).await?
@@ -203,16 +189,12 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         if !FONCTIONS_EQUIPE.contains(&s.fonction.as_str()) {
-            return Err(invalide(
-                "fonction : titulaire, remplaçant, décloisonné, décharge ou ATSEM",
-            ));
+            return Err(invalide("fonction : titulaire, remplaçant, décloisonné, décharge ou ATSEM"));
         }
         if s.au.is_some_and(|a| a < s.du) {
             return Err(invalide("la fin précède le début"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let ecole: Option<Uuid> = sqlx::query_scalar(
             "SELECT p.id FROM public.ent_classe c
                JOIN public.ent_ecole_profil p ON p.etablissement_id = c.etablissement_id AND p.site_id = c.site_id
@@ -242,10 +224,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if recouvre {
-                return Err(EntDbError::Refus(
-                    RefusMetier::Conflit,
-                    "la classe a déjà un titulaire sur cette période",
-                ));
+                return Err(EntDbError::Refus(RefusMetier::Conflit, "la classe a déjà un titulaire sur cette période"));
             }
         }
         let id = Uuid::new_v4();
@@ -265,14 +244,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(MembreEquipeClasse {
-            id,
-            user_id: s.user_id,
-            fonction: s.fonction,
-            du: s.du,
-            au: s.au,
-            nom: None,
-        })
+        Ok(MembreEquipeClasse { id, user_id: s.user_id, fonction: s.fonction, du: s.du, au: s.au, nom: None })
     }
 
     pub async fn ecole_equipe_annuler_for_actor(
@@ -285,9 +257,7 @@ impl PgEnt {
         if !Self::peut_etablissement(role, Action::ReferentielGerer) {
             return Err(EntDbError::Forbidden);
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE public.ent_ecole_classe_equipe SET annule_le = now(), annule_par = $3
               WHERE etablissement_id = $1 AND id = $2 AND annule_le IS NULL",
@@ -300,10 +270,7 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected();
         if n == 0 {
-            return Err(EntDbError::Refus(
-                RefusMetier::Conflit,
-                "affectation inconnue ou déjà annulée",
-            ));
+            return Err(EntDbError::Refus(RefusMetier::Conflit, "affectation inconnue ou déjà annulée"));
         }
         tx.commit().await.map_err(db)?;
         Ok(())
@@ -315,14 +282,10 @@ impl PgEnt {
         role: &str,
         classe_id: Uuid,
     ) -> Result<Vec<MembreEquipeClasse>, EntDbError> {
-        if !(Self::peut_etablissement(role, Action::ReferentielLire)
-            || Self::peut_etablissement(role, Action::ReferentielGerer))
-        {
+        if !(Self::peut_etablissement(role, Action::ReferentielLire) || Self::peut_etablissement(role, Action::ReferentielGerer)) {
             return Err(EntDbError::Forbidden);
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let rows = sqlx::query(
             "SELECT e.id, e.user_id, e.fonction, e.du, e.au,
                     CASE WHEN EXISTS (

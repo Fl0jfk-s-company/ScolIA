@@ -53,9 +53,7 @@ impl PgEnt {
         .fetch_optional(&mut *t)
         .await
         .map_err(db)?;
-        let Some((debut, cloturee)) = annee else {
-            return Err(introuvable());
-        };
+        let Some((debut, cloturee)) = annee else { return Err(introuvable()) };
         if cloturee {
             return Err(EntDbError::SaisieInvalide("année clôturée"));
         }
@@ -100,26 +98,19 @@ impl PgEnt {
         .fetch_all(&mut *t)
         .await
         .map_err(db)?;
-        let maquette: HashMap<(Uuid, Option<Uuid>), f64> =
-            sqlx::query_as::<_, (Uuid, Option<Uuid>, f64)>(
-                "SELECT offre_id, niveau_id, heures_eleve::float8 FROM ent_maquette_horaire
+        let maquette: HashMap<(Uuid, Option<Uuid>), f64> = sqlx::query_as::<_, (Uuid, Option<Uuid>, f64)>(
+            "SELECT offre_id, niveau_id, heures_eleve::float8 FROM ent_maquette_horaire
               WHERE etablissement_id = $1 AND annee_id = $2",
-            )
-            .bind(e)
-            .bind(annee_id)
-            .fetch_all(&mut *t)
-            .await
-            .map_err(db)?
-            .into_iter()
-            .map(|(o, n, h)| ((o, n), h))
-            .collect();
-        let existants: Vec<(
-            Option<Uuid>,
-            Option<Uuid>,
-            Option<Uuid>,
-            Option<Uuid>,
-            String,
-        )> = sqlx::query_as(
+        )
+        .bind(e)
+        .bind(annee_id)
+        .fetch_all(&mut *t)
+        .await
+        .map_err(db)?
+        .into_iter()
+        .map(|(o, n, h)| ((o, n), h))
+        .collect();
+        let existants: Vec<(Option<Uuid>, Option<Uuid>, Option<Uuid>, Option<Uuid>, String)> = sqlx::query_as(
             "SELECT classe_id, groupe_id, offre_id, matiere_id, lower(libelle) FROM ent_cours
               WHERE etablissement_id = $1 AND annee_id = $2 AND ferme_le IS NULL",
         )
@@ -139,40 +130,31 @@ impl PgEnt {
                 None => pris.insert((public, format!("l{l}"))),
             };
         }
-        let mut r = RapportGenerationCours {
-            apercu,
-            ..Default::default()
-        };
+        let mut r = RapportGenerationCours { apercu, ..Default::default() };
         for o in &offres {
             let heures = |niveau: Option<Uuid>| {
-                maquette
-                    .get(&(o.id, niveau))
-                    .or_else(|| maquette.get(&(o.id, None)))
-                    .copied()
+                maquette.get(&(o.id, niveau)).or_else(|| maquette.get(&(o.id, None))).copied()
             };
-            let publics: Vec<(Option<Uuid>, Option<Uuid>, String, Option<Uuid>)> =
-                if o.public_type == "classe" {
-                    let visees: Vec<_> = cibles.iter().filter(|c| c.0 == o.id).collect();
-                    classes
-                        .iter()
-                        .filter(|(_, _, n, mef)| {
-                            if visees.is_empty() {
-                                o.modalite == "commun"
-                            } else {
-                                visees.iter().any(|c| {
-                                    (c.1.is_some() && c.1 == *n) || (c.2.is_some() && c.2 == *mef)
-                                })
-                            }
-                        })
-                        .map(|(id, code, n, _)| (Some(*id), None, code.clone(), *n))
-                        .collect()
-                } else {
-                    groupes
-                        .iter()
-                        .filter(|g| g.0 == o.id)
-                        .map(|(_, id, code, n)| (None, Some(*id), code.clone(), *n))
-                        .collect()
-                };
+            let publics: Vec<(Option<Uuid>, Option<Uuid>, String, Option<Uuid>)> = if o.public_type == "classe" {
+                let visees: Vec<_> = cibles.iter().filter(|c| c.0 == o.id).collect();
+                classes
+                    .iter()
+                    .filter(|(_, _, n, mef)| {
+                        if visees.is_empty() {
+                            o.modalite == "commun"
+                        } else {
+                            visees.iter().any(|c| (c.1.is_some() && c.1 == *n) || (c.2.is_some() && c.2 == *mef))
+                        }
+                    })
+                    .map(|(id, code, n, _)| (Some(*id), None, code.clone(), *n))
+                    .collect()
+            } else {
+                groupes
+                    .iter()
+                    .filter(|g| g.0 == o.id)
+                    .map(|(_, id, code, n)| (None, Some(*id), code.clone(), *n))
+                    .collect()
+            };
             if publics.is_empty() {
                 r.offres_sans_public.push(o.libelle.clone());
                 continue;
@@ -183,8 +165,7 @@ impl PgEnt {
                     Some(m) => format!("m{m}"),
                     None => format!("l{}", o.libelle.to_lowercase()),
                 };
-                let existe = pris.contains(&(public, format!("o{}", o.id)))
-                    || !pris.insert((public, cle_matiere));
+                let existe = pris.contains(&(public, format!("o{}", o.id))) || !pris.insert((public, cle_matiere));
                 r.cours.push(CoursAGenerer {
                     offre_id: o.id,
                     matiere_id: o.matiere_id,
@@ -240,14 +221,8 @@ impl PgEnt {
         }
         if r.crees > 0 {
             events.push(
-                publier(
-                    &mut t,
-                    a,
-                    "referentiel.cours_generes",
-                    annee_id,
-                    json!({ "annee_id": annee_id, "crees": r.crees }),
-                )
-                .await?,
+                publier(&mut t, a, "referentiel.cours_generes", annee_id, json!({ "annee_id": annee_id, "crees": r.crees }))
+                    .await?,
             );
         }
         t.commit().await.map_err(db)?;
@@ -255,15 +230,9 @@ impl PgEnt {
         Ok(r)
     }
 
-    pub async fn structure_alignements(
-        &self,
-        a: &Acteur<'_>,
-        annee_id: Uuid,
-    ) -> Result<Vec<AlignementMembre>, EntDbError> {
+    pub async fn structure_alignements(&self, a: &Acteur<'_>, annee_id: Uuid) -> Result<Vec<AlignementMembre>, EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielLire).await?;
-        let mut t = TenantTx::begin(self.pool(), a.etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut t = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
         let l: Vec<(Uuid, String, Uuid, String, String)> = sqlx::query_as(
             "SELECT al.id AS alignement_id, al.libelle AS alignement, c.id AS cours_id, c.libelle AS cours,
                     coalesce(cl.code, g.code, '') AS cible_code
@@ -281,32 +250,19 @@ impl PgEnt {
         .await
         .map_err(db)?;
         Ok(l.into_iter()
-            .map(
-                |(alignement_id, alignement, cours_id, cours, cible_code)| AlignementMembre {
-                    alignement_id,
-                    alignement,
-                    cours_id,
-                    cours,
-                    cible_code,
-                },
-            )
+            .map(|(alignement_id, alignement, cours_id, cours, cible_code)| AlignementMembre {
+                alignement_id, alignement, cours_id, cours, cible_code,
+            })
             .collect())
     }
 
-    pub async fn structure_alignement_creer(
-        &self,
-        a: &Acteur<'_>,
-        s: AlignementSaisie,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn structure_alignement_creer(&self, a: &Acteur<'_>, s: AlignementSaisie) -> Result<Uuid, EntDbError> {
         self.exiger_referentiel(a, Action::StructureGerer).await?;
         let e = a.etablissement_id;
-        let libelle = net(Some(&s.libelle), 120)?
-            .ok_or(EntDbError::SaisieInvalide("donnez un nom à la barrette"))?;
+        let libelle = net(Some(&s.libelle), 120)?.ok_or(EntDbError::SaisieInvalide("donnez un nom à la barrette"))?;
         let cours: HashSet<Uuid> = s.cours.iter().copied().collect();
         if cours.len() < 2 {
-            return Err(EntDbError::SaisieInvalide(
-                "une barrette réunit au moins deux cours",
-            ));
+            return Err(EntDbError::SaisieInvalide("une barrette réunit au moins deux cours"));
         }
         let mut t = TenantTx::begin(self.pool(), e).await.map_err(db)?;
         let ids: Vec<Uuid> = cours.into_iter().collect();
@@ -322,9 +278,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if valides != ids.len() as i64 {
-            return Err(EntDbError::SaisieInvalide(
-                "cours inconnu, fermé ou d'une autre année",
-            ));
+            return Err(EntDbError::SaisieInvalide("cours inconnu, fermé ou d'une autre année"));
         }
         let id = Uuid::new_v4();
         let n = sqlx::query(
@@ -354,40 +308,24 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if n.rows_affected() == 0 {
-                return Err(EntDbError::ConflitDossier(
-                    "un de ces cours est déjà dans une autre barrette",
-                ));
+                return Err(EntDbError::ConflitDossier("un de ces cours est déjà dans une autre barrette"));
             }
         }
-        let ev = publier(
-            &mut t,
-            a,
-            "referentiel.alignement_defini",
-            id,
-            json!({ "annee_id": s.annee_id, "cours": ids.len() }),
-        )
-        .await?;
+        let ev = publier(&mut t, a, "referentiel.alignement_defini", id, json!({ "annee_id": s.annee_id, "cours": ids.len() })).await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
         Ok(id)
     }
 
-    pub async fn structure_alignement_supprimer(
-        &self,
-        a: &Acteur<'_>,
-        id: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn structure_alignement_supprimer(&self, a: &Acteur<'_>, id: Uuid) -> Result<(), EntDbError> {
         self.exiger_referentiel(a, Action::StructureGerer).await?;
-        let mut t = TenantTx::begin(self.pool(), a.etablissement_id)
+        let mut t = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let n = sqlx::query("DELETE FROM ent_cours_alignement WHERE etablissement_id = $1 AND id = $2")
+            .bind(a.etablissement_id)
+            .bind(id)
+            .execute(&mut *t)
             .await
             .map_err(db)?;
-        let n =
-            sqlx::query("DELETE FROM ent_cours_alignement WHERE etablissement_id = $1 AND id = $2")
-                .bind(a.etablissement_id)
-                .bind(id)
-                .execute(&mut *t)
-                .await
-                .map_err(db)?;
         if n.rows_affected() == 0 {
             return Err(introuvable());
         }

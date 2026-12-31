@@ -32,23 +32,10 @@ pub const SEUILS: [(&str, &str, i64); 3] = [
 /// Seuil primaire du pilotage (`diffusion_primaire`) puis règle 4 sur une ligne : si une seule catégorie est masquée, la plus petite
 /// autre catégorie non vide l'est aussi (sinon le total la ferait retrouver par soustraction) ; s'il n'y en a aucune, le total est caché.
 pub fn diffuser(effectifs: &[i64]) -> (Vec<bool>, bool) {
-    let r = Regles {
-        k: K_STANDARD,
-        complement: false,
-    };
+    let r = Regles { k: K_STANDARD, complement: false };
     let mut masquees: Vec<bool> = effectifs
         .iter()
-        .map(|&n| {
-            diffusion_primaire(
-                Cellule {
-                    effectif_base: n,
-                    effectif_complement: None,
-                    incomplet: false,
-                },
-                r,
-            )
-            .masquee()
-        })
+        .map(|&n| diffusion_primaire(Cellule { effectif_base: n, effectif_complement: None, incomplet: false }, r).masquee())
         .collect();
     let mut protegee = true;
     if masquees.iter().filter(|&&m| m).count() == 1 {
@@ -65,17 +52,9 @@ pub fn diffuser(effectifs: &[i64]) -> (Vec<bool>, bool) {
     }
     let total: i64 = effectifs.iter().sum();
     // Le total moins les catégories publiées donne la somme des masquées : elle ne doit pas non plus être petite.
-    let cachees: i64 = effectifs
-        .iter()
-        .zip(&masquees)
-        .filter(|&(_, &m)| m)
-        .map(|(&n, _)| n)
-        .sum();
+    let cachees: i64 = effectifs.iter().zip(&masquees).filter(|&(_, &m)| m).map(|(&n, _)| n).sum();
     let somme_cachee_sure = cachees == 0 || cachees >= K_STANDARD;
-    (
-        masquees,
-        protegee && somme_cachee_sure && total >= K_STANDARD,
-    )
+    (masquees, protegee && somme_cachee_sure && total >= K_STANDARD)
 }
 
 /// Médiane entière d'une liste non vide triée.
@@ -94,14 +73,7 @@ pub const CATEGORIES: [&str; 5] = ["cdi", "cdd", "alternance", "vacation", "autr
 fn effectifs_par_categorie(lignes: &[(String, Uuid, i64)]) -> Vec<i64> {
     CATEGORIES
         .iter()
-        .map(|c| {
-            lignes
-                .iter()
-                .filter(|(t, _, _)| t == c)
-                .map(|(_, s, _)| s)
-                .collect::<std::collections::HashSet<_>>()
-                .len() as i64
-        })
+        .map(|c| lignes.iter().filter(|(t, _, _)| t == c).map(|(_, s, _)| s).collect::<std::collections::HashSet<_>>().len() as i64)
         .collect()
 }
 
@@ -115,12 +87,9 @@ impl PgEnt {
         au: chrono::NaiveDate,
         depuis: chrono::NaiveDate,
     ) -> Result<RapportEffectifsDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhRapports)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::RhRapports).await?;
         if depuis > au || (au - depuis).num_days() > 400 {
-            return Err(crate::internat_nuit::refus(
-                "période de mouvements de 400 jours au plus",
-            ));
+            return Err(crate::internat_nuit::refus("période de mouvements de 400 jours au plus"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(String, i64)> = sqlx::query_as(
@@ -166,20 +135,11 @@ impl PgEnt {
         let par_type_contrat = CATEGORIES
             .iter()
             .zip(eff.iter().zip(masquees.iter()))
-            .map(|(c, (&n, &m))| CategorieEffectifDto {
-                categorie: (*c).into(),
-                effectif: (!m).then_some(n),
-                masque: m,
-            })
+            .map(|(c, (&n, &m))| CategorieEffectifDto { categorie: (*c).into(), effectif: (!m).then_some(n), masque: m })
             .collect();
         let seuils = SEUILS
             .iter()
-            .map(|(code, libelle, s)| SeuilObligationDto {
-                code: (*code).into(),
-                libelle: (*libelle).into(),
-                seuil: *s,
-                atteint: total_reel >= *s,
-            })
+            .map(|(code, libelle, s)| SeuilObligationDto { code: (*code).into(), libelle: (*libelle).into(), seuil: *s, atteint: total_reel >= *s })
             .collect();
         // Les mouvements : masqués individuellement sous le seuil ; leur différence n'est jamais publiée.
         let mouv = |n: i64| (n >= K_STANDARD).then_some(n);
@@ -225,8 +185,7 @@ impl PgEnt {
         role: &str,
         mois: chrono::NaiveDate,
     ) -> Result<MasseSalarialeDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::PaieLireAgrege)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::PaieLireAgrege).await?;
         let l = self.rh_remunerations_du_mois(etab, mois).await?;
         let eff = effectifs_par_categorie(&l);
         let (masquees, total_ok) = diffuser(&eff);
@@ -236,18 +195,12 @@ impl PgEnt {
             .map(|(c, (&n, &m))| CategorieMasseDto {
                 categorie: (*c).into(),
                 effectif: (!m).then_some(n),
-                masse_base_centimes: (!m)
-                    .then(|| l.iter().filter(|(t, _, _)| t == c).map(|(_, _, v)| v).sum()),
+                masse_base_centimes: (!m).then(|| l.iter().filter(|(t, _, _)| t == c).map(|(_, _, v)| v).sum()),
                 masque: m,
             })
             .collect();
         let total: i64 = l.iter().map(|(_, _, v)| v).sum();
-        Ok(MasseSalarialeDto {
-            mois,
-            categories,
-            total_base_centimes: total_ok.then_some(total),
-            total_masque: !total_ok,
-        })
+        Ok(MasseSalarialeDto { mois, categories, total_base_centimes: total_ok.then_some(total), total_masque: !total_ok })
     }
 
     /// Compare les rémunérations de base par type de contrat (`paie.lire_remunerations`, journalisé).
@@ -259,8 +212,7 @@ impl PgEnt {
         au: chrono::NaiveDate,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<ComparaisonRemunerationDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::PaieLireRemunerations)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::PaieLireRemunerations).await?;
         let l = self.rh_remunerations_du_mois(etab, au).await?;
         let eff = effectifs_par_categorie(&l);
         let (masquees, _) = diffuser(&eff);
@@ -268,20 +220,9 @@ impl PgEnt {
             .iter()
             .zip(eff.iter().zip(masquees.iter()))
             .map(|(c, (&n, &m))| {
-                let v: Vec<i64> = l
-                    .iter()
-                    .filter(|(t, _, _)| t == c)
-                    .map(|(_, _, v)| *v)
-                    .collect();
+                let v: Vec<i64> = l.iter().filter(|(t, _, _)| t == c).map(|(_, _, v)| *v).collect();
                 if m || v.is_empty() {
-                    ComparaisonRemunerationDto {
-                        categorie: (*c).into(),
-                        effectif: None,
-                        minimum_centimes: None,
-                        mediane_centimes: None,
-                        maximum_centimes: None,
-                        masque: m,
-                    }
+                    ComparaisonRemunerationDto { categorie: (*c).into(), effectif: None, minimum_centimes: None, mediane_centimes: None, maximum_centimes: None, masque: m }
                 } else {
                     ComparaisonRemunerationDto {
                         categorie: (*c).into(),
@@ -295,17 +236,7 @@ impl PgEnt {
             })
             .collect();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        journaliser_detail(
-            &mut tx,
-            etab,
-            actor,
-            "remunerations_comparees",
-            None,
-            None,
-            Some("par_type_contrat"),
-            maintenant,
-        )
-        .await?;
+        journaliser_detail(&mut tx, etab, actor, "remunerations_comparees", None, None, Some("par_type_contrat"), maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(sortie)
     }

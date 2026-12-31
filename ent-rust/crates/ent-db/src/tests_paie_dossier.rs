@@ -248,9 +248,7 @@ async fn dsn_de_bout_en_bout(ent: &PgEnt, c: &Cadre, salarie: Uuid, calcul: Uuid
     let (nom, octets) = ent.dsn_fichier_a(etab, gest, SEC, id).await.unwrap();
     assert_eq!(nom, "dsn-2026-10-mensuelle.dsn");
     let texte: String = octets.iter().map(|o| char::from(*o)).collect();
-    assert!(
-        texte.contains("S21.G00.30") && texte.contains("FONTAINE") || texte.contains("Fontaine")
-    );
+    assert!(texte.contains("S21.G00.30") && texte.contains("FONTAINE") || texte.contains("Fontaine"));
     // Le fichier porte l'impôt et le NIR : le dépôt seul ne l'ouvre pas ; un autre établissement non plus.
     interdit(ent.dsn_fichier_a(etab, valid, COMPTA, id).await);
     assert!(ent
@@ -292,12 +290,7 @@ async fn dsn_de_bout_en_bout(ent: &PgEnt, c: &Cadre, salarie: Uuid, calcul: Uuid
         .dsn_signaler_a(etab, gest, SEC, &signal, t(12, 9))
         .await
         .unwrap();
-    assert!(
-        r.dsn.is_none()
-            && r.manques
-                .iter()
-                .any(|m| m.quoi.contains("motif de rupture"))
-    );
+    assert!(r.dsn.is_none() && r.manques.iter().any(|m| m.quoi.contains("motif de rupture")));
     signal.motif = "031".into();
     let r = ent
         .dsn_signaler_a(etab, gest, SEC, &signal, t(12, 9))

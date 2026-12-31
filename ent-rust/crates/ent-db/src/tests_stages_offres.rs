@@ -564,42 +564,22 @@ async fn st7_eleve_accueilli_dans_une_classe_est_a_son_appel() {
     sqlx::query("DELETE FROM ent_stage_accueil_interne WHERE etablissement_id = $1 AND eleve_id = $2 AND $3 BETWEEN du AND au")
         .bind(etab).bind(cast.eleve_lea_id).bind(jour).execute(&pool).await.unwrap();
     let accueil = ent
-        .accueillir_stage_for_actor(
-            &adm,
-            AccueillirBody {
-                eleve_id: cast.eleve_lea_id,
-                du: jour,
-                au: jour,
-                mode: "classe".into(),
-                classe_id: Some(classe),
-                consigne: None,
-            },
-        )
+        .accueillir_stage_for_actor(&adm, AccueillirBody {
+            eleve_id: cast.eleve_lea_id,
+            du: jour,
+            au: jour,
+            mode: "classe".into(),
+            classe_id: Some(classe),
+            consigne: None,
+        })
         .await
         .unwrap();
     let t = |h| chrono::NaiveTime::from_hms_opt(h, 0, 0).unwrap();
     let c = ent
-        .seed_creneau_du_jour(
-            etab,
-            &code,
-            "ACC",
-            cast.prof.user_id,
-            jour,
-            t(9),
-            t(10),
-            None,
-        )
+        .seed_creneau_du_jour(etab, &code, "ACC", cast.prof.user_id, jour, t(9), t(10), None)
         .await
         .unwrap();
-    let (_, lignes) = ent
-        .ouvrir_appel(etab, c.id, jour, cast.prof.user_id, "prof")
-        .await
-        .unwrap();
-    assert!(
-        lignes.iter().any(|l| l.eleve_id == cast.eleve_lea_id),
-        "l'élève accueilli est à l'appel"
-    );
-    ent.retirer_accueil_stage_for_actor(&adm, accueil)
-        .await
-        .unwrap();
+    let (_, lignes) = ent.ouvrir_appel(etab, c.id, jour, cast.prof.user_id, "prof").await.unwrap();
+    assert!(lignes.iter().any(|l| l.eleve_id == cast.eleve_lea_id), "l'élève accueilli est à l'appel");
+    ent.retirer_accueil_stage_for_actor(&adm, accueil).await.unwrap();
 }

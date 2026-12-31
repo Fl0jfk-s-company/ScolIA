@@ -402,8 +402,7 @@ impl PgEnt {
                 titre: "Un entretien est prévu",
                 corps: &corps,
             };
-            crate::paie_rh_avis::avertir_salarie(&mut tx, etab, salarie, avis, id, maintenant)
-                .await?;
+            crate::paie_rh_avis::avertir_salarie(&mut tx, etab, salarie, avis, id, maintenant).await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -1068,15 +1067,7 @@ impl PgEnt {
             titre: "Décision sur une formation",
             corps: "La réponse est dans « Mon espace salarié ».",
         };
-        crate::paie_rh_avis::avertir_salarie(
-            &mut tx,
-            etab,
-            cur.salarie_id,
-            avis,
-            formation,
-            maintenant,
-        )
-        .await?;
+        crate::paie_rh_avis::avertir_salarie(&mut tx, etab, cur.salarie_id, avis, formation, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(l.into())
     }

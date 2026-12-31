@@ -1068,22 +1068,10 @@ async fn ag1_la_famille_ne_voit_aucune_mention_de_source_non_reprise() {
     };
     let p = &cast.parent_lea;
     let v = ent
-        .agenda_vue(
-            cast.etablissement_id,
-            p.user_id,
-            p.role.as_str(),
-            jour(0),
-            jour(7),
-            &["echeances".into(), "sorties".into()],
-            None,
-        )
+        .agenda_vue(cast.etablissement_id, p.user_id, p.role.as_str(), jour(0), jour(7), &["echeances".into(), "sorties".into()], None)
         .await
         .unwrap();
-    assert!(
-        v.sources_indisponibles.is_empty(),
-        "{:?}",
-        v.sources_indisponibles
-    );
+    assert!(v.sources_indisponibles.is_empty(), "{:?}", v.sources_indisponibles);
 }
 
 #[tokio::test]
@@ -1259,8 +1247,7 @@ async fn ag1_vue_agenda_rendez_vous_visibles_de_leurs_seules_parties() {
             role,
             NouvelleRencontre {
                 titre: "AG1".into(),
-                classe_id: c4b,
-                en_visio: false,
+                classe_id: c4b, en_visio: false
             },
         )
         .await

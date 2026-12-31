@@ -313,9 +313,7 @@ impl PgEnt {
         brutes: Vec<LigneBrute>,
     ) -> Result<Vec<LignePlanning>, EntDbError> {
         let tous: Vec<Uuid> = brutes.iter().flat_map(|l| l.ids.iter().copied()).collect();
-        let caches = self
-            .eleves_caches_au_tiers_conn(conn, etab, acteur, role, &tous)
-            .await?;
+        let caches = self.eleves_caches_au_tiers_conn(conn, etab, acteur, role, &tous).await?;
         Ok(brutes
             .into_iter()
             .map(|l| LignePlanning {
@@ -410,16 +408,8 @@ impl PgEnt {
                 lignes.push(l);
             }
         }
-        self.tracer_consultation(
-            etab,
-            acteur,
-            role,
-            None,
-            "cpge_liste_universite",
-            "Liste des étudiants de CPGE pour l'université (identité et INE)",
-            false,
-        )
-        .await?;
+        self.tracer_consultation(etab, acteur, role, None, "cpge_liste_universite", "Liste des étudiants de CPGE pour l'université (identité et INE)", false)
+            .await?;
         let csv = csv_liste(&lignes);
         let empreinte = empreinte_texte(&csv);
         let exclus = total - lignes.len();
@@ -933,9 +923,7 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-        let lignes = self
-            .cpge_lignes_imprimables(&mut tx, etab, acteur, role, lignes)
-            .await?;
+        let lignes = self.cpge_lignes_imprimables(&mut tx, etab, acteur, role, lignes).await?;
         tx.commit().await.map_err(db)?;
         let mut titre = format!("Colloscope, version {version}");
         if etat == "propose" {
@@ -973,9 +961,7 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-        let lignes = self
-            .cpge_lignes_imprimables(&mut tx, etab, acteur, role, lignes)
-            .await?;
+        let lignes = self.cpge_lignes_imprimables(&mut tx, etab, acteur, role, lignes).await?;
         tx.commit().await.map_err(db)?;
         Ok(pdf_planning("Mes colles à venir", &lignes, false, jour))
     }
@@ -1006,9 +992,7 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-        let lignes = self
-            .cpge_lignes_imprimables(&mut tx, etab, user, "eleve", lignes)
-            .await?;
+        let lignes = self.cpge_lignes_imprimables(&mut tx, etab, user, "eleve", lignes).await?;
         tx.commit().await.map_err(db)?;
         Ok(pdf_planning("Mon colloscope", &lignes, true, jour))
     }
@@ -1084,14 +1068,8 @@ mod tests {
     fn planning_tait_les_eleves_proteges() {
         let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
         let noms = ["Martin Léa".to_string(), "Petit Tom".to_string()];
-        assert_eq!(
-            membres_imprimes(&[a, b], &noms, &HashSet::new()),
-            "Martin Léa, Petit Tom"
-        );
-        assert_eq!(
-            membres_imprimes(&[a, b], &noms, &HashSet::from([b])),
-            "Martin Léa, 1 non nommé(s)"
-        );
+        assert_eq!(membres_imprimes(&[a, b], &noms, &HashSet::new()), "Martin Léa, Petit Tom");
+        assert_eq!(membres_imprimes(&[a, b], &noms, &HashSet::from([b])), "Martin Léa, 1 non nommé(s)");
     }
 
     #[test]

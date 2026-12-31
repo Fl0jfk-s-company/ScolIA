@@ -21,16 +21,8 @@ const MENTIONS_HABITUELLES: [(&str, &str, &str); 5] = [
     ("felicitations", "Félicitations", "distinction"),
     ("complement", "Compliments", "distinction"),
     ("encouragements", "Encouragements", "distinction"),
-    (
-        "mise_en_garde_travail",
-        "Mise en garde (travail)",
-        "mise_en_garde",
-    ),
-    (
-        "mise_en_garde_conduite",
-        "Mise en garde (conduite)",
-        "mise_en_garde",
-    ),
+    ("mise_en_garde_travail", "Mise en garde (travail)", "mise_en_garde"),
+    ("mise_en_garde_conduite", "Mise en garde (conduite)", "mise_en_garde"),
 ];
 
 fn introuvable() -> EntDbError {
@@ -76,9 +68,7 @@ const SELECT_RESUME: &str = "SELECT c.id, cl.code AS classe, p.libelle AS period
   WHERE c.etablissement_id = $1";
 
 fn choix(v: Vec<(Uuid, String)>) -> Vec<ChoixDto> {
-    v.into_iter()
-        .map(|(id, libelle)| ChoixDto { id, libelle })
-        .collect()
+    v.into_iter().map(|(id, libelle)| ChoixDto { id, libelle }).collect()
 }
 
 impl PgEnt {
@@ -99,13 +89,7 @@ impl PgEnt {
             .map_err(db)
     }
 
-    async fn cns_peut(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        action: Action,
-    ) -> Result<bool, EntDbError> {
+    async fn cns_peut(&self, etab: Uuid, actor: Uuid, role: &str, action: Action) -> Result<bool, EntDbError> {
         match self.fin_exiger(etab, actor, role, action).await {
             Ok(()) => Ok(true),
             Err(EntDbError::Forbidden) => Ok(false),
@@ -114,27 +98,20 @@ impl PgEnt {
     }
 
     /// Une école sans aucune mention (même archivée) reçoit les mentions habituelles.
-    async fn cns_assurer_mentions(
-        &self,
-        etab: Uuid,
-        maintenant: DateTime<Utc>,
-    ) -> Result<(), EntDbError> {
+    async fn cns_assurer_mentions(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         // Deux premières ouvertures simultanées : une seule pose les mentions.
-        sqlx::query(
-            "SELECT pg_advisory_xact_lock(hashtextextended('cns_mentions:' || $1::text, 0))",
-        )
-        .bind(etab)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        let (existe,): (bool,) = sqlx::query_as(
-            "SELECT EXISTS (SELECT 1 FROM cns_mention_type WHERE etablissement_id = $1)",
-        )
-        .bind(etab)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('cns_mentions:' || $1::text, 0))")
+            .bind(etab)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        let (existe,): (bool,) =
+            sqlx::query_as("SELECT EXISTS (SELECT 1 FROM cns_mention_type WHERE etablissement_id = $1)")
+                .bind(etab)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
         if !existe {
             for (ordre, (code, libelle, nature)) in MENTIONS_HABITUELLES.iter().enumerate() {
                 sqlx::query(
@@ -216,18 +193,10 @@ impl PgEnt {
         role: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<AccueilConseilsDto, EntDbError> {
-        let peut_planifier = self
-            .cns_peut(etab, actor, role, Action::ConseilsPlanifier)
-            .await?;
-        let peut_parametrer = self
-            .cns_peut(etab, actor, role, Action::ConseilsParametrer)
-            .await?;
-        let prepare = self
-            .cns_peut(etab, actor, role, Action::ConseilsPreparer)
-            .await?;
-        let tient = self
-            .cns_peut(etab, actor, role, Action::ConseilsTenir)
-            .await?;
+        let peut_planifier = self.cns_peut(etab, actor, role, Action::ConseilsPlanifier).await?;
+        let peut_parametrer = self.cns_peut(etab, actor, role, Action::ConseilsParametrer).await?;
+        let prepare = self.cns_peut(etab, actor, role, Action::ConseilsPreparer).await?;
+        let tient = self.cns_peut(etab, actor, role, Action::ConseilsTenir).await?;
         if !(peut_planifier || prepare || tient) {
             return Err(EntDbError::Forbidden);
         }
@@ -244,9 +213,7 @@ impl PgEnt {
                            AND (d.conseil_id = c.id OR d.serie_id = c.serie_id) AND d.delegue_user_id = $3))"
         };
         let sql = format!("{SELECT_RESUME}{filtre} ORDER BY c.debut DESC, cl.code LIMIT 500");
-        let mut q = sqlx::query_as::<_, LigneResume>(&sql)
-            .bind(etab)
-            .bind(&fuseau);
+        let mut q = sqlx::query_as::<_, LigneResume>(&sql).bind(etab).bind(&fuseau);
         if !peut_planifier {
             q = q.bind(actor);
         }
@@ -280,16 +247,8 @@ impl PgEnt {
             .map_err(db)?;
         }
         drop(tx);
-        let personnel = if peut_planifier {
-            self.cns_personnel(etab).await?
-        } else {
-            Vec::new()
-        };
-        let mentions = if peut_parametrer {
-            self.cns_mentions(etab).await?
-        } else {
-            Vec::new()
-        };
+        let personnel = if peut_planifier { self.cns_personnel(etab).await? } else { Vec::new() };
+        let mentions = if peut_parametrer { self.cns_mentions(etab).await? } else { Vec::new() };
         Ok(AccueilConseilsDto {
             conseils: conseils.into_iter().map(Into::into).collect(),
             peut_planifier,
@@ -311,12 +270,8 @@ impl PgEnt {
         id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<FicheConseilDto, EntDbError> {
-        let peut_planifier = self
-            .cns_peut(etab, actor, role, Action::ConseilsPlanifier)
-            .await?;
-        let peut_deleguer = self
-            .cns_peut(etab, actor, role, Action::ConseilsDeleguer)
-            .await?;
+        let peut_planifier = self.cns_peut(etab, actor, role, Action::ConseilsPlanifier).await?;
+        let peut_deleguer = self.cns_peut(etab, actor, role, Action::ConseilsDeleguer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         // `lit_les_eleves` : les acteurs, et le secrétaire de séance (il émarge et rédige) même s'il n'enseigne pas à la
         // classe ; lui ne lit ni ne dépose d'avis.
@@ -326,10 +281,7 @@ impl PgEnt {
         {
             Ok((_, preside)) => (true, preside, true),
             Err(EntDbError::Forbidden) => {
-                match self
-                    .exiger_seance(&mut tx, etab, actor, role, id, false, maintenant)
-                    .await
-                {
+                match self.exiger_seance(&mut tx, etab, actor, role, id, false, maintenant).await {
                     Ok(_) => (false, false, true),
                     Err(EntDbError::Forbidden) if peut_planifier => (false, false, false),
                     Err(e) => return Err(e),
@@ -374,12 +326,11 @@ impl PgEnt {
         .map_err(db)?;
         let president =
             crate::conseils_b2::president_a(&mut tx, etab, id, designe, serie, maintenant).await?;
-        let (president_nom,): (String,) =
-            sqlx::query_as("SELECT display_name FROM ent_user WHERE id = $1")
-                .bind(president)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
+        let (president_nom,): (String,) = sqlx::query_as("SELECT display_name FROM ent_user WHERE id = $1")
+            .bind(president)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         let participants: Vec<(Uuid, String, String, String)> = sqlx::query_as(
             "SELECT p.user_id, u.display_name, p.role, p.presence FROM cns_participant p \
                JOIN ent_user u ON u.id = p.user_id \
@@ -424,9 +375,7 @@ impl PgEnt {
         let mut lignes = Vec::new();
         let mut plus_basses: std::collections::HashMap<Uuid, f64> = Default::default();
         if let Some(periode_de_notes) = periode_de_notes.filter(|_| !eleves.is_empty()) {
-            let calc = self
-                .eva_calculer_classe(etab, classe_id, periode_de_notes, true)
-                .await?;
+            let calc = self.eva_calculer_classe(etab, classe_id, periode_de_notes, true).await?;
             let ids: Vec<Uuid> = eleves.iter().map(|e| e.0).collect();
             let compteurs = self
                 .eva_compteurs_vs(etab, &ids, calc.periode.date_debut, calc.periode.date_fin)
@@ -488,12 +437,7 @@ impl PgEnt {
             secretaire,
             participants: participants
                 .into_iter()
-                .map(|(user_id, nom, role, presence)| ParticipantNommeDto {
-                    user_id,
-                    nom,
-                    role,
-                    presence,
-                })
+                .map(|(user_id, nom, role, presence)| ParticipantNommeDto { user_id, nom, role, presence })
                 .collect(),
             eleves: lignes,
             mentions,
@@ -525,14 +469,10 @@ pub(crate) fn mentions_proposees(
         .filter(|m| {
             !m.archivee
                 && m.nature == "distinction"
-                && (m.regle_moyenne_min.is_some()
-                    || m.regle_aucune_sous.is_some()
-                    || m.regle_absences_nj_max.is_some())
+                && (m.regle_moyenne_min.is_some() || m.regle_aucune_sous.is_some() || m.regle_absences_nj_max.is_some())
                 && m.regle_moyenne_min.is_none_or(|x| generale >= x)
-                && m.regle_aucune_sous
-                    .is_none_or(|x| plus_basse.is_some_and(|p| p >= x))
-                && m.regle_absences_nj_max
-                    .is_none_or(|x| absences_non_justifiees <= i64::from(x))
+                && m.regle_aucune_sous.is_none_or(|x| plus_basse.is_some_and(|p| p >= x))
+                && m.regle_absences_nj_max.is_none_or(|x| absences_non_justifiees <= i64::from(x))
         })
         .map(|m| m.id)
         .collect()
@@ -559,9 +499,7 @@ pub(crate) fn alertes_du_dossier(
         a.push(format!("{faibles} matières sous 8"));
     }
     if absences_non_justifiees >= 4 {
-        a.push(format!(
-            "{absences_non_justifiees} demi-journées d'absence non justifiées"
-        ));
+        a.push(format!("{absences_non_justifiees} demi-journées d'absence non justifiées"));
     }
     a
 }
@@ -652,11 +590,7 @@ impl PgEnt {
             sans_appreciation: 0,
             mentions_passees: passees
                 .into_iter()
-                .map(|(periode, appreciation, mentions)| MentionPasseeDto {
-                    periode,
-                    mentions,
-                    appreciation,
-                })
+                .map(|(periode, appreciation, mentions)| MentionPasseeDto { periode, mentions, appreciation })
                 .collect(),
             alertes: Vec::new(),
         };
@@ -668,10 +602,7 @@ impl PgEnt {
                 None => None,
             };
             dossier.moyenne_generale = calc.generales.get(&eleve).map(|x| x.valeur());
-            dossier.moyenne_precedente = avant
-                .as_ref()
-                .and_then(|a| a.generales.get(&eleve))
-                .map(|x| x.valeur());
+            dossier.moyenne_precedente = avant.as_ref().and_then(|a| a.generales.get(&eleve)).map(|x| x.valeur());
             for (m, libelle, _, _) in &calc.matieres {
                 let moyenne = calc.moyennes.get(&(eleve, *m)).map(|x| x.valeur());
                 let appreciation = apprs.iter().find(|a| a.1 == Some(*m)).map(|a| a.2.clone());
@@ -686,10 +617,7 @@ impl PgEnt {
                 dossier.matieres.push(DossierMatiereDto {
                     matiere: libelle.clone(),
                     moyenne,
-                    precedente: avant
-                        .as_ref()
-                        .and_then(|a| a.moyennes.get(&(eleve, *m)))
-                        .map(|x| x.valeur()),
+                    precedente: avant.as_ref().and_then(|a| a.moyennes.get(&(eleve, *m))).map(|x| x.valeur()),
                     classe: st.map(|s| s.moyenne.valeur()),
                     min: st.map(|s| s.min.valeur()),
                     max: st.map(|s| s.max.valeur()),
@@ -698,12 +626,7 @@ impl PgEnt {
                 });
             }
             let compteurs = self
-                .eva_compteurs_vs(
-                    etab,
-                    &[eleve],
-                    calc.periode.date_debut,
-                    calc.periode.date_fin,
-                )
+                .eva_compteurs_vs(etab, &[eleve], calc.periode.date_debut, calc.periode.date_fin)
                 .await?;
             absences_nj = compteurs.get(&eleve).map_or(0, |x| x.1);
         }
@@ -741,10 +664,7 @@ mod tests_regles {
             m("distinction", None, None, None),
             m("mise_en_garde", Some(0.0), None, None),
         ];
-        assert_eq!(
-            mentions_proposees(&tous, Some(17.0), Some(11.0), 0),
-            vec![tous[0].id]
-        );
+        assert_eq!(mentions_proposees(&tous, Some(17.0), Some(11.0), 0), vec![tous[0].id]);
         assert!(mentions_proposees(&tous, Some(17.0), Some(9.0), 0).is_empty());
         assert!(mentions_proposees(&tous, Some(17.0), Some(11.0), 3).is_empty());
         assert!(mentions_proposees(&tous, None, None, 0).is_empty());

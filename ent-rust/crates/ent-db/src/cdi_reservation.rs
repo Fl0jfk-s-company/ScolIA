@@ -61,40 +61,31 @@ fn conflit(m: &'static str) -> EntDbError {
 
 /// La personne de la session ; introuvable sinon. Un élève est reconnu par son compte d'élève : sa fiche ne porte pas
 /// de `user_id` (voir `espaces_service::personne_du_compte`).
-pub(crate) async fn personne_de(
-    c: &mut PgConnection,
-    etab: Uuid,
-    user: Uuid,
-) -> Result<Uuid, EntDbError> {
-    let directe: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2",
-    )
-    .bind(etab)
-    .bind(user)
-    .fetch_optional(&mut *c)
-    .await
-    .map_err(db)?;
+pub(crate) async fn personne_de(c: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Uuid, EntDbError> {
+    let directe: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2")
+            .bind(etab)
+            .bind(user)
+            .fetch_optional(&mut *c)
+            .await
+            .map_err(db)?;
     if let Some(p) = directe {
         return Ok(p);
     }
-    let eleve: Option<Uuid> = sqlx::query_scalar(
-        "SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2",
-    )
-    .bind(etab)
-    .bind(user)
-    .fetch_optional(&mut *c)
-    .await
-    .map_err(db)?;
+    let eleve: Option<Uuid> =
+        sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
+            .bind(etab)
+            .bind(user)
+            .fetch_optional(&mut *c)
+            .await
+            .map_err(db)?;
     match eleve {
         Some(_) => crate::espaces_service::personne_du_compte(c, etab, user).await,
         None => Err(introuvable()),
     }
 }
 
-pub(crate) async fn exiger_module_actif(
-    c: &mut PgConnection,
-    etab: Uuid,
-) -> Result<(), EntDbError> {
+pub(crate) async fn exiger_module_actif(c: &mut PgConnection, etab: Uuid) -> Result<(), EntDbError> {
     let actif: Option<bool> =
         sqlx::query_scalar("SELECT actif FROM ent_cdi_parametres WHERE etablissement_id = $1")
             .bind(etab)

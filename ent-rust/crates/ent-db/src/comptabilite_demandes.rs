@@ -10,9 +10,7 @@
 //! Hors de ce lot : commandes récurrentes (« lait le lundi »), regroupement de demandes en commande (CG4), carte mobile.
 
 use crate::comptabilite::{entite_id, geste};
-use crate::comptabilite_fournisseurs::{
-    categorie_par_code, compteur, jour_paris_db, normaliser_nom, parametres,
-};
+use crate::comptabilite_fournisseurs::{categorie_par_code, compteur, jour_paris_db, normaliser_nom, parametres};
 use crate::internat_nuit::{conflit, db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -144,27 +142,18 @@ fn vers_demande(r: DemandeBrute) -> DemandeDto {
     }
 }
 
-async fn demande_dto(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<DemandeDto, EntDbError> {
-    let r: Option<DemandeBrute> = sqlx::query_as(&format!(
-        "SELECT {COLONNES_DEMANDE} {SOURCE_DEMANDE} WHERE d.etablissement_id = $1 AND d.id = $2"
-    ))
-    .bind(etab)
-    .bind(id)
-    .fetch_optional(conn)
-    .await
-    .map_err(db)?;
+async fn demande_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<DemandeDto, EntDbError> {
+    let r: Option<DemandeBrute> =
+        sqlx::query_as(&format!("SELECT {COLONNES_DEMANDE} {SOURCE_DEMANDE} WHERE d.etablissement_id = $1 AND d.id = $2"))
+            .bind(etab)
+            .bind(id)
+            .fetch_optional(conn)
+            .await
+            .map_err(db)?;
     r.map(vers_demande).ok_or_else(introuvable)
 }
 
-async fn lignes_de(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<Vec<LigneDemandeDto>, EntDbError> {
+async fn lignes_de(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Vec<LigneDemandeDto>, EntDbError> {
     let l: Vec<LigneDemandeBrute> = sqlx::query_as(
         "SELECT l.id, l.ordre, l.designation, l.quantite, l.unite, l.prix_unitaire_ht_centimes, l.tva_bp, l.total_ht_centimes, l.total_tva_centimes, \
                 c.numero AS compte_numero, k.code AS categorie_code, a.code AS article_code \
@@ -196,11 +185,7 @@ async fn lignes_de(
         .collect())
 }
 
-async fn devis_de(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<Vec<DevisDto>, EntDbError> {
+async fn devis_de(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Vec<DevisDto>, EntDbError> {
     let l: Vec<(Uuid, String, i64, Option<String>, bool, DateTime<Utc>)> = sqlx::query_as(
         "SELECT id, libelle, montant_ttc_centimes, piece_reference, retenu, cree_le FROM ent_cg_demande_devis \
           WHERE etablissement_id = $1 AND demande_id = $2 ORDER BY cree_le, id",
@@ -211,22 +196,11 @@ async fn devis_de(
     .await
     .map_err(db)?;
     Ok(l.into_iter()
-        .map(|r| DevisDto {
-            id: r.0,
-            libelle: r.1,
-            montant_ttc_centimes: r.2,
-            piece_reference: r.3,
-            retenu: r.4,
-            cree_le: r.5,
-        })
+        .map(|r| DevisDto { id: r.0, libelle: r.1, montant_ttc_centimes: r.2, piece_reference: r.3, retenu: r.4, cree_le: r.5 })
         .collect())
 }
 
-async fn validations_de(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<Vec<ValidationDemandeDto>, EntDbError> {
+async fn validations_de(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Vec<ValidationDemandeDto>, EntDbError> {
     let l: Vec<(String, String, Uuid, DateTime<Utc>, Option<String>)> = sqlx::query_as(
         "SELECT etape, decision, par_user_id, le, motif FROM ent_cg_demande_validation \
           WHERE etablissement_id = $1 AND demande_id = $2 ORDER BY le, id",
@@ -237,13 +211,7 @@ async fn validations_de(
     .await
     .map_err(db)?;
     Ok(l.into_iter()
-        .map(|r| ValidationDemandeDto {
-            etape: r.0,
-            decision: r.1,
-            par_user_id: r.2,
-            le: r.3,
-            motif: r.4,
-        })
+        .map(|r| ValidationDemandeDto { etape: r.0, decision: r.1, par_user_id: r.2, le: r.3, motif: r.4 })
         .collect())
 }
 
@@ -277,10 +245,7 @@ pub(crate) async fn journaliser_validation(
 
 /// Verrou de l'entité pour les calculs de disponible : deux soumissions ou validations simultanées se succèdent, la seconde voit la
 /// réservation de la première.
-pub(crate) async fn verrou_disponible(
-    conn: &mut PgConnection,
-    entite: Uuid,
-) -> Result<(), EntDbError> {
+pub(crate) async fn verrou_disponible(conn: &mut PgConnection, entite: Uuid) -> Result<(), EntDbError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('cg_disponible:' || $1::TEXT, 0))")
         .bind(entite)
         .execute(conn)
@@ -290,11 +255,7 @@ pub(crate) async fn verrou_disponible(
 }
 
 /// Montants engagés par les commandes en cours, par compte (engagements non libérés, CG4).
-pub(crate) async fn engage_par_compte(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    _entite: Uuid,
-) -> Result<BTreeMap<Uuid, i64>, EntDbError> {
+pub(crate) async fn engage_par_compte(conn: &mut PgConnection, etab: Uuid, _entite: Uuid) -> Result<BTreeMap<Uuid, i64>, EntDbError> {
     crate::comptabilite_commandes::engage_par_compte(conn, etab).await
 }
 
@@ -307,14 +268,12 @@ pub(crate) async fn disponibles(
     exclure_demande: Option<Uuid>,
     imputations: &BTreeMap<Uuid, i64>,
 ) -> Result<Vec<DisponibleCompteDto>, EntDbError> {
-    let regime: String = sqlx::query_scalar(
-        "SELECT tva_regime FROM ent_cg_entite WHERE etablissement_id = $1 AND id = $2",
-    )
-    .bind(etab)
-    .bind(entite)
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(db)?;
+    let regime: String = sqlx::query_scalar("SELECT tva_regime FROM ent_cg_entite WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(entite)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
     let budget: Option<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT b.id, b.exercice_id FROM ent_cg_budget b JOIN ent_cg_exercice e ON e.etablissement_id = b.etablissement_id AND e.id = b.exercice_id \
           WHERE b.etablissement_id = $1 AND b.entite_id = $2 AND b.etat = 'vote' AND $3 BETWEEN e.du AND e.au ORDER BY b.version DESC LIMIT 1",
@@ -410,14 +369,12 @@ async fn controles(
     demande: &DemandeDto,
     maintenant: DateTime<Utc>,
 ) -> Result<ControleDemandeDto, EntDbError> {
-    let regime: String = sqlx::query_scalar(
-        "SELECT tva_regime FROM ent_cg_entite WHERE etablissement_id = $1 AND id = $2",
-    )
-    .bind(etab)
-    .bind(entite)
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(db)?;
+    let regime: String = sqlx::query_scalar("SELECT tva_regime FROM ent_cg_entite WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(entite)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
     let lignes: Vec<(Uuid, i64, i64)> = sqlx::query_as(
         "SELECT compte_id, total_ht_centimes, total_tva_centimes FROM ent_cg_demande_ligne WHERE etablissement_id = $1 AND demande_id = $2",
     )
@@ -432,9 +389,7 @@ async fn controles(
     }
     let jour = jour_paris_db(conn, maintenant).await?;
     let disponibles = disponibles(conn, etab, entite, jour, Some(demande.id), &imputations).await?;
-    let depassement = disponibles
-        .iter()
-        .any(|d| d.budgete && d.disponible_apres_centimes < 0);
+    let depassement = disponibles.iter().any(|d| d.budgete && d.disponible_apres_centimes < 0);
     let p = parametres(conn, etab, entite).await?;
     let ttc = demande.total_ttc_centimes;
     let doublon: Option<String> = sqlx::query_scalar(
@@ -451,19 +406,13 @@ async fn controles(
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    let devis_fournis: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM ent_cg_demande_devis WHERE etablissement_id = $1 AND demande_id = $2",
-    )
-    .bind(etab)
-    .bind(demande.id)
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(db)?;
-    let niveau = if depassement || ttc > p.seuil_direction_centimes {
-        "direction"
-    } else {
-        "responsable"
-    };
+    let devis_fournis: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_cg_demande_devis WHERE etablissement_id = $1 AND demande_id = $2")
+        .bind(etab)
+        .bind(demande.id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+    let niveau = if depassement || ttc > p.seuil_direction_centimes { "direction" } else { "responsable" };
     Ok(ControleDemandeDto {
         disponibles,
         depassement,
@@ -488,13 +437,7 @@ async fn detail(
     let devis = devis_de(conn, etab, id).await?;
     let validations = validations_de(conn, etab, id).await?;
     let controles = controles(conn, etab, entite, &demande, maintenant).await?;
-    Ok(DemandeDetailDto {
-        demande,
-        lignes,
-        devis,
-        validations,
-        controles,
-    })
+    Ok(DemandeDetailDto { demande, lignes, devis, validations, controles })
 }
 
 /// Lignes résolues d'une saisie : compte d'imputation, montants.
@@ -541,52 +484,26 @@ pub(crate) async fn resoudre_lignes(
                 .ok_or_else(|| refus("article du catalogue inconnu ou désactivé"))?,
             ),
         };
-        let designation = match l
-            .designation
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
+        let designation = match l.designation.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             Some(s) => s.to_string(),
-            None => article
-                .as_ref()
-                .map(|a| a.1.clone())
-                .ok_or_else(|| refus("désignation obligatoire"))?,
+            None => article.as_ref().map(|a| a.1.clone()).ok_or_else(|| refus("désignation obligatoire"))?,
         };
         if designation.chars().count() > 200 {
             return Err(refus("désignation : 200 caractères au plus"));
         }
-        let unite = l
-            .unite
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(String::from)
-            .or_else(|| article.as_ref().map(|a| a.2.clone()))
-            .unwrap_or_else(|| "u".into());
+        let unite = l.unite.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(String::from).or_else(|| article.as_ref().map(|a| a.2.clone())).unwrap_or_else(|| "u".into());
         if unite.chars().count() > 20 {
             return Err(refus("unité : 20 caractères au plus"));
         }
-        let pu = l
-            .pu_ht_centimes
-            .or_else(|| article.as_ref().map(|a| a.3))
-            .ok_or_else(|| refus("prix unitaire HT obligatoire"))?;
+        let pu = l.pu_ht_centimes.or_else(|| article.as_ref().map(|a| a.3)).ok_or_else(|| refus("prix unitaire HT obligatoire"))?;
         if !(0..=100_000_000_000).contains(&pu) {
             return Err(refus("prix unitaire : de 0 à 1 milliard d'euros"));
         }
-        let tva_bp = l
-            .tva_bp
-            .or_else(|| article.as_ref().map(|a| a.4))
-            .unwrap_or(2000);
+        let tva_bp = l.tva_bp.or_else(|| article.as_ref().map(|a| a.4)).unwrap_or(2000);
         if !(0..=3000).contains(&tva_bp) {
             return Err(refus("taux de TVA : de 0 à 30 %"));
         }
-        let categorie = match l
-            .categorie_code
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
+        let categorie = match l.categorie_code.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             Some(code) => Some(categorie_par_code(conn, etab, entite, code).await?),
             None => article.as_ref().and_then(|a| a.5),
         };
@@ -615,28 +532,12 @@ pub(crate) async fn resoudre_lignes(
         if ht > 100_000_000_000 {
             return Err(refus("montant de ligne : 1 milliard d'euros au plus"));
         }
-        out.push(LigneResolue {
-            designation,
-            quantite: l.quantite,
-            unite,
-            pu,
-            tva_bp,
-            ht,
-            tva: tva_de(ht, tva_bp),
-            compte,
-            categorie,
-            article: article.map(|a| a.0),
-        });
+        out.push(LigneResolue { designation, quantite: l.quantite, unite, pu, tva_bp, ht, tva: tva_de(ht, tva_bp), compte, categorie, article: article.map(|a| a.0) });
     }
     Ok(out)
 }
 
-pub(crate) async fn ecrire_lignes(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    demande: Uuid,
-    lignes: &[LigneResolue],
-) -> Result<(i64, i64), EntDbError> {
+pub(crate) async fn ecrire_lignes(conn: &mut PgConnection, etab: Uuid, demande: Uuid, lignes: &[LigneResolue]) -> Result<(i64, i64), EntDbError> {
     sqlx::query("DELETE FROM ent_cg_demande_ligne WHERE etablissement_id = $1 AND demande_id = $2")
         .bind(etab)
         .bind(demande)
@@ -683,59 +584,30 @@ pub(crate) async fn ecrire_lignes(
     Ok((ht, tva))
 }
 
-pub(crate) async fn fournisseur_actif(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<(), EntDbError> {
-    let etat: Option<String> = sqlx::query_scalar(
-        "SELECT etat FROM ent_cg_fournisseur WHERE etablissement_id = $1 AND id = $2",
-    )
-    .bind(etab)
-    .bind(id)
-    .fetch_optional(conn)
-    .await
-    .map_err(db)?;
+pub(crate) async fn fournisseur_actif(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<(), EntDbError> {
+    let etat: Option<String> = sqlx::query_scalar("SELECT etat FROM ent_cg_fournisseur WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(conn)
+        .await
+        .map_err(db)?;
     match etat.as_deref() {
         None => Err(refus("fournisseur inconnu")),
         Some("actif") => Ok(()),
-        Some(_) => Err(conflit(
-            "fournisseur bloqué, archivé ou fusionné : aucune nouvelle demande",
-        )),
+        Some(_) => Err(conflit("fournisseur bloqué, archivé ou fusionné : aucune nouvelle demande")),
     }
 }
 
 impl PgEnt {
-    async fn demande_a_droit(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        a: Action,
-    ) -> Result<bool, EntDbError> {
+    async fn demande_a_droit(&self, etab: Uuid, actor: Uuid, role: &str, a: Action) -> Result<bool, EntDbError> {
         self.a_action_etablissement(etab, actor, role, a).await
     }
 
     // ───────────────────────── Catalogue ─────────────────────────
 
     /// Articles du catalogue (lecture : demander, valider ou commander).
-    pub async fn cg_catalogue_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<Vec<ArticleCatalogueDto>, EntDbError> {
-        self.cg_exiger_un(
-            etab,
-            actor,
-            role,
-            &[
-                Action::AchatsDemander,
-                Action::AchatsValider,
-                Action::AchatsCommander,
-            ],
-        )
-        .await?;
+    pub async fn cg_catalogue_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<ArticleCatalogueDto>, EntDbError> {
+        self.cg_exiger_un(etab, actor, role, &[Action::AchatsDemander, Action::AchatsValider, Action::AchatsCommander]).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let l = articles(&mut tx, etab, entite, None).await?;
@@ -752,27 +624,16 @@ impl PgEnt {
         b: &CreerArticleBody,
         maintenant: DateTime<Utc>,
     ) -> Result<ArticleCatalogueDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AchatsCommander)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::AchatsCommander).await?;
         let code = b.code.trim();
-        if code.len() < 2
-            || code.len() > 30
-            || !code
-                .chars()
-                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_' || c == '-')
-        {
+        if code.len() < 2 || code.len() > 30 || !code.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_' || c == '-') {
             return Err(refus("code : 2 à 30 majuscules, chiffres, _ ou -"));
         }
         let designation = b.designation.trim();
         if designation.is_empty() || designation.chars().count() > 200 {
             return Err(refus("désignation : 1 à 200 caractères"));
         }
-        let unite = b
-            .unite
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("u");
+        let unite = b.unite.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("u");
         if unite.chars().count() > 20 {
             return Err(refus("unité : 20 caractères au plus"));
         }
@@ -785,12 +646,7 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
-        let categorie = match b
-            .categorie_code
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
+        let categorie = match b.categorie_code.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             Some(c) => Some(categorie_par_code(&mut tx, etab, entite, c).await?),
             None => None,
         };
@@ -820,20 +676,8 @@ impl PgEnt {
             sqlx::Error::Database(d) if d.code().as_deref() == Some("23505") => conflit("ce code d'article existe déjà"),
             _ => db(e),
         })?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "article_catalogue_cree",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
-        let a = articles(&mut tx, etab, entite, Some(id))
-            .await?
-            .pop()
-            .ok_or_else(introuvable)?;
+        geste(&mut tx, etab, actor, "article_catalogue_cree", Some(id), None, maintenant).await?;
+        let a = articles(&mut tx, etab, entite, Some(id)).await?.pop().ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
         Ok(a)
     }
@@ -848,13 +692,9 @@ impl PgEnt {
         b: &ModifierArticleBody,
         maintenant: DateTime<Utc>,
     ) -> Result<ArticleCatalogueDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AchatsCommander)
-            .await?;
-        if b.designation
-            .as_deref()
-            .is_some_and(|s| s.trim().is_empty() || s.trim().chars().count() > 200)
-            || b.prix_unitaire_ht_centimes
-                .is_some_and(|p| !(0..=100_000_000_000).contains(&p))
+        self.fin_exiger(etab, actor, role, Action::AchatsCommander).await?;
+        if b.designation.as_deref().is_some_and(|s| s.trim().is_empty() || s.trim().chars().count() > 200)
+            || b.prix_unitaire_ht_centimes.is_some_and(|p| !(0..=100_000_000_000).contains(&p))
             || b.tva_bp.is_some_and(|t| !(0..=3000).contains(&t))
         {
             return Err(refus("désignation, prix ou taux de TVA invalide"));
@@ -879,20 +719,8 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "article_catalogue_modifie",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
-        let a = articles(&mut tx, etab, entite, Some(id))
-            .await?
-            .pop()
-            .ok_or_else(introuvable)?;
+        geste(&mut tx, etab, actor, "article_catalogue_modifie", Some(id), None, maintenant).await?;
+        let a = articles(&mut tx, etab, entite, Some(id)).await?.pop().ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
         Ok(a)
     }
@@ -908,27 +736,14 @@ impl PgEnt {
         b: &CreerDemandeBody,
         maintenant: DateTime<Utc>,
     ) -> Result<DemandeDetailDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AchatsDemander)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::AchatsDemander).await?;
         let objet = b.objet.trim();
         if objet.is_empty() || objet.chars().count() > 200 {
             return Err(refus("objet : 1 à 200 caractères"));
         }
-        let suggere = texte(
-            &b.fournisseur_suggere,
-            160,
-            "fournisseur suggéré : 160 caractères au plus",
-        )?;
-        let lieu = texte(
-            &b.lieu_livraison,
-            120,
-            "lieu de livraison : 120 caractères au plus",
-        )?;
-        let justification = texte(
-            &b.justification,
-            500,
-            "justification : 500 caractères au plus",
-        )?;
+        let suggere = texte(&b.fournisseur_suggere, 160, "fournisseur suggéré : 160 caractères au plus")?;
+        let lieu = texte(&b.lieu_livraison, 120, "lieu de livraison : 120 caractères au plus")?;
+        let justification = texte(&b.justification, 500, "justification : 500 caractères au plus")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         if let Some(f) = b.fournisseur_id {
@@ -962,16 +777,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         ecrire_lignes(&mut tx, etab, id, &lignes).await?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "demande_creee",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "demande_creee", Some(id), None, maintenant).await?;
         let d = detail(&mut tx, etab, entite, id, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -987,8 +793,7 @@ impl PgEnt {
         b: &ModifierDemandeBody,
         maintenant: DateTime<Utc>,
     ) -> Result<DemandeDetailDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AchatsDemander)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::AchatsDemander).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let (demandeur, etat) = demande_verrouillee(&mut tx, etab, entite, id).await?;
@@ -996,9 +801,7 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         if etat != "brouillon" && etat != "a_completer" {
-            return Err(conflit(
-                "demande soumise : elle ne se modifie plus (brouillon ou à compléter seulement)",
-            ));
+            return Err(conflit("demande soumise : elle ne se modifie plus (brouillon ou à compléter seulement)"));
         }
         if let Some(o) = b.objet.as_deref() {
             let o = o.trim();
@@ -1024,21 +827,9 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         }
-        let suggere = texte(
-            &b.fournisseur_suggere,
-            160,
-            "fournisseur suggéré : 160 caractères au plus",
-        )?;
-        let lieu = texte(
-            &b.lieu_livraison,
-            120,
-            "lieu de livraison : 120 caractères au plus",
-        )?;
-        let justification = texte(
-            &b.justification,
-            500,
-            "justification : 500 caractères au plus",
-        )?;
+        let suggere = texte(&b.fournisseur_suggere, 160, "fournisseur suggéré : 160 caractères au plus")?;
+        let lieu = texte(&b.lieu_livraison, 120, "lieu de livraison : 120 caractères au plus")?;
+        let justification = texte(&b.justification, 500, "justification : 500 caractères au plus")?;
         sqlx::query(
             "UPDATE ent_cg_demande SET fournisseur_suggere = COALESCE($3, fournisseur_suggere), lieu_livraison = COALESCE($4, lieu_livraison), \
                 justification = COALESCE($5, justification), date_souhaitee = COALESCE($6, date_souhaitee), maj_le = $7 \
@@ -1061,16 +852,7 @@ impl PgEnt {
             let lignes = resoudre_lignes(&mut tx, etab, entite, l).await?;
             ecrire_lignes(&mut tx, etab, id, &lignes).await?;
         }
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "demande_modifiee",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "demande_modifiee", Some(id), None, maintenant).await?;
         let d = detail(&mut tx, etab, entite, id, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -1086,22 +868,15 @@ impl PgEnt {
         b: &AjouterDevisBody,
         maintenant: DateTime<Utc>,
     ) -> Result<DemandeDetailDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AchatsDemander)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::AchatsDemander).await?;
         let libelle = b.libelle.trim();
         if libelle.is_empty() || libelle.chars().count() > 160 {
             return Err(refus("libellé du devis : 1 à 160 caractères"));
         }
         if b.montant_ttc_centimes <= 0 || b.montant_ttc_centimes > 100_000_000_000 {
-            return Err(refus(
-                "montant du devis : de 1 centime à 1 milliard d'euros",
-            ));
+            return Err(refus("montant du devis : de 1 centime à 1 milliard d'euros"));
         }
-        let piece = texte(
-            &b.piece_reference,
-            160,
-            "référence de la pièce : 160 caractères au plus",
-        )?;
+        let piece = texte(&b.piece_reference, 160, "référence de la pièce : 160 caractères au plus")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let (demandeur, etat) = demande_verrouillee(&mut tx, etab, entite, id).await?;
@@ -1151,8 +926,7 @@ impl PgEnt {
         devis: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<DemandeDetailDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AchatsDemander)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::AchatsDemander).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let (demandeur, etat) = demande_verrouillee(&mut tx, etab, entite, id).await?;
@@ -1188,13 +962,8 @@ impl PgEnt {
         b: &SoumettreDemandeBody,
         maintenant: DateTime<Utc>,
     ) -> Result<DemandeDetailDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AchatsDemander)
-            .await?;
-        let derogation = texte(
-            &b.derogation_devis_motif,
-            300,
-            "motif de dérogation : 300 caractères au plus",
-        )?;
+        self.fin_exiger(etab, actor, role, Action::AchatsDemander).await?;
+        let derogation = texte(&b.derogation_devis_motif, 300, "motif de dérogation : 300 caractères au plus")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         verrou_disponible(&mut tx, entite).await?;
@@ -1221,9 +990,7 @@ impl PgEnt {
         crate::comptabilite_enveloppes::controler_demande(&mut tx, etab, id).await?;
         let c = controles(&mut tx, etab, entite, &dto, maintenant).await?;
         if c.devis_requis && c.devis_fournis < 2 && derogation.is_none() {
-            return Err(conflit(
-                "au-delà du seuil, deux devis sont demandés (ou un motif de dérogation)",
-            ));
+            return Err(conflit("au-delà du seuil, deux devis sont demandés (ou un motif de dérogation)"));
         }
         sqlx::query(
             "UPDATE ent_cg_demande SET etat = 'soumise', niveau_requis = $3, etape_attendue = 'responsable', depassement = $4, derogation_devis_motif = $5, \
@@ -1239,27 +1006,8 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_validation(
-            &mut tx,
-            etab,
-            id,
-            "soumission",
-            "soumise",
-            actor,
-            None,
-            maintenant,
-        )
-        .await?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "demande_soumise",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        journaliser_validation(&mut tx, etab, id, "soumission", "soumise", actor, None, maintenant).await?;
+        geste(&mut tx, etab, actor, "demande_soumise", Some(id), None, maintenant).await?;
         let d = detail(&mut tx, etab, entite, id, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -1276,13 +1024,7 @@ impl PgEnt {
         b: &DecisionDemandeBody,
         maintenant: DateTime<Utc>,
     ) -> Result<DemandeDetailDto, EntDbError> {
-        self.cg_exiger_un(
-            etab,
-            actor,
-            role,
-            &[Action::AchatsValider, Action::BudgetVoter],
-        )
-        .await?;
+        self.cg_exiger_un(etab, actor, role, &[Action::AchatsValider, Action::BudgetVoter]).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         verrou_disponible(&mut tx, entite).await?;
@@ -1302,11 +1044,7 @@ impl PgEnt {
             return Err(conflit("seule une demande soumise se valide"));
         }
         let etape = etape.unwrap_or_else(|| "responsable".into());
-        let droit = if etape == "direction" {
-            Action::BudgetVoter
-        } else {
-            Action::AchatsValider
-        };
+        let droit = if etape == "direction" { Action::BudgetVoter } else { Action::AchatsValider };
         if !self.demande_a_droit(etab, actor, role, droit).await? {
             return Err(EntDbError::Forbidden);
         }
@@ -1316,18 +1054,10 @@ impl PgEnt {
         if crate::comptabilite_partage::a_contribue(&mut tx, etab, id, actor).await? {
             return Err(conflit("vous avez contribué à cette demande partagée : une autre personne la valide (R-CG23)"));
         }
-        if etape == "direction"
-            && crate::individu::meme_individu_opt(&mut tx, etab, valide_1, actor).await?
-        {
-            return Err(conflit(
-                "la direction est une autre personne que le responsable (R-CG23)",
-            ));
+        if etape == "direction" && crate::individu::meme_individu_opt(&mut tx, etab, valide_1, actor).await? {
+            return Err(conflit("la direction est une autre personne que le responsable (R-CG23)"));
         }
-        let motif = if etape == "direction" && depassement {
-            Some(motif_requis(&b.motif)?)
-        } else {
-            texte(&b.motif, 300, "motif : 300 caractères au plus")?
-        };
+        let motif = if etape == "direction" && depassement { Some(motif_requis(&b.motif)?) } else { texte(&b.motif, 300, "motif : 300 caractères au plus")? };
         if etape == "responsable" {
             let fin = niveau.as_deref() != Some("direction");
             sqlx::query(
@@ -1356,27 +1086,8 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        journaliser_validation(
-            &mut tx,
-            etab,
-            id,
-            &etape,
-            "valide",
-            actor,
-            motif.as_deref(),
-            maintenant,
-        )
-        .await?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "demande_validee",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        journaliser_validation(&mut tx, etab, id, &etape, "valide", actor, motif.as_deref(), maintenant).await?;
+        geste(&mut tx, etab, actor, "demande_validee", Some(id), None, maintenant).await?;
         let d = detail(&mut tx, etab, entite, id, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -1393,13 +1104,7 @@ impl PgEnt {
         b: &DecisionDemandeBody,
         maintenant: DateTime<Utc>,
     ) -> Result<DemandeDetailDto, EntDbError> {
-        self.cg_exiger_un(
-            etab,
-            actor,
-            role,
-            &[Action::AchatsValider, Action::BudgetVoter],
-        )
-        .await?;
+        self.cg_exiger_un(etab, actor, role, &[Action::AchatsValider, Action::BudgetVoter]).await?;
         let motif = motif_requis(&b.motif)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
@@ -1418,11 +1123,7 @@ impl PgEnt {
             return Err(conflit("seule une demande soumise se refuse ou se renvoie"));
         }
         let etape = etape.unwrap_or_else(|| "responsable".into());
-        let droit = if etape == "direction" {
-            Action::BudgetVoter
-        } else {
-            Action::AchatsValider
-        };
+        let droit = if etape == "direction" { Action::BudgetVoter } else { Action::AchatsValider };
         if !self.demande_a_droit(etab, actor, role, droit).await? {
             return Err(EntDbError::Forbidden);
         }
@@ -1432,11 +1133,8 @@ impl PgEnt {
         if crate::comptabilite_partage::a_contribue(&mut tx, etab, id, actor).await? {
             return Err(conflit("vous avez contribué à cette demande partagée : une autre personne en décide (R-CG23)"));
         }
-        let (nouvel_etat, decision, geste_nom) = if renvoyer {
-            ("a_completer", "a_completer", "demande_a_completer")
-        } else {
-            ("refusee", "refuse", "demande_refusee")
-        };
+        let (nouvel_etat, decision, geste_nom) =
+            if renvoyer { ("a_completer", "a_completer", "demande_a_completer") } else { ("refusee", "refuse", "demande_refusee") };
         sqlx::query("UPDATE ent_cg_demande SET etat = $3, motif_decision = $4, etape_attendue = NULL, maj_le = $5 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
@@ -1446,17 +1144,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser_validation(
-            &mut tx,
-            etab,
-            id,
-            &etape,
-            decision,
-            actor,
-            Some(&motif),
-            maintenant,
-        )
-        .await?;
+        journaliser_validation(&mut tx, etab, id, &etape, decision, actor, Some(&motif), maintenant).await?;
         geste(&mut tx, etab, actor, geste_nom, Some(id), None, maintenant).await?;
         let d = detail(&mut tx, etab, entite, id, maintenant).await?;
         tx.commit().await.map_err(db)?;
@@ -1473,33 +1161,17 @@ impl PgEnt {
         b: &DecisionDemandeBody,
         maintenant: DateTime<Utc>,
     ) -> Result<DemandeDetailDto, EntDbError> {
-        self.cg_exiger_un(
-            etab,
-            actor,
-            role,
-            &[Action::AchatsDemander, Action::AchatsValider],
-        )
-        .await?;
+        self.cg_exiger_un(etab, actor, role, &[Action::AchatsDemander, Action::AchatsValider]).await?;
         let motif = motif_requis(&b.motif)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         verrou_disponible(&mut tx, entite).await?;
         let (demandeur, etat) = demande_verrouillee(&mut tx, etab, entite, id).await?;
-        if !matches!(
-            etat.as_str(),
-            "brouillon" | "a_completer" | "soumise" | "validee"
-        ) {
+        if !matches!(etat.as_str(), "brouillon" | "a_completer" | "soumise" | "validee") {
             return Err(conflit("cette demande ne s'annule plus"));
         }
-        let propre = demandeur == actor
-            && self
-                .demande_a_droit(etab, actor, role, Action::AchatsDemander)
-                .await?;
-        if !propre
-            && !self
-                .demande_a_droit(etab, actor, role, Action::AchatsValider)
-                .await?
-        {
+        let propre = demandeur == actor && self.demande_a_droit(etab, actor, role, Action::AchatsDemander).await?;
+        if !propre && !self.demande_a_droit(etab, actor, role, Action::AchatsValider).await? {
             return Err(EntDbError::Forbidden);
         }
         sqlx::query("UPDATE ent_cg_demande SET etat = 'annulee', annulee_motif = $3, etape_attendue = NULL, maj_le = $4 WHERE etablissement_id = $1 AND id = $2")
@@ -1510,27 +1182,8 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser_validation(
-            &mut tx,
-            etab,
-            id,
-            "annulation",
-            "annulee",
-            actor,
-            Some(&motif),
-            maintenant,
-        )
-        .await?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "demande_annulee",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        journaliser_validation(&mut tx, etab, id, "annulation", "annulee", actor, Some(&motif), maintenant).await?;
+        geste(&mut tx, etab, actor, "demande_annulee", Some(id), None, maintenant).await?;
         let d = detail(&mut tx, etab, entite, id, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -1545,39 +1198,17 @@ impl PgEnt {
         f: &FiltreDemandes,
     ) -> Result<Vec<DemandeDto>, EntDbError> {
         let portee = f.portee.as_deref().unwrap_or("mes");
-        if f.etat.as_deref().is_some_and(|e| {
-            ![
-                "brouillon",
-                "soumise",
-                "a_completer",
-                "validee",
-                "refusee",
-                "commandee",
-                "close",
-                "annulee",
-            ]
-            .contains(&e)
-        }) {
+        if f.etat.as_deref().is_some_and(|e| !["brouillon", "soumise", "a_completer", "validee", "refusee", "commandee", "close", "annulee"].contains(&e)) {
             return Err(refus("état inconnu"));
         }
-        let peut_valider = self
-            .demande_a_droit(etab, actor, role, Action::AchatsValider)
-            .await?;
-        let peut_direction = self
-            .demande_a_droit(etab, actor, role, Action::BudgetVoter)
-            .await?;
-        let peut_commander = self
-            .demande_a_droit(etab, actor, role, Action::AchatsCommander)
-            .await?;
-        let peut_demander = self
-            .demande_a_droit(etab, actor, role, Action::AchatsDemander)
-            .await?;
+        let peut_valider = self.demande_a_droit(etab, actor, role, Action::AchatsValider).await?;
+        let peut_direction = self.demande_a_droit(etab, actor, role, Action::BudgetVoter).await?;
+        let peut_commander = self.demande_a_droit(etab, actor, role, Action::AchatsCommander).await?;
+        let peut_demander = self.demande_a_droit(etab, actor, role, Action::AchatsDemander).await?;
         match portee {
             "mes" if !peut_demander => return Err(EntDbError::Forbidden),
             "a_valider" if !peut_valider && !peut_direction => return Err(EntDbError::Forbidden),
-            "toutes" if !peut_valider && !peut_commander && !peut_direction => {
-                return Err(EntDbError::Forbidden)
-            }
+            "toutes" if !peut_valider && !peut_commander && !peut_direction => return Err(EntDbError::Forbidden),
             "mes" | "a_valider" | "toutes" => {}
             _ => return Err(refus("portée inconnue : mes, a_valider ou toutes")),
         }
@@ -1606,36 +1237,17 @@ impl PgEnt {
     }
 
     /// Détail d'une demande avec ses contrôles : son demandeur, ou le détenteur d'un droit de valider ou de commander.
-    pub async fn cg_demande_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<DemandeDetailDto, EntDbError> {
-        let gere = self
-            .demande_a_droit(etab, actor, role, Action::AchatsValider)
-            .await?
-            || self
-                .demande_a_droit(etab, actor, role, Action::AchatsCommander)
-                .await?
-            || self
-                .demande_a_droit(etab, actor, role, Action::BudgetVoter)
-                .await?;
-        if !gere
-            && !self
-                .demande_a_droit(etab, actor, role, Action::AchatsDemander)
-                .await?
-        {
+    pub async fn cg_demande_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<DemandeDetailDto, EntDbError> {
+        let gere = self.demande_a_droit(etab, actor, role, Action::AchatsValider).await?
+            || self.demande_a_droit(etab, actor, role, Action::AchatsCommander).await?
+            || self.demande_a_droit(etab, actor, role, Action::BudgetVoter).await?;
+        if !gere && !self.demande_a_droit(etab, actor, role, Action::AchatsDemander).await? {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let (demandeur, _) = demande_verrouillee_lecture(&mut tx, etab, entite, id).await?;
-        if demandeur != actor
-            && !gere
-            && !crate::comptabilite_partage::est_contributeur(&mut tx, etab, id, actor).await?
-        {
+        if demandeur != actor && !gere && !crate::comptabilite_partage::est_contributeur(&mut tx, etab, id, actor).await? {
             return Err(EntDbError::Forbidden);
         }
         let d = detail(&mut tx, etab, entite, id, Utc::now()).await?;
@@ -1644,12 +1256,7 @@ impl PgEnt {
     }
 }
 
-pub(crate) async fn demande_verrouillee(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    entite: Uuid,
-    id: Uuid,
-) -> Result<(Uuid, String), EntDbError> {
+pub(crate) async fn demande_verrouillee(conn: &mut PgConnection, etab: Uuid, entite: Uuid, id: Uuid) -> Result<(Uuid, String), EntDbError> {
     let l: Option<(Uuid, String)> = sqlx::query_as(
         "SELECT demandeur_user_id, etat FROM ent_cg_demande WHERE etablissement_id = $1 AND id = $2 AND entite_id = $3 FOR UPDATE",
     )
@@ -1662,12 +1269,7 @@ pub(crate) async fn demande_verrouillee(
     l.ok_or_else(introuvable)
 }
 
-async fn demande_verrouillee_lecture(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    entite: Uuid,
-    id: Uuid,
-) -> Result<(Uuid, String), EntDbError> {
+async fn demande_verrouillee_lecture(conn: &mut PgConnection, etab: Uuid, entite: Uuid, id: Uuid) -> Result<(Uuid, String), EntDbError> {
     let l: Option<(Uuid, String)> = sqlx::query_as(
         "SELECT demandeur_user_id, etat FROM ent_cg_demande WHERE etablissement_id = $1 AND id = $2 AND entite_id = $3",
     )
@@ -1680,12 +1282,7 @@ async fn demande_verrouillee_lecture(
     l.ok_or_else(introuvable)
 }
 
-async fn articles(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    entite: Uuid,
-    id: Option<Uuid>,
-) -> Result<Vec<ArticleCatalogueDto>, EntDbError> {
+async fn articles(conn: &mut PgConnection, etab: Uuid, entite: Uuid, id: Option<Uuid>) -> Result<Vec<ArticleCatalogueDto>, EntDbError> {
     let l: Vec<(Uuid, String, String, String, i64, i32, Option<String>, Option<Uuid>, Option<String>, bool)> = sqlx::query_as(
         "SELECT a.id, a.code, a.designation, a.unite, a.prix_unitaire_ht_centimes, a.tva_bp, k.code, a.fournisseur_id, f.numero, a.actif \
            FROM ent_cg_catalogue_article a \

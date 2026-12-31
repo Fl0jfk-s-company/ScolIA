@@ -26,8 +26,8 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::champs_chiffres::ChampsSensibles;
-use crate::facturation_comptes_eleve::mandat_a_prelever;
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
+use crate::facturation_comptes_eleve::mandat_a_prelever;
 use crate::finances::{
     aujourd_hui, comptes_payeurs, conflit, db, echeances_couvertes, euros, introuvable, invalide,
     mode_paiement, notifier_payeurs, params_tx, publier, verrou_foyer, FactureRow, SELECT_FACTURE,
@@ -1023,19 +1023,11 @@ impl PgEnt {
                         continue;
                     }
                     // Demande de la famille : rien n'est annoncé tant qu'elle attend ; report accepté : la nouvelle date.
-                    let due_le = match crate::paiements_demandes::suite_demande(&mut tx, etab, e.id)
-                        .await?
-                    {
+                    let due_le = match crate::paiements_demandes::suite_demande(&mut tx, etab, e.id).await? {
                         crate::paiements_demandes::Suite::Libre => e.date_echeance,
                         crate::paiements_demandes::Suite::ReporteeAu(d) => d,
                         crate::paiements_demandes::Suite::Retenue => {
-                            ecarter(
-                                &mut rapport,
-                                format!(
-                                    "facture {} : la famille attend une réponse sur cette échéance",
-                                    f.numero
-                                ),
-                            );
+                            ecarter(&mut rapport, format!("facture {} : la famille attend une réponse sur cette échéance", f.numero));
                             continue;
                         }
                     };
@@ -1045,13 +1037,7 @@ impl PgEnt {
                     let date_prevue = jour_ouvre_suivant_ou_egal(due_le);
                     // Famille retirée par la comptabilité : rien ne lui est annoncé.
                     if report.is_some_and(|j| date_prevue <= j) {
-                        ecarter(
-                            &mut rapport,
-                            format!(
-                                "facture {} : retirée du prélèvement par la comptabilité",
-                                f.numero
-                            ),
-                        );
+                        ecarter(&mut rapport, format!("facture {} : retirée du prélèvement par la comptabilité", f.numero));
                         continue;
                     }
                     let derniere: Option<(i64, NaiveDate)> = sqlx::query_as(

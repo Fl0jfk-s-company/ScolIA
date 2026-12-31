@@ -665,99 +665,48 @@ async fn port_assiduite_mois_arrete_depp_et_seuil() {
 #[tokio::test]
 async fn les_droits_du_catalogue_sont_tous_connus() {
     let Some((ent, _)) = labo().await else { return };
-    let lignes: Vec<(String, String)> =
-        sqlx::query_as("SELECT code, lecteurs_action FROM ref_pil_indicateur")
-            .fetch_all(ent.pool_verif())
-            .await
-            .unwrap();
+    let lignes: Vec<(String, String)> = sqlx::query_as("SELECT code, lecteurs_action FROM ref_pil_indicateur")
+        .fetch_all(ent.pool_verif())
+        .await
+        .unwrap();
     for (code, lecteurs) in lignes {
-        assert!(
-            crate::pilotage_pi1::actions_requises(&lecteurs).is_some(),
-            "{code} : « {lecteurs} »"
-        );
+        assert!(crate::pilotage_pi1::actions_requises(&lecteurs).is_some(), "{code} : « {lecteurs} »");
     }
 }
 
 /// Entrées et départs en cours d'année : la rentrée et la fin de scolarité de juillet n'en sont pas.
 #[tokio::test]
 async fn entrees_et_sorties_en_cours_d_annee() {
-    let Some((ent, cast)) = labo().await else {
-        return;
-    };
+    let Some((ent, cast)) = labo().await else { return };
     let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
     donner(&ent, etab, dir, &["pilotage.lire", "pilotage.parametrer"]).await;
     let jour = domain_eleve::horloge::jour_paris();
     let (annee,): (Uuid,) = sqlx::query_as("SELECT ent_assurer_annee($1, $2)")
-        .bind(etab)
-        .bind(jour)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
-    let (a_debut,): (NaiveDate,) =
-        sqlx::query_as("SELECT date_debut FROM ent_annee_scolaire WHERE id = $1")
-            .bind(annee)
-            .fetch_one(ent.pool_verif())
-            .await
-            .unwrap();
+        .bind(etab).bind(jour).fetch_one(ent.pool_verif()).await.unwrap();
+    let (a_debut,): (NaiveDate,) = sqlx::query_as("SELECT date_debut FROM ent_annee_scolaire WHERE id = $1")
+        .bind(annee).fetch_one(ent.pool_verif()).await.unwrap();
     let n = niveau(&ent, etab, "Entrées test").await;
     let naissance = NaiveDate::from_ymd_opt(jour.year() - 12, 3, 14).unwrap();
-    let compter = |v: Vec<ValeurDiffusee>| {
-        v.iter()
-            .find(|x| x.modalite_1.is_none())
-            .and_then(|x| x.numerateur)
-            .unwrap_or(0.0)
-    };
-    let periode = ent
-        .pilotage_periode_assurer(
-            etab,
-            dir,
-            "direction",
-            annee,
-            "annee",
-            a_debut,
-            a_debut.with_year(a_debut.year() + 1).unwrap() - Duration::days(1),
-        )
-        .await
-        .unwrap();
+    let compter = |v: Vec<ValeurDiffusee>| v.iter().find(|x| x.modalite_1.is_none()).and_then(|x| x.numerateur).unwrap_or(0.0);
+    let periode = ent.pilotage_periode_assurer(etab, dir, "direction", annee, "annee", a_debut, a_debut.with_year(a_debut.year() + 1).unwrap() - Duration::days(1)).await.unwrap();
     let lire = |code: &'static str| async {
-        match ent
-            .pilotage_recalculer(etab, dir, "direction", code, periode)
-            .await
-        {
-            Ok(_) => compter(
-                ent.pilotage_valeur(etab, dir, "direction", code, periode)
-                    .await
-                    .unwrap(),
-            ),
+        match ent.pilotage_recalculer(etab, dir, "direction", code, periode).await {
+            Ok(_) => compter(ent.pilotage_valeur(etab, dir, "direction", code, periode).await.unwrap()),
             Err(_) => 0.0,
         }
     };
     let rentree = eleve(&ent, etab, dir, annee, n, naissance, a_debut, false).await;
-    let avant = (
-        lire("effectifs.entrees").await,
-        lire("effectifs.sorties").await,
-    );
+    let avant = (lire("effectifs.entrees").await, lire("effectifs.sorties").await);
     // Six arrivées après la rentrée (si elle est passée de plus de quinze jours) et six départs avant le 30 juin.
     let arrivee = a_debut + Duration::days(20);
     if arrivee <= jour {
         for _ in 0..6 {
             let e = eleve(&ent, etab, dir, annee, n, naissance, arrivee, false).await;
             sqlx::query("UPDATE ent_eleve_scolarisation SET date_sortie = $2 WHERE eleve_id = $1")
-                .bind(e)
-                .bind(jour)
-                .execute(ent.pool_verif())
-                .await
-                .unwrap();
+                .bind(e).bind(jour).execute(ent.pool_verif()).await.unwrap();
         }
-        let apres = (
-            lire("effectifs.entrees").await,
-            lire("effectifs.sorties").await,
-        );
-        assert_eq!(
-            apres.0 - avant.0,
-            6.0,
-            "la rentrée ({rentree}) n'est pas une arrivée"
-        );
+        let apres = (lire("effectifs.entrees").await, lire("effectifs.sorties").await);
+        assert_eq!(apres.0 - avant.0, 6.0, "la rentrée ({rentree}) n'est pas une arrivée");
         if jour.month() != 7 && jour.month() != 8 {
             assert_eq!(apres.1 - avant.1, 6.0);
         }
@@ -767,23 +716,14 @@ async fn entrees_et_sorties_en_cours_d_annee() {
 /// Sans le droit sur les absences, les indicateurs d'assiduité disparaissent du catalogue et la porte refuse leurs valeurs.
 #[tokio::test]
 async fn l_assiduite_exige_aussi_le_droit_sur_les_absences() {
-    let Some((ent, cast)) = labo().await else {
-        return;
-    };
+    let Some((ent, cast)) = labo().await else { return };
     let (etab, prof) = (cast.etablissement_id, cast.prof.user_id);
     donner(&ent, etab, prof, &["pilotage.lire"]).await;
     let catalogue = ent.pilotage_catalogue(etab, prof, "prof").await.unwrap();
     assert!(catalogue.iter().any(|i| i.code == "effectifs.au_jour"));
     assert!(!catalogue.iter().any(|i| i.code.starts_with("assiduite.")));
     assert!(matches!(
-        ent.pilotage_valeur(
-            etab,
-            prof,
-            "prof",
-            "assiduite.taux_absenteisme_depp",
-            Uuid::new_v4()
-        )
-        .await,
+        ent.pilotage_valeur(etab, prof, "prof", "assiduite.taux_absenteisme_depp", Uuid::new_v4()).await,
         Err(EntDbError::Forbidden)
     ));
 }

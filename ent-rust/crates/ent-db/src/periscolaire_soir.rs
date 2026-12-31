@@ -455,14 +455,8 @@ mod tests {
             situation(false, false, true, Some("absent"), None),
             "ne_reste_pas"
         );
-        assert_eq!(
-            situation(false, false, false, Some("retard"), None),
-            "present"
-        );
-        assert_eq!(
-            situation(false, false, false, Some("excuse"), None),
-            "excuse"
-        );
+        assert_eq!(situation(false, false, false, Some("retard"), None), "present");
+        assert_eq!(situation(false, false, false, Some("excuse"), None), "excuse");
         assert_eq!(situation(false, false, false, None, None), "attendu");
     }
 }

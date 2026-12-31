@@ -52,12 +52,9 @@ impl PgEnt {
         d: DemandePartage,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<PartageVue>, EntDbError> {
-        self.exiger_action_etab(etab, user, role, ent_auth::Action::EspacesPartager)
-            .await?;
+        self.exiger_action_etab(etab, user, role, ent_auth::Action::EspacesPartager).await?;
         if d.element_id.is_some() == d.dossier_id.is_some() {
-            return Err(invalide(
-                "Indiquez soit un fichier, soit un dossier à partager.",
-            ));
+            return Err(invalide("Indiquez soit un fichier, soit un dossier à partager."));
         }
         if d.destinataires.is_empty() || d.destinataires.len() > PARTAGES_PAR_GESTE_MAX {
             return Err(invalide("Choisissez entre 1 et 50 collègues."));
@@ -72,33 +69,20 @@ impl PgEnt {
             let (el, e, a) = acces_element(&mut tx, etab, el_id, moi, jour, false, false).await?;
             exiger_ouvert(&e)?;
             if el.etat != "disponible" {
-                return Err(conflit(
-                    "Ce fichier est en cours d'analyse : il pourra être partagé ensuite.",
-                ));
+                return Err(conflit("Ce fichier est en cours d'analyse : il pourra être partagé ensuite."));
             }
             (el.espace_id, el.auteur, a)
         } else {
-            let (dl, e, a) = acces_dossier(
-                &mut tx,
-                etab,
-                d.dossier_id.unwrap_or_default(),
-                moi,
-                jour,
-                false,
-            )
-            .await?;
+            let (dl, e, a) = acces_dossier(&mut tx, etab, d.dossier_id.unwrap_or_default(), moi, jour, false).await?;
             exiger_ouvert(&e)?;
             (dl.espace_id, dl.auteur, a)
         };
         if !(acces.anime() || (auteur == moi.personne && acces.role.is_some())) {
-            return Err(interdit(
-                "Seul l'auteur ou l'animateur peut partager cet élément.",
-            ));
+            return Err(interdit("Seul l'auteur ou l'animateur peut partager cet élément."));
         }
         let mut vus = BTreeSet::new();
         for n in &d.destinataires {
-            if n.destinataire_personne_id == moi.personne || !vus.insert(n.destinataire_personne_id)
-            {
+            if n.destinataire_personne_id == moi.personne || !vus.insert(n.destinataire_personne_id) {
                 return Err(invalide("Un destinataire ne peut être choisi qu'une fois, et vous ne vous partagez pas à vous-même."));
             }
             exiger_collegue_actif(&mut tx, etab, n.destinataire_personne_id, jour).await?;
@@ -158,21 +142,7 @@ impl PgEnt {
                     (id, true)
                 }
             };
-            journaliser(
-                &mut tx,
-                etab,
-                Some(espace_id),
-                d.element_id,
-                Some(moi.personne),
-                if nouveau {
-                    "partage.cree"
-                } else {
-                    "partage.modifie"
-                },
-                Some(n.droit.code()),
-                maintenant,
-            )
-            .await?;
+            journaliser(&mut tx, etab, Some(espace_id), d.element_id, Some(moi.personne), if nouveau { "partage.cree" } else { "partage.modifie" }, Some(n.droit.code()), maintenant).await?;
             let evt = publier_evenement(
                 &mut tx,
                 etab,
@@ -183,24 +153,14 @@ impl PgEnt {
             )
             .await?;
             if nouveau {
-                inviter(
-                    &mut tx,
-                    etab,
-                    n.destinataire_personne_id,
-                    id,
-                    evt,
-                    maintenant,
-                )
-                .await?;
+                inviter(&mut tx, etab, n.destinataire_personne_id, id, evt, maintenant).await?;
             }
-            let l = sqlx::query(&format!(
-                "{SELECT_PARTAGE} WHERE s.etablissement_id = $1 AND s.id = $2"
-            ))
-            .bind(etab)
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+            let l = sqlx::query(&format!("{SELECT_PARTAGE} WHERE s.etablissement_id = $1 AND s.id = $2"))
+                .bind(etab)
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
             if let Some(v) = vue(&l) {
                 out.push(v);
             }
@@ -229,15 +189,7 @@ impl PgEnt {
             let (e, _, a) = acces_element(&mut tx, etab, el, moi, jour, false, false).await?;
             (e.auteur, a)
         } else {
-            let (d, _, a) = acces_dossier(
-                &mut tx,
-                etab,
-                dossier_id.unwrap_or_default(),
-                moi,
-                jour,
-                false,
-            )
-            .await?;
+            let (d, _, a) = acces_dossier(&mut tx, etab, dossier_id.unwrap_or_default(), moi, jour, false).await?;
             (d.auteur, a)
         };
         if !(acces.anime() || (auteur == moi.personne && acces.role.is_some())) {
@@ -281,16 +233,9 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        let (espace_id, element, dossier, par, destinataire): (
-            Uuid,
-            Option<Uuid>,
-            Option<Uuid>,
-            Uuid,
-            Uuid,
-        ) = (l.get(0), l.get(1), l.get(2), l.get(3), l.get(4));
-        let esp = ligne_espace(tx, etab, espace_id, false)
-            .await?
-            .ok_or_else(introuvable)?;
+        let (espace_id, element, dossier, par, destinataire): (Uuid, Option<Uuid>, Option<Uuid>, Uuid, Uuid) =
+            (l.get(0), l.get(1), l.get(2), l.get(3), l.get(4));
+        let esp = ligne_espace(tx, etab, espace_id, false).await?.ok_or_else(introuvable)?;
         let role = role_dans_espace(tx, etab, &esp, moi.personne, jour).await?;
         let auteur: Uuid = if let Some(el) = element {
             sqlx::query_scalar("SELECT auteur_personne_id FROM ent_espace_element WHERE etablissement_id = $1 AND id = $2")
@@ -307,9 +252,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?
         };
-        let gestionnaire = role.is_some_and(|r| r.est_animateur())
-            || par == moi.personne
-            || (auteur == moi.personne && role.is_some());
+        let gestionnaire = role.is_some_and(|r| r.est_animateur()) || par == moi.personne || (auteur == moi.personne && role.is_some());
         let destinataire_moi = destinataire == moi.personne;
         if !gestionnaire && !destinataire_moi {
             return Err(introuvable());
@@ -328,13 +271,9 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let (espace, element, gestionnaire, _) = self
-            .partage_gerable(&mut tx, etab, partage_id, moi, jour)
-            .await?;
+        let (espace, element, gestionnaire, _) = self.partage_gerable(&mut tx, etab, partage_id, moi, jour).await?;
         if !gestionnaire {
-            return Err(interdit(
-                "Seul l'auteur ou l'animateur peut retirer ce partage.",
-            ));
+            return Err(interdit("Seul l'auteur ou l'animateur peut retirer ce partage."));
         }
         sqlx::query(
             "UPDATE ent_espace_partage SET retire_le = $3, retire_par_personne_id = $4, retire_motif_code = 'auteur'
@@ -347,26 +286,8 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(
-            &mut tx,
-            etab,
-            Some(espace),
-            element,
-            Some(moi.personne),
-            "partage.retire",
-            None,
-            maintenant,
-        )
-        .await?;
-        publier_evenement(
-            &mut tx,
-            etab,
-            "espaces.partage_retire",
-            partage_id,
-            Some(user),
-            json!({ "espace_id": espace, "partage_id": partage_id }),
-        )
-        .await?;
+        journaliser(&mut tx, etab, Some(espace), element, Some(moi.personne), "partage.retire", None, maintenant).await?;
+        publier_evenement(&mut tx, etab, "espaces.partage_retire", partage_id, Some(user), json!({ "espace_id": espace, "partage_id": partage_id })).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -383,37 +304,21 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let (espace, element, gestionnaire, _) = self
-            .partage_gerable(&mut tx, etab, partage_id, moi, jour)
-            .await?;
+        let (espace, element, gestionnaire, _) = self.partage_gerable(&mut tx, etab, partage_id, moi, jour).await?;
         if !gestionnaire {
-            return Err(interdit(
-                "Seul l'auteur ou l'animateur peut modifier ce partage.",
-            ));
+            return Err(interdit("Seul l'auteur ou l'animateur peut modifier ce partage."));
         }
         if fin.is_some_and(|f| f < jour) {
             return Err(invalide("La date de fin ne peut pas être passée."));
         }
-        sqlx::query(
-            "UPDATE ent_espace_partage SET fin = $3 WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(partage_id)
-        .bind(fin)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        journaliser(
-            &mut tx,
-            etab,
-            Some(espace),
-            element,
-            Some(moi.personne),
-            "partage.modifie",
-            Some("fin"),
-            maintenant,
-        )
-        .await?;
+        sqlx::query("UPDATE ent_espace_partage SET fin = $3 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(partage_id)
+            .bind(fin)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        journaliser(&mut tx, etab, Some(espace), element, Some(moi.personne), "partage.modifie", Some("fin"), maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -429,9 +334,7 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let (espace, element, _, destinataire_moi) = self
-            .partage_gerable(&mut tx, etab, partage_id, moi, jour)
-            .await?;
+        let (espace, element, _, destinataire_moi) = self.partage_gerable(&mut tx, etab, partage_id, moi, jour).await?;
         if !destinataire_moi {
             return Err(introuvable());
         }
@@ -446,26 +349,8 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(
-            &mut tx,
-            etab,
-            Some(espace),
-            element,
-            Some(moi.personne),
-            "partage.quitte",
-            None,
-            maintenant,
-        )
-        .await?;
-        publier_evenement(
-            &mut tx,
-            etab,
-            "espaces.partage_quitte",
-            partage_id,
-            Some(user),
-            json!({ "espace_id": espace, "partage_id": partage_id }),
-        )
-        .await?;
+        journaliser(&mut tx, etab, Some(espace), element, Some(moi.personne), "partage.quitte", None, maintenant).await?;
+        publier_evenement(&mut tx, etab, "espaces.partage_quitte", partage_id, Some(user), json!({ "espace_id": espace, "partage_id": partage_id })).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }

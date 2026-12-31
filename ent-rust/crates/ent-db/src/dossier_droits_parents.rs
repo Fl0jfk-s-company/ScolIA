@@ -33,12 +33,7 @@ struct EtatLien {
     a_soi: bool,
 }
 
-async fn etat_lien_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    lien: Uuid,
-    acteur: Uuid,
-) -> Result<EtatLien, EntDbError> {
+async fn etat_lien_tx(conn: &mut PgConnection, etab: Uuid, lien: Uuid, acteur: Uuid) -> Result<EtatLien, EntDbError> {
     sqlx::query_as::<_, EtatLien>(
         "SELECT l.eleve_id, x.interdit, x.interdit AND (x.ferme OR NOT l.autorite_parentale) AS verrouille,
                 EXISTS (SELECT 1 FROM ent_personne p
@@ -60,12 +55,7 @@ async fn etat_lien_tx(
     .ok_or(EntDbError::Domain(DomainError::NotFound))
 }
 
-async fn rubriques_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    lien: Uuid,
-    e: &EtatLien,
-) -> Result<RubriquesLienDto, EntDbError> {
+async fn rubriques_tx(conn: &mut PgConnection, etab: Uuid, lien: Uuid, e: &EtatLien) -> Result<RubriquesLienDto, EntDbError> {
     let codes: Vec<&str> = RUBRIQUES.iter().map(|(c, _)| *c).collect();
     let lignes: Vec<(String, bool, Option<String>, Option<DateTime<Utc>>)> = sqlx::query_as(
         "SELECT c.code,
@@ -91,20 +81,9 @@ async fn rubriques_tx(
             .find(|l| l.0 == code)
             .cloned()
             .ok_or(EntDbError::Domain(DomainError::NotFound))?;
-        rubriques.push(RubriqueLienDto {
-            code: code.into(),
-            libelle: libelle.into(),
-            ouverte,
-            motif,
-            decide_le,
-        });
+        rubriques.push(RubriqueLienDto { code: code.into(), libelle: libelle.into(), ouverte, motif, decide_le });
     }
-    Ok(RubriquesLienDto {
-        lien_id: lien,
-        interdit: e.interdit,
-        verrouille: e.verrouille,
-        rubriques,
-    })
+    Ok(RubriquesLienDto { lien_id: lien, interdit: e.interdit, verrouille: e.verrouille, rubriques })
 }
 
 impl PgEnt {
@@ -116,12 +95,10 @@ impl PgEnt {
         role: &str,
         lien: Uuid,
     ) -> Result<RubriquesLienDto, EntDbError> {
-        self.dossier_exiger_action(etab, actor, role, Action::LiensJuridiqueGerer)
-            .await?;
+        self.dossier_exiger_action(etab, actor, role, Action::LiensJuridiqueGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = etat_lien_tx(&mut tx, etab, lien, actor).await?;
-        self.exiger_pas_de_conflit(etab, actor, role, e.eleve_id)
-            .await?;
+        self.exiger_pas_de_conflit(etab, actor, role, e.eleve_id).await?;
         let dto = rubriques_tx(&mut tx, etab, lien, &e).await?;
         commit(tx).await?;
         Ok(dto)
@@ -136,8 +113,7 @@ impl PgEnt {
         lien: Uuid,
         body: &ReglerRubriquesBody,
     ) -> Result<RubriquesLienDto, EntDbError> {
-        self.dossier_exiger_action(etab, actor, role, Action::LiensJuridiqueGerer)
-            .await?;
+        self.dossier_exiger_action(etab, actor, role, Action::LiensJuridiqueGerer).await?;
         let motif = body.motif.trim();
         if motif.is_empty() || motif.chars().count() > 300 {
             return Err(invalide("motif obligatoire (300 caractères au plus)"));
@@ -156,16 +132,12 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = etat_lien_tx(&mut tx, etab, lien, actor).await?;
-        self.exiger_pas_de_conflit(etab, actor, role, e.eleve_id)
-            .await?;
+        self.exiger_pas_de_conflit(etab, actor, role, e.eleve_id).await?;
         if e.a_soi {
-            return Err(EntDbError::ConflitDossier(
-                "personne ne règle ses propres droits de parent",
-            ));
+            return Err(EntDbError::ConflitDossier("personne ne règle ses propres droits de parent"));
         }
         if e.interdit {
-            self.dossier_exiger_action(etab, actor, role, Action::RemiseInterdire)
-                .await?;
+            self.dossier_exiger_action(etab, actor, role, Action::RemiseInterdire).await?;
             if e.verrouille && body.rubriques.iter().any(|r| r.ouverte) {
                 return Err(EntDbError::ConflitDossier(
                     "réouverture impossible : interdiction de communication, ordonnance de protection ou absence d'autorité parentale",
@@ -272,3 +244,4 @@ pub(crate) async fn fermer_rubriques_tx(
     }
     Ok(())
 }
+

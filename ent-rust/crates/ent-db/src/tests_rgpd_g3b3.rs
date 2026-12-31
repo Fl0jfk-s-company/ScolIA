@@ -1045,45 +1045,17 @@ async fn g3c_e1_demandeur_sans_compte_autre_parent_protege_avec_compte() {
         .expect("saisie");
     let (adm, id_demande) = (cast.administratif.user_id, d.id);
     let r = ent
-        .droits_verifier_identite(
-            etab,
-            adm,
-            "administratif",
-            id_demande,
-            "mandat",
-            true,
-            Some("pièce vue au guichet"),
-            None,
-        )
+        .droits_verifier_identite(etab, adm, "administratif", id_demande, "mandat", true, Some("pièce vue au guichet"), None)
         .await;
-    assert!(
-        matches!(r, Err(EntDbError::SaisieInvalide(_))),
-        "un mandat se prouve par une pièce : {r:?}"
-    );
+    assert!(matches!(r, Err(EntDbError::SaisieInvalide(_))), "un mandat se prouve par une pièce : {r:?}");
     let (piece, _, _) = crate::tests_rgpd_g3a_correctifs::piece_identite(&ent, &cast).await;
     let d = ent
-        .droits_verifier_identite(
-            etab,
-            adm,
-            "administratif",
-            id_demande,
-            "mandat",
-            true,
-            Some("mandat vu au guichet"),
-            Some(piece),
-        )
+        .droits_verifier_identite(etab, adm, "administratif", id_demande, "mandat", true, Some("mandat vu au guichet"), Some(piece))
         .await
         .expect("identité");
     // Sans compte, la qualité n'est pas constatable par le lien : la direction l'arbitre (motif tracé).
     let d = ent
-        .droits_arbitrer_identite(
-            etab,
-            dir,
-            DIR,
-            d.id,
-            true,
-            "livret de famille vu au guichet",
-        )
+        .droits_arbitrer_identite(etab, dir, DIR, d.id, true, "livret de famille vu au guichet")
         .await
         .expect("arbitrage");
     let e = ent
@@ -1240,10 +1212,7 @@ async fn g3c_l_extrait_d_un_personnel_rend_ses_demandes_d_aide() {
     };
     let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
     let p = ent.pool_verif();
-    for (numero, qui, objet) in [
-        (9001, cast.cpe.user_id, "OBJET-DU-CPE"),
-        (9002, cast.prof.user_id, "OBJET-DU-PROF"),
-    ] {
+    for (numero, qui, objet) in [(9001, cast.cpe.user_id, "OBJET-DU-CPE"), (9002, cast.prof.user_id, "OBJET-DU-PROF")] {
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO sup_demande (id, etablissement_id, numero, ouverte_par, categorie, gravite, objet, echeance_le)
@@ -1293,33 +1262,12 @@ async fn g3c_l_extrait_d_un_personnel_rend_ses_demandes_d_aide() {
         )
         .await
         .expect("saisie");
-    ent.droits_verifier_identite(
-        etab,
-        cast.administratif.user_id,
-        "administratif",
-        v.id,
-        "code_courriel",
-        true,
-        None,
-        None,
-    )
-    .await
-    .expect("identité");
-    let e = ent
-        .droits_extrait_assembler(etab, dir, DIR, v.id, None)
+    ent.droits_verifier_identite(etab, cast.administratif.user_id, "administratif", v.id, "code_courriel", true, None, None)
         .await
-        .unwrap();
-    let t = format!(
-        "{:?}",
-        ent.droits_extrait_lire(etab, dir, DIR, v.id, e[0].id)
-            .await
-            .unwrap()
-            .sections
-    );
-    assert!(
-        t.contains("OBJET-DU-CPE") && t.contains("MESSAGE OBJET-DU-CPE"),
-        "ses propres demandes"
-    );
+        .expect("identité");
+    let e = ent.droits_extrait_assembler(etab, dir, DIR, v.id, None).await.unwrap();
+    let t = format!("{:?}", ent.droits_extrait_lire(etab, dir, DIR, v.id, e[0].id).await.unwrap().sections);
+    assert!(t.contains("OBJET-DU-CPE") && t.contains("MESSAGE OBJET-DU-CPE"), "ses propres demandes");
     assert!(!t.contains("OBJET-DU-PROF"), "jamais celles d'un collègue");
 }
 
@@ -1490,13 +1438,7 @@ async fn g3c_m1_pas_de_remise_d_une_demande_refusee() {
         .expect("remissible avant le refus");
     let cred = assertion(&mut cle, &defi.options);
     let v = ent
-        .droits_refuser(
-            etab,
-            dir,
-            DIR,
-            d.id,
-            "demande manifestement excessive (R-RG17)",
-        )
+        .droits_refuser(etab, dir, DIR, d.id, "demande manifestement excessive (R-RG17)")
         .await
         .expect("refus motivé");
     assert_eq!(v.etat, "refusee");
@@ -1591,11 +1533,7 @@ async fn g3c_m2_remises_concurrentes_une_seule_passe() {
     );
     let (faite, refus) = match (a, b) {
         (Ok(f), Err(e)) | (Err(e), Ok(f)) => (f, e),
-        (a, b) => panic!(
-            "une seule remise doit passer : {:?} / {:?}",
-            a.is_ok(),
-            b.is_ok()
-        ),
+        (a, b) => panic!("une seule remise doit passer : {:?} / {:?}", a.is_ok(), b.is_ok()),
     };
     assert!(
         matches!(refus, EntDbError::ConflitDossier(_)),
@@ -1754,80 +1692,40 @@ async fn g3c_fratrie_qualite_perdue_puis_arbitree_de_nouveau() {
     let Some((ent, cast)) = labo().await else {
         return;
     };
-    let (etab, dir, parent) = (
-        cast.etablissement_id,
-        cast.direction.user_id,
-        cast.parent_lea.user_id,
-    );
+    let (etab, dir, parent) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
     let frere = cast.eleve_tom_id;
     let suspendre = |v: &'static str, qui: Uuid| {
         let sql = format!("UPDATE ent_eleve_lien SET suspendu_le = {v}, suspension_motif = 'décision du juge' WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3");
         let pool = ent.pool_verif().clone();
         async move {
-            let n = sqlx::query(&sql)
-                .bind(etab)
-                .bind(frere)
-                .bind(qui)
-                .execute(&pool)
-                .await
-                .unwrap()
-                .rows_affected();
+            let n = sqlx::query(&sql).bind(etab).bind(frere).bind(qui).execute(&pool).await.unwrap().rows_affected();
             assert_eq!(n, 1);
         }
     };
     // Le parent de Léa est aussi titulaire pour le frère.
-    sqlx::query(
-        "DELETE FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3",
-    )
-    .bind(etab)
-    .bind(frere)
-    .bind(parent)
-    .execute(ent.pool_verif())
-    .await
-    .unwrap();
+    sqlx::query("DELETE FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+        .bind(etab).bind(frere).bind(parent).execute(ent.pool_verif()).await.unwrap();
     sqlx::query("UPDATE ent_eleve_lien SET user_id = $3, personne_id = (SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $3)
                   WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $4")
         .bind(etab).bind(frere).bind(parent).bind(cast.parent_tom.user_id).execute(ent.pool_verif()).await.unwrap();
     let d = demande(&ent, &cast, "titulaire_autorite", Some(parent)).await;
-    ent.droits_sujet_ajouter(etab, dir, DIR, d.id, "eleve", frere)
-        .await
-        .expect("frère ajouté");
+    ent.droits_sujet_ajouter(etab, dir, DIR, d.id, "eleve", frere).await.expect("frère ajouté");
     let sujet = Some(("eleve", frere));
-    ent.droits_extrait_assembler(etab, dir, DIR, d.id, sujet)
-        .await
-        .expect("qualité confirmée");
+    ent.droits_extrait_assembler(etab, dir, DIR, d.id, sujet).await.expect("qualité confirmée");
     // Rien n'a changé : on ne l'ajoute pas deux fois.
-    assert!(est_conflit(
-        &ent.droits_sujet_ajouter(etab, dir, DIR, d.id, "eleve", frere)
-            .await
-            .unwrap_err()
-    ));
+    assert!(est_conflit(&ent.droits_sujet_ajouter(etab, dir, DIR, d.id, "eleve", frere).await.unwrap_err()));
 
     suspendre("now()", parent).await;
-    let r = ent
-        .droits_extrait_assembler(etab, dir, DIR, d.id, sujet)
-        .await
-        .unwrap_err();
+    let r = ent.droits_extrait_assembler(etab, dir, DIR, d.id, sujet).await.unwrap_err();
     assert!(est_conflit(&r), "{r:?}");
-    ent.droits_sujet_ajouter(etab, dir, DIR, d.id, "eleve", frere)
-        .await
-        .expect("la direction arbitre de nouveau");
-    ent.droits_extrait_assembler(etab, dir, DIR, d.id, sujet)
-        .await
-        .expect("arbitré : l'extrait s'assemble");
+    ent.droits_sujet_ajouter(etab, dir, DIR, d.id, "eleve", frere).await.expect("la direction arbitre de nouveau");
+    ent.droits_extrait_assembler(etab, dir, DIR, d.id, sujet).await.expect("arbitré : l'extrait s'assemble");
 
     // Plus aucun lien : la direction elle-même ne rouvre pas.
     sqlx::query("UPDATE ent_eleve_lien SET date_fin = ent_aujourdhui() - 2 WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
         .bind(etab).bind(frere).bind(parent).execute(ent.pool_verif()).await.unwrap();
-    assert!(est_conflit(
-        &ent.droits_sujet_ajouter(etab, dir, DIR, d.id, "eleve", frere)
-            .await
-            .unwrap_err()
-    ));
-    assert!(ent
-        .droits_extrait_assembler(etab, dir, DIR, d.id, sujet)
-        .await
-        .is_err());
+    assert!(est_conflit(&ent.droits_sujet_ajouter(etab, dir, DIR, d.id, "eleve", frere).await.unwrap_err()));
+    assert!(ent.droits_extrait_assembler(etab, dir, DIR, d.id, sujet).await.is_err());
 }
 
 /// Une qualité restreinte déjà arbitrée en faveur du demandeur reste valable à la remise.
@@ -1915,13 +1813,9 @@ async fn g3c_guichet_compte_du_sujet_et_eleve_majeur() {
         .await
         .expect("soi-même");
     // Élève devenu majeur : le parent n'est plus recevable.
-    let v = saisir(
-        "titulaire_autorite",
-        cast.parent_lea.user_id,
-        cast.eleve_lea_id,
-    )
-    .await
-    .unwrap();
+    let v = saisir("titulaire_autorite", cast.parent_lea.user_id, cast.eleve_lea_id)
+        .await
+        .unwrap();
     let mut tx = ent.pool_verif().begin().await.unwrap();
     sqlx::query("SELECT set_config('ent.identite_projection', 'on', true)")
         .execute(&mut *tx)

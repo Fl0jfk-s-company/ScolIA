@@ -52,16 +52,10 @@ impl PgEnt {
         b: &DefinirCleBody,
         maintenant: DateTime<Utc>,
     ) -> Result<CleRepartitionDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
         let code = b.code.trim();
         let libelle = b.libelle.trim();
-        if code.len() < 2
-            || code.len() > 40
-            || !code
-                .bytes()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
-        {
+        if code.len() < 2 || code.len() > 40 || !code.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_') {
             return Err(refus("code de clé : 2 à 40 caractères a-z, 0-9 ou _"));
         }
         if libelle.is_empty() || libelle.chars().count() > 120 {
@@ -73,10 +67,7 @@ impl PgEnt {
         if b.parts.len() < 2 || b.parts.len() > 50 {
             return Err(refus("une clé répartit entre 2 et 50 sections"));
         }
-        if b.parts
-            .iter()
-            .any(|p| p.poids <= 0 || p.poids > 1_000_000_000)
-        {
+        if b.parts.iter().any(|p| p.poids <= 0 || p.poids > 1_000_000_000) {
             return Err(refus("chaque poids est strictement positif"));
         }
         let ids: BTreeSet<Uuid> = b.parts.iter().map(|p| p.section_id).collect();
@@ -101,13 +92,7 @@ impl PgEnt {
         if sections.iter().any(|(_, actif)| !actif) {
             return Err(refus("section désactivée"));
         }
-        if sections
-            .iter()
-            .map(|(a, _)| *a)
-            .collect::<BTreeSet<_>>()
-            .len()
-            != 1
-        {
+        if sections.iter().map(|(a, _)| *a).collect::<BTreeSet<_>>().len() != 1 {
             return Err(refus("toutes les sections d'une clé relèvent du même axe"));
         }
         let cle: Uuid = match sqlx::query_scalar::<_, Uuid>(
@@ -169,38 +154,22 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         }
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "cle_repartition_definie",
-            Some(cle),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "cle_repartition_definie", Some(cle), None, maintenant).await?;
         let dto = cle_dto(&mut tx, etab, cle).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
 
     /// Clés de répartition de l'entité (`comptabilite.lire`).
-    pub async fn cg_cles_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<Vec<CleRepartitionDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
-            .await?;
+    pub async fn cg_cles_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<CleRepartitionDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let ids: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM ent_cg_cle_repartition WHERE etablissement_id = $1 ORDER BY code",
-        )
-        .bind(etab)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
+        let ids: Vec<Uuid> =
+            sqlx::query_scalar("SELECT id FROM ent_cg_cle_repartition WHERE etablissement_id = $1 ORDER BY code")
+                .bind(etab)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?;
         let mut out = Vec::with_capacity(ids.len());
         for id in ids {
             out.push(cle_dto(&mut tx, etab, id).await?);
@@ -220,8 +189,7 @@ impl PgEnt {
         cle_code: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteSaisir)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteSaisir).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let montant: Option<i64> = sqlx::query_scalar(
             "SELECT debit_centimes + credit_centimes FROM ent_cg_ecriture_ligne WHERE etablissement_id = $1 AND id = $2",
@@ -253,25 +221,12 @@ impl PgEnt {
                 .iter()
                 .zip(montants)
                 .filter(|(_, m)| *m > 0)
-                .map(|((section_id, _), montant_centimes)| PartAnalytiqueBody {
-                    section_id: *section_id,
-                    montant_centimes,
-                })
+                .map(|((section_id, _), montant_centimes)| PartAnalytiqueBody { section_id: *section_id, montant_centimes })
                 .collect(),
         };
-        self.cg_repartir_ligne_a(etab, actor, role, ligne, &corps, maintenant)
-            .await?;
+        self.cg_repartir_ligne_a(etab, actor, role, ligne, &corps, maintenant).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "cle_repartition_appliquee",
-            Some(ligne),
-            Some(cle_code),
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "cle_repartition_appliquee", Some(ligne), Some(cle_code), maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -286,8 +241,7 @@ impl PgEnt {
         b: &SaisirUniteBody,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
         if !matches!(b.code.as_str(), "repas" | "nuitee" | "eleve" | "jour") {
             return Err(refus("unité d'œuvre : repas, nuitee, eleve ou jour"));
         }
@@ -295,27 +249,23 @@ impl PgEnt {
             return Err(refus("quantité strictement positive"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let etat: Option<String> = sqlx::query_scalar(
-            "SELECT etat FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(exercice)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let etat: Option<String> =
+            sqlx::query_scalar("SELECT etat FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(exercice)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         if etat.ok_or_else(|| refus("exercice inconnu"))? == "clos" {
-            return Err(conflit(
-                "exercice clos : les unités d'œuvre ne changent plus",
-            ));
+            return Err(conflit("exercice clos : les unités d'œuvre ne changent plus"));
         }
-        let section: Option<bool> = sqlx::query_scalar(
-            "SELECT actif FROM ent_cg_section WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(b.section_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let section: Option<bool> =
+            sqlx::query_scalar("SELECT actif FROM ent_cg_section WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(b.section_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         if section != Some(true) {
             return Err(refus("section inconnue ou désactivée"));
         }
@@ -336,16 +286,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "unite_oeuvre_saisie",
-            Some(b.section_id),
-            Some(&b.code),
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "unite_oeuvre_saisie", Some(b.section_id), Some(&b.code), maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -359,9 +300,7 @@ impl PgEnt {
         exercice: Uuid,
         axe_code: &str,
     ) -> Result<SyntheseDto, EntDbError> {
-        let realise = self
-            .cg_realise_a(etab, actor, role, exercice, axe_code)
-            .await?;
+        let realise = self.cg_realise_a(etab, actor, role, exercice, axe_code).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let unites: Vec<(String, String, i64)> = sqlx::query_as(
             "SELECT s.code, u.code, u.quantite FROM ent_cg_unite_oeuvre u \
@@ -385,8 +324,7 @@ impl PgEnt {
                         unite: code.clone(),
                         quantite: *q,
                         // Arrondi au centime le plus proche.
-                        cout_unitaire_centimes: (s.charges_centimes.saturating_mul(2) + q)
-                            / (2 * q),
+                        cout_unitaire_centimes: (s.charges_centimes.saturating_mul(2) + q) / (2 * q),
                     })
                     .collect();
                 SyntheseSectionDto {
@@ -408,11 +346,7 @@ impl PgEnt {
     }
 }
 
-async fn cle_dto(
-    conn: &mut sqlx::PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<CleRepartitionDto, EntDbError> {
+async fn cle_dto(conn: &mut sqlx::PgConnection, etab: Uuid, id: Uuid) -> Result<CleRepartitionDto, EntDbError> {
     let (code, libelle, mode): (String, String, String) =
         sqlx::query_as("SELECT code, libelle, mode FROM ent_cg_cle_repartition WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -437,14 +371,11 @@ async fn cle_dto(
         mode,
         parts: parts
             .into_iter()
-            .map(|(section_id, section_code, poids)| ClePartDto {
-                section_id,
-                section_code,
-                poids,
-            })
+            .map(|(section_id, section_code, poids)| ClePartDto { section_id, section_code, poids })
             .collect(),
     })
 }
+
 
 /// Fonctions soumises à un régime pendant le doublon et leur régime par défaut (§33.1).
 pub const FONCTIONS_REGIME: [(&str, &str); 5] = [
@@ -457,14 +388,8 @@ pub const FONCTIONS_REGIME: [(&str, &str); 5] = [
 
 impl PgEnt {
     /// Régime en vigueur de chaque fonction : la dernière décision, sinon la valeur par défaut du doublon (`comptabilite.lire`).
-    pub async fn cg_regimes_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<Vec<RegimeFonctionDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
-            .await?;
+    pub async fn cg_regimes_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<RegimeFonctionDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(String, String, String, DateTime<Utc>)> = sqlx::query_as(
             "SELECT DISTINCT ON (fonction) fonction, regime, motif, decide_le FROM ent_cg_regime_fonction \
@@ -477,24 +402,16 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(FONCTIONS_REGIME
             .iter()
-            .map(
-                |(fonction, defaut)| match l.iter().find(|(f, ..)| f == fonction) {
-                    Some((_, regime, motif, le)) => RegimeFonctionDto {
-                        fonction: (*fonction).to_string(),
-                        regime: regime.clone(),
-                        par_defaut: false,
-                        motif: Some(motif.clone()),
-                        decide_le: Some(*le),
-                    },
-                    None => RegimeFonctionDto {
-                        fonction: (*fonction).to_string(),
-                        regime: (*defaut).to_string(),
-                        par_defaut: true,
-                        motif: None,
-                        decide_le: None,
-                    },
+            .map(|(fonction, defaut)| match l.iter().find(|(f, ..)| f == fonction) {
+                Some((_, regime, motif, le)) => RegimeFonctionDto {
+                    fonction: (*fonction).to_string(),
+                    regime: regime.clone(),
+                    par_defaut: false,
+                    motif: Some(motif.clone()),
+                    decide_le: Some(*le),
                 },
-            )
+                None => RegimeFonctionDto { fonction: (*fonction).to_string(), regime: (*defaut).to_string(), par_defaut: true, motif: None, decide_le: None },
+            })
             .collect())
     }
 
@@ -508,8 +425,7 @@ impl PgEnt {
         b: &DecideRegimeBody,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<RegimeFonctionDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
         if !FONCTIONS_REGIME.iter().any(|(f, _)| *f == b.fonction) {
             return Err(refus("fonction inconnue"));
         }
@@ -546,16 +462,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "regime_fonction_decide",
-            Some(id),
-            Some(&format!("{}:{}", b.fonction, b.regime)),
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "regime_fonction_decide", Some(id), Some(&format!("{}:{}", b.fonction, b.regime)), maintenant).await?;
         tx.commit().await.map_err(db)?;
         self.cg_regimes_a(etab, actor, role).await
     }
@@ -570,10 +477,7 @@ mod tests {
         assert_eq!(repartir_proportionnel(100, &[1, 1, 1]), vec![34, 33, 33]);
         assert_eq!(repartir_proportionnel(1_000, &[3, 1]), vec![750, 250]);
         assert_eq!(repartir_proportionnel(1, &[1, 1, 1]), vec![1, 0, 0]);
-        for (m, p) in [
-            (12_345_i64, vec![7_i64, 11, 13, 17]),
-            (999_999, vec![1, 2, 3, 4, 5, 6]),
-        ] {
+        for (m, p) in [(12_345_i64, vec![7_i64, 11, 13, 17]), (999_999, vec![1, 2, 3, 4, 5, 6])] {
             let r = repartir_proportionnel(m, &p);
             assert_eq!(r.iter().sum::<i64>(), m, "{m} {p:?}");
             assert!(r.iter().all(|x| *x >= 0));

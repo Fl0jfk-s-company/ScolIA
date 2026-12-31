@@ -231,10 +231,7 @@ impl BilanPassagesQuotidiens {
 impl PgEnt {
     /// Passages quotidiens de tous les établissements, au jour `jour` (`None` : le jour de chaque établissement).
     /// Idempotent. Une étape en échec est comptée et journalisée sans bloquer les suivantes.
-    pub async fn passages_quotidiens(
-        &self,
-        jour: Option<NaiveDate>,
-    ) -> Result<BilanPassagesQuotidiens, EntDbError> {
+    pub async fn passages_quotidiens(&self, jour: Option<NaiveDate>) -> Result<BilanPassagesQuotidiens, EntDbError> {
         self.passages_quotidiens_a(jour, None).await
     }
 
@@ -246,22 +243,12 @@ impl PgEnt {
         jour: Option<NaiveDate>,
         maintenant: Option<DateTime<Utc>>,
     ) -> Result<BilanPassagesQuotidiens, EntDbError> {
-        let etabs = etablissements_systeme(
-            self.pool(),
-            ContexteSysteme::JobPlanifie("passages_quotidiens"),
-        )
-        .await
-        .map_err(EntDbError::from)?;
-        let mut b = BilanPassagesQuotidiens {
-            etablissements: etabs.len(),
-            ..Default::default()
-        };
+        let etabs = etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("passages_quotidiens"))
+            .await
+            .map_err(EntDbError::from)?;
+        let mut b = BilanPassagesQuotidiens { etablissements: etabs.len(), ..Default::default() };
         for etab in etabs {
-            b.ajouter(
-                &self
-                    .passages_quotidiens_etablissement_a(etab, jour, maintenant)
-                    .await,
-            );
+            b.ajouter(&self.passages_quotidiens_etablissement_a(etab, jour, maintenant).await);
         }
         Ok(b)
     }
@@ -274,12 +261,9 @@ impl PgEnt {
         &self,
         maintenant: DateTime<Utc>,
     ) -> Result<crate::evaluations_v3_eval::BilanPublications, EntDbError> {
-        let etabs = etablissements_systeme(
-            self.pool(),
-            ContexteSysteme::JobPlanifie("publications_evaluations"),
-        )
-        .await
-        .map_err(EntDbError::from)?;
+        let etabs = etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("publications_evaluations"))
+            .await
+            .map_err(EntDbError::from)?;
         let mut total = crate::evaluations_v3_eval::BilanPublications::default();
         for etab in etabs {
             let jour = match self.aujourdhui_etablissement(etab).await {
@@ -289,18 +273,13 @@ impl PgEnt {
                     continue;
                 }
             };
-            match self
-                .eva_v3_publications_automatiques_au(etab, maintenant, jour)
-                .await
-            {
+            match self.eva_v3_publications_automatiques_au(etab, maintenant, jour).await {
                 Ok(b) => {
                     total.programmees += b.programmees;
                     total.delai_max += b.delai_max;
                     total.rappels += b.rappels;
                 }
-                Err(e) => {
-                    tracing::warn!(%etab, erreur = classe_erreur(&e), "publications automatiques des évaluations en échec")
-                }
+                Err(e) => tracing::warn!(%etab, erreur = classe_erreur(&e), "publications automatiques des évaluations en échec"),
             }
         }
         Ok(total)
@@ -312,12 +291,9 @@ impl PgEnt {
         &self,
         maintenant: DateTime<Utc>,
     ) -> Result<ent_types::evaluations_v15::RapportProgrammationsDto, EntDbError> {
-        let etabs = etablissements_systeme(
-            self.pool(),
-            ContexteSysteme::JobPlanifie("publications_bulletins"),
-        )
-        .await
-        .map_err(EntDbError::from)?;
+        let etabs = etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("publications_bulletins"))
+            .await
+            .map_err(EntDbError::from)?;
         let mut total = ent_types::evaluations_v15::RapportProgrammationsDto::default();
         for etab in etabs {
             match self.eva_v15_executer_programmations(etab, maintenant).await {
@@ -326,9 +302,7 @@ impl PgEnt {
                     total.echouees += b.echouees;
                     total.bulletins_publies += b.bulletins_publies;
                 }
-                Err(e) => {
-                    tracing::warn!(%etab, erreur = classe_erreur(&e), "mises en ligne programmées des bulletins en échec")
-                }
+                Err(e) => tracing::warn!(%etab, erreur = classe_erreur(&e), "mises en ligne programmées des bulletins en échec"),
             }
         }
         Ok(total)
@@ -336,13 +310,8 @@ impl PgEnt {
 
     /// Passages quotidiens d'**un** établissement (les étapes sont indépendantes : une étape en échec est comptée et
     /// journalisée, les suivantes s'exécutent).
-    pub async fn passages_quotidiens_etablissement(
-        &self,
-        etab: Uuid,
-        jour: Option<NaiveDate>,
-    ) -> BilanPassagesQuotidiens {
-        self.passages_quotidiens_etablissement_a(etab, jour, None)
-            .await
+    pub async fn passages_quotidiens_etablissement(&self, etab: Uuid, jour: Option<NaiveDate>) -> BilanPassagesQuotidiens {
+        self.passages_quotidiens_etablissement_a(etab, jour, None).await
     }
 
     /// Voir [`Self::passages_quotidiens_a`] pour `maintenant`.
@@ -352,10 +321,7 @@ impl PgEnt {
         jour: Option<NaiveDate>,
         maintenant: Option<DateTime<Utc>>,
     ) -> BilanPassagesQuotidiens {
-        let mut b = BilanPassagesQuotidiens {
-            etablissements: 1,
-            ..Default::default()
-        };
+        let mut b = BilanPassagesQuotidiens { etablissements: 1, ..Default::default() };
         match self.voyages_acomptes_alertes_traiter_au(etab, jour).await {
             Ok(n) => b.acomptes_alertes += n,
             Err(e) => {
@@ -459,14 +425,8 @@ impl PgEnt {
             }
         }
         match jour_eval {
-            Ok(j) => match self
-                .eva_v3_publications_automatiques_au(etab, maintenant, j)
-                .await
-            {
-                Ok(bilan) => {
-                    b.publications_automatiques +=
-                        bilan.programmees + bilan.delai_max + bilan.rappels
-                }
+            Ok(j) => match self.eva_v3_publications_automatiques_au(etab, maintenant, j).await {
+                Ok(bilan) => b.publications_automatiques += bilan.programmees + bilan.delai_max + bilan.rappels,
                 Err(e) => {
                     b.erreurs += 1;
                     tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : publications automatiques des évaluations en échec");
@@ -583,10 +543,7 @@ impl PgEnt {
             }
         }
         // Socle 48, CG4b (CGA-187) : relance des régisseurs dont un justificatif manque après le délai (24 h entre deux relances).
-        match self
-            .cg_relancer_retards_regie_systeme(etab, Utc::now())
-            .await
-        {
+        match self.cg_relancer_retards_regie_systeme(etab, Utc::now()).await {
             Ok(r) => b.regie_relances += r.nb_relancees as usize,
             Err(e) => {
                 b.erreurs += 1;
@@ -640,11 +597,7 @@ impl PgEnt {
     }
 
     /// Dernière seconde du jour `jour`, heure de l'établissement, en UTC.
-    async fn fin_du_jour_etablissement(
-        &self,
-        etab: Uuid,
-        jour: NaiveDate,
-    ) -> Result<DateTime<Utc>, EntDbError> {
+    async fn fin_du_jour_etablissement(&self, etab: Uuid, jour: NaiveDate) -> Result<DateTime<Utc>, EntDbError> {
         let mut t = TenantTx::begin(self.pool(), etab).await?;
         let m: DateTime<Utc> = sqlx::query_scalar(
             "SELECT (($1::date + 1)::timestamp AT TIME ZONE COALESCE(
@@ -659,13 +612,8 @@ impl PgEnt {
     }
 
     /// Détruit les fichiers CROUS que plus rien ne désigne (juste après un effacement de listes ; sinon au passage quotidien).
-    pub(crate) async fn balayer_fichiers_crous(
-        &self,
-        etab: Uuid,
-        jour: NaiveDate,
-    ) -> Result<usize, EntDbError> {
-        self.balayer_objets_orphelins(etab, &FICHIERS_CROUS, Some(jour))
-            .await
+    pub(crate) async fn balayer_fichiers_crous(&self, etab: Uuid, jour: NaiveDate) -> Result<usize, EntDbError> {
+        self.balayer_objets_orphelins(etab, &FICHIERS_CROUS, Some(jour)).await
     }
 
     /// Balaie les objets orphelins d'une famille pour un établissement (voir la documentation du module).
@@ -745,13 +693,7 @@ mod tests_journaux {
         assert_eq!(c, "saisie_invalide");
         assert!(!c.contains("Dupont"));
         assert_eq!(classe_erreur(&EntDbError::Forbidden), "interdit");
-        assert_eq!(
-            classe_erreur(&EntDbError::ConflitDossier("Dupont")),
-            "conflit"
-        );
-        assert_eq!(
-            classe_erreur(&EntDbError::Sqlx(sqlx::Error::RowNotFound)),
-            "base"
-        );
+        assert_eq!(classe_erreur(&EntDbError::ConflitDossier("Dupont")), "conflit");
+        assert_eq!(classe_erreur(&EntDbError::Sqlx(sqlx::Error::RowNotFound)), "base");
     }
 }

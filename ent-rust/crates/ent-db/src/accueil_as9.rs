@@ -13,10 +13,7 @@ fn controler(b: &PpmsSaisieDto) -> Result<(), EntDbError> {
     if !RUBRIQUES_PPMS.iter().any(|(c, _)| *c == b.rubrique) {
         return Err(refus("rubrique inconnue"));
     }
-    if b.nature
-        .as_deref()
-        .is_some_and(|n| !crate::accueil_ac4::KINDS_ALERTE.contains(&n))
-    {
+    if b.nature.as_deref().is_some_and(|n| !crate::accueil_ac4::KINDS_ALERTE.contains(&n)) {
         return Err(refus("nature d'alerte inconnue"));
     }
     let titre = b.titre.trim();
@@ -27,22 +24,11 @@ fn controler(b: &PpmsSaisieDto) -> Result<(), EntDbError> {
 }
 
 impl PgEnt {
-    pub async fn ppms_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<Vec<PpmsElementDto>, EntDbError> {
+    pub async fn ppms_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<PpmsElementDto>, EntDbError> {
         if !Role::parse(role).is_some_and(|r| r.is_staff()) {
-            return Err(EntDbError::Refus(
-                RefusMetier::Interdit,
-                "réservé aux personnels",
-            ));
+            return Err(EntDbError::Refus(RefusMetier::Interdit, "réservé aux personnels"));
         }
-        let gere = self
-            .fin_exiger(etab, actor, role, Action::AccueilAlerte)
-            .await
-            .is_ok();
+        let gere = self.fin_exiger(etab, actor, role, Action::AccueilAlerte).await.is_ok();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, Option<String>, String, String, i32)> = sqlx::query_as(
             "SELECT id, rubrique, nature, titre, contenu, ordre FROM ent_accueil_ppms
@@ -56,16 +42,7 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(
-                |(id, rubrique, nature, titre, contenu, ordre)| PpmsElementDto {
-                    id,
-                    rubrique,
-                    nature,
-                    titre,
-                    contenu,
-                    ordre,
-                },
-            )
+            .map(|(id, rubrique, nature, titre, contenu, ordre)| PpmsElementDto { id, rubrique, nature, titre, contenu, ordre })
             .collect())
     }
 
@@ -79,8 +56,7 @@ impl PgEnt {
         b: &PpmsSaisieDto,
         maintenant: DateTime<Utc>,
     ) -> Result<Uuid, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilAlerte)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::AccueilAlerte).await?;
         controler(b)?;
         let nouveau = id.is_none();
         let id = id.unwrap_or_else(Uuid::new_v4);
@@ -114,15 +90,8 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn ppms_supprimer_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<bool, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AccueilAlerte)
-            .await?;
+    pub async fn ppms_supprimer_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<bool, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::AccueilAlerte).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("DELETE FROM ent_accueil_ppms WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)

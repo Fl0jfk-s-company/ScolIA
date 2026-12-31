@@ -48,14 +48,8 @@ impl Etat<'_> {
             niveaux[c] += f64::from(e.niveau.unwrap_or(3));
             *origines.entry((e.origine, c)).or_default() += 1.0;
         }
-        let part_filles =
-            self.eleves.iter().filter(|e| e.fille == Some(true)).count() as f64 / n.max(1.0);
-        let moyen = self
-            .eleves
-            .iter()
-            .map(|e| f64::from(e.niveau.unwrap_or(3)))
-            .sum::<f64>()
-            / n.max(1.0);
+        let part_filles = self.eleves.iter().filter(|e| e.fille == Some(true)).count() as f64 / n.max(1.0);
+        let moyen = self.eleves.iter().map(|e| f64::from(e.niveau.unwrap_or(3))).sum::<f64>() / n.max(1.0);
         let mut cout = 0.0;
         for c in 0..k {
             cout += 4.0 * (effectif[c] - n / k as f64).powi(2);
@@ -65,11 +59,7 @@ impl Etat<'_> {
         }
         cout += origines.values().map(|v| 0.2 * v * v).sum::<f64>();
         for (i, l) in self.liens.iter().enumerate() {
-            cout += l
-                .iter()
-                .filter(|(j, _)| *j > i && self.classe[*j] == self.classe[i])
-                .map(|x| x.1)
-                .sum::<f64>();
+            cout += l.iter().filter(|(j, _)| *j > i && self.classe[*j] == self.classe[i]).map(|x| x.1).sum::<f64>();
         }
         cout
     }
@@ -85,24 +75,12 @@ pub(crate) fn repartir(eleves: &[AElever], capacites: &[i16], paires: &[Paire]) 
     }
     // Départ : élèves triés par sexe et niveau, distribués à tour de rôle.
     let mut ordre: Vec<usize> = (0..eleves.len()).collect();
-    ordre.sort_by_key(|i| {
-        (
-            eleves[*i].fille,
-            eleves[*i].niveau.unwrap_or(3),
-            eleves[*i].origine,
-            eleves[*i].id,
-        )
-    });
+    ordre.sort_by_key(|i| (eleves[*i].fille, eleves[*i].niveau.unwrap_or(3), eleves[*i].origine, eleves[*i].id));
     let mut classe = vec![0; eleves.len()];
     for (rang, i) in ordre.iter().enumerate() {
         classe[*i] = eleves[*i].impose.unwrap_or(rang % k);
     }
-    let mut etat = Etat {
-        eleves,
-        capacites,
-        liens,
-        classe,
-    };
+    let mut etat = Etat { eleves, capacites, liens, classe };
     let mut actuel = etat.cout();
     // Descente : déplacements puis échanges, tant que ça s'améliore (nombre de passes borné).
     for _ in 0..30 {
@@ -127,8 +105,7 @@ pub(crate) fn repartir(eleves: &[AElever], capacites: &[i16], paires: &[Paire]) 
         }
         for (i, e) in eleves.iter().enumerate() {
             for (j, autre) in eleves.iter().enumerate().skip(i + 1) {
-                if e.impose.is_some() || autre.impose.is_some() || etat.classe[i] == etat.classe[j]
-                {
+                if e.impose.is_some() || autre.impose.is_some() || etat.classe[i] == etat.classe[j] {
                     continue;
                 }
                 etat.classe.swap(i, j);
@@ -175,10 +152,6 @@ mod tests {
             let f = (0..24).filter(|i| r[*i] == c && i % 2 == 0).count();
             assert!((3..=5).contains(&f), "filles et garçons mêlés : {f}");
         }
-        assert_eq!(
-            r,
-            repartir(&eleves, &[10, 10, 10], &paires),
-            "reproductible"
-        );
+        assert_eq!(r, repartir(&eleves, &[10, 10, 10], &paires), "reproductible");
     }
 }

@@ -357,13 +357,7 @@ impl PgEnt {
     }
 
     /// Bâtiment (I-026) : contrôles en retard et proches, en nombre seulement.
-    pub(crate) async fn tuile_batiment(
-        &self,
-        e: Uuid,
-        u: Uuid,
-        r: &str,
-        jour: NaiveDate,
-    ) -> Source {
+    pub(crate) async fn tuile_batiment(&self, e: Uuid, u: Uuid, r: &str, jour: NaiveDate) -> Source {
         if !self.a_droit(e, u, r, Action::BatimentLire).await? {
             return Ok(None);
         }
@@ -386,18 +380,10 @@ impl PgEnt {
         let lien = "/web/batiment";
         let mut l = Vec::new();
         if retard > 0 {
-            l.push(ligne(
-                pluriel(retard, "contrôle en retard", "contrôles en retard"),
-                TonLigne::Alerte,
-                lien,
-            ));
+            l.push(ligne(pluriel(retard, "contrôle en retard", "contrôles en retard"), TonLigne::Alerte, lien));
         }
         if proches > 0 {
-            l.push(ligne(
-                pluriel(proches, "contrôle à prévoir", "contrôles à prévoir"),
-                TonLigne::Attention,
-                lien,
-            ));
+            l.push(ligne(pluriel(proches, "contrôle à prévoir", "contrôles à prévoir"), TonLigne::Attention, lien));
         }
         Ok(Some(tuile_pilotage(
             "batiment.echeances",

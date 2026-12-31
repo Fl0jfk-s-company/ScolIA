@@ -13,9 +13,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::competences_c1::{
-    c1_exiger_brouillon, c1_famille, c1_version_de_element, code_valide, LIBELLE_ELEMENT_MAX,
-};
+use crate::competences_c1::{c1_exiger_brouillon, c1_famille, c1_version_de_element, code_valide, LIBELLE_ELEMENT_MAX};
 use crate::outbox::Publier;
 use crate::ref_commun::db;
 use crate::sante_s1::{refus, texte_ligne};
@@ -46,11 +44,7 @@ pub struct ElementAdapteVue {
 }
 
 /// L'acteur est coordonnateur d'un dispositif ouvert, de n'importe quelle nature (agent non fusionné).
-pub(crate) async fn est_coordonnateur_dispositif(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    user: Uuid,
-) -> Result<bool, EntDbError> {
+pub(crate) async fn est_coordonnateur_dispositif(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_inc_collectif c
                           JOIN ent_agent a ON a.etablissement_id = c.etablissement_id AND a.id = c.coordonnateur_agent_id
@@ -66,12 +60,7 @@ pub(crate) async fn est_coordonnateur_dispositif(
 }
 
 /// L'acteur coordonne un dispositif ouvert dont l'élève est membre en cours.
-pub(crate) async fn coordonne_l_eleve(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    user: Uuid,
-    eleve: Uuid,
-) -> Result<bool, EntDbError> {
+pub(crate) async fn coordonne_l_eleve(conn: &mut PgConnection, etab: Uuid, user: Uuid, eleve: Uuid) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_inc_collectif c
                           JOIN ent_inc_collectif_eleve m ON m.etablissement_id = c.etablissement_id AND m.collectif_id = c.id
@@ -90,26 +79,14 @@ pub(crate) async fn coordonne_l_eleve(
 
 impl PgEnt {
     /// Crée, dans un brouillon, l'élément adapté d'un élément ordinaire (CMP-110, CMP-258).
-    pub async fn competences_element_adapter_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        ordinaire_id: Uuid,
-        cmd: AdapterElement,
-    ) -> Result<ElementAdapteVue, EntDbError> {
+    pub async fn competences_element_adapter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, ordinaire_id: Uuid, cmd: AdapterElement) -> Result<ElementAdapteVue, EntDbError> {
         let code = cmd.code.trim().to_string();
         let officiel = cmd.libelle_officiel.trim().to_string();
         let famille = c1_famille(&cmd.libelle_famille)?;
         if !code_valide(&code) || !texte_ligne(&officiel, 1, LIBELLE_ELEMENT_MAX) {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "code ou libellé d'élément invalide",
-            ));
+            return Err(refus(RefusMetier::Invalide, "code ou libellé d'élément invalide"));
         }
-        let gestion = self
-            .a_action_etablissement(etab, acteur, role, Action::CompetencesReferentielsGerer)
-            .await?;
+        let gestion = self.a_action_etablissement(etab, acteur, role, Action::CompetencesReferentielsGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if !gestion {
             let staff = ent_auth::Role::parse(role).is_some_and(|r| r.is_staff());
@@ -129,10 +106,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if nature == "bloc" || adapte || retire {
-            return Err(refus(
-                RefusMetier::Invalide,
-                "un élément adapté se rattache à un élément ordinaire positionnable et non retiré",
-            ));
+            return Err(refus(RefusMetier::Invalide, "un élément adapté se rattache à un élément ordinaire positionnable et non retiré"));
         }
         let doublon: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM cmp_element WHERE etablissement_id = $1 AND version_id = $2 AND code = $3")
             .bind(etab)
@@ -142,10 +116,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if doublon.is_some() {
-            return Err(refus(
-                RefusMetier::Conflit,
-                "un élément porte déjà ce code dans cette version",
-            ));
+            return Err(refus(RefusMetier::Conflit, "un élément porte déjà ce code dans cette version"));
         }
         let id = Uuid::new_v4();
         let famille = famille.or(famille_ord);
@@ -195,33 +166,21 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        (*tx)
-            .publier(MetierEventDraft {
-                etablissement_id: etab,
-                type_name: types::ELEMENT_ADAPTE_CREE.to_string(),
-                aggregate: AggregateKind::Competence,
-                aggregate_id: id,
-                eleve_id: None,
-                payload: serde_json::json!({ "id": id }),
-                actor_user_id: Some(acteur.to_string()),
-            })
-            .await?;
+        (*tx).publier(MetierEventDraft {
+            etablissement_id: etab,
+            type_name: types::ELEMENT_ADAPTE_CREE.to_string(),
+            aggregate: AggregateKind::Competence,
+            aggregate_id: id,
+            eleve_id: None,
+            payload: serde_json::json!({ "id": id }),
+            actor_user_id: Some(acteur.to_string()),
+        })
+        .await?;
         let comp: Option<String> = match composante {
-            Some(c) => sqlx::query_scalar("SELECT code FROM ref_cmp_composante WHERE id = $1")
-                .bind(c)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?,
+            Some(c) => sqlx::query_scalar("SELECT code FROM ref_cmp_composante WHERE id = $1").bind(c).fetch_optional(&mut *tx).await.map_err(db)?,
             None => None,
         };
         tx.commit().await.map_err(db)?;
-        Ok(ElementAdapteVue {
-            id,
-            ordinaire_element_id: ordinaire_id,
-            code,
-            libelle_officiel: officiel,
-            libelle_famille: famille,
-            composante: comp,
-        })
+        Ok(ElementAdapteVue { id, ordinaire_element_id: ordinaire_id, code, libelle_officiel: officiel, libelle_famille: famille, composante: comp })
     }
 }

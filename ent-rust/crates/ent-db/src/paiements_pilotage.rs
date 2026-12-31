@@ -32,10 +32,7 @@ fn cle_mois(d: NaiveDate) -> String {
 
 /// Répartit ce qui est déjà réglé sur les échéances, de la plus ancienne à la plus récente (même règle que
 /// `echeances_couvertes` hors surendettement) et rend, pour chacune, ce qui reste dû.
-pub(crate) fn restes_par_echeance(
-    regle: i64,
-    echeances: &[EcheanceLigne],
-) -> Vec<(NaiveDate, i64)> {
+pub(crate) fn restes_par_echeance(regle: i64, echeances: &[EcheanceLigne]) -> Vec<(NaiveDate, i64)> {
     let mut pool = regle.max(0);
     echeances
         .iter()
@@ -58,14 +55,8 @@ pub(crate) fn tranche(jours: i64) -> &'static str {
 
 impl PgEnt {
     /// PAY-209 : prévisionnel d'encaissements, rejets et impayés, agrégés.
-    pub async fn pilotage_paiements_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<PilotagePaiementsDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationPilotage)
-            .await?;
+    pub async fn pilotage_paiements_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<PilotagePaiementsDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationPilotage).await?;
         let jour = aujourd_hui();
         let mut tx = self.fin_tx(etab).await?;
         let factures: Vec<FactureRow> = sqlx::query_as(&format!(
@@ -101,11 +92,7 @@ impl PgEnt {
                         if reste <= 0 {
                             continue;
                         }
-                        let cle = if date < jour {
-                            "en_retard".to_string()
-                        } else {
-                            cle_mois(date)
-                        };
+                        let cle = if date < jour { "en_retard".to_string() } else { cle_mois(date) };
                         let p = prevision.entry(cle).or_default();
                         p.0 += reste;
                         p.1 += 1;
@@ -152,12 +139,7 @@ impl PgEnt {
         let mut previsionnel: Vec<PrevisionMoisDto> = Vec::new();
         for cle in ["en_retard", "sans_echeance"] {
             if let Some((m, n)) = prevision.get(cle) {
-                previsionnel.push(PrevisionMoisDto {
-                    mois: cle.into(),
-                    attendu_centimes: *m,
-                    nombre_pieces: *n,
-                    dont_prelevement_centimes: 0,
-                });
+                previsionnel.push(PrevisionMoisDto { mois: cle.into(), attendu_centimes: *m, nombre_pieces: *n, dont_prelevement_centimes: 0 });
             }
         }
         let mut mois = NaiveDate::from_ymd_opt(jour.year(), jour.month(), 1).unwrap_or(jour);
@@ -170,9 +152,7 @@ impl PgEnt {
                 nombre_pieces: n,
                 dont_prelevement_centimes: preleve_mois.get(&cle).copied().unwrap_or(0).min(m),
             });
-            mois = mois
-                .checked_add_months(chrono::Months::new(1))
-                .unwrap_or(mois);
+            mois = mois.checked_add_months(chrono::Months::new(1)).unwrap_or(mois);
         }
 
         // Rejets, retours et remboursements des trois derniers mois, par motif.
@@ -189,8 +169,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let mut rejets: BTreeMap<String, (i64, i64, BTreeMap<String, (String, i64)>)> =
-            BTreeMap::new();
+        let mut rejets: BTreeMap<String, (i64, i64, BTreeMap<String, (String, i64)>)> = BTreeMap::new();
         for (d, code, libelle, montant) in rejets_bruts {
             let r = rejets.entry(cle_mois(d)).or_default();
             r.0 += 1;
@@ -204,14 +183,7 @@ impl PgEnt {
                 mois,
                 nombre,
                 montant_centimes: montant,
-                motifs: motifs
-                    .into_iter()
-                    .map(|(code, (libelle, nombre))| MotifRejetDto {
-                        code,
-                        libelle,
-                        nombre,
-                    })
-                    .collect(),
+                motifs: motifs.into_iter().map(|(code, (libelle, nombre))| MotifRejetDto { code, libelle, nombre }).collect(),
             })
             .collect();
 
@@ -220,25 +192,10 @@ impl PgEnt {
             .iter()
             .map(|t| {
                 let (n, m) = impayes.get(t).copied().unwrap_or((0, 0));
-                ImpayesTrancheDto {
-                    tranche: (*t).into(),
-                    nombre_pieces: n,
-                    montant_centimes: if n >= SEUIL_DIFFUSION || n == 0 {
-                        Some(m)
-                    } else {
-                        None
-                    },
-                }
+                ImpayesTrancheDto { tranche: (*t).into(), nombre_pieces: n, montant_centimes: if n >= SEUIL_DIFFUSION || n == 0 { Some(m) } else { None } }
             })
             .collect();
-        Ok(PilotagePaiementsDto {
-            jour,
-            previsionnel,
-            rejets,
-            impayes,
-            total_impaye_centimes,
-            seuil_diffusion: SEUIL_DIFFUSION,
-        })
+        Ok(PilotagePaiementsDto { jour, previsionnel, rejets, impayes, total_impaye_centimes, seuil_diffusion: SEUIL_DIFFUSION })
     }
 }
 
@@ -247,11 +204,7 @@ mod tests {
     use super::*;
 
     fn e(montant: i64, jour: u32) -> EcheanceLigne {
-        EcheanceLigne {
-            facture_id: Uuid::nil(),
-            montant_centimes: montant,
-            date_echeance: NaiveDate::from_ymd_opt(2026, 10, jour).unwrap(),
-        }
+        EcheanceLigne { facture_id: Uuid::nil(), montant_centimes: montant, date_echeance: NaiveDate::from_ymd_opt(2026, 10, jour).unwrap() }
     }
 
     #[test]

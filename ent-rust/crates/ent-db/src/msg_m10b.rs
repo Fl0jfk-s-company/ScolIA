@@ -23,13 +23,7 @@ fn introuvable() -> EntDbError {
     EntDbError::Domain(DomainError::MsgFilIntrouvable)
 }
 
-pub const MOTIFS_GEL: &[&str] = &[
-    "harcelement",
-    "maltraitance",
-    "procedure",
-    "signalement",
-    "autre",
-];
+pub const MOTIFS_GEL: &[&str] = &["harcelement", "maltraitance", "procedure", "signalement", "autre"];
 pub const MOTIFS_LEVEE: &[&str] = &["procedure_close", "decision_direction", "erreur"];
 
 impl PgEnt {
@@ -50,11 +44,7 @@ impl PgEnt {
         if !MOTIFS_GEL.contains(&motif) {
             return Err(EntDbError::Forbidden);
         }
-        let fil = self
-            .messages
-            .get_fil(etab, fil_id)
-            .await?
-            .ok_or_else(introuvable)?;
+        let fil = self.messages.get_fil(etab, fil_id).await?.ok_or_else(introuvable)?;
         if !direction && !self.actor_can_access_fil(etab, actor, role, &fil).await? {
             return Err(introuvable());
         }
@@ -62,13 +52,7 @@ impl PgEnt {
     }
 
     /// Pose le gel sans contrôle de rôle : l'appelant a déjà contrôlé (geste de gel, signalement grave).
-    pub(crate) async fn poser_gel(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        fil_id: Uuid,
-        motif: &str,
-    ) -> Result<bool, EntDbError> {
+    pub(crate) async fn poser_gel(&self, etab: Uuid, actor: Uuid, fil_id: Uuid, motif: &str) -> Result<bool, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let etat: Option<(String,)> = sqlx::query_as(
             "SELECT etat FROM ent_msg_fil WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -78,9 +62,7 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some((etat,)) = etat else {
-            return Err(introuvable());
-        };
+        let Some((etat,)) = etat else { return Err(introuvable()) };
         if etat == "gele" {
             return Ok(false);
         }
@@ -104,14 +86,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        self.publier_gel(
-            etab,
-            actor,
-            fil_id,
-            types::MESSAGERIE_FIL_GELE,
-            json!({ "motif": motif }),
-        )
-        .await?;
+        self.publier_gel(etab, actor, fil_id, types::MESSAGERIE_FIL_GELE, json!({ "motif": motif })).await?;
         Ok(true)
     }
 
@@ -140,9 +115,7 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some((avant,)) = avant else {
-            return Ok(false);
-        };
+        let Some((avant,)) = avant else { return Ok(false) };
         sqlx::query("UPDATE ent_msg_fil SET etat = $3 WHERE etablissement_id = $1 AND id = $2 AND etat = 'gele'")
             .bind(etab)
             .bind(fil_id)
@@ -151,14 +124,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        self.publier_gel(
-            etab,
-            actor,
-            fil_id,
-            types::MESSAGERIE_GEL_LEVE,
-            json!({ "motif": motif_levee }),
-        )
-        .await?;
+        self.publier_gel(etab, actor, fil_id, types::MESSAGERIE_GEL_LEVE, json!({ "motif": motif_levee })).await?;
         Ok(true)
     }
 

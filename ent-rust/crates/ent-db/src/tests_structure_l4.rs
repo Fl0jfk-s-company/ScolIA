@@ -112,13 +112,9 @@ async fn maquette_dotation_et_exports() {
         heures_eleve: h,
         heures_dedoublement: 0.0,
     };
-    ent.structure_maquette_definir(&dir, saisie(4.0))
-        .await
-        .unwrap();
+    ent.structure_maquette_definir(&dir, saisie(4.0)).await.unwrap();
     // La même ligne saisie de nouveau remplace la précédente.
-    ent.structure_maquette_definir(&dir, saisie(4.5))
-        .await
-        .unwrap();
+    ent.structure_maquette_definir(&dir, saisie(4.5)).await.unwrap();
     ent.structure_dotation_ajouter(
         &dir,
         DotationSaisie {
@@ -136,77 +132,44 @@ async fn maquette_dotation_et_exports() {
     assert_eq!(t.maquette[0].structures, 2);
     assert!((t.besoin_total - 9.0).abs() < 1e-9 && (t.ecart + 1.0).abs() < 1e-9);
     // Une ligne « tous les niveaux » ne recompte pas les classes du niveau qui a sa propre ligne.
-    ent.structure_maquette_definir(
-        &dir,
-        MaquetteSaisie {
-            niveau_id: None,
-            ..saisie(3.0)
-        },
-    )
-    .await
-    .unwrap();
+    ent.structure_maquette_definir(&dir, MaquetteSaisie { niveau_id: None, ..saisie(3.0) })
+        .await
+        .unwrap();
     let t = ent.structure_heures(&dir, m.annee).await.unwrap();
     assert!((t.besoin_total - 9.0).abs() < 1e-9, "{}", t.besoin_total);
-    ent.structure_dotation_annuler(&dir, t.dotation[0].id)
-        .await
-        .unwrap();
-    assert!(ent
-        .structure_heures(&dir, m.annee)
-        .await
-        .unwrap()
-        .dotation
-        .is_empty());
-    let classes = ent
-        .structure_export_csv(&dir, m.annee, "classes")
-        .await
-        .unwrap();
+    ent.structure_dotation_annuler(&dir, t.dotation[0].id).await.unwrap();
+    assert!(ent.structure_heures(&dir, m.annee).await.unwrap().dotation.is_empty());
+    let classes = ent.structure_export_csv(&dir, m.annee, "classes").await.unwrap();
     assert!(classes.contains("6A;6A;Sixième;0"), "{classes}");
     for quoi in ["groupes", "cours", "salles"] {
         ent.structure_export_csv(&dir, m.annee, quoi).await.unwrap();
     }
-    assert!(ent
-        .structure_export_csv(&dir, m.annee, "eleves")
-        .await
-        .is_err());
+    assert!(ent.structure_export_csv(&dir, m.annee, "eleves").await.is_err());
     let prof = acteur_de(m.etab, &c.prof);
-    assert!(ent
-        .structure_maquette_definir(&prof, saisie(2.0))
-        .await
-        .is_err());
+    assert!(ent.structure_maquette_definir(&prof, saisie(2.0)).await.is_err());
 }
 
 #[tokio::test]
 async fn referentiels_globaux_charges_et_recherches() {
     let Some((ent, _)) = labo().await else { return };
     let n = Uuid::new_v4().simple().to_string()[..6].to_string();
-    let communes =
-        format!("TYPECOM,COM,LIBELLE\nCOM,99901,Évry-{n}\nARM,99902,Évry-{n} quartier\n");
+    let communes = format!("TYPECOM,COM,LIBELLE\nCOM,99901,Évry-{n}\nARM,99902,Évry-{n} quartier\n");
     assert_eq!(
-        ent.referentiel_communes_charger(&communes, "2026", "essai")
-            .await
-            .unwrap(),
+        ent.referentiel_communes_charger(&communes, "2026", "essai").await.unwrap(),
         1
     );
-    let trouve = ent
-        .referentiel_communes(&format!("evry-{n}"))
-        .await
-        .unwrap();
+    let trouve = ent.referentiel_communes(&format!("evry-{n}")).await.unwrap();
     assert_eq!(trouve.len(), 1);
     assert!(ent.referentiel_communes("e").await.unwrap().is_empty());
     ent.referentiel_pays_charger(&format!("COG,LIBCOG\n99999,Zz{n}\n"), "2026", "essai")
         .await
         .unwrap();
-    assert_eq!(
-        ent.referentiel_pays(&format!("zz{n}")).await.unwrap().len(),
-        1
-    );
+    assert_eq!(ent.referentiel_pays(&format!("zz{n}")).await.unwrap().len(), 1);
     let ban = format!(
         "numero;rep;nom_voie;code_postal;code_insee;nom_commune\n12;bis;Rue des {n};99000;99901;Évry\n4;;Rue des {n};99000;99901;Évry\n"
     );
     assert_eq!(
-        ent.referentiel_adresses_charger(&ban, "2026-12", "essai")
-            .await
-            .unwrap(),
+        ent.referentiel_adresses_charger(&ban, "2026-12", "essai").await.unwrap(),
         2
     );
     let r = ent
@@ -215,12 +178,6 @@ async fn referentiels_globaux_charges_et_recherches() {
         .unwrap();
     assert_eq!(r.len(), 1);
     assert_eq!(r[0].numero, "12 bis");
-    assert_eq!(
-        ent.referentiel_adresses(&format!("rue des {n}"), None)
-            .await
-            .unwrap()
-            .len(),
-        2
-    );
+    assert_eq!(ent.referentiel_adresses(&format!("rue des {n}"), None).await.unwrap().len(), 2);
     assert!(ent.referentiel_versions().await.unwrap().len() >= 3);
 }

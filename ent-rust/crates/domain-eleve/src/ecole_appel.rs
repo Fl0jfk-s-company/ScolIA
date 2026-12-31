@@ -51,15 +51,8 @@ impl StatutAppel {
 }
 
 /// Motifs codés d'absence : jamais de texte libre sur un enfant.
-pub const MOTIFS_ABSENCE: [&str; 7] = [
-    "inconnu",
-    "maladie",
-    "rdv_medical",
-    "famille",
-    "transport",
-    "intemperies",
-    "autre",
-];
+pub const MOTIFS_ABSENCE: [&str; 7] =
+    ["inconnu", "maladie", "rdv_medical", "famille", "transport", "intemperies", "autre"];
 
 pub fn motif_connu(m: &str) -> bool {
     MOTIFS_ABSENCE.contains(&m)
@@ -71,10 +64,7 @@ pub fn motif_connu(m: &str) -> bool {
 /// lorsque les enfants les suivent.] `autre` et `inconnu` ne le sont pas tant que la direction ne les a pas
 /// requalifiés ; `rdv_medical` relève de la maladie, `intemperies` et `transport` des communications.
 pub fn motif_legitime(m: &str) -> bool {
-    matches!(
-        m,
-        "maladie" | "rdv_medical" | "famille" | "transport" | "intemperies"
-    )
+    matches!(m, "maladie" | "rdv_medical" | "famille" | "transport" | "intemperies")
 }
 
 /// Ligne minimale d'un appel, telle que le comptage la lit.
@@ -104,11 +94,7 @@ pub fn periode_comptage(mois_mode: &str, jour: NaiveDate) -> (NaiveDate, NaiveDa
 }
 
 /// Demi-journées d'absence **sans motif légitime** dans la période, une même demi-journée comptée une fois.
-pub fn compter_non_justifiees(
-    absences: &[AbsenceDemiJournee],
-    debut: NaiveDate,
-    fin: NaiveDate,
-) -> usize {
+pub fn compter_non_justifiees(absences: &[AbsenceDemiJournee], debut: NaiveDate, fin: NaiveDate) -> usize {
     let mut vues: Vec<(NaiveDate, DemiJournee)> = Vec::new();
     for a in absences {
         if a.jour < debut || a.jour > fin || motif_legitime(&a.motif) {
@@ -138,9 +124,7 @@ pub fn valider_ligne(statut: StatutAppel, avec_heure: bool, motif: &str) -> Resu
     }
     match (statut, avec_heure) {
         (StatutAppel::Retard, false) => return Err(RefusLigne::HeureManquante),
-        (StatutAppel::Present | StatutAppel::Absent, true) => {
-            return Err(RefusLigne::HeureInattendue)
-        }
+        (StatutAppel::Present | StatutAppel::Absent, true) => return Err(RefusLigne::HeureInattendue),
         _ => {}
     }
     if statut == StatutAppel::Present && motif != "inconnu" {
@@ -157,11 +141,7 @@ mod tests {
         NaiveDate::from_ymd_opt(2026, 11, d).unwrap()
     }
     fn abs(d: u32, dj: DemiJournee, m: &str) -> AbsenceDemiJournee {
-        AbsenceDemiJournee {
-            jour: j(d),
-            demi_journee: dj,
-            motif: m.into(),
-        }
+        AbsenceDemiJournee { jour: j(d), demi_journee: dj, motif: m.into() }
     }
 
     #[test]
@@ -169,10 +149,7 @@ mod tests {
         assert_eq!(periode_comptage("civil", j(15)), (j(1), j(30)));
         assert_eq!(
             periode_comptage("civil", NaiveDate::from_ymd_opt(2026, 12, 31).unwrap()),
-            (
-                NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
-                NaiveDate::from_ymd_opt(2026, 12, 31).unwrap()
-            )
+            (NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(), NaiveDate::from_ymd_opt(2026, 12, 31).unwrap())
         );
         assert_eq!(periode_comptage("glissant", j(30)), (j(1), j(30)));
     }
@@ -199,21 +176,9 @@ mod tests {
         assert!(valider_ligne(Present, false, "inconnu").is_ok());
         assert!(valider_ligne(Absent, false, "maladie").is_ok());
         assert!(valider_ligne(Retard, true, "transport").is_ok());
-        assert_eq!(
-            valider_ligne(Retard, false, "inconnu"),
-            Err(RefusLigne::HeureManquante)
-        );
-        assert_eq!(
-            valider_ligne(Absent, true, "inconnu"),
-            Err(RefusLigne::HeureInattendue)
-        );
-        assert_eq!(
-            valider_ligne(Present, false, "maladie"),
-            Err(RefusLigne::MotifSurPresent)
-        );
-        assert_eq!(
-            valider_ligne(Absent, false, "texte libre"),
-            Err(RefusLigne::MotifInconnu)
-        );
+        assert_eq!(valider_ligne(Retard, false, "inconnu"), Err(RefusLigne::HeureManquante));
+        assert_eq!(valider_ligne(Absent, true, "inconnu"), Err(RefusLigne::HeureInattendue));
+        assert_eq!(valider_ligne(Present, false, "maladie"), Err(RefusLigne::MotifSurPresent));
+        assert_eq!(valider_ligne(Absent, false, "texte libre"), Err(RefusLigne::MotifInconnu));
     }
 }

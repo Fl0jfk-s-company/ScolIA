@@ -13,8 +13,8 @@ use uuid::Uuid;
 use crate::espaces::espace_avec_eleves;
 use crate::espaces_contenu::{acces_dossier, acces_element, Acces};
 use crate::espaces_service::{
-    avertir_sur, conflit, exiger_membre, exiger_personnel, interdit, introuvable, invalide, jour_a,
-    journaliser, ligne_espace, publier_evenement, role_dans_espace, EspaceLigne, Moi,
+    avertir_sur, conflit, exiger_membre, exiger_personnel, interdit, introuvable, invalide, jour_a, journaliser,
+    ligne_espace, publier_evenement, role_dans_espace, EspaceLigne, Moi,
 };
 use crate::notifications::db;
 use crate::service::{EntDbError, PgEnt};
@@ -125,20 +125,9 @@ fn minuscules_sans_accents(t: &str) -> String {
 
 /// Un des mots (ou expressions, une par ligne) figure-t-il dans le texte, en mots entiers ?
 pub fn contient_mot_alerte(texte: &str, mots: &str) -> bool {
-    let normal = |s: &str| {
-        format!(
-            " {} ",
-            minuscules_sans_accents(s)
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-        )
-    };
+    let normal = |s: &str| format!(" {} ", minuscules_sans_accents(s).split_whitespace().collect::<Vec<_>>().join(" "));
     let t = normal(texte);
-    mots.lines()
-        .map(normal)
-        .filter(|m| m.trim().len() > 1)
-        .any(|m| t.contains(&m))
+    mots.lines().map(normal).filter(|m| m.trim().len() > 1).any(|m| t.contains(&m))
 }
 
 fn exiger_motif(motif: &str) -> Result<(), EntDbError> {
@@ -156,12 +145,7 @@ fn est_vie_scolaire(role: &str) -> bool {
 }
 
 /// Un élève mis en lecture seule ne commente pas non plus.
-async fn est_gele(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    espace: Uuid,
-    personne: Uuid,
-) -> Result<bool, EntDbError> {
+async fn est_gele(conn: &mut PgConnection, etab: Uuid, espace: Uuid, personne: Uuid) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_espace_gel WHERE etablissement_id = $1 AND espace_id = $2 AND personne_id = $3)",
     )
@@ -174,28 +158,20 @@ async fn est_gele(
 }
 
 async fn mots_alerte(conn: &mut PgConnection, etab: Uuid) -> Result<Option<String>, EntDbError> {
-    sqlx::query_scalar(
-        "SELECT mots_alerte FROM ent_espace_moderation_reglage WHERE etablissement_id = $1",
-    )
-    .bind(etab)
-    .fetch_optional(&mut *conn)
-    .await
-    .map_err(db)
+    sqlx::query_scalar("SELECT mots_alerte FROM ent_espace_moderation_reglage WHERE etablissement_id = $1")
+        .bind(etab)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)
 }
 
-async fn commentaires_ouverts(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    espace: Uuid,
-) -> Result<bool, EntDbError> {
-    sqlx::query_scalar(
-        "SELECT commentaires_ouverts FROM ent_espace WHERE etablissement_id = $1 AND id = $2",
-    )
-    .bind(etab)
-    .bind(espace)
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(db)
+async fn commentaires_ouverts(conn: &mut PgConnection, etab: Uuid, espace: Uuid) -> Result<bool, EntDbError> {
+    sqlx::query_scalar("SELECT commentaires_ouverts FROM ent_espace WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(espace)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)
 }
 
 /// Commente qui est membre de l'espace (ou a reçu le document en écriture), dans un espace non archivé. Les animateurs
@@ -208,12 +184,7 @@ fn peut_commenter(acces: Acces, esp: &EspaceLigne, ouverts: bool, etat_element: 
 }
 
 /// Les animateurs d'un espace à la date (identifiants de personne).
-async fn animateurs(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    espace: &EspaceLigne,
-    jour: NaiveDate,
-) -> Result<Vec<Uuid>, EntDbError> {
+async fn animateurs(conn: &mut PgConnection, etab: Uuid, espace: &EspaceLigne, jour: NaiveDate) -> Result<Vec<Uuid>, EntDbError> {
     if espace.type_espace == "personnel" {
         return sqlx::query_scalar(
             "SELECT personne_id FROM ent_espace_ancrage
@@ -235,10 +206,7 @@ async fn animateurs(
 }
 
 /// Les CPE ; sans CPE (premier degré, petit établissement), la direction.
-async fn personnes_vie_scolaire(
-    conn: &mut PgConnection,
-    etab: Uuid,
-) -> Result<Vec<Uuid>, EntDbError> {
+async fn personnes_vie_scolaire(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<Uuid>, EntDbError> {
     let cpe = personnes_du_role(conn, etab, "cpe").await?;
     if cpe.is_empty() {
         return personnes_du_role(conn, etab, "direction").await;
@@ -246,11 +214,7 @@ async fn personnes_vie_scolaire(
     Ok(cpe)
 }
 
-async fn personnes_du_role(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    role: &str,
-) -> Result<Vec<Uuid>, EntDbError> {
+async fn personnes_du_role(conn: &mut PgConnection, etab: Uuid, role: &str) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT DISTINCT p.id FROM ent_membership m
            JOIN ent_personne p ON p.etablissement_id = m.etablissement_id AND p.user_id = m.user_id
@@ -269,11 +233,7 @@ struct LigneCommentaire {
     etat: String,
 }
 
-async fn ligne_commentaire(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<LigneCommentaire, EntDbError> {
+async fn ligne_commentaire(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<LigneCommentaire, EntDbError> {
     let r = sqlx::query(
         "SELECT element_id, auteur_personne_id, etat FROM ent_espace_commentaire
           WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -284,11 +244,7 @@ async fn ligne_commentaire(
     .await
     .map_err(db)?
     .ok_or_else(introuvable)?;
-    Ok(LigneCommentaire {
-        element: r.get(0),
-        auteur: r.get(1),
-        etat: r.get(2),
-    })
+    Ok(LigneCommentaire { element: r.get(0), auteur: r.get(1), etat: r.get(2) })
 }
 
 /// Masque un document : il reste visible de son auteur et des animateurs ; un contenu illicite n'est plus servi à personne.
@@ -300,15 +256,13 @@ async fn poser_masquage(
     par: Uuid,
     maintenant: DateTime<Utc>,
 ) -> Result<(), EntDbError> {
-    let etat: String = sqlx::query_scalar(
-        "SELECT etat FROM ent_espace_element WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
-    )
-    .bind(etab)
-    .bind(element)
-    .fetch_optional(&mut *conn)
-    .await
-    .map_err(db)?
-    .ok_or_else(introuvable)?;
+    let etat: String = sqlx::query_scalar("SELECT etat FROM ent_espace_element WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+        .bind(etab)
+        .bind(element)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
     if etat == "efface" {
         return Err(introuvable());
     }
@@ -356,12 +310,10 @@ impl PgEnt {
     ) -> Result<FilCommentaires, EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let (el, esp, acces) =
-            acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
+        let (el, esp, acces) = acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
         let ouverts = commentaires_ouverts(&mut tx, etab, esp.id).await?;
         let anime = acces.anime();
-        let peut = peut_commenter(acces, &esp, ouverts, &el.etat)
-            && !est_gele(&mut tx, etab, esp.id, moi.personne).await?;
+        let peut = peut_commenter(acces, &esp, ouverts, &el.etat) && !est_gele(&mut tx, etab, esp.id, moi.personne).await?;
         let lignes = sqlx::query(
             "SELECT c.id, c.parent_id, btrim(COALESCE(p.prenom || ' ', '') || p.nom), c.texte, c.etat, c.cree_le,
                     c.auteur_personne_id, c.alerte
@@ -393,12 +345,7 @@ impl PgEnt {
                 }
             })
             .collect();
-        Ok(FilCommentaires {
-            ouverts,
-            peut_commenter: peut,
-            peut_moderer: anime,
-            commentaires,
-        })
+        Ok(FilCommentaires { ouverts, peut_commenter: peut, peut_moderer: anime, commentaires })
     }
 
     /// ETR-165, ETR-166 : commenter un document, ou répondre à un commentaire (un seul niveau).
@@ -417,15 +364,10 @@ impl PgEnt {
         }
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let (el, esp, acces) =
-            acces_element(&mut tx, etab, element_id, moi, jour, true, false).await?;
+        let (el, esp, acces) = acces_element(&mut tx, etab, element_id, moi, jour, true, false).await?;
         let ouverts = commentaires_ouverts(&mut tx, etab, esp.id).await?;
-        if !peut_commenter(acces, &esp, ouverts, &el.etat)
-            || est_gele(&mut tx, etab, esp.id, moi.personne).await?
-        {
-            return Err(interdit(
-                "Les commentaires ne vous sont pas ouverts sur ce document.",
-            ));
+        if !peut_commenter(acces, &esp, ouverts, &el.etat) || est_gele(&mut tx, etab, esp.id, moi.personne).await? {
+            return Err(interdit("Les commentaires ne vous sont pas ouverts sur ce document."));
         }
         let deja: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_espace_commentaire WHERE etablissement_id = $1 AND element_id = $2")
             .bind(etab)
@@ -434,9 +376,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if deja >= COMMENTAIRES_MAX {
-            return Err(conflit(
-                "Ce document a atteint le nombre maximal de commentaires.",
-            ));
+            return Err(conflit("Ce document a atteint le nombre maximal de commentaires."));
         }
         // Une réponse à une réponse se range sous le commentaire d'origine.
         let (parent, auteur_parent) = match n.parent_id {
@@ -474,54 +414,18 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let ev = publier_evenement(
-            &mut tx,
-            etab,
-            "espaces.commentaire_cree",
-            id,
-            Some(user),
-            json!({ "espace_id": esp.id, "element_id": element_id, "commentaire_id": id }),
-        )
-        .await?;
+        let ev = publier_evenement(&mut tx, etab, "espaces.commentaire_cree", id, Some(user), json!({ "espace_id": esp.id, "element_id": element_id, "commentaire_id": id })).await?;
         // Dans l'ENT seulement (ni e-mail ni push) : aucun avis ne réveille un élève le soir.
         let mut prevenus = vec![el.auteur];
         prevenus.extend(auteur_parent);
         prevenus.sort_unstable();
         prevenus.dedup();
         for p in prevenus.into_iter().filter(|p| *p != moi.personne) {
-            avertir_sur(
-                &mut tx,
-                etab,
-                p,
-                "espaces.commentaire",
-                "Nouveau commentaire sur un document",
-                "Ouvrez vos espaces dans ENT.",
-                id,
-                ev,
-                maintenant,
-                &[],
-            )
-            .await?;
+            avertir_sur(&mut tx, etab, p, "espaces.commentaire", "Nouveau commentaire sur un document", "Ouvrez vos espaces dans ENT.", id, ev, maintenant, &[]).await?;
         }
         if alerte {
-            for p in animateurs(&mut tx, etab, &esp, jour)
-                .await?
-                .into_iter()
-                .filter(|p| *p != moi.personne)
-            {
-                avertir_sur(
-                    &mut tx,
-                    etab,
-                    p,
-                    "espaces.alerte_mots",
-                    "Un commentaire mérite votre attention",
-                    "Ouvrez vos espaces dans ENT.",
-                    id,
-                    ev,
-                    maintenant,
-                    &["push"],
-                )
-                .await?;
+            for p in animateurs(&mut tx, etab, &esp, jour).await?.into_iter().filter(|p| *p != moi.personne) {
+                avertir_sur(&mut tx, etab, p, "espaces.alerte_mots", "Un commentaire mérite votre attention", "Ouvrez vos espaces dans ENT.", id, ev, maintenant, &["push"]).await?;
             }
         }
         tx.commit().await.map_err(db)?;
@@ -573,12 +477,9 @@ impl PgEnt {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let c = ligne_commentaire(&mut tx, etab, commentaire_id).await?;
-        let (_, esp, acces) =
-            acces_element(&mut tx, etab, c.element, moi, jour, false, false).await?;
+        let (_, esp, acces) = acces_element(&mut tx, etab, c.element, moi, jour, false, false).await?;
         if !acces.anime() {
-            return Err(interdit(
-                "Seul un animateur de l'espace masque un commentaire.",
-            ));
+            return Err(interdit("Seul un animateur de l'espace masque un commentaire."));
         }
         // Ce que son auteur a retiré ne revient pas à l'écran, même par un masquage suivi d'un rétablissement.
         if c.etat == "retire_auteur" {
@@ -597,26 +498,8 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(
-            &mut tx,
-            etab,
-            Some(esp.id),
-            Some(c.element),
-            Some(moi.personne),
-            "commentaire.modere",
-            motif.as_deref(),
-            maintenant,
-        )
-        .await?;
-        publier_evenement(
-            &mut tx,
-            etab,
-            "espaces.contribution_masquee",
-            commentaire_id,
-            Some(user),
-            json!({ "espace_id": esp.id, "commentaire_id": commentaire_id }),
-        )
-        .await?;
+        journaliser(&mut tx, etab, Some(esp.id), Some(c.element), Some(moi.personne), "commentaire.modere", motif.as_deref(), maintenant).await?;
+        publier_evenement(&mut tx, etab, "espaces.contribution_masquee", commentaire_id, Some(user), json!({ "espace_id": esp.id, "commentaire_id": commentaire_id })).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -636,12 +519,9 @@ impl PgEnt {
         }
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let (el, esp, acces) =
-            acces_element(&mut tx, etab, element_id, moi, jour, true, false).await?;
+        let (el, esp, acces) = acces_element(&mut tx, etab, element_id, moi, jour, true, false).await?;
         if !acces.anime() {
-            return Err(interdit(
-                "Seul un animateur de l'espace masque un document.",
-            ));
+            return Err(interdit("Seul un animateur de l'espace masque un document."));
         }
         match motif.as_deref() {
             Some(m) => poser_masquage(&mut tx, etab, el.id, m, moi.personne, maintenant).await?,
@@ -670,26 +550,8 @@ impl PgEnt {
                 }
             }
         }
-        journaliser(
-            &mut tx,
-            etab,
-            Some(esp.id),
-            Some(el.id),
-            Some(moi.personne),
-            "element.modere",
-            motif.as_deref(),
-            maintenant,
-        )
-        .await?;
-        publier_evenement(
-            &mut tx,
-            etab,
-            "espaces.contribution_masquee",
-            el.id,
-            Some(user),
-            json!({ "espace_id": esp.id, "element_id": el.id }),
-        )
-        .await?;
+        journaliser(&mut tx, etab, Some(esp.id), Some(el.id), Some(moi.personne), "element.modere", motif.as_deref(), maintenant).await?;
+        publier_evenement(&mut tx, etab, "espaces.contribution_masquee", el.id, Some(user), json!({ "espace_id": esp.id, "element_id": el.id })).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -719,17 +581,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser(
-            &mut tx,
-            etab,
-            Some(espace_id),
-            None,
-            Some(moi.personne),
-            "commentaires.regle",
-            Some(if ouverts { "ouverts" } else { "fermes" }),
-            maintenant,
-        )
-        .await?;
+        journaliser(&mut tx, etab, Some(espace_id), None, Some(moi.personne), "commentaires.regle", Some(if ouverts { "ouverts" } else { "fermes" }), maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -772,26 +624,8 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser(
-            &mut tx,
-            etab,
-            Some(espace_id),
-            None,
-            Some(moi.personne),
-            if gele { "eleve.gele" } else { "eleve.degele" },
-            None,
-            maintenant,
-        )
-        .await?;
-        publier_evenement(
-            &mut tx,
-            etab,
-            "espaces.eleve_gele",
-            espace_id,
-            Some(user),
-            json!({ "espace_id": espace_id, "personne_id": personne_id, "gele": gele }),
-        )
-        .await?;
+        journaliser(&mut tx, etab, Some(espace_id), None, Some(moi.personne), if gele { "eleve.gele" } else { "eleve.degele" }, None, maintenant).await?;
+        publier_evenement(&mut tx, etab, "espaces.eleve_gele", espace_id, Some(user), json!({ "espace_id": espace_id, "personne_id": personne_id, "gele": gele })).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -850,13 +684,11 @@ impl PgEnt {
             }
             _ => return Err(invalide("Contenu à signaler inconnu.")),
         };
-        let (el, esp, _) =
-            acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
+        let (el, esp, _) = acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
         let animateurs = animateurs(&mut tx, etab, &esp, jour).await?;
         // Hors des espaces avec élèves, la vie scolaire ne voit que ce qu'on lui transmet : si le contenu vient d'un
         // animateur, il ne peut pas être le seul prévenu de son propre signalement.
-        let transmis = !espace_avec_eleves(&esp.type_espace)
-            && animateurs.contains(&auteur_contenu.unwrap_or(el.auteur));
+        let transmis = !espace_avec_eleves(&esp.type_espace) && animateurs.contains(&auteur_contenu.unwrap_or(el.auteur));
         if transmis {
             let deja: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM ent_espace_signalement WHERE etablissement_id = $1 AND cible_id = $2
@@ -897,15 +729,7 @@ impl PgEnt {
         if cree == 0 {
             return Ok(());
         }
-        let ev = publier_evenement(
-            &mut tx,
-            etab,
-            "espaces.signalement",
-            id,
-            Some(user),
-            json!({ "espace_id": esp.id, "signalement_id": id }),
-        )
-        .await?;
+        let ev = publier_evenement(&mut tx, etab, "espaces.signalement", id, Some(user), json!({ "espace_id": esp.id, "signalement_id": id })).await?;
         let mut file = animateurs;
         if transmis || espace_avec_eleves(&esp.type_espace) {
             file.extend(personnes_vie_scolaire(&mut tx, etab).await?);
@@ -913,19 +737,7 @@ impl PgEnt {
         file.sort_unstable();
         file.dedup();
         for p in file.into_iter().filter(|p| *p != moi.personne) {
-            avertir_sur(
-                &mut tx,
-                etab,
-                p,
-                "espaces.signalement",
-                "Un contenu a été signalé",
-                "Ouvrez vos espaces dans ENT.",
-                id,
-                ev,
-                maintenant,
-                &["email", "push"],
-            )
-            .await?;
+            avertir_sur(&mut tx, etab, p, "espaces.signalement", "Un contenu a été signalé", "Ouvrez vos espaces dans ENT.", id, ev, maintenant, &["email", "push"]).await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(())
@@ -944,19 +756,14 @@ impl PgEnt {
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let vie_scolaire = est_vie_scolaire(role);
         // Les espaces d'abord : le plafond de la liste ne doit pas faire disparaître mes signalements derrière ceux des autres.
-        let espaces: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT DISTINCT espace_id FROM ent_espace_signalement WHERE etablissement_id = $1",
-        )
-        .bind(etab)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
+        let espaces: Vec<Uuid> = sqlx::query_scalar("SELECT DISTINCT espace_id FROM ent_espace_signalement WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
         let mut miens = Vec::new();
         for espace in espaces {
-            if self
-                .signalements_de_l_espace(&mut tx, etab, espace, moi, jour, vie_scolaire)
-                .await?
-            {
+            if self.signalements_de_l_espace(&mut tx, etab, espace, moi, jour, vie_scolaire).await? {
                 miens.push(espace);
             }
         }
@@ -996,11 +803,7 @@ impl PgEnt {
                     cible_type: r.get(4),
                     extrait: r.get(5),
                     contenu_auteur_nom: r.get(6),
-                    signale_par_nom: if me_concerne {
-                        "un membre de l'espace".to_string()
-                    } else {
-                        r.get(7)
-                    },
+                    signale_par_nom: if me_concerne { "un membre de l'espace".to_string() } else { r.get(7) },
                     motif: r.get(8),
                     detail: if me_concerne { None } else { r.get(9) },
                     etat: r.get(10),
@@ -1022,15 +825,11 @@ impl PgEnt {
         jour: NaiveDate,
         vie_scolaire: bool,
     ) -> Result<bool, EntDbError> {
-        let Some(esp) = ligne_espace(conn, etab, espace, false).await? else {
-            return Ok(false);
-        };
+        let Some(esp) = ligne_espace(conn, etab, espace, false).await? else { return Ok(false) };
         if vie_scolaire && espace_avec_eleves(&esp.type_espace) {
             return Ok(true);
         }
-        Ok(role_dans_espace(conn, etab, &esp, moi.personne, jour)
-            .await?
-            .is_some_and(|r| r.est_animateur()))
+        Ok(role_dans_espace(conn, etab, &esp, moi.personne, jour).await?.is_some_and(|r| r.est_animateur()))
     }
 
     /// ETR-169 : classer, masquer le contenu, ou transmettre à la vie scolaire.
@@ -1069,13 +868,10 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         let (espace, element): (Uuid, Uuid) = (r.get(0), r.get(1));
-        let (cible_type, cible, motif, avant): (String, Uuid, String, String) =
-            (r.get(2), r.get(3), r.get(4), r.get(5));
+        let (cible_type, cible, motif, avant): (String, Uuid, String, String) = (r.get(2), r.get(3), r.get(4), r.get(5));
         let vie_scolaire = est_vie_scolaire(role);
         if !(vie_scolaire && avant == "transmis")
-            && !self
-                .signalements_de_l_espace(&mut tx, etab, espace, moi, jour, vie_scolaire)
-                .await?
+            && !self.signalements_de_l_espace(&mut tx, etab, espace, moi, jour, vie_scolaire).await?
         {
             return Err(introuvable());
         }
@@ -1112,47 +908,13 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let ev = publier_evenement(
-            &mut tx,
-            etab,
-            "espaces.signalement_traite",
-            signalement_id,
-            Some(user),
-            json!({ "espace_id": espace, "signalement_id": signalement_id }),
-        )
-        .await?;
+        let ev = publier_evenement(&mut tx, etab, "espaces.signalement_traite", signalement_id, Some(user), json!({ "espace_id": espace, "signalement_id": signalement_id })).await?;
         if etat == "transmis" {
-            for p in personnes_vie_scolaire(&mut tx, etab)
-                .await?
-                .into_iter()
-                .filter(|p| *p != moi.personne)
-            {
-                avertir_sur(
-                    &mut tx,
-                    etab,
-                    p,
-                    "espaces.signalement_transmis",
-                    "Un signalement vous est transmis",
-                    "Ouvrez vos espaces dans ENT.",
-                    signalement_id,
-                    ev,
-                    maintenant,
-                    &["email", "push"],
-                )
-                .await?;
+            for p in personnes_vie_scolaire(&mut tx, etab).await?.into_iter().filter(|p| *p != moi.personne) {
+                avertir_sur(&mut tx, etab, p, "espaces.signalement_transmis", "Un signalement vous est transmis", "Ouvrez vos espaces dans ENT.", signalement_id, ev, maintenant, &["email", "push"]).await?;
             }
         }
-        journaliser(
-            &mut tx,
-            etab,
-            Some(espace),
-            Some(element),
-            Some(moi.personne),
-            "signalement.traite",
-            Some(etat),
-            maintenant,
-        )
-        .await?;
+        journaliser(&mut tx, etab, Some(espace), Some(element), Some(moi.personne), "signalement.traite", Some(etat), maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -1223,13 +985,9 @@ impl PgEnt {
             let dossier: bool = r.get::<String, _>(0) == "dossier";
             let id: Uuid = r.get(1);
             let verdict = if dossier {
-                acces_dossier(&mut tx, etab, id, moi, jour, false)
-                    .await
-                    .map(|_| ())
+                acces_dossier(&mut tx, etab, id, moi, jour, false).await.map(|_| ())
             } else {
-                acces_element(&mut tx, etab, id, moi, jour, false, false)
-                    .await
-                    .map(|_| ())
+                acces_element(&mut tx, etab, id, moi, jour, false, false).await.map(|_| ())
             };
             match verdict {
                 Ok(()) => trouves.push(ResultatRecherche {
@@ -1249,12 +1007,7 @@ impl PgEnt {
     }
 
     /// La liste de mots qui prévient les animateurs.
-    pub async fn espaces_moderation_reglage(
-        &self,
-        etab: Uuid,
-        user: Uuid,
-        role: &str,
-    ) -> Result<ReglageModeration, EntDbError> {
+    pub async fn espaces_moderation_reglage(&self, etab: Uuid, user: Uuid, role: &str) -> Result<ReglageModeration, EntDbError> {
         exiger_personnel(role)?;
         let (mut tx, _) = self.espaces_debut(etab, user, role).await?;
         let propre = mots_alerte(&mut tx, etab).await?;
@@ -1275,15 +1028,9 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
         if !peut_regler_moderation(role) {
-            return Err(interdit(
-                "Seules la direction, l'administration et la vie scolaire règlent les alertes.",
-            ));
+            return Err(interdit("Seules la direction, l'administration et la vie scolaire règlent les alertes."));
         }
-        let propre: Vec<&str> = mots
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .collect();
+        let propre: Vec<&str> = mots.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
         let propre = propre.join("\n");
         if propre.chars().count() > 4000 {
             return Err(invalide("La liste est trop longue."));
@@ -1302,17 +1049,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(
-            &mut tx,
-            etab,
-            None,
-            None,
-            Some(moi.personne),
-            "moderation.reglee",
-            None,
-            maintenant,
-        )
-        .await?;
+        journaliser(&mut tx, etab, None, None, Some(moi.personne), "moderation.reglee", None, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -1324,34 +1061,18 @@ const CANDIDATS_MAX: i64 = 600;
 /// Le motif `LIKE` d'une recherche : minuscules, sans accents, jokers neutralisés.
 fn motif_de_recherche(q: &str) -> String {
     let q = sans_accents(&crate::espaces::nom_normalise(q));
-    format!(
-        "%{}%",
-        q.replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_")
-    )
+    format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"))
 }
 
 fn sans_accents(t: &str) -> String {
-    t.chars()
-        .map(|c| {
-            ACCENTS
-                .chars()
-                .position(|a| a == c)
-                .and_then(|i| SANS.chars().nth(i))
-                .unwrap_or(c)
-        })
-        .collect()
+    t.chars().map(|c| ACCENTS.chars().position(|a| a == c).and_then(|i| SANS.chars().nth(i)).unwrap_or(c)).collect()
 }
 
 const ACCENTS: &str = "àâäéèêëîïôöùûüç";
 const SANS: &str = "aaaeeeeiioouuuc";
 
 fn peut_regler_moderation(role: &str) -> bool {
-    matches!(
-        Role::parse(role),
-        Some(Role::Cpe | Role::Direction | Role::Admin)
-    )
+    matches!(Role::parse(role), Some(Role::Cpe | Role::Direction | Role::Admin))
 }
 
 #[cfg(test)]
@@ -1360,16 +1081,10 @@ mod tests {
 
     #[test]
     fn l_alerte_porte_sur_des_mots_entiers_sans_accents_ni_casse() {
-        assert!(contient_mot_alerte(
-            "Espèce de CONNARD !",
-            MOTS_ALERTE_DEFAUT
-        ));
+        assert!(contient_mot_alerte("Espèce de CONNARD !", MOTS_ALERTE_DEFAUT));
         assert!(contient_mot_alerte("je vais te, tuer", MOTS_ALERTE_DEFAUT));
         assert!(contient_mot_alerte("Encule", MOTS_ALERTE_DEFAUT));
-        assert!(!contient_mot_alerte(
-            "la dispute est réglée",
-            MOTS_ALERTE_DEFAUT
-        ));
+        assert!(!contient_mot_alerte("la dispute est réglée", MOTS_ALERTE_DEFAUT));
         assert!(!contient_mot_alerte("un texte calme", ""));
     }
 }

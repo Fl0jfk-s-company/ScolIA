@@ -61,9 +61,7 @@ fn nombre(o: &[u8]) -> Option<usize> {
     if o.is_empty() || !o.iter().all(u8::is_ascii_digit) {
         return None;
     }
-    o.iter().try_fold(0_usize, |n, c| {
-        n.checked_mul(10)?.checked_add(usize::from(c - b'0'))
-    })
+    o.iter().try_fold(0_usize, |n, c| n.checked_mul(10)?.checked_add(usize::from(c - b'0')))
 }
 
 /// Découpe une notice (terminateur compris) en zones de données.
@@ -89,9 +87,7 @@ fn zones(n: &[u8]) -> Result<Vec<Zone<'_>>, &'static str> {
         let longueur = nombre(&e[3..7]).ok_or("répertoire illisible")?;
         let debut = nombre(&e[7..12]).ok_or("répertoire illisible")?;
         let fin = debut.checked_add(longueur).ok_or("répertoire illisible")?;
-        let zone = donnees
-            .get(debut..fin)
-            .ok_or("une zone sort de la notice")?;
+        let zone = donnees.get(debut..fin).ok_or("une zone sort de la notice")?;
         // Des zones qui se recouvrent à l'infini gonfleraient la mémoire.
         total = total.saturating_add(longueur);
         if total > n.len() * 2 {
@@ -109,10 +105,7 @@ fn zones(n: &[u8]) -> Result<Vec<Zone<'_>>, &'static str> {
             .skip(1)
             .filter_map(|s| s.split_first().map(|(&code, valeur)| (code, valeur)))
             .collect();
-        v.push(Zone {
-            etiquette,
-            sous_zones,
-        });
+        v.push(Zone { etiquette, sous_zones });
     }
     Ok(v)
 }
@@ -168,9 +161,7 @@ fn iso5426(o: &[u8]) -> Option<String> {
 fn decoder(o: &[u8], declare_iso: bool) -> Result<String, &'static str> {
     let brut = match std::str::from_utf8(o) {
         Ok(s) => s.to_string(),
-        Err(_) if declare_iso => {
-            iso5426(o).ok_or("caractères ISO 5426 non reconnus : exportez en UTF-8")?
-        }
+        Err(_) if declare_iso => iso5426(o).ok_or("caractères ISO 5426 non reconnus : exportez en UTF-8")?,
         Err(_) => return Err("encodage non reconnu : exportez en UTF-8"),
     };
     let propre: String = brut
@@ -178,18 +169,11 @@ fn decoder(o: &[u8], declare_iso: bool) -> Result<String, &'static str> {
         .map(|c| if c.is_whitespace() { ' ' } else { c })
         .filter(|c| !c.is_control())
         .collect();
-    Ok(propre
-        .split(' ')
-        .filter(|m| !m.is_empty())
-        .collect::<Vec<_>>()
-        .join(" "))
+    Ok(propre.split(' ').filter(|m| !m.is_empty()).collect::<Vec<_>>().join(" "))
 }
 
 fn annee_de(s: &str) -> Option<i32> {
-    s.split(|c: char| !c.is_ascii_digit())
-        .filter(|m| m.len() == 4)
-        .filter_map(|m| m.parse().ok())
-        .find(|a| (1400..=2200).contains(a))
+    s.split(|c: char| !c.is_ascii_digit()).filter(|m| m.len() == 4).filter_map(|m| m.parse().ok()).find(|a| (1400..=2200).contains(a))
 }
 
 /// « 1 vol. (245 p.) » → 245.
@@ -197,14 +181,9 @@ fn pages_de(s: &str) -> Option<i32> {
     let mut reste = s;
     while let Some(debut) = reste.find(|c: char| c.is_ascii_digit()) {
         let apres = &reste[debut..];
-        let fin = apres
-            .find(|c: char| !c.is_ascii_digit())
-            .unwrap_or(apres.len());
+        let fin = apres.find(|c: char| !c.is_ascii_digit()).unwrap_or(apres.len());
         if apres[fin..].trim_start().starts_with('p') {
-            return apres[..fin]
-                .parse()
-                .ok()
-                .filter(|p| (1..=100_000).contains(p));
+            return apres[..fin].parse().ok().filter(|p| (1..=100_000).contains(p));
         }
         reste = &apres[fin..];
     }
@@ -290,15 +269,9 @@ fn lire_notice(n: &[u8]) -> Result<NoticeLue, &'static str> {
             if auteurs.len() >= AUTEURS_MAX {
                 break;
             }
-            let Some(nom) = premiere(zone, b'a')? else {
-                continue;
-            };
+            let Some(nom) = premiere(zone, b'a')? else { continue };
             // Une collectivité (71X) n'a pas de prénom : son $b est une subdivision.
-            let prenom = if etiquette.starts_with(b"70") {
-                premiere(zone, b'b')?
-            } else {
-                None
-            };
+            let prenom = if etiquette.starts_with(b"70") { premiere(zone, b'b')? } else { None };
             let role = role_de(premiere(zone, b'4')?.as_deref().unwrap_or(""));
             auteurs.push((nom, prenom, role));
         }
@@ -318,10 +291,7 @@ fn lire_notice(n: &[u8]) -> Result<NoticeLue, &'static str> {
         issn: champ(b"011", b'a')?,
         editeur: champ(b"214", b'c')?.or(champ(b"210", b'c')?),
         collection: champ(b"225", b'a')?,
-        annee: champ(b"214", b'd')?
-            .or(champ(b"210", b'd')?)
-            .as_deref()
-            .and_then(annee_de),
+        annee: champ(b"214", b'd')?.or(champ(b"210", b'd')?).as_deref().and_then(annee_de),
         langue: champ(b"101", b'a')?.as_deref().and_then(langue_de),
         pages: champ(b"215", b'a')?.as_deref().and_then(pages_de),
         resume: champ(b"330", b'a')?.map(|r| r.chars().take(4000).collect()),
@@ -340,9 +310,7 @@ fn lire_unimarc(octets: &[u8]) -> Result<Vec<Result<NoticeLue, &'static str>>, &
     let mut v = Vec::new();
     for morceau in octets.split_inclusive(|&c| c == FIN_NOTICE) {
         // Certains outils ajoutent un saut de ligne ou une marque de fin de fichier entre les notices.
-        let debut = morceau
-            .iter()
-            .position(|c| !matches!(c, b'\r' | b'\n' | b' ' | 0x00 | 0x1A));
+        let debut = morceau.iter().position(|c| !matches!(c, b'\r' | b'\n' | b' ' | 0x00 | 0x1A));
         let Some(debut) = debut else { continue };
         if v.len() >= LIGNES_IMPORT_MAX {
             return Err("plus de 2000 notices : découpez le fichier");
@@ -359,11 +327,7 @@ fn fiche(n: NoticeLue) -> FicheImport {
     let lots = n
         .exemplaires
         .into_iter()
-        .map(|(code_barres, cote)| LotImport {
-            nombre: 1,
-            code_barres,
-            cote,
-        })
+        .map(|(code_barres, cote)| LotImport { nombre: 1, code_barres, cote })
         .collect();
     FicheImport {
         saisie: NoticeSaisie {
@@ -602,10 +566,8 @@ impl PgEnt {
         role: &str,
         i: ImportUnimarcCdi,
     ) -> Result<ResultatImportCdi, EntDbError> {
-        self.pret_exiger(etab, acteur, role, Action::CdiCataloguer)
-            .await?;
-        self.pret_exiger(etab, acteur, role, Action::CdiExemplaires)
-            .await?;
+        self.pret_exiger(etab, acteur, role, Action::CdiCataloguer).await?;
+        self.pret_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
         let octets = base64::engine::general_purpose::STANDARD
             .decode(i.fichier_base64.as_bytes())
             .map_err(|_| conflit("fichier illisible"))?;
@@ -613,28 +575,14 @@ impl PgEnt {
             return Err(conflit("fichier de plus de 5 Mo : découpez-le"));
         }
         let notices = lire_unimarc(&octets).map_err(conflit)?;
-        let mut r = ResultatImportCdi {
-            notices: 0,
-            exemplaires: 0,
-            erreurs: Vec::new(),
-        };
+        let mut r = ResultatImportCdi { notices: 0, exemplaires: 0, erreurs: Vec::new() };
         let mut vus = VusImport::default();
         for (n, lue) in notices.into_iter().enumerate() {
             let ou = format!("notice {}", n + 1);
             match lue {
                 Ok(l) => {
-                    self.cdi_importer_fiche(
-                        etab,
-                        acteur,
-                        role,
-                        i.localisation_id,
-                        i.apercu,
-                        &ou,
-                        fiche(l),
-                        &mut vus,
-                        &mut r,
-                    )
-                    .await?
+                    self.cdi_importer_fiche(etab, acteur, role, i.localisation_id, i.apercu, &ou, fiche(l), &mut vus, &mut r)
+                        .await?
                 }
                 Err(m) => r.erreurs.push(format!("{ou} : {m}")),
             }
@@ -660,10 +608,7 @@ pub(crate) mod tests {
                 donnees.extend_from_slice(valeur);
             }
             donnees.push(FIN_ZONE);
-            repertoire.push_str(&format!(
-                "{etiquette}{:04}{debut:05}",
-                donnees.len() - debut
-            ));
+            repertoire.push_str(&format!("{etiquette}{:04}{debut:05}", donnees.len() - debut));
         }
         let base = 24 + repertoire.len() + 1;
         let total = base + donnees.len() + 1;
@@ -679,23 +624,10 @@ pub(crate) mod tests {
         notice(&[
             ("010", &[(b'a', b"978-2-07-061275-8")]),
             ("101", &[(b'a', b"fre")]),
-            (
-                "200",
-                &[
-                    (b'a', "\u{98}Le \u{9c}Petit Prince".as_bytes()),
-                    (b'e', b"conte"),
-                ],
-            ),
+            ("200", &[(b'a', "\u{98}Le \u{9c}Petit Prince".as_bytes()), (b'e', b"conte")]),
             ("210", &[(b'c', b"Gallimard"), (b'd', b"DL 2007")]),
             ("215", &[(b'a', b"1 vol. (97 p.)")]),
-            (
-                "700",
-                &[
-                    (b'a', b"Saint-Exup\xc3\xa9ry"),
-                    (b'b', b"Antoine de"),
-                    (b'4', b"070"),
-                ],
-            ),
+            ("700", &[(b'a', b"Saint-Exup\xc3\xa9ry"), (b'b', b"Antoine de"), (b'4', b"070")]),
             ("995", &[(b'f', b"0001234"), (b'k', b"R SAI")]),
         ])
     }
@@ -752,32 +684,16 @@ pub(crate) mod tests {
         let l = lire_unimarc(&fichier).unwrap();
         assert_eq!(l.len(), 2);
         let n = l[0].as_ref().unwrap();
-        assert_eq!(
-            (n.titre.as_str(), n.nature, n.annee, n.pages),
-            ("Le Petit Prince", "livre", Some(2007), Some(97))
-        );
+        assert_eq!((n.titre.as_str(), n.nature, n.annee, n.pages), ("Le Petit Prince", "livre", Some(2007), Some(97)));
         assert_eq!(n.langue.as_deref(), Some("fr"));
-        assert_eq!(
-            n.auteurs,
-            [(
-                "Saint-Exupéry".to_string(),
-                Some("Antoine de".to_string()),
-                "auteur"
-            )]
-        );
-        assert_eq!(
-            n.exemplaires,
-            [(Some("0001234".to_string()), Some("R SAI".to_string()))]
-        );
+        assert_eq!(n.auteurs, [("Saint-Exupéry".to_string(), Some("Antoine de".to_string()), "auteur")]);
+        assert_eq!(n.exemplaires, [(Some("0001234".to_string()), Some("R SAI".to_string()))]);
     }
 
     #[test]
     fn l_iso_5426_declare_est_converti_et_un_encodage_inconnu_refuse() {
         let jeu = b"20260101d2026    m  y0frey03      ba";
-        let n = notice(&[
-            ("100", &[(b'a', jeu)]),
-            ("200", &[(b'a', b"\xc2El\xc1eve et le gar\xd0con")]),
-        ]);
+        let n = notice(&[("100", &[(b'a', jeu)]), ("200", &[(b'a', b"\xc2El\xc1eve et le gar\xd0con")])]);
         assert_eq!(lire_notice(&n).unwrap().titre, "Élève et le garçon");
         let sans = notice(&[("200", &[(b'a', b"\xc2El")])]);
         assert!(lire_notice(&sans).is_err());
@@ -787,10 +703,7 @@ pub(crate) mod tests {
     fn les_fichiers_hostiles_sont_refuses_sans_panique() {
         assert!(lire_unimarc(b"").is_err());
         assert!(lire_unimarc(b"titre;auteur").is_err());
-        assert!(lire_unimarc(&[FIN_NOTICE; 10])
-            .unwrap()
-            .iter()
-            .all(Result::is_err));
+        assert!(lire_unimarc(&[FIN_NOTICE; 10]).unwrap().iter().all(Result::is_err));
         assert!(lire_unimarc(&vec![FIN_NOTICE; LIGNES_IMPORT_MAX + 1]).is_err());
         // Adresse des données hors de la notice, zone hors de la notice, chiffres démesurés.
         let mut n = exemple();

@@ -41,9 +41,10 @@ fn normaliser_demande(cible: &str, c: &ChampsDemandeDto) -> Result<ChampsDemande
             out.nom = Some(s.nom);
             out.prenom = s.prenom;
             out.telephone = s.telephone;
-            out.relation = Some(texte_borne(&c.relation, 60).ok_or_else(|| {
-                invalide("lien avec l'enfant obligatoire (60 caractères au plus)")
-            })?);
+            out.relation = Some(
+                texte_borne(&c.relation, 60)
+                    .ok_or_else(|| invalide("lien avec l'enfant obligatoire (60 caractères au plus)"))?,
+            );
         }
         "responsable" | "situation" => {
             out.texte = Some(
@@ -54,17 +55,12 @@ fn normaliser_demande(cible: &str, c: &ChampsDemandeDto) -> Result<ChampsDemande
         }
         "assurance" => {
             out.assureur = Some(
-                texte_borne(&c.assureur, 120)
-                    .ok_or_else(|| invalide("nom de l'assureur obligatoire"))?,
+                texte_borne(&c.assureur, 120).ok_or_else(|| invalide("nom de l'assureur obligatoire"))?,
             );
             out.numero_contrat = texte_borne(&c.numero_contrat, 60);
             let (du, au) = match (c.du, c.au) {
                 (Some(du), Some(au)) if au >= du => (du, au),
-                _ => {
-                    return Err(invalide(
-                        "dates de validité de l'assurance manquantes ou inversées",
-                    ))
-                }
+                _ => return Err(invalide("dates de validité de l'assurance manquantes ou inversées")),
             };
             out.du = Some(du);
             out.au = Some(au);
@@ -170,9 +166,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if identique {
-            return Err(EntDbError::ConflitDossier(
-                "cette demande est déjà en attente",
-            ));
+            return Err(EntDbError::ConflitDossier("cette demande est déjà en attente"));
         }
         if en_attente >= EN_ATTENTE_MAX {
             return Err(EntDbError::ConflitDossier(
@@ -280,26 +274,13 @@ impl PgEnt {
         // R-A1 : deux responsables qui demandent des choses différentes sur le même sujet.
         let sujets: Vec<(Uuid, String, Uuid, Value)> = lignes
             .iter()
-            .map(|l| {
-                (
-                    l.eleve_id,
-                    l.cible.clone(),
-                    l.depose_par_user_id,
-                    l.champs.clone(),
-                )
-            })
+            .map(|l| (l.eleve_id, l.cible.clone(), l.depose_par_user_id, l.champs.clone()))
             .collect();
         let mut out = Vec::with_capacity(lignes.len());
         for l in lignes {
             // Élève protégé ou agent en conflit d'intérêts : la demande n'apparaît pas.
-            if self
-                .exiger_eleve_visible(etab, actor, role, l.eleve_id)
-                .await
-                .is_err()
-                || self
-                    .exiger_pas_de_conflit(etab, actor, role, l.eleve_id)
-                    .await
-                    .is_err()
+            if self.exiger_eleve_visible(etab, actor, role, l.eleve_id).await.is_err()
+                || self.exiger_pas_de_conflit(etab, actor, role, l.eleve_id).await.is_err()
             {
                 continue;
             }
@@ -318,35 +299,25 @@ impl PgEnt {
             .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?)
             .await
             .map_err(db)?;
-            let contradiction = matches!(
-                l.cible.as_str(),
-                "remise" | "contact_urgence" | "responsable" | "situation"
-            ) && sujets.iter().any(|(e, c, u, v)| {
-                *e == l.eleve_id && *c == l.cible && *u != l.depose_par_user_id && *v != l.champs
-            });
+            let contradiction = matches!(l.cible.as_str(), "remise" | "contact_urgence" | "responsable" | "situation")
+                && sujets.iter().any(|(e, c, u, v)| {
+                    *e == l.eleve_id && *c == l.cible && *u != l.depose_par_user_id && *v != l.champs
+                });
             let demandeur = l.demandeur.clone();
             let mut d = dto(l);
             d.demandeur = Some(demandeur);
             if interdiction {
-                d.alertes.push(
-                    "Une interdiction est en cours pour cet élève : vérifiez avant d'accepter."
-                        .into(),
-                );
+                d.alertes.push("Une interdiction est en cours pour cet élève : vérifiez avant d'accepter.".into());
             }
             if desaccord {
-                d.alertes
-                    .push("Un désaccord entre les parents est déclaré pour cet élève.".into());
+                d.alertes.push("Un désaccord entre les parents est déclaré pour cet élève.".into());
             }
             if contradiction {
-                d.alertes.push(
-                    "Un autre responsable a une demande différente en attente sur le même sujet."
-                        .into(),
-                );
+                d.alertes.push("Un autre responsable a une demande différente en attente sur le même sujet.".into());
             }
             if protegee && d.champs.adresse.is_some() {
                 d.champs.adresse = None;
-                d.alertes
-                    .push("Adresse protégée : elle n'est pas affichée, voyez la direction.".into());
+                d.alertes.push("Adresse protégée : elle n'est pas affichée, voyez la direction.".into());
             }
             out.push(d);
         }
@@ -383,17 +354,14 @@ impl PgEnt {
         let Some((eleve_id, personne_id, cible, demandeur)) = lue else {
             return Err(EntDbError::Domain(DomainError::NotFound));
         };
-        self.dossier_exiger_eleve(etab, actor, role, eleve_id)
-            .await?;
-        self.exiger_pas_de_conflit(etab, actor, role, eleve_id)
-            .await?;
+        self.dossier_exiger_eleve(etab, actor, role, eleve_id).await?;
+        self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
         if accepter && !matches!(cible.as_str(), "responsable" | "situation") {
             self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
                 .await?;
         }
         if accepter && cible == "adresse" {
-            self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id)
-                .await?;
+            self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id).await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // La première décision l'emporte (ligne verrouillée par la mise à jour).
@@ -412,9 +380,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let Some((champs,)) = champs else {
-            return Err(EntDbError::ConflitDossier(
-                "cette demande a déjà été traitée ou retirée",
-            ));
+            return Err(EntDbError::ConflitDossier("cette demande a déjà été traitée ou retirée"));
         };
         if accepter {
             // Le droit du demandeur se relit à la décision : suspension, interdiction ou fin de
@@ -447,8 +413,7 @@ impl PgEnt {
                         ..Default::default()
                     }
                     .normaliser()?;
-                    let contact_personne =
-                        self.inserer_personne_tx(&mut tx, etab, &s, actor).await?;
+                    let contact_personne = self.inserer_personne_tx(&mut tx, etab, &s, actor).await?;
                     let contact = Uuid::new_v4();
                     sqlx::query(
                         "INSERT INTO ent_eleve_contact_urgence (id, etablissement_id, eleve_id, personne_id,
@@ -467,15 +432,8 @@ impl PgEnt {
                     .execute(&mut *tx)
                     .await
                     .map_err(db)?;
-                    self.trace_contacts_tx(
-                        &mut tx,
-                        etab,
-                        eleve_id,
-                        "contact_ajoute",
-                        contact,
-                        actor,
-                    )
-                    .await?;
+                    self.trace_contacts_tx(&mut tx, etab, eleve_id, "contact_ajoute", contact, actor)
+                        .await?;
                 }
                 "adresse" => {
                     coordonnees::exiger_adresse_ecrivable_tx(&mut tx, etab, personne_id).await?;
@@ -492,9 +450,7 @@ impl PgEnt {
                     .map_err(db)?
                     .rows_affected();
                     if n == 0 {
-                        return Err(EntDbError::ConflitDossier(
-                            "fiche fusionnée : faites le changement dans le dossier",
-                        ));
+                        return Err(EntDbError::ConflitDossier("fiche fusionnée : faites le changement dans le dossier"));
                     }
                     publier_tx(
                         &mut tx,
@@ -535,11 +491,7 @@ impl PgEnt {
             etab,
             Some(eleve_id),
             "demande_famille_decidee",
-            if accepter {
-                "Demande de la famille acceptée"
-            } else {
-                "Demande de la famille refusée"
-            },
+            if accepter { "Demande de la famille acceptée" } else { "Demande de la famille refusée" },
             json!({ "proposition_id": id, "cible": cible }),
             false,
             actor,

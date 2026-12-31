@@ -251,12 +251,7 @@ pub fn bornes(code: &str, profil: Profil) -> Bornes {
 /// Contrôle d'une paire de durées : chaque durée dans ses bornes, et le **total** dans le plafond ou le
 /// plancher légal (sans quoi l'archive contournerait le maximum des traces, ou l'utilité nulle le
 /// minimum des pièces comptables).
-pub fn controler_durees(
-    code: &str,
-    profil: Profil,
-    utilite: Option<i32>,
-    intermediaire: Option<i32>,
-) -> Result<(), &'static str> {
+pub fn controler_durees(code: &str, profil: Profil, utilite: Option<i32>, intermediaire: Option<i32>) -> Result<(), &'static str> {
     let b = bornes(code, profil);
     for (v, min, max) in [
         (utilite, b.utilite_min, b.utilite_max),
@@ -299,18 +294,9 @@ pub fn socle_instances(t: &ClasseTable) -> bool {
     n == "ent_mandat"
         || n.starts_with("ent_scrutin")
         || (t.domaine == "etablissement"
-            && [
-                "ent_election",
-                "ent_seance",
-                "ent_deliberation",
-                "ent_urne",
-                "ent_asso_",
-                "ent_formation_delegues",
-                "ent_projet_eleves",
-                "ent_representant_",
-            ]
-            .iter()
-            .any(|p| n.starts_with(p)))
+            && ["ent_election", "ent_seance", "ent_deliberation", "ent_urne", "ent_asso_", "ent_formation_delegues", "ent_projet_eleves", "ent_representant_"]
+                .iter()
+                .any(|p| n.starts_with(p)))
 }
 
 /// Catégorie de conservation **proposée** pour une table (R-RG12). Carte à relire par le DPO ;

@@ -58,13 +58,7 @@ struct Compte {
 
 /// Agrège une nuit d'un élève. `exceptionnelle` : nuit exceptionnelle active ; `du_rythme` : le rythme du séjour
 /// couvre la nuit (l'attendu donne alors la priorité au rythme).
-fn compter(
-    c: &mut Compte,
-    statut: &str,
-    motif: Option<&str>,
-    exceptionnelle: bool,
-    du_rythme: bool,
-) {
+fn compter(c: &mut Compte, statut: &str, motif: Option<&str>, exceptionnelle: bool, du_rythme: bool) {
     match statut {
         "attendu" => {
             c.dues += 1;
@@ -78,19 +72,13 @@ fn compter(
         // (hors rythme) retirée n'est ni due ni non servie.
         "retire" if !exceptionnelle || du_rythme => {
             c.dues += 1;
-            *c.non_servies
-                .entry(cause_regroupee(motif.unwrap_or("")))
-                .or_insert(0) += 1;
+            *c.non_servies.entry(cause_regroupee(motif.unwrap_or(""))).or_insert(0) += 1;
         }
         _ => {}
     }
 }
 
-async fn jour_local_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    instant: DateTime<Utc>,
-) -> Result<NaiveDate, EntDbError> {
+async fn jour_local_tx(conn: &mut PgConnection, etab: Uuid, instant: DateTime<Utc>) -> Result<NaiveDate, EntDbError> {
     sqlx::query_scalar("SELECT ($1::timestamptz AT TIME ZONE ent_internat_fuseau($2))::date")
         .bind(instant)
         .bind(etab)
@@ -100,12 +88,7 @@ async fn jour_local_tx(
 }
 
 /// Le rythme du séjour de l'élève couvre-t-il cette nuit (même règle que l'attendu de l'appel) ?
-async fn du_rythme_tx(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    eleve: Uuid,
-    nuit: NaiveDate,
-) -> Result<bool, EntDbError> {
+async fn du_rythme_tx(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, nuit: NaiveDate) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_internat_sejour s \
           WHERE s.etablissement_id = $1 AND s.eleve_id = $2 AND s.du <= $3 AND (s.au IS NULL OR s.au >= $3) \
@@ -125,11 +108,7 @@ async fn du_rythme_tx(
 }
 
 fn fin_de_mois(mois: NaiveDate) -> NaiveDate {
-    let (a, m) = if mois.month() == 12 {
-        (mois.year() + 1, 1)
-    } else {
-        (mois.year(), mois.month() + 1)
-    };
+    let (a, m) = if mois.month() == 12 { (mois.year() + 1, 1) } else { (mois.year(), mois.month() + 1) };
     NaiveDate::from_ymd_opt(a, m, 1).unwrap() - Duration::days(1)
 }
 
@@ -144,8 +123,7 @@ impl PgEnt {
         s: &NuitsMoisCalculerDto,
         maintenant: DateTime<Utc>,
     ) -> Result<NuitsMoisResultatDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
         if s.mois.day() != 1 {
             return Err(invalide("le mois est désigné par son premier jour"));
         }
@@ -177,19 +155,17 @@ impl PgEnt {
         let mut par_eleve: BTreeMap<Uuid, Compte> = BTreeMap::new();
         let mut nuit = s.mois;
         while nuit <= derniere {
-            let lignes: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
-                "SELECT eleve_id, statut, motif_code FROM ent_internat_attendu_calcule($1, $2)",
-            )
-            .bind(etab)
-            .bind(nuit)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+            let lignes: Vec<(Uuid, String, Option<String>)> =
+                sqlx::query_as("SELECT eleve_id, statut, motif_code FROM ent_internat_attendu_calcule($1, $2)")
+                    .bind(etab)
+                    .bind(nuit)
+                    .fetch_all(&mut *tx)
+                    .await
+                    .map_err(db)?;
             for (eleve, statut, motif) in lignes {
                 let c = par_eleve.entry(eleve).or_default();
                 let exc = exceptionnelles.contains(&(eleve, nuit));
-                let rythme =
-                    statut == "retire" && exc && du_rythme_tx(&mut tx, etab, eleve, nuit).await?;
+                let rythme = statut == "retire" && exc && du_rythme_tx(&mut tx, etab, eleve, nuit).await?;
                 compter(c, &statut, motif.as_deref(), exc, rythme);
             }
             nuit += Duration::days(1);
@@ -236,14 +212,9 @@ impl PgEnt {
                 .fetch_all(&mut *tx)
                 .await
                 .map_err(db)?;
-                let nouvelles_causes: Vec<(String, i16)> = c
-                    .non_servies
-                    .iter()
-                    .map(|(k, v)| ((*k).to_string(), *v))
-                    .collect();
-                if (d, sv, ex, ju) == (c.dues, c.servies, c.exceptionnelles, derniere)
-                    && causes == nouvelles_causes
-                {
+                let nouvelles_causes: Vec<(String, i16)> =
+                    c.non_servies.iter().map(|(k, v)| ((*k).to_string(), *v)).collect();
+                if (d, sv, ex, ju) == (c.dues, c.servies, c.exceptionnelles, derniere) && causes == nouvelles_causes {
                     if !vide {
                         inchangees += 1;
                     }
@@ -300,13 +271,7 @@ impl PgEnt {
             .await?;
         }
         tx.commit().await.map_err(db)?;
-        Ok(NuitsMoisResultatDto {
-            mois: s.mois,
-            jusqu_a: derniere,
-            eleves,
-            nouvelles_versions: nouvelles,
-            inchangees,
-        })
+        Ok(NuitsMoisResultatDto { mois: s.mois, jusqu_a: derniere, eleves, nouvelles_versions: nouvelles, inchangees })
     }
 
     /// Nuits du mois en vigueur (dernière version par élève), pour la facturation ou le responsable de l'internat.
@@ -317,14 +282,8 @@ impl PgEnt {
         role: &str,
         mois: NaiveDate,
     ) -> Result<Vec<NuitsMoisDto>, EntDbError> {
-        match self
-            .fin_exiger(etab, actor, role, Action::InternatGerer)
-            .await
-        {
-            Err(EntDbError::Forbidden) => {
-                self.fin_exiger(etab, actor, role, Action::FacturationLire)
-                    .await?
-            }
+        match self.fin_exiger(etab, actor, role, Action::InternatGerer).await {
+            Err(EntDbError::Forbidden) => self.fin_exiger(etab, actor, role, Action::FacturationLire).await?,
             autre => autre?,
         }
         if mois.day() != 1 {
@@ -359,10 +318,7 @@ impl PgEnt {
                 dues,
                 servies,
                 exceptionnelles,
-                non_servies: causes
-                    .into_iter()
-                    .map(|(cause, nombre)| NuitNonServieDto { cause, nombre })
-                    .collect(),
+                non_servies: causes.into_iter().map(|(cause, nombre)| NuitNonServieDto { cause, nombre }).collect(),
                 jusqu_a,
                 calcule_le,
             });
@@ -378,10 +334,7 @@ mod tests_purs {
 
     #[test]
     fn causes_regroupees_sans_exclusion_ni_sante() {
-        assert_eq!(
-            cause_regroupee("exclusion_internat"),
-            "decision_etablissement"
-        );
+        assert_eq!(cause_regroupee("exclusion_internat"), "decision_etablissement");
         assert_eq!(cause_regroupee("sante"), "decision_etablissement");
         assert_eq!(cause_regroupee("absence_annoncee"), "absence_famille");
         assert_eq!(cause_regroupee("mobilite"), "stage");
@@ -405,13 +358,7 @@ mod tests_purs {
 
     #[test]
     fn fin_de_mois_calculee() {
-        assert_eq!(
-            fin_de_mois(NaiveDate::from_ymd_opt(2026, 2, 1).unwrap()),
-            NaiveDate::from_ymd_opt(2026, 2, 28).unwrap()
-        );
-        assert_eq!(
-            fin_de_mois(NaiveDate::from_ymd_opt(2026, 12, 1).unwrap()),
-            NaiveDate::from_ymd_opt(2026, 12, 31).unwrap()
-        );
+        assert_eq!(fin_de_mois(NaiveDate::from_ymd_opt(2026, 2, 1).unwrap()), NaiveDate::from_ymd_opt(2026, 2, 28).unwrap());
+        assert_eq!(fin_de_mois(NaiveDate::from_ymd_opt(2026, 12, 1).unwrap()), NaiveDate::from_ymd_opt(2026, 12, 31).unwrap());
     }
 }

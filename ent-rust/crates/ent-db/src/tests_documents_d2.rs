@@ -1476,11 +1476,7 @@ async fn t_habillage_logo_et_apercu() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     // Rien de réglé : style de départ, fenêtre à droite, aucun logo.
-    let h = w
-        .ent
-        .habillage_documents(w.m.etab)
-        .await
-        .expect("habillage");
+    let h = w.ent.habillage_documents(w.m.etab).await.expect("habillage");
     assert_eq!(h.style, ent_pdf::Style::Contemporain);
     assert!(h.logo.is_none() && !h.fenetre_gauche);
     // PNG 1 × 1 valide.
@@ -1515,11 +1511,7 @@ async fn t_habillage_logo_et_apercu() {
         .logo_documents_deposer_for_actor(&w.dir(), png)
         .await
         .expect("dépôt");
-    let h = w
-        .ent
-        .habillage_documents(w.m.etab)
-        .await
-        .expect("habillage");
+    let h = w.ent.habillage_documents(w.m.etab).await.expect("habillage");
     assert!(h.logo.is_some());
     let pdf = w
         .ent

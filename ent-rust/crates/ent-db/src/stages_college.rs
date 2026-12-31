@@ -865,21 +865,17 @@ impl PgEnt {
             fin(tx).await?;
             let mut parti = false;
             for (adresse,) in adresses {
-                parti |= self
-                    .courriel(&adresse, &objet, corps.clone(), Vec::new())
-                    .await;
+                parti |= self.courriel(&adresse, &objet, corps.clone(), Vec::new()).await;
             }
             if !parti {
                 // Rien n'est parti : la relance reste à faire.
                 let mut tx = tenant(self.pool(), etab).await?;
-                sqlx::query(
-                    "DELETE FROM ent_stage_relance WHERE etablissement_id = $1 AND id = $2",
-                )
-                .bind(etab)
-                .bind(id)
-                .execute(&mut *tx)
-                .await
-                .map_err(ecriture)?;
+                sqlx::query("DELETE FROM ent_stage_relance WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(ecriture)?;
                 fin(tx).await?;
                 continue;
             }

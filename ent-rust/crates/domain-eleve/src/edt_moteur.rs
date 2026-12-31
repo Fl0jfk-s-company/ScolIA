@@ -111,11 +111,7 @@ pub struct Reglage {
 
 impl Default for Reglage {
     fn default() -> Self {
-        Self {
-            mode: Mode::Completer,
-            graine: 1,
-            budget: 4_000_000,
-        }
+        Self { mode: Mode::Completer, graine: 1, budget: 4_000_000 }
     }
 }
 
@@ -207,12 +203,7 @@ impl<'a> Etat<'a> {
     }
 
     fn fermee(&self, p: usize, case: Case) -> bool {
-        self.e.interdits.contains(&case)
-            || self
-                .e
-                .interdits_cours
-                .get(&self.cours(p).id)
-                .is_some_and(|s| s.contains(&case))
+        self.e.interdits.contains(&case) || self.e.interdits_cours.get(&self.cours(p).id).is_some_and(|s| s.contains(&case))
     }
 
     fn payer(&mut self) -> bool {
@@ -234,19 +225,16 @@ impl<'a> Etat<'a> {
         (debut..fin).all(|i| {
             &self.e.demi_journees[i] == demi
                 && !self.fermee(p, (jour, i))
-                && !self.cours(p).intervenants.iter().any(|a| {
-                    self.e
-                        .indispos
-                        .get(a)
-                        .is_some_and(|s| s.contains(&(jour, i)))
-                })
+                && !self
+                    .cours(p)
+                    .intervenants
+                    .iter()
+                    .any(|a| self.e.indispos.get(a).is_some_and(|s| s.contains(&(jour, i))))
         })
     }
 
     fn chevauche(&self, q: usize, p: usize, debut: usize) -> bool {
-        let Some(pos) = &self.position[q] else {
-            return false;
-        };
+        let Some(pos) = &self.position[q] else { return false };
         let piece = &self.e.pieces[p];
         let autre = &self.e.pieces[q];
         pos.debut < debut + piece.duree
@@ -258,11 +246,7 @@ impl<'a> Etat<'a> {
         let (a, b) = (self.cours_de[p], self.cours_de[q]);
         a == b
             || self.conflit_public[a][b]
-            || self
-                .cours(p)
-                .intervenants
-                .iter()
-                .any(|x| self.cours(q).intervenants.contains(x))
+            || self.cours(p).intervenants.iter().any(|x| self.cours(q).intervenants.contains(x))
     }
 
     fn salles_possibles(&self, p: usize) -> Vec<Uuid> {
@@ -271,13 +255,7 @@ impl<'a> Etat<'a> {
             return vec![l];
         }
         match &piece.type_lieu {
-            Some(t) => self
-                .e
-                .salles
-                .iter()
-                .filter(|(_, x)| x == t)
-                .map(|(id, _)| *id)
-                .collect(),
+            Some(t) => self.e.salles.iter().filter(|(_, x)| x == t).map(|(id, _)| *id).collect(),
             None => Vec::new(),
         }
     }
@@ -288,21 +266,11 @@ impl<'a> Etat<'a> {
     }
 
     /// Choix de la salle pour une case, en écartant celles prises par `occupants`. `None` : aucune salle libre.
-    fn salle_libre(
-        &self,
-        p: usize,
-        jour: i16,
-        debut: usize,
-        ignores: &[usize],
-    ) -> Option<Vec<Uuid>> {
+    fn salle_libre(&self, p: usize, jour: i16, debut: usize, ignores: &[usize]) -> Option<Vec<Uuid>> {
         let duree = self.e.pieces[p].duree;
         if !self.exige_salle(p) {
             // Une pièce sans exigence garde les salles qu'elle avait, si elles sont libres.
-            let anciennes = self.e.pieces[p]
-                .actuelle
-                .as_ref()
-                .map(|a| a.lieux.clone())
-                .unwrap_or_default();
+            let anciennes = self.e.pieces[p].actuelle.as_ref().map(|a| a.lieux.clone()).unwrap_or_default();
             return Some(
                 anciennes
                     .into_iter()
@@ -316,9 +284,7 @@ impl<'a> Etat<'a> {
             // Plusieurs salles déjà réservées ensemble : on les garde toutes si elles restent libres.
             if a.lieux.len() > 1
                 && a.lieux.iter().any(|l| possibles.contains(l))
-                && a.lieux
-                    .iter()
-                    .all(|l| self.salle_dispo(p, *l, jour, debut, duree, ignores))
+                && a.lieux.iter().all(|l| self.salle_dispo(p, *l, jour, debut, duree, ignores))
             {
                 return Some(a.lieux.clone());
             }
@@ -330,30 +296,15 @@ impl<'a> Etat<'a> {
             .map(|l| vec![l])
     }
 
-    fn salle_dispo(
-        &self,
-        p: usize,
-        salle: Uuid,
-        jour: i16,
-        debut: usize,
-        duree: usize,
-        ignores: &[usize],
-    ) -> bool {
-        if (debut..debut + duree).any(|i| {
-            self.e
-                .lieux_bloques
-                .get(&salle)
-                .is_some_and(|s| s.contains(&(jour, i)))
-        }) {
+    fn salle_dispo(&self, p: usize, salle: Uuid, jour: i16, debut: usize, duree: usize, ignores: &[usize]) -> bool {
+        if (debut..debut + duree).any(|i| self.e.lieux_bloques.get(&salle).is_some_and(|s| s.contains(&(jour, i)))) {
             return false;
         }
         !self.par_jour[jour as usize].iter().any(|&q| {
             q != p
                 && !ignores.contains(&q)
                 && self.chevauche(q, p, debut)
-                && self.position[q]
-                    .as_ref()
-                    .is_some_and(|x| x.lieux.contains(&salle))
+                && self.position[q].as_ref().is_some_and(|x| x.lieux.contains(&salle))
         })
     }
 
@@ -382,9 +333,7 @@ impl<'a> Etat<'a> {
             let matin = occupes().rfind(|&i| self.e.demi_journees[i] == "matin");
             let apres = occupes().find(|&i| self.e.demi_journees[i] != "matin");
             match (matin, apres) {
-                (Some(m), Some(a)) => {
-                    (i64::from(s.minutes) - (i64::from(h[a].0) - i64::from(h[m].1))).max(0)
-                }
+                (Some(m), Some(a)) => (i64::from(s.minutes) - (i64::from(h[a].0) - i64::from(h[m].1))).max(0),
                 _ => 0,
             }
         });
@@ -392,13 +341,7 @@ impl<'a> Etat<'a> {
     }
 
     /// Les journées touchées par `p` posée sur cette case : masques avant et après, avec leurs limites.
-    fn journees(
-        &self,
-        p: usize,
-        jour: i16,
-        debut: usize,
-        ignores: &[usize],
-    ) -> Vec<(u64, u64, Limite)> {
+    fn journees(&self, p: usize, jour: i16, debut: usize, ignores: &[usize]) -> Vec<(u64, u64, Limite)> {
         let cours = self.cours(p);
         let moi = self.cours_de[p];
         let bits: u64 = (debut..debut + self.e.pieces[p].duree).fold(0, |m, i| m | (1 << i));
@@ -422,13 +365,10 @@ impl<'a> Etat<'a> {
 
     /// Aucune limite obligatoire n'est aggravée.
     fn limites_ok(&self, p: usize, jour: i16, debut: usize, ignores: &[usize]) -> bool {
-        self.journees(p, jour, debut, ignores)
-            .into_iter()
-            .all(|(avant, apres, l)| {
-                let (a, b) = (self.depassement(avant, &l), self.depassement(apres, &l));
-                !(l.pause.is_some_and(|s| s.obligatoire) && b.0 > a.0
-                    || l.amplitude.is_some_and(|s| s.obligatoire) && b.1 > a.1)
-            })
+        self.journees(p, jour, debut, ignores).into_iter().all(|(avant, apres, l)| {
+            let (a, b) = (self.depassement(avant, &l), self.depassement(apres, &l));
+            !(l.pause.is_some_and(|s| s.obligatoire) && b.0 > a.0 || l.amplitude.is_some_and(|s| s.obligatoire) && b.1 > a.1)
+        })
     }
 
     /// Coût des limites souhaitées.
@@ -454,8 +394,7 @@ impl<'a> Etat<'a> {
         {
             return None;
         }
-        self.salle_libre(p, jour, debut, &[])
-            .map(|lieux| Position { jour, debut, lieux })
+        self.salle_libre(p, jour, debut, &[]).map(|lieux| Position { jour, debut, lieux })
     }
 
     fn poser(&mut self, p: usize, pos: Position) {
@@ -488,8 +427,7 @@ impl<'a> Etat<'a> {
     fn cout(&mut self, p: usize, pos: &Position) -> i64 {
         let cours = self.cours(p);
         let moi = self.cours_de[p];
-        let bits: u64 =
-            (pos.debut..pos.debut + self.e.pieces[p].duree).fold(0, |m, i| m | (1 << i));
+        let bits: u64 = (pos.debut..pos.debut + self.e.pieces[p].duree).fold(0, |m, i| m | (1 << i));
         let mut c = 0i64;
         // Classe ou groupe : trous, charge de la journée, matière répétée.
         let classe = self.masque(pos.jour, |q| {
@@ -499,19 +437,14 @@ impl<'a> Etat<'a> {
         c += 10 * (i64::from(trous(classe | bits)) - i64::from(trous(classe)));
         let charge = i64::from(classe.count_ones());
         c += charge; // répartir la semaine : une journée déjà chargée coûte davantage.
-        if self.par_jour[pos.jour as usize]
-            .iter()
-            .any(|&q| self.cours_de[q] == moi)
-        {
+        if self.par_jour[pos.jour as usize].iter().any(|&q| self.cours_de[q] == moi) {
             c += 25;
         }
         for a in &cours.intervenants {
             let prof = self.masque(pos.jour, |q| self.cours(q).intervenants.contains(a));
             c += 4 * (i64::from(trous(prof | bits)) - i64::from(trous(prof)));
             if let Some(ev) = self.e.evites.get(a) {
-                if (pos.debut..pos.debut + self.e.pieces[p].duree)
-                    .any(|i| ev.contains(&(pos.jour, i)))
-                {
+                if (pos.debut..pos.debut + self.e.pieces[p].duree).any(|i| ev.contains(&(pos.jour, i))) {
                     c += 20;
                 }
             }
@@ -537,15 +470,10 @@ impl<'a> Etat<'a> {
                 if !self.payer() {
                     return meilleur.map(|(c, _, p)| (c, p));
                 }
-                let Some(pos) = self.libre(p, jour, debut) else {
-                    continue;
-                };
+                let Some(pos) = self.libre(p, jour, debut) else { continue };
                 let c = self.cout(p, &pos);
                 let t = alea.suivant();
-                if meilleur
-                    .as_ref()
-                    .is_none_or(|(mc, mt, _)| (c, t) < (*mc, *mt))
-                {
+                if meilleur.as_ref().is_none_or(|(mc, mt, _)| (c, t) < (*mc, *mt)) {
                     meilleur = Some((c, t, pos));
                 }
             }
@@ -579,9 +507,7 @@ impl<'a> Etat<'a> {
                         !fige[q]
                             && !gene.contains(&q)
                             && self.chevauche(q, p, debut)
-                            && self.position[q]
-                                .as_ref()
-                                .is_some_and(|x| x.lieux.iter().any(|l| salles.contains(l)))
+                            && self.position[q].as_ref().is_some_and(|x| x.lieux.iter().any(|l| salles.contains(l)))
                     });
                     match occupant {
                         Some(q) => gene.push(q),
@@ -609,15 +535,11 @@ impl<'a> Etat<'a> {
             for &q in &gene {
                 self.oter(q);
             }
-            let pose =
-                self.salle_libre(p, jour, debut, &[])
-                    .map(|lieux| Position { jour, debut, lieux });
+            let pose = self.salle_libre(p, jour, debut, &[]).map(|lieux| Position { jour, debut, lieux });
             if let Some(pos) = pose {
                 self.poser(p, pos);
                 fige[p] = true;
-                let tout = gene
-                    .iter()
-                    .all(|&q| self.inserer(q, profondeur - 1, fige, alea));
+                let tout = gene.iter().all(|&q| self.inserer(q, profondeur - 1, fige, alea));
                 fige[p] = false;
                 if tout {
                     return true;
@@ -638,9 +560,7 @@ impl<'a> Etat<'a> {
         for &jour in &self.e.jours {
             for debut in 0..n {
                 let fin = debut + piece.duree;
-                if fin > n
-                    || (debut..fin).any(|i| self.e.demi_journees[i] != self.e.demi_journees[debut])
-                {
+                if fin > n || (debut..fin).any(|i| self.e.demi_journees[i] != self.e.demi_journees[debut]) {
                     continue;
                 }
                 r.cases += 1;
@@ -649,20 +569,14 @@ impl<'a> Etat<'a> {
                     continue;
                 }
                 let indispo = self.cours(p).intervenants.iter().any(|a| {
-                    self.e
-                        .indispos
-                        .get(a)
-                        .is_some_and(|s| (debut..fin).any(|i| s.contains(&(jour, i))))
+                    self.e.indispos.get(a).is_some_and(|s| (debut..fin).any(|i| s.contains(&(jour, i))))
                 });
                 if indispo {
                     r.intervenant_indisponible += 1;
                 }
                 let gene = self.gene(p, jour, debut);
                 if gene.iter().any(|&q| {
-                    self.cours(p)
-                        .intervenants
-                        .iter()
-                        .any(|x| self.cours(q).intervenants.contains(x))
+                    self.cours(p).intervenants.iter().any(|x| self.cours(q).intervenants.contains(x))
                 }) {
                     r.intervenant_pris += 1;
                 }
@@ -699,11 +613,7 @@ impl<'a> Etat<'a> {
                     let c = self.cours(p);
                     c.classe_id.or(c.groupe_id) == Some(*k)
                 };
-                let limite = self
-                    .e
-                    .cours
-                    .iter()
-                    .find(|c| c.classe_id.or(c.groupe_id) == Some(*k));
+                let limite = self.e.cours.iter().find(|c| c.classe_id.or(c.groupe_id) == Some(*k));
                 if let Some(l) = limite.and_then(|c| self.e.limites_cours.get(&c.id)) {
                     let (pause, amplitude) = self.depassement(self.masque(jour, du), l);
                     q.pauses_courtes += u32::from(pause > 0);
@@ -723,22 +633,19 @@ impl<'a> Etat<'a> {
                 }));
             }
             for a in &profs {
-                q.trous_professeurs +=
-                    trous(self.masque(jour, |p| self.cours(p).intervenants.contains(a)));
+                q.trous_professeurs += trous(self.masque(jour, |p| self.cours(p).intervenants.contains(a)));
             }
             let mut vus = HashSet::new();
             for &p in &self.par_jour[jour as usize] {
                 if !vus.insert(self.cours_de[p]) {
                     q.repetitions += 1;
                 }
-                let Some(pos) = &self.position[p] else {
-                    continue;
-                };
+                let Some(pos) = &self.position[p] else { continue };
                 let evite = self.cours(p).intervenants.iter().any(|a| {
-                    self.e.evites.get(a).is_some_and(|s| {
-                        (pos.debut..pos.debut + self.e.pieces[p].duree)
-                            .any(|i| s.contains(&(jour, i)))
-                    })
+                    self.e
+                        .evites
+                        .get(a)
+                        .is_some_and(|s| (pos.debut..pos.debut + self.e.pieces[p].duree).any(|i| s.contains(&(jour, i))))
                 });
                 if evite {
                     q.voeux_non_suivis += 1;
@@ -765,8 +672,7 @@ pub fn generer(entree: &Entree, r: Reglage) -> Resultat {
     e.demi_journees.truncate(CRENEAUX_MAX);
     let index: HashMap<Uuid, usize> = e.cours.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
     // Une pièce dont le cours est inconnu (fermé) est laissée de côté.
-    e.pieces
-        .retain(|p| index.contains_key(&p.cours_id) && p.duree >= 1);
+    e.pieces.retain(|p| index.contains_key(&p.cours_id) && p.duree >= 1);
     let conflit: Vec<Vec<bool>> = e
         .cours
         .iter()
@@ -812,24 +718,14 @@ pub fn generer(entree: &Entree, r: Reglage) -> Resultat {
     if r.mode == Mode::Reparer {
         for (i, p) in e.pieces.iter().enumerate() {
             let Some(a) = &p.actuelle else { continue };
-            if etat.position[i].is_some()
-                || !e.jours.contains(&a.jour)
-                || !etat.case_ouverte(i, a.jour, a.debut)
-            {
+            if etat.position[i].is_some() || !e.jours.contains(&a.jour) || !etat.case_ouverte(i, a.jour, a.debut) {
                 continue;
             }
             if !etat.gene(i, a.jour, a.debut).is_empty() {
                 continue;
             }
             if let Some(lieux) = etat.salle_libre(i, a.jour, a.debut, &[]) {
-                etat.poser(
-                    i,
-                    Position {
-                        jour: a.jour,
-                        debut: a.debut,
-                        lieux,
-                    },
-                );
+                etat.poser(i, Position { jour: a.jour, debut: a.debut, lieux });
             }
         }
     }
@@ -843,14 +739,8 @@ pub fn generer(entree: &Entree, r: Reglage) -> Resultat {
                 .flat_map(|&j| (0..e.demi_journees.len()).map(move |d| (j, d)))
                 .filter(|&(j, d)| etat.case_ouverte(i, j, d))
                 .count();
-            let degre = (0..total)
-                .filter(|&q| q != i && etat.partage_personnes(i, q))
-                .count();
-            let salle = if etat.exige_salle(i) {
-                etat.salles_possibles(i).len()
-            } else {
-                usize::MAX
-            };
+            let degre = (0..total).filter(|&q| q != i && etat.partage_personnes(i, q)).count();
+            let salle = if etat.exige_salle(i) { etat.salles_possibles(i).len() } else { usize::MAX };
             (
                 cases.min(salle.saturating_mul(cases)),
                 -(e.pieces[i].duree as i64),
@@ -873,17 +763,14 @@ pub fn generer(entree: &Entree, r: Reglage) -> Resultat {
         if a_placer.is_empty() {
             break;
         }
-        a_placer
-            .retain(|&i| etat.position[i].is_none() && !etat.inserer(i, 3, &mut fige, &mut alea));
+        a_placer.retain(|&i| etat.position[i].is_none() && !etat.inserer(i, 3, &mut fige, &mut alea));
         a_placer = (0..total).filter(|&i| etat.position[i].is_none()).collect();
     }
 
     // 4. Amélioration : déplacer une pièce libre seulement si cela coûte moins.
     let mobiles: Vec<usize> = (0..total)
         .filter(|&i| !fige[i] && etat.position[i].is_some())
-        .filter(|&i| {
-            r.mode != Mode::Reparer || e.pieces[i].actuelle.as_ref() != etat.position[i].as_ref()
-        })
+        .filter(|&i| r.mode != Mode::Reparer || e.pieces[i].actuelle.as_ref() != etat.position[i].as_ref())
         .collect();
     let tours = mobiles.len().saturating_mul(12).min(20_000);
     for _ in 0..tours {
@@ -899,18 +786,11 @@ pub fn generer(entree: &Entree, r: Reglage) -> Resultat {
         }
     }
 
-    let mut res = Resultat {
-        qualite: etat.qualite(),
-        budget_epuise: etat.budget == 0,
-        ..Default::default()
-    };
+    let mut res = Resultat { qualite: etat.qualite(), budget_epuise: etat.budget == 0, ..Default::default() };
     for (i, p) in e.pieces.iter().enumerate() {
         match &etat.position[i] {
             Some(pos) => {
-                if p.actuelle
-                    .as_ref()
-                    .is_some_and(|a| a.jour != pos.jour || a.debut != pos.debut)
-                {
+                if p.actuelle.as_ref().is_some_and(|a| a.jour != pos.jour || a.debut != pos.debut) {
                     res.deplacees += 1;
                 }
                 res.placements.push((p.id, pos.clone()));

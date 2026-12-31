@@ -394,14 +394,15 @@ pub async fn signature_appareil(
         )
     };
     // La clé courante n'atteste jamais la présence : une signature `p=1` ne vaut que de la clé de présence.
-    let controle =
-        match verifier(&appareil.cle_publique).or_else(|e| match appareil.cle_courante.as_deref() {
+    let controle = match verifier(&appareil.cle_publique).or_else(|e| {
+        match appareil.cle_courante.as_deref() {
             Some(c) if !lu.presence => verifier(c),
             _ => Err(e),
-        }) {
-            Ok(c) => c,
-            Err(_) => return non_lie("Signature d'appareil refusée."),
-        };
+        }
+    }) {
+        Ok(c) => c,
+        Err(_) => return non_lie("Signature d'appareil refusée."),
+    };
     if state
         .ent
         .mob_noter_signature(

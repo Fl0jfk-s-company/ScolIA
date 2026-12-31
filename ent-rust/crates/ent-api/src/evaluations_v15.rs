@@ -12,10 +12,10 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use ent_types::evaluations_v15::{
-    AjoutDestinatairesDto, AnnulerProgrammationBody, ControleBulletinsDto, ControlerBulletinsBody,
-    DuplicataBody, EleveArchiveDto, GuichetEleveDto, LotImpressionDto, NonOuvertsBulletinsDto,
-    ProduireLotBody, ProduireRelevesBody, ProgrammationDto, ProgrammerPublicationBody,
-    RechercheArchivesBody, RegistreBody, RegistreDto, RelanceBulletinsDto, RemiseBulletinBody,
+    AnnulerProgrammationBody, ControleBulletinsDto, ControlerBulletinsBody, DuplicataBody, EleveArchiveDto,
+    GuichetEleveDto, LotImpressionDto, ProduireLotBody, ProduireRelevesBody, ProgrammationDto, ProgrammerPublicationBody,
+    RechercheArchivesBody, RegistreBody, RegistreDto,
+    AjoutDestinatairesDto, NonOuvertsBulletinsDto, RelanceBulletinsDto, RemiseBulletinBody,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -29,10 +29,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/eva/v15/controles", post(controler))
-        .route(
-            "/eva/v15/programmations",
-            post(programmer).get(programmations),
-        )
+        .route("/eva/v15/programmations", post(programmer).get(programmations))
         .route("/eva/v15/programmations/{id}/annuler", post(annuler))
         .route("/eva/v15/lots", post(produire_lot))
         .route("/eva/v15/non-ouverts", get(non_ouverts))
@@ -54,13 +51,7 @@ async fn controler(
     Json(b): Json<ControlerBulletinsBody>,
 ) -> Res<(StatusCode, Json<ControleBulletinsDto>)> {
     s.ent
-        .eva_v15_controler_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            &b,
-            Utc::now(),
-        )
+        .eva_v15_controler_for_actor(session.etablissement_id, session.user_id, &session.role, &b, Utc::now())
         .await
         .map(|d| (StatusCode::CREATED, Json(d)))
         .map_err(map_db)
@@ -72,13 +63,7 @@ async fn programmer(
     Json(b): Json<ProgrammerPublicationBody>,
 ) -> Res<(StatusCode, Json<ProgrammationDto>)> {
     s.ent
-        .eva_v15_programmer_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            &b,
-            Utc::now(),
-        )
+        .eva_v15_programmer_for_actor(session.etablissement_id, session.user_id, &session.role, &b, Utc::now())
         .await
         .map(|d| (StatusCode::CREATED, Json(d)))
         .map_err(map_db)
@@ -96,13 +81,7 @@ async fn programmations(
     Query(q): Query<ClassePeriode>,
 ) -> Res<Json<Vec<ProgrammationDto>>> {
     s.ent
-        .eva_v15_programmations_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            q.classe_id,
-            q.periode_id,
-        )
+        .eva_v15_programmations_for_actor(session.etablissement_id, session.user_id, &session.role, q.classe_id, q.periode_id)
         .await
         .map(Json)
         .map_err(map_db)
@@ -115,90 +94,39 @@ async fn annuler(
     Json(b): Json<AnnulerProgrammationBody>,
 ) -> Res<Json<ProgrammationDto>> {
     s.ent
-        .eva_v15_annuler_programmation_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            &b,
-            Utc::now(),
-        )
+        .eva_v15_annuler_programmation_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b, Utc::now())
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn non_ouverts(
-    State(s): State<AppState>,
-    session: EntSession,
-    Query(q): Query<ClassePeriode>,
-) -> Res<Json<NonOuvertsBulletinsDto>> {
+async fn non_ouverts(State(s): State<AppState>, session: EntSession, Query(q): Query<ClassePeriode>) -> Res<Json<NonOuvertsBulletinsDto>> {
     s.ent
-        .eva_v15_non_ouverts_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            q.classe_id,
-            q.periode_id,
-            Utc::now(),
-        )
+        .eva_v15_non_ouverts_for_actor(session.etablissement_id, session.user_id, &session.role, q.classe_id, q.periode_id, Utc::now())
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn relancer(
-    State(s): State<AppState>,
-    session: EntSession,
-    Query(q): Query<ClassePeriode>,
-) -> Res<Json<RelanceBulletinsDto>> {
+async fn relancer(State(s): State<AppState>, session: EntSession, Query(q): Query<ClassePeriode>) -> Res<Json<RelanceBulletinsDto>> {
     s.ent
-        .eva_v15_relancer_non_ouverts_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            q.classe_id,
-            q.periode_id,
-            Utc::now(),
-        )
+        .eva_v15_relancer_non_ouverts_for_actor(session.etablissement_id, session.user_id, &session.role, q.classe_id, q.periode_id, Utc::now())
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn remise(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-    Json(b): Json<RemiseBulletinBody>,
-) -> Res<StatusCode> {
+async fn remise(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(b): Json<RemiseBulletinBody>) -> Res<StatusCode> {
     s.ent
-        .eva_v15_noter_remise_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            &b,
-            Utc::now(),
-        )
+        .eva_v15_noter_remise_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b, Utc::now())
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 
-async fn destinataires(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<AjoutDestinatairesDto>> {
+async fn destinataires(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<AjoutDestinatairesDto>> {
     s.ent
-        .eva_v15_ajouter_destinataires_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            Utc::now(),
-        )
+        .eva_v15_ajouter_destinataires_for_actor(session.etablissement_id, session.user_id, &session.role, id, Utc::now())
         .await
         .map(Json)
         .map_err(map_db)
@@ -210,50 +138,24 @@ async fn produire_lot(
     Json(b): Json<ProduireLotBody>,
 ) -> Res<(StatusCode, Json<LotImpressionDto>)> {
     s.ent
-        .eva_v15_produire_lot_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            &b,
-            Utc::now(),
-        )
+        .eva_v15_produire_lot_for_actor(session.etablissement_id, session.user_id, &session.role, &b, Utc::now())
         .await
         .map(|(d, _)| (StatusCode::CREATED, Json(d)))
         .map_err(map_db)
 }
 
-async fn duplicata(
-    State(s): State<AppState>,
-    session: EntSession,
-    Json(b): Json<DuplicataBody>,
-) -> Res<Response> {
+async fn duplicata(State(s): State<AppState>, session: EntSession, Json(b): Json<DuplicataBody>) -> Res<Response> {
     let (nom, octets) = s
         .ent
-        .eva_v15_duplicata_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            &b,
-            Utc::now(),
-        )
+        .eva_v15_duplicata_for_actor(session.etablissement_id, session.user_id, &session.role, &b, Utc::now())
         .await
         .map_err(map_db)?;
     attachment_response(octets, &nom, "application/pdf")
 }
 
-async fn guichet(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<GuichetEleveDto>> {
+async fn guichet(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<GuichetEleveDto>> {
     s.ent
-        .eva_v15_guichet_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            Utc::now(),
-        )
+        .eva_v15_guichet_for_actor(session.etablissement_id, session.user_id, &session.role, id, Utc::now())
         .await
         .map(Json)
         .map_err(map_db)
@@ -265,13 +167,7 @@ async fn rechercher(
     Json(b): Json<RechercheArchivesBody>,
 ) -> Res<Json<Vec<EleveArchiveDto>>> {
     s.ent
-        .eva_v15_rechercher_archives_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            &b,
-            Utc::now(),
-        )
+        .eva_v15_rechercher_archives_for_actor(session.etablissement_id, session.user_id, &session.role, &b, Utc::now())
         .await
         .map(Json)
         .map_err(map_db)
@@ -296,32 +192,16 @@ async fn registre(
     Json(b): Json<RegistreBody>,
 ) -> Res<(StatusCode, Json<RegistreDto>)> {
     s.ent
-        .eva_v15_constituer_registre_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            &b,
-            Utc::now(),
-        )
+        .eva_v15_constituer_registre_for_actor(session.etablissement_id, session.user_id, &session.role, &b, Utc::now())
         .await
         .map(|d| (StatusCode::CREATED, Json(d)))
         .map_err(map_db)
 }
 
-async fn transfert(
-    State(s): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Response> {
+async fn transfert(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Response> {
     let (dto, nom, octets) = s
         .ent
-        .eva_v15_dossier_transfert_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            Utc::now(),
-        )
+        .eva_v15_dossier_transfert_for_actor(session.etablissement_id, session.user_id, &session.role, id, Utc::now())
         .await
         .map_err(map_db)?;
     let mut r = attachment_response(octets, &nom, "application/pdf")?;
@@ -338,13 +218,7 @@ async fn fichier(
 ) -> Res<Response> {
     let (nom, octets) = s
         .ent
-        .eva_v15_fichier_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            &nature,
-            id,
-        )
+        .eva_v15_fichier_for_actor(session.etablissement_id, session.user_id, &session.role, &nature, id)
         .await
         .map_err(map_db)?;
     attachment_response(octets, &nom, "application/pdf")

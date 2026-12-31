@@ -22,20 +22,9 @@ use ent_auth::Action;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-pub const NATURES_LIGNE: [&str; 5] = [
-    "defaut_assiduite",
-    "abandon",
-    "reorientation",
-    "alternance",
-    "absence_examen",
-];
+pub const NATURES_LIGNE: [&str; 5] = ["defaut_assiduite", "abandon", "reorientation", "alternance", "absence_examen"];
 pub const SOURCES_BOURSE: [&str; 3] = ["etudiant", "crous", "secretariat"];
-pub const MOTIFS_DISPENSE: [&str; 4] = [
-    "stage_etranger",
-    "situation_particuliere",
-    "amenagement_decide",
-    "autre",
-];
+pub const MOTIFS_DISPENSE: [&str; 4] = ["stage_etranger", "situation_particuliere", "amenagement_decide", "autre"];
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct LigneCrous {
@@ -103,20 +92,12 @@ pub(crate) fn introuvable() -> EntDbError {
 }
 
 pub(crate) async fn jour(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
-    let (j,): (NaiveDate,) = sqlx::query_as("SELECT ent_jour_etablissement($1)")
-        .bind(etab)
-        .fetch_one(conn)
-        .await
-        .map_err(db)?;
+    let (j,): (NaiveDate,) = sqlx::query_as("SELECT ent_jour_etablissement($1)").bind(etab).fetch_one(conn).await.map_err(db)?;
     Ok(j)
 }
 
 /// Un défaut d'assiduité ne se signale pas pour une absence de moins d'un mois (R-PBA19).
-async fn assez_ancien(
-    conn: &mut PgConnection,
-    date_fait: NaiveDate,
-    jour: NaiveDate,
-) -> Result<bool, EntDbError> {
+async fn assez_ancien(conn: &mut PgConnection, date_fait: NaiveDate, jour: NaiveDate) -> Result<bool, EntDbError> {
     let (ok,): (bool,) = sqlx::query_as("SELECT $1::date <= ($2::date - INTERVAL '1 month')::date")
         .bind(date_fait)
         .bind(jour)
@@ -159,19 +140,13 @@ async fn controler_ligne(
     .await
     .map_err(db)?;
     if d.is_some() {
-        return Err(conflit(
-            "une dispense d'assiduité couvre la date du fait (R-PBA21)",
-        ));
+        return Err(conflit("une dispense d'assiduité couvre la date du fait (R-PBA21)"));
     }
     if l.nature == "defaut_assiduite" {
         if !assez_ancien(conn, l.date_fait, jour).await? {
-            return Err(conflit(
-                "aucun signalement pour une absence de moins d'un mois (R-PBA19)",
-            ));
+            return Err(conflit("aucun signalement pour une absence de moins d'un mois (R-PBA19)"));
         }
-        let demande = l
-            .demande_id
-            .ok_or_else(|| refus("un défaut d'assiduité exige la demande de justificatif"))?;
+        let demande = l.demande_id.ok_or_else(|| refus("un défaut d'assiduité exige la demande de justificatif"))?;
         let r: Option<(Uuid, Option<String>)> = sqlx::query_as(
             "SELECT eleve_id, issue FROM ent_postbac_justificatif_demande WHERE etablissement_id = $1 AND id = $2",
         )
@@ -182,33 +157,20 @@ async fn controler_ligne(
         .map_err(db)?;
         let (eleve_demande, issue) = r.ok_or_else(introuvable)?;
         if eleve_demande != l.eleve_id {
-            return Err(refus(
-                "la demande de justificatif concerne un autre étudiant",
-            ));
+            return Err(refus("la demande de justificatif concerne un autre étudiant"));
         }
-        if !matches!(
-            issue.as_deref(),
-            Some("non_justifie") | Some("sans_reponse")
-        ) {
-            return Err(conflit(
-                "la procédure contradictoire n'est pas conclue en défaveur de l'étudiant",
-            ));
+        if !matches!(issue.as_deref(), Some("non_justifie") | Some("sans_reponse")) {
+            return Err(conflit("la procédure contradictoire n'est pas conclue en défaveur de l'étudiant"));
         }
     } else if l.demande_id.is_some() {
-        return Err(refus(
-            "seule la nature « défaut d'assiduité » cite une demande de justificatif",
-        ));
+        return Err(refus("seule la nature « défaut d'assiduité » cite une demande de justificatif"));
     }
     Ok(())
 }
 
 /// Une pièce jointe CROUS ne peut désigner qu'un fichier déposé sous `{etablissement}/postbac-crous/` : elle est détruite
 /// avec la liste, elle ne doit donc jamais pouvoir désigner le document d'un autre domaine.
-async fn piece_crous_verifier(
-    conn: &mut sqlx::PgConnection,
-    etab: Uuid,
-    objet: Option<Uuid>,
-) -> Result<(), EntDbError> {
+async fn piece_crous_verifier(conn: &mut sqlx::PgConnection, etab: Uuid, objet: Option<Uuid>) -> Result<(), EntDbError> {
     let Some(objet) = objet else { return Ok(()) };
     let connu: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM ent_objet WHERE etablissement_id = $1 AND id = $2 AND supprime_le IS NULL
@@ -219,50 +181,26 @@ async fn piece_crous_verifier(
     .fetch_one(conn)
     .await
     .map_err(db)?;
-    if connu {
-        Ok(())
-    } else {
-        Err(refus(
-            "cette pièce jointe n'est pas un fichier déposé pour le CROUS",
-        ))
-    }
+    if connu { Ok(()) } else { Err(refus("cette pièce jointe n'est pas un fichier déposé pour le CROUS")) }
 }
 
 impl PgEnt {
     /// Contrôle un fichier CROUS (type réel, taille) et l'écrit sous `{etablissement}/postbac-crous/`. Rend l'identifiant du
     /// registre : tant que rien ne le désigne, le balayage quotidien le détruit après le délai de grâce.
-    async fn crous_stocker(
-        &self,
-        etab: Uuid,
-        nom: &str,
-        content_type: Option<&str>,
-        octets: &[u8],
-    ) -> Result<Uuid, EntDbError> {
+    async fn crous_stocker(&self, etab: Uuid, nom: &str, content_type: Option<&str>, octets: &[u8]) -> Result<Uuid, EntDbError> {
         let valide = self
             .politique_fichiers()
-            .valider(
-                ent_object::upload::UsageFichier::Document,
-                nom,
-                content_type,
-                octets,
-            )
+            .valider(ent_object::upload::UsageFichier::Document, nom, content_type, octets)
             .map_err(EntDbError::Fichier)?;
-        let cle = format!(
-            "{etab}/postbac-crous/{}.{}",
-            Uuid::new_v4(),
-            valide.extension
-        );
-        self.stocker_objet(etab, &cle, Some(valide.mime), octets)
-            .await?;
+        let cle = format!("{etab}/postbac-crous/{}.{}", Uuid::new_v4(), valide.extension);
+        self.stocker_objet(etab, &cle, Some(valide.mime), octets).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query_scalar(
-            "SELECT id FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2",
-        )
-        .bind(etab)
-        .bind(&cle)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)
+        sqlx::query_scalar("SELECT id FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2")
+            .bind(etab)
+            .bind(&cle)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)
     }
 
     /// PBA-153, 158 : le gestionnaire dépose une pièce (à citer ensuite dans une dispense ou une transmission de liste).
@@ -290,11 +228,8 @@ impl PgEnt {
         content_type: Option<&str>,
         octets: &[u8],
     ) -> Result<(), EntDbError> {
-        let objet = self
-            .postbac_crous_piece_deposer(etab, acteur, role, nom, content_type, octets)
-            .await?;
-        self.postbac_justificatif_reponse(etab, acteur, role, demande, Some(objet))
-            .await
+        let objet = self.postbac_crous_piece_deposer(etab, acteur, role, nom, content_type, octets).await?;
+        self.postbac_justificatif_reponse(etab, acteur, role, demande, Some(objet)).await
     }
 
     /// PBA-154 : l'étudiant joint lui-même sa pièce à sa demande (une seule, tant que la procédure est ouverte).
@@ -310,15 +245,14 @@ impl PgEnt {
         const OUVERTE: &str = "d.etablissement_id = $1 AND d.id = $2 AND d.issue IS NULL AND d.objet_id IS NULL \
              AND EXISTS (SELECT 1 FROM ent_eleve_compte c WHERE c.etablissement_id = $1 AND c.user_id = $3 AND c.eleve_id = d.eleve_id)";
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let ouverte: bool = sqlx::query_scalar(&format!(
-            "SELECT EXISTS (SELECT 1 FROM ent_postbac_justificatif_demande d WHERE {OUVERTE})"
-        ))
-        .bind(etab)
-        .bind(demande)
-        .bind(user)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let ouverte: bool =
+            sqlx::query_scalar(&format!("SELECT EXISTS (SELECT 1 FROM ent_postbac_justificatif_demande d WHERE {OUVERTE})"))
+                .bind(etab)
+                .bind(demande)
+                .bind(user)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
         drop(tx);
         if !ouverte {
             return Err(introuvable());
@@ -366,34 +300,12 @@ impl PgEnt {
         drop(tx);
         let (cle, mime) = piece.ok_or_else(introuvable)?;
         let octets = self.lire_objet(etab, &cle).await?;
-        self.tracer_consultation(
-            etab,
-            acteur,
-            role,
-            None,
-            "justificatifs_crous",
-            "Lecture d'une pièce de justificatif CROUS",
-            false,
-        )
-        .await?;
-        Ok((
-            octets,
-            mime.unwrap_or_else(|| "application/octet-stream".to_string()),
-        ))
+        self.tracer_consultation(etab, acteur, role, None, "justificatifs_crous", "Lecture d'une pièce de justificatif CROUS", false).await?;
+        Ok((octets, mime.unwrap_or_else(|| "application/octet-stream".to_string())))
     }
 
-    pub(crate) async fn crous_exiger(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        signer: bool,
-    ) -> Result<(), EntDbError> {
-        let a = if signer {
-            Action::PostbacCrousSigner
-        } else {
-            Action::PostbacCrous
-        };
+    pub(crate) async fn crous_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, signer: bool) -> Result<(), EntDbError> {
+        let a = if signer { Action::PostbacCrousSigner } else { Action::PostbacCrous };
         if self.a_action_etablissement(etab, acteur, role, a).await? {
             Ok(())
         } else {
@@ -560,9 +472,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if ouverte.is_some() {
-            return Err(conflit(
-                "une demande de justificatif est déjà en cours pour cet étudiant",
-            ));
+            return Err(conflit("une demande de justificatif est déjà en cours pour cet étudiant"));
         }
         let j = jour(&mut tx, etab).await?;
         let (id, echeance): (Uuid, NaiveDate) = sqlx::query_as(
@@ -589,12 +499,7 @@ impl PgEnt {
         )
         .await?;
         tx.commit().await.map_err(db)?;
-        Ok(DemandeJustificatif {
-            id,
-            eleve_id: eleve,
-            echeance,
-            issue: None,
-        })
+        Ok(DemandeJustificatif { id, eleve_id: eleve, echeance, issue: None })
     }
 
     /// PBA-154 (côté gestionnaire) : enregistre la réponse reçue de l'étudiant (pièce facultative). Ne conclut pas.
@@ -658,18 +563,10 @@ impl PgEnt {
         }
         let j = jour(&mut tx, etab).await?;
         match issue {
-            "sans_reponse" if repondu => {
-                return Err(conflit(
-                    "l'étudiant a répondu : conclure « justifié » ou « non justifié »",
-                ))
-            }
-            "sans_reponse" if j <= echeance => {
-                return Err(conflit("le délai de réponse n'est pas échu"))
-            }
+            "sans_reponse" if repondu => return Err(conflit("l'étudiant a répondu : conclure « justifié » ou « non justifié »")),
+            "sans_reponse" if j <= echeance => return Err(conflit("le délai de réponse n'est pas échu")),
             "non_justifie" if !repondu && j <= echeance => {
-                return Err(conflit(
-                    "ni réponse ni échéance atteinte : l'étudiant peut encore répondre",
-                ))
+                return Err(conflit("ni réponse ni échéance atteinte : l'étudiant peut encore répondre"))
             }
             _ => {}
         }
@@ -689,13 +586,7 @@ impl PgEnt {
     }
 
     /// PBA-156 : ouvre la liste CROUS en préparation de l'année (une seule non signée par année).
-    pub async fn postbac_liste_preparer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        annee: Uuid,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn postbac_liste_preparer(&self, etab: Uuid, acteur: Uuid, role: &str, annee: Uuid) -> Result<Uuid, EntDbError> {
         self.crous_exiger(etab, acteur, role, false).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ex: Option<(Uuid,)> = sqlx::query_as(
@@ -754,13 +645,7 @@ impl PgEnt {
         if signee {
             return Err(conflit("liste signée : figée"));
         }
-        let ligne = LigneCrous {
-            id: Uuid::new_v4(),
-            eleve_id: eleve,
-            nature: nature.into(),
-            date_fait,
-            demande_id,
-        };
+        let ligne = LigneCrous { id: Uuid::new_v4(), eleve_id: eleve, nature: nature.into(), date_fait, demande_id };
         let j = jour(&mut tx, etab).await?;
         controler_ligne(&mut tx, etab, annee, &ligne, j).await?;
         sqlx::query(
@@ -785,29 +670,19 @@ impl PgEnt {
     }
 
     /// Retire une ligne de la liste en préparation.
-    pub async fn postbac_liste_retirer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        ligne: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn postbac_liste_retirer(&self, etab: Uuid, acteur: Uuid, role: &str, ligne: Uuid) -> Result<(), EntDbError> {
         self.crous_exiger(etab, acteur, role, false).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let n = sqlx::query(
-            "DELETE FROM ent_postbac_liste_crous_ligne WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(ligne)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| match &e {
-            sqlx::Error::Database(d) if d.message().contains("figées") => {
-                conflit("liste signée : figée")
-            }
-            _ => db(e),
-        })?
-        .rows_affected();
+        let n = sqlx::query("DELETE FROM ent_postbac_liste_crous_ligne WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(ligne)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| match &e {
+                sqlx::Error::Database(d) if d.message().contains("figées") => conflit("liste signée : figée"),
+                _ => db(e),
+            })?
+            .rows_affected();
         if n == 0 {
             return Err(introuvable());
         }
@@ -817,13 +692,7 @@ impl PgEnt {
 
     /// PBA-157 : la direction signe la liste (R-PBA20). Chaque ligne est revérifiée (une dispense accordée depuis, un
     /// boursier retiré) ; une liste vide ne se signe pas. La liste est ensuite figée.
-    pub async fn postbac_liste_signer(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-        liste: Uuid,
-    ) -> Result<(), EntDbError> {
+    pub async fn postbac_liste_signer(&self, etab: Uuid, acteur: Uuid, role: &str, liste: Uuid) -> Result<(), EntDbError> {
         self.crous_exiger(etab, acteur, role, true).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Option<(Uuid, bool)> = sqlx::query_as(
@@ -867,16 +736,8 @@ impl PgEnt {
             .await
             .map_err(db)?;
             match info {
-                None => {
-                    return Err(conflit(
-                        "un étudiant n'a pas été informé de sa présence sur la liste (R-PBA42)",
-                    ))
-                }
-                Some((false,)) => {
-                    return Err(conflit(
-                        "le délai de réponse d'un étudiant informé n'est pas écoulé",
-                    ))
-                }
+                None => return Err(conflit("un étudiant n'a pas été informé de sa présence sur la liste (R-PBA42)")),
+                Some((false,)) => return Err(conflit("le délai de réponse d'un étudiant informé n'est pas écoulé")),
                 Some((true,)) => {}
             }
         }
@@ -923,21 +784,14 @@ impl PgEnt {
     }
 
     /// Année scolaire courante (identifiant et libellé), pour les écrans CROUS.
-    pub async fn postbac_crous_annee(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Option<(Uuid, String)>, EntDbError> {
+    pub async fn postbac_crous_annee(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Option<(Uuid, String)>, EntDbError> {
         self.crous_exiger(etab, acteur, role, false).await?;
         let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query_as(
-            "SELECT id, libelle FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante",
-        )
-        .bind(etab)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(db)
+        sqlx::query_as("SELECT id, libelle FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante")
+            .bind(etab)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)
     }
 
     /// Demandes de justificatif à suivre pour l'année : sans elle, une demande en cours serait introuvable (consultation
@@ -967,16 +821,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         drop(conn);
-        self.tracer_consultation(
-            etab,
-            acteur,
-            role,
-            None,
-            "justificatifs_crous",
-            "Consultation des demandes de justificatif CROUS",
-            false,
-        )
-        .await?;
+        self.tracer_consultation(etab, acteur, role, None, "justificatifs_crous", "Consultation des demandes de justificatif CROUS", false).await?;
         Ok(demandes)
     }
 
@@ -1017,16 +862,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         drop(conn);
-        self.tracer_consultation(
-            etab,
-            acteur,
-            role,
-            None,
-            "liste_crous",
-            "Consultation d'une liste CROUS",
-            false,
-        )
-        .await?;
+        self.tracer_consultation(etab, acteur, role, None, "liste_crous", "Consultation d'une liste CROUS", false).await?;
         Ok((l, lignes))
     }
 }

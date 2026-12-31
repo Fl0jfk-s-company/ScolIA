@@ -30,63 +30,24 @@ async fn courrier(c: &Cadre, jours: i32, rattache: bool, sortie: Option<Uuid>) -
 }
 
 async fn existe(c: &Cadre, id: Uuid) -> bool {
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_courrier_entrant WHERE id = $1)")
-        .bind(id)
-        .fetch_one(c.ent.pool_verif())
-        .await
-        .unwrap()
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_courrier_entrant WHERE id = $1)").bind(id).fetch_one(c.ent.pool_verif()).await.unwrap()
 }
 
 /// Règles : défaut, raccourcissement permis, allongement et catégorie fixe refusés, réservé à la direction.
 #[tokio::test]
 async fn regles_de_conservation() {
-    let Some(c) = Cadre::nouveau().await else {
-        return;
-    };
+    let Some(c) = Cadre::nouveau().await else { return };
     let dir = c.a(c.dir, Role::Direction);
     let r = c.ent.voyage_conservation_regles(&dir).await.unwrap();
     assert_eq!(r.len(), 8);
-    assert!(r
-        .iter()
-        .all(|x| !x.personnalisee && x.duree_jours == x.duree_defaut_jours));
-    assert!(c
-        .ent
-        .voyage_conservation_regles(&c.a(c.prof, Role::Prof))
-        .await
-        .is_err());
-    assert!(c
-        .ent
-        .voyage_conservation_regler(
-            &c.a(c.prof, Role::Prof),
-            "journal_photos",
-            RegleSaisie { duree_jours: 5 }
-        )
-        .await
-        .is_err());
-    c.ent
-        .voyage_conservation_regler(&dir, "journal_photos", RegleSaisie { duree_jours: 5 })
-        .await
-        .unwrap();
-    assert!(c
-        .ent
-        .voyage_conservation_regler(&dir, "journal_photos", RegleSaisie { duree_jours: 16 })
-        .await
-        .is_err());
-    assert!(c
-        .ent
-        .voyage_conservation_regler(&dir, "journal_photos", RegleSaisie { duree_jours: -1 })
-        .await
-        .is_err());
-    assert!(c
-        .ent
-        .voyage_conservation_regler(&dir, "pieces_comptables", RegleSaisie { duree_jours: 100 })
-        .await
-        .is_err());
-    assert!(c
-        .ent
-        .voyage_conservation_regler(&dir, "inconnue", RegleSaisie { duree_jours: 1 })
-        .await
-        .is_err());
+    assert!(r.iter().all(|x| !x.personnalisee && x.duree_jours == x.duree_defaut_jours));
+    assert!(c.ent.voyage_conservation_regles(&c.a(c.prof, Role::Prof)).await.is_err());
+    assert!(c.ent.voyage_conservation_regler(&c.a(c.prof, Role::Prof), "journal_photos", RegleSaisie { duree_jours: 5 }).await.is_err());
+    c.ent.voyage_conservation_regler(&dir, "journal_photos", RegleSaisie { duree_jours: 5 }).await.unwrap();
+    assert!(c.ent.voyage_conservation_regler(&dir, "journal_photos", RegleSaisie { duree_jours: 16 }).await.is_err());
+    assert!(c.ent.voyage_conservation_regler(&dir, "journal_photos", RegleSaisie { duree_jours: -1 }).await.is_err());
+    assert!(c.ent.voyage_conservation_regler(&dir, "pieces_comptables", RegleSaisie { duree_jours: 100 }).await.is_err());
+    assert!(c.ent.voyage_conservation_regler(&dir, "inconnue", RegleSaisie { duree_jours: 1 }).await.is_err());
     let r = c.ent.voyage_conservation_regles(&dir).await.unwrap();
     let j = r.iter().find(|x| x.categorie == "journal_photos").unwrap();
     assert!(j.personnalisee && j.duree_jours == 5);
@@ -95,37 +56,17 @@ async fn regles_de_conservation() {
 /// Purge des courriers non rattachés : seuls les échus et non rattachés partent, avec leurs pièces ; trace sans contenu.
 #[tokio::test]
 async fn purge_du_courrier_non_rattache() {
-    let Some(c) = Cadre::nouveau().await else {
-        return;
-    };
+    let Some(c) = Cadre::nouveau().await else { return };
     let dir = c.a(c.dir, Role::Direction);
     let s = c.creer("Voyage purge", "voyage").await;
     let vieux = courrier(&c, 120, false, None).await;
     let recent = courrier(&c, 10, false, None).await;
     let rattache = courrier(&c, 120, true, Some(s.id)).await;
     let ech = c.ent.voyage_conservation_echeances(&dir).await.unwrap();
-    assert_eq!(
-        ech.iter()
-            .find(|e| e.categorie == "courrier_non_rattache")
-            .unwrap()
-            .a_purger,
-        1
-    );
-    assert!(c
-        .ent
-        .voyage_conservation_purger(&c.a(c.prof, Role::Prof), "courrier_non_rattache")
-        .await
-        .is_err());
-    assert!(c
-        .ent
-        .voyage_conservation_purger(&dir, "journal_photos")
-        .await
-        .is_err());
-    let p = c
-        .ent
-        .voyage_conservation_purger(&dir, "courrier_non_rattache")
-        .await
-        .unwrap();
+    assert_eq!(ech.iter().find(|e| e.categorie == "courrier_non_rattache").unwrap().a_purger, 1);
+    assert!(c.ent.voyage_conservation_purger(&c.a(c.prof, Role::Prof), "courrier_non_rattache").await.is_err());
+    assert!(c.ent.voyage_conservation_purger(&dir, "journal_photos").await.is_err());
+    let p = c.ent.voyage_conservation_purger(&dir, "courrier_non_rattache").await.unwrap();
     assert_eq!(p.nb_lignes, 1);
     assert_eq!(p.objets, vec![format!("cle/{vieux}")]);
     assert!(!existe(&c, vieux).await);
@@ -133,47 +74,24 @@ async fn purge_du_courrier_non_rattache() {
     // Le courrier rattaché n'est jamais touché.
     assert!(existe(&c, rattache).await);
     // Une règle plus courte rend le récent échu.
-    c.ent
-        .voyage_conservation_regler(
-            &dir,
-            "courrier_non_rattache",
-            RegleSaisie { duree_jours: 5 },
-        )
-        .await
-        .unwrap();
-    let p = c
-        .ent
-        .voyage_conservation_purger(&dir, "courrier_non_rattache")
-        .await
-        .unwrap();
+    c.ent.voyage_conservation_regler(&dir, "courrier_non_rattache", RegleSaisie { duree_jours: 5 }).await.unwrap();
+    let p = c.ent.voyage_conservation_purger(&dir, "courrier_non_rattache").await.unwrap();
     assert_eq!(p.nb_lignes, 1);
     assert!(!existe(&c, recent).await);
     // Rien d'échu : purge à zéro, mais tracée.
-    let p = c
-        .ent
-        .voyage_conservation_purger(&dir, "contacts_chauffeur")
-        .await
-        .unwrap();
+    let p = c.ent.voyage_conservation_purger(&dir, "contacts_chauffeur").await.unwrap();
     assert_eq!(p.nb_lignes, 0);
     let traces = c.ent.voyage_conservation_purges(&dir).await.unwrap();
     assert_eq!(traces.len(), 3);
     // La trace est en ajout seul.
-    assert!(
-        sqlx::query("DELETE FROM ent_sortie_purge WHERE etablissement_id = $1")
-            .bind(c.etab)
-            .execute(c.ent.pool_verif())
-            .await
-            .is_err()
-    );
+    assert!(sqlx::query("DELETE FROM ent_sortie_purge WHERE etablissement_id = $1").bind(c.etab).execute(c.ent.pool_verif()).await.is_err());
 }
 
 /// V15 (suite) : le passage quotidien purge seul les pièces déposées par les familles, 31 jours après la fin du séjour ; la
 /// trace n'a pas d'auteur ; un second passage ne fait rien et ne trace rien.
 #[tokio::test]
 async fn passage_quotidien_purge_les_pieces_des_familles_apres_le_sejour() {
-    let Some(x) = crate::tests_voyages_v2a::suivi().await else {
-        return;
-    };
+    let Some(x) = crate::tests_voyages_v2a::suivi().await else { return };
     let (etab, sortie) = (x.c.etab, x.s.id);
     let cle = format!("{etab}/sortie_piece_famille/copie-identite");
     let piece = Uuid::new_v4();

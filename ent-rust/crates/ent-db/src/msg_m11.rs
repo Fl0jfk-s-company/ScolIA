@@ -105,16 +105,10 @@ impl PgEnt {
     ) -> Result<LotElimination, EntDbError> {
         self.exiger_direction_msg(role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let fils: Vec<(Uuid, String, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(SQL_ECHUS)
-            .bind(etab)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let fils: Vec<(Uuid, String, chrono::DateTime<chrono::Utc>)> =
+            sqlx::query_as(SQL_ECHUS).bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
         if fils.is_empty() {
-            return Ok(LotElimination {
-                lot_id: None,
-                nb_fils: 0,
-            });
+            return Ok(LotElimination { lot_id: None, nb_fils: 0 });
         }
         let lot = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_msg_purge_lot (id, etablissement_id, cree_par_user_id) VALUES ($1, $2, $3)")
@@ -138,10 +132,7 @@ impl PgEnt {
             .map_err(db)?;
         }
         tx.commit().await.map_err(db)?;
-        Ok(LotElimination {
-            lot_id: Some(lot),
-            nb_fils: fils.len() as i64,
-        })
+        Ok(LotElimination { lot_id: Some(lot), nb_fils: fils.len() as i64 })
     }
 
     /// §15.4 : vise le lot. Les fils devenus gelés ou rouverts depuis la proposition sont **retirés** du lot (le gel prime).
@@ -159,14 +150,13 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let etat: Option<(String,)> = sqlx::query_as(
-            "SELECT etat FROM ent_msg_purge_lot WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
-        )
-        .bind(etab)
-        .bind(lot_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let etat: Option<(String,)> =
+            sqlx::query_as("SELECT etat FROM ent_msg_purge_lot WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+                .bind(etab)
+                .bind(lot_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         if etat.map(|e| e.0).as_deref() != Some("propose") {
             return Err(EntDbError::Forbidden);
         }
@@ -195,10 +185,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             tx.commit().await.map_err(db)?;
-            return Ok(LotElimination {
-                lot_id: Some(lot_id),
-                nb_fils: 0,
-            });
+            return Ok(LotElimination { lot_id: Some(lot_id), nb_fils: 0 });
         }
         sqlx::query(
             "UPDATE ent_msg_purge_lot SET etat = 'vise', visa_reference = $3, vise_par_user_id = $4, vise_le = now()
@@ -223,10 +210,7 @@ impl PgEnt {
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
-        Ok(LotElimination {
-            lot_id: Some(lot_id),
-            nb_fils: n,
-        })
+        Ok(LotElimination { lot_id: Some(lot_id), nb_fils: n })
     }
 
     /// RGPD art. 15 : les échanges du compte, dans les fils où il a participé, pendant sa participation, et que le contrôle
@@ -291,12 +275,7 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-            out.push(FilExporte {
-                fil_id,
-                sujet,
-                nature,
-                messages,
-            });
+            out.push(FilExporte { fil_id, sujet, nature, messages });
         }
         Ok(ExportMessagerie { fils: out })
     }

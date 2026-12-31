@@ -59,10 +59,7 @@ impl NiveauMaitrise {
             .trim()
             .to_ascii_lowercase()
             .replace([' ', '\u{00a0}'], "_");
-        match norm
-            .trim_start_matches("maitrise_")
-            .trim_start_matches("maîtrise_")
-        {
+        match norm.trim_start_matches("maitrise_").trim_start_matches("maîtrise_") {
             "1" | "insuffisante" => Some(Self::Insuffisante),
             "2" | "fragile" => Some(Self::Fragile),
             "3" | "satisfaisante" => Some(Self::Satisfaisante),
@@ -97,7 +94,9 @@ const DOMAINE_MAX: usize = 16;
 const CODE_MAX: usize = 40;
 const LIBELLE_MAX: usize = 300;
 
-pub fn plan_creer_competence_item(cmd: CreerCompetenceItem) -> Result<CompetenceItem, DomainError> {
+pub fn plan_creer_competence_item(
+    cmd: CreerCompetenceItem,
+) -> Result<CompetenceItem, DomainError> {
     if cmd.etablissement_id.is_nil() {
         return Err(DomainError::Event(
             ent_events::EventBusError::MissingEtablissement,
@@ -204,10 +203,7 @@ pub struct LivretCompetences {
 }
 
 /// Rendu PDF minimal du livret (même moteur que le bulletin).
-pub fn render_livret_competences_pdf(
-    habillage: &ent_pdf::Habillage,
-    l: &LivretCompetences,
-) -> Vec<u8> {
+pub fn render_livret_competences_pdf(habillage: &ent_pdf::Habillage, l: &LivretCompetences) -> Vec<u8> {
     let mut lines = vec![
         "Livret de compétences".to_string(),
         String::new(),
@@ -239,12 +235,7 @@ pub fn render_livret_competences_pdf(
     }
     lines.push(String::new());
     lines.push("Document publié dans l'espace documents (famille).".into());
-    crate::pdf_commun::rendre_habille(
-        "Livret de compétences",
-        Some(l.date_document),
-        habillage,
-        &lines,
-    )
+    crate::pdf_commun::rendre_habille("Livret de compétences", Some(l.date_document), habillage, &lines)
 }
 
 #[cfg(test)]
@@ -286,10 +277,7 @@ mod tests {
     fn niveau_maitrise_codes_lsu() {
         assert_eq!(NiveauMaitrise::Insuffisante.code_lsu(), "1");
         assert_eq!(NiveauMaitrise::TresBonne.code_lsu(), "4");
-        assert_eq!(
-            NiveauMaitrise::parse("3"),
-            Some(NiveauMaitrise::Satisfaisante)
-        );
+        assert_eq!(NiveauMaitrise::parse("3"), Some(NiveauMaitrise::Satisfaisante));
         assert_eq!(
             NiveauMaitrise::parse("maîtrise fragile"),
             Some(NiveauMaitrise::Fragile)
@@ -329,23 +317,20 @@ mod tests {
 
     #[test]
     fn pdf_livret_genere() {
-        let pdf = render_livret_competences_pdf(
-            &ent_pdf::Habillage::simple("Collège Test"),
-            &LivretCompetences {
-                eleve_prenom: "Harry".into(),
-                eleve_nom: "Potter".into(),
-                classe: Some("4B".into()),
-                periode_libelle: "Trimestre 1".into(),
-                periode_code: "T1".into(),
-                date_document: NaiveDate::from_ymd_opt(2026, 12, 20).unwrap(),
-                lignes: vec![LigneLivretCompetence {
-                    domaine: "D1".into(),
-                    item: "Comprendre et s'exprimer à l'oral".into(),
-                    niveau: Some(NiveauMaitrise::Satisfaisante),
-                    commentaire: None,
-                }],
-            },
-        );
+        let pdf = render_livret_competences_pdf(&ent_pdf::Habillage::simple("Collège Test"), &LivretCompetences {
+            eleve_prenom: "Harry".into(),
+            eleve_nom: "Potter".into(),
+            classe: Some("4B".into()),
+            periode_libelle: "Trimestre 1".into(),
+            periode_code: "T1".into(),
+            date_document: NaiveDate::from_ymd_opt(2026, 12, 20).unwrap(),
+            lignes: vec![LigneLivretCompetence {
+                domaine: "D1".into(),
+                item: "Comprendre et s'exprimer à l'oral".into(),
+                niveau: Some(NiveauMaitrise::Satisfaisante),
+                commentaire: None,
+            }],
+        });
         assert!(pdf.starts_with(b"%PDF"));
     }
 }

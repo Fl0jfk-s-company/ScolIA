@@ -88,16 +88,8 @@ pub fn plan_upsert_fiche_sante(cmd: UpsertFicheSante) -> Result<FicheSante, Doma
         && contre_indications.is_empty()
         && note.is_empty()
         && !cmd.pai_actif
-        && cmd
-            .medecin_nom
-            .as_ref()
-            .map(|s| s.trim().is_empty())
-            .unwrap_or(true)
-        && cmd
-            .urgence_tel
-            .as_ref()
-            .map(|s| s.trim().is_empty())
-            .unwrap_or(true)
+        && cmd.medecin_nom.as_ref().map(|s| s.trim().is_empty()).unwrap_or(true)
+        && cmd.urgence_tel.as_ref().map(|s| s.trim().is_empty()).unwrap_or(true)
     {
         return Err(DomainError::FicheSanteInvalide);
     }

@@ -36,12 +36,7 @@ pub(crate) fn unique(e: &sqlx::Error) -> bool {
 }
 
 /// Numéro suivant d'un compteur de l'entité (ligne verrouillée par l'`UPDATE` : aucun trou, aucun doublon).
-pub(crate) async fn compteur(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    entite: Uuid,
-    cle: &str,
-) -> Result<i64, EntDbError> {
+pub(crate) async fn compteur(conn: &mut PgConnection, etab: Uuid, entite: Uuid, cle: &str) -> Result<i64, EntDbError> {
     sqlx::query("INSERT INTO ent_cg_compteur (etablissement_id, entite_id, cle, valeur) VALUES ($1, $2, $3, 0) ON CONFLICT DO NOTHING")
         .bind(etab)
         .bind(entite)
@@ -110,16 +105,10 @@ fn luhn_valide(s: &str, n: usize) -> bool {
 }
 
 fn chiffres(t: &str) -> String {
-    t.chars()
-        .filter(|c| c.is_ascii_digit() || *c == '+')
-        .collect()
+    t.chars().filter(|c| c.is_ascii_digit() || *c == '+').collect()
 }
 
-fn texte_opt(
-    t: &Option<String>,
-    max: usize,
-    nom: &'static str,
-) -> Result<Option<String>, EntDbError> {
+fn texte_opt(t: &Option<String>, max: usize, nom: &'static str) -> Result<Option<String>, EntDbError> {
     match t.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         None => Ok(None),
         Some(s) if s.chars().count() > max => Err(refus(match nom {
@@ -149,11 +138,7 @@ fn telephone_normalise(t: &str) -> Result<String, EntDbError> {
 }
 
 /// Réglages des achats d'une entité (créés avec leurs valeurs par défaut au premier usage).
-pub(crate) async fn parametres(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    entite: Uuid,
-) -> Result<AchatParametreDto, EntDbError> {
+pub(crate) async fn parametres(conn: &mut PgConnection, etab: Uuid, entite: Uuid) -> Result<AchatParametreDto, EntDbError> {
     sqlx::query("INSERT INTO ent_cg_achat_parametre (etablissement_id, entite_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
         .bind(etab)
         .bind(entite)
@@ -186,31 +171,15 @@ pub(crate) async fn parametres(
 /// Catégories livrées : (code, libellé, compte).
 const CATEGORIES_LIVREES: &[(&str, &str, &str)] = &[
     ("FOURN_ADMIN", "Fournitures administratives", "606400"),
-    (
-        "ENTRETIEN",
-        "Fournitures d'entretien et petit équipement",
-        "606300",
-    ),
+    ("ENTRETIEN", "Fournitures d'entretien et petit équipement", "606300"),
     ("ENERGIE", "Énergie, eau", "606100"),
     ("MAINTENANCE", "Entretien et réparations", "615000"),
     ("ASSURANCE", "Primes d'assurance", "616000"),
     ("HONORAIRES", "Honoraires", "622600"),
-    (
-        "TELECOM",
-        "Télécommunications et affranchissement",
-        "626000",
-    ),
-    (
-        "TRANSPORT",
-        "Transports collectifs (sorties et voyages)",
-        "624800",
-    ),
+    ("TELECOM", "Télécommunications et affranchissement", "626000"),
+    ("TRANSPORT", "Transports collectifs (sorties et voyages)", "624800"),
     ("DENREES", "Achats de marchandises (restauration)", "607000"),
-    (
-        "INFORMATIQUE",
-        "Matériel de bureau et informatique (immobilisation)",
-        "218300",
-    ),
+    ("INFORMATIQUE", "Matériel de bureau et informatique (immobilisation)", "218300"),
     ("MOBILIER", "Mobilier (immobilisation)", "218400"),
 ];
 
@@ -277,11 +246,7 @@ fn vers_fournisseur(r: LigneFournisseur) -> FournisseurDto {
     }
 }
 
-pub(crate) async fn fournisseur_dto(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<FournisseurDto, EntDbError> {
+pub(crate) async fn fournisseur_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<FournisseurDto, EntDbError> {
     let r: Option<LigneFournisseur> =
         sqlx::query_as(&format!("SELECT {COLONNES_FOURNISSEUR} {SOURCE_FOURNISSEUR} WHERE f.etablissement_id = $1 AND f.id = $2"))
             .bind(etab)
@@ -330,11 +295,7 @@ fn vers_banque(r: LigneBanque) -> BanqueFournisseurDto {
     }
 }
 
-async fn banque_dto(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<BanqueFournisseurDto, EntDbError> {
+async fn banque_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<BanqueFournisseurDto, EntDbError> {
     let r: Option<LigneBanque> =
         sqlx::query_as(&format!("SELECT {COLONNES_BANQUE} FROM ent_cg_fournisseur_banque WHERE etablissement_id = $1 AND id = $2"))
             .bind(etab)
@@ -346,11 +307,7 @@ async fn banque_dto(
 }
 
 /// Doublons probables d'un fournisseur parmi les fournisseurs vivants : même SIREN, même nom normalisé, même IBAN (empreinte).
-async fn doublons_de(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<Vec<DoublonFournisseurDto>, EntDbError> {
+async fn doublons_de(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Vec<DoublonFournisseurDto>, EntDbError> {
     let l: Vec<(Uuid, String, String, String)> = sqlx::query_as(
         "SELECT g.id, g.numero, g.raison_sociale, x.critere FROM ( \
             SELECT g.id, 'siren' AS critere FROM ent_cg_fournisseur f JOIN ent_cg_fournisseur g ON g.etablissement_id = f.etablissement_id \
@@ -371,22 +328,11 @@ async fn doublons_de(
     .await
     .map_err(db)?;
     Ok(l.into_iter()
-        .map(
-            |(fournisseur_id, numero, raison_sociale, critere)| DoublonFournisseurDto {
-                fournisseur_id,
-                numero,
-                raison_sociale,
-                critere,
-            },
-        )
+        .map(|(fournisseur_id, numero, raison_sociale, critere)| DoublonFournisseurDto { fournisseur_id, numero, raison_sociale, critere })
         .collect())
 }
 
-async fn contacts_de(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-) -> Result<Vec<ContactFournisseurDto>, EntDbError> {
+async fn contacts_de(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Vec<ContactFournisseurDto>, EntDbError> {
     let l: Vec<(Uuid, String, Option<String>, Option<String>, Option<String>, bool, bool, DateTime<Utc>)> = sqlx::query_as(
         "SELECT id, nom, fonction, courriel, telephone, principal, actif, cree_le FROM ent_cg_fournisseur_contact \
           WHERE etablissement_id = $1 AND fournisseur_id = $2 ORDER BY principal DESC, nom, cree_le",
@@ -449,26 +395,13 @@ async fn vigilances_de(
 }
 
 /// Jour civil à Paris d'un instant : calculé en base (règle 33 : le fuseau est celui de l'établissement).
-pub(crate) async fn jour_paris_db(
-    conn: &mut PgConnection,
-    instant: DateTime<Utc>,
-) -> Result<NaiveDate, EntDbError> {
-    sqlx::query_scalar("SELECT ($1::timestamptz AT TIME ZONE 'Europe/Paris')::date")
-        .bind(instant)
-        .fetch_one(conn)
-        .await
-        .map_err(db)
+pub(crate) async fn jour_paris_db(conn: &mut PgConnection, instant: DateTime<Utc>) -> Result<NaiveDate, EntDbError> {
+    sqlx::query_scalar("SELECT ($1::timestamptz AT TIME ZONE 'Europe/Paris')::date").bind(instant).fetch_one(conn).await.map_err(db)
 }
 
 impl PgEnt {
     /// Exige l'un des droits (l'établissement entier).
-    pub(crate) async fn cg_exiger_un(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        droits: &[Action],
-    ) -> Result<(), EntDbError> {
+    pub(crate) async fn cg_exiger_un(&self, etab: Uuid, actor: Uuid, role: &str, droits: &[Action]) -> Result<(), EntDbError> {
         for a in droits {
             if self.a_action_etablissement(etab, actor, role, *a).await? {
                 return Ok(());
@@ -477,22 +410,12 @@ impl PgEnt {
         Err(EntDbError::Forbidden)
     }
 
-    pub(crate) async fn lire_fournisseurs(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<(), EntDbError> {
+    pub(crate) async fn lire_fournisseurs(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
         self.cg_exiger_un(
             etab,
             actor,
             role,
-            &[
-                Action::FournisseursGerer,
-                Action::FournisseursIbanValider,
-                Action::ComptabiliteLire,
-                Action::ComptabiliteParametrer,
-            ],
+            &[Action::FournisseursGerer, Action::FournisseursIbanValider, Action::ComptabiliteLire, Action::ComptabiliteParametrer],
         )
         .await
     }
@@ -500,12 +423,7 @@ impl PgEnt {
     // ───────────────────────── Réglages et catégories ─────────────────────────
 
     /// Réglages des achats (lecture : comptabilité ou fournisseurs).
-    pub async fn cg_achat_parametre_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<AchatParametreDto, EntDbError> {
+    pub async fn cg_achat_parametre_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<AchatParametreDto, EntDbError> {
         self.lire_fournisseurs(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
@@ -523,27 +441,15 @@ impl PgEnt {
         b: &ModifierAchatParametreBody,
         maintenant: DateTime<Utc>,
     ) -> Result<AchatParametreDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
-            .await?;
-        let positifs = [
-            b.seuil_devis_centimes,
-            b.seuil_direction_centimes,
-            b.seuil_lot_double_centimes,
-        ];
-        if positifs
-            .iter()
-            .flatten()
-            .any(|v| *v <= 0 || *v > 100_000_000_000)
-        {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
+        let positifs = [b.seuil_devis_centimes, b.seuil_direction_centimes, b.seuil_lot_double_centimes];
+        if positifs.iter().flatten().any(|v| *v <= 0 || *v > 100_000_000_000) {
             return Err(refus("seuil : de 1 centime à 1 milliard d'euros"));
         }
-        if b.tolerance_ecart_centimes
-            .is_some_and(|v| !(0..=100_000_000).contains(&v))
-            || b.tolerance_ecart_pct_bp
-                .is_some_and(|v| !(0..=5000).contains(&v))
+        if b.tolerance_ecart_centimes.is_some_and(|v| !(0..=100_000_000).contains(&v))
+            || b.tolerance_ecart_pct_bp.is_some_and(|v| !(0..=5000).contains(&v))
             || b.carence_iban_jours.is_some_and(|v| !(0..=60).contains(&v))
-            || b.delai_reglement_defaut_jours
-                .is_some_and(|v| !(0..=120).contains(&v))
+            || b.delai_reglement_defaut_jours.is_some_and(|v| !(0..=120).contains(&v))
             || b.horizon_lot_jours.is_some_and(|v| !(0..=90).contains(&v))
         {
             return Err(refus("réglage hors des bornes admises"));
@@ -576,16 +482,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "achat_parametre_modifie",
-            None,
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "achat_parametre_modifie", None, None, maintenant).await?;
         let p = parametres(&mut tx, etab, entite).await?;
         tx.commit().await.map_err(db)?;
         Ok(p)
@@ -593,12 +490,7 @@ impl PgEnt {
 
     /// Catégories d'achat de l'entité.
     /// Lecture : fournisseurs ou comptabilité, et aussi qui demande, valide ou commande (une demande d'achat se range dans une catégorie).
-    pub async fn cg_categories_achat_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<Vec<CategorieAchatDto>, EntDbError> {
+    pub async fn cg_categories_achat_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<CategorieAchatDto>, EntDbError> {
         self.cg_exiger_un(
             etab,
             actor,
@@ -630,15 +522,9 @@ impl PgEnt {
         b: &CreerCategorieAchatBody,
         maintenant: DateTime<Utc>,
     ) -> Result<CategorieAchatDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FournisseursGerer).await?;
         let code = b.code.trim();
-        if code.len() < 2
-            || code.len() > 20
-            || !code
-                .chars()
-                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
-        {
+        if code.len() < 2 || code.len() > 20 || !code.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_') {
             return Err(refus("code : 2 à 20 majuscules, chiffres ou _"));
         }
         let libelle = b.libelle.trim();
@@ -647,17 +533,7 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
-        let c = creer_categorie(
-            &mut tx,
-            etab,
-            entite,
-            actor,
-            code,
-            libelle,
-            b.compte_numero.trim(),
-            maintenant,
-        )
-        .await?;
+        let c = creer_categorie(&mut tx, etab, entite, actor, code, libelle, b.compte_numero.trim(), maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(c)
     }
@@ -670,8 +546,7 @@ impl PgEnt {
         role: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<CategorieAchatDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FournisseursGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         for (code, libelle, compte) in CATEGORIES_LIVREES {
@@ -694,10 +569,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if !existe && compte_ok {
-                creer_categorie(
-                    &mut tx, etab, entite, actor, code, libelle, compte, maintenant,
-                )
-                .await?;
+                creer_categorie(&mut tx, etab, entite, actor, code, libelle, compte, maintenant).await?;
             }
         }
         let l = categories(&mut tx, etab, entite).await?;
@@ -714,8 +586,7 @@ impl PgEnt {
         id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FournisseursGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_cg_categorie_achat SET actif = false WHERE etablissement_id = $1 AND id = $2 AND actif")
             .bind(etab)
@@ -727,16 +598,7 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "categorie_achat_desactivee",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "categorie_achat_desactivee", Some(id), None, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -753,22 +615,13 @@ impl PgEnt {
         b: &CreerFournisseurBody,
         maintenant: DateTime<Utc>,
     ) -> Result<FournisseurDetailDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FournisseursGerer).await?;
         let nom = b.raison_sociale.trim();
         if nom.is_empty() || nom.chars().count() > 160 {
             return Err(refus("raison sociale : 1 à 160 caractères"));
         }
-        let siren = b
-            .siren
-            .as_deref()
-            .map(|s| s.split_whitespace().collect::<String>())
-            .filter(|s| !s.is_empty());
-        let siret = b
-            .siret
-            .as_deref()
-            .map(|s| s.split_whitespace().collect::<String>())
-            .filter(|s| !s.is_empty());
+        let siren = b.siren.as_deref().map(|s| s.split_whitespace().collect::<String>()).filter(|s| !s.is_empty());
+        let siret = b.siret.as_deref().map(|s| s.split_whitespace().collect::<String>()).filter(|s| !s.is_empty());
         if siren.as_deref().is_some_and(|s| !siren_valide(s)) {
             return Err(refus("SIREN : neuf chiffres, clé de contrôle fausse"));
         }
@@ -781,52 +634,25 @@ impl PgEnt {
             }
         }
         let siren = siren.or_else(|| siret.as_ref().map(|s| s[..9].to_string()));
-        let tva = b
-            .tva_intracom
-            .as_deref()
-            .map(|s| s.split_whitespace().collect::<String>().to_uppercase())
-            .filter(|s| !s.is_empty());
+        let tva = b.tva_intracom.as_deref().map(|s| s.split_whitespace().collect::<String>().to_uppercase()).filter(|s| !s.is_empty());
         if tva.as_deref().is_some_and(|t| {
-            t.len() < 4
-                || t.len() > 14
-                || !t.chars().all(|c| c.is_ascii_alphanumeric())
-                || !t[..2].chars().all(|c| c.is_ascii_uppercase())
+            t.len() < 4 || t.len() > 14 || !t.chars().all(|c| c.is_ascii_alphanumeric()) || !t[..2].chars().all(|c| c.is_ascii_uppercase())
         }) {
-            return Err(refus(
-                "numéro de TVA intracommunautaire : deux lettres de pays puis 2 à 12 caractères",
-            ));
+            return Err(refus("numéro de TVA intracommunautaire : deux lettres de pays puis 2 à 12 caractères"));
         }
-        let pays = b
-            .pays
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("FR")
-            .to_uppercase();
+        let pays = b.pays.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("FR").to_uppercase();
         if pays.len() != 2 || !pays.chars().all(|c| c.is_ascii_uppercase()) {
             return Err(refus("pays : code à deux lettres"));
         }
-        let courriel = b
-            .courriel
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
+        let courriel = b.courriel.as_deref().map(str::trim).filter(|s| !s.is_empty());
         if courriel.is_some_and(|c| !courriel_valide(c)) {
             return Err(refus("courriel invalide"));
         }
-        let telephone = b
-            .telephone
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(telephone_normalise)
-            .transpose()?;
+        let telephone = b.telephone.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(telephone_normalise).transpose()?;
         let adresse = texte_opt(&b.adresse, 200, "adresse")?;
         let cp = texte_opt(&b.code_postal, 12, "code postal")?;
         let ville = texte_opt(&b.ville, 80, "ville")?;
-        if b.delai_reglement_jours
-            .is_some_and(|d| !(0..=120).contains(&d))
-        {
+        if b.delai_reglement_jours.is_some_and(|d| !(0..=120).contains(&d)) {
             return Err(refus("délai de règlement : de 0 à 120 jours"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -853,19 +679,12 @@ impl PgEnt {
                 ));
             }
         }
-        let categorie: Option<Uuid> = match b
-            .categorie_code
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
+        let categorie: Option<Uuid> = match b.categorie_code.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             None => None,
             Some(code) => Some(categorie_par_code(&mut tx, etab, entite, code).await?),
         };
         let params = parametres(&mut tx, etab, entite).await?;
-        let delai = b
-            .delai_reglement_jours
-            .unwrap_or(params.delai_reglement_defaut_jours);
+        let delai = b.delai_reglement_jours.unwrap_or(params.delai_reglement_defaut_jours);
         // Tiers « fournisseur » du moteur d'écritures (compte collectif 401000).
         let collectif: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM ent_cg_compte WHERE etablissement_id = $1 AND entite_id = $2 AND numero = '401000' AND actif AND nature = 'tiers_collectif'",
@@ -875,8 +694,7 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let collectif = collectif
-            .ok_or_else(|| conflit("compte collectif 401000 absent ou inactif du plan"))?;
+        let collectif = collectif.ok_or_else(|| conflit("compte collectif 401000 absent ou inactif du plan"))?;
         let n = compteur(&mut tx, etab, entite, "tiers:F").await?;
         let numero = format!("F{n:06}");
         let tiers = Uuid::new_v4();
@@ -924,16 +742,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "fournisseur_cree",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "fournisseur_cree", Some(id), None, maintenant).await?;
         let d = detail(&mut tx, etab, id, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -949,8 +758,7 @@ impl PgEnt {
         b: &ModifierFournisseurBody,
         maintenant: DateTime<Utc>,
     ) -> Result<FournisseurDetailDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FournisseursGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let actuel: Option<(String, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, i32, bool, Option<Uuid>, String)> =
@@ -966,9 +774,7 @@ impl PgEnt {
             .map_err(db)?;
         let a = actuel.ok_or_else(introuvable)?;
         if a.12 == "fusionne" || a.12 == "archive" {
-            return Err(conflit(
-                "fournisseur archivé ou fusionné : la fiche ne change plus",
-            ));
+            return Err(conflit("fournisseur archivé ou fusionné : la fiche ne change plus"));
         }
         let efface = |v: &Option<String>, courant: &Option<String>| -> Option<String> {
             match v {
@@ -979,9 +785,7 @@ impl PgEnt {
         };
         let nom = match b.raison_sociale.as_deref().map(str::trim) {
             None => a.0.clone(),
-            Some(s) if s.is_empty() || s.chars().count() > 160 => {
-                return Err(refus("raison sociale : 1 à 160 caractères"))
-            }
+            Some(s) if s.is_empty() || s.chars().count() > 160 => return Err(refus("raison sociale : 1 à 160 caractères")),
             Some(s) => s.to_string(),
         };
         let siren = efface(&b.siren, &a.1).map(|s| s.split_whitespace().collect::<String>());
@@ -997,17 +801,11 @@ impl PgEnt {
                 return Err(refus("le SIRET commence par le SIREN"));
             }
         }
-        let tva = efface(&b.tva_intracom, &a.3)
-            .map(|s| s.split_whitespace().collect::<String>().to_uppercase());
+        let tva = efface(&b.tva_intracom, &a.3).map(|s| s.split_whitespace().collect::<String>().to_uppercase());
         if tva.as_deref().is_some_and(|t| {
-            t.len() < 4
-                || t.len() > 14
-                || !t.chars().all(|c| c.is_ascii_alphanumeric())
-                || !t[..2].chars().all(|c| c.is_ascii_uppercase())
+            t.len() < 4 || t.len() > 14 || !t.chars().all(|c| c.is_ascii_alphanumeric()) || !t[..2].chars().all(|c| c.is_ascii_uppercase())
         }) {
-            return Err(refus(
-                "numéro de TVA intracommunautaire : deux lettres de pays puis 2 à 12 caractères",
-            ));
+            return Err(refus("numéro de TVA intracommunautaire : deux lettres de pays puis 2 à 12 caractères"));
         }
         let adresse = efface(&b.adresse, &a.4);
         let cp = efface(&b.code_postal, &a.5);
@@ -1022,9 +820,7 @@ impl PgEnt {
         if courriel.as_deref().is_some_and(|c| !courriel_valide(c)) {
             return Err(refus("courriel invalide"));
         }
-        let telephone = efface(&b.telephone, &a.8)
-            .map(|t| telephone_normalise(&t))
-            .transpose()?;
+        let telephone = efface(&b.telephone, &a.8).map(|t| telephone_normalise(&t)).transpose()?;
         let delai = b.delai_reglement_jours.unwrap_or(a.9);
         if !(0..=120).contains(&delai) {
             return Err(refus("délai de règlement : de 0 à 120 jours"));
@@ -1058,16 +854,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "fournisseur_modifie",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "fournisseur_modifie", Some(id), None, maintenant).await?;
         let d = detail(&mut tx, etab, id, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -1075,12 +862,7 @@ impl PgEnt {
 
     /// Fournisseurs actifs, nom et référence seulement, pour choisir un fournisseur (contrat, commande) : ouvert à qui commande ou
     /// demande des achats, sans coordonnées, banque ni montants.
-    pub async fn cg_fournisseurs_choix_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<Vec<FournisseurChoixDto>, EntDbError> {
+    pub async fn cg_fournisseurs_choix_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<FournisseurChoixDto>, EntDbError> {
         self.cg_exiger_un(
             etab,
             actor,
@@ -1104,13 +886,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(|(id, numero, raison_sociale)| FournisseurChoixDto {
-                id,
-                numero,
-                raison_sociale,
-            })
-            .collect())
+        Ok(l.into_iter().map(|(id, numero, raison_sociale)| FournisseurChoixDto { id, numero, raison_sociale }).collect())
     }
 
     /// Fournisseurs (filtre par état et recherche sur le nom, le numéro ou le SIREN).
@@ -1122,17 +898,10 @@ impl PgEnt {
         f: &FiltreFournisseurs,
     ) -> Result<Vec<FournisseurDto>, EntDbError> {
         self.lire_fournisseurs(etab, actor, role).await?;
-        if f.etat
-            .as_deref()
-            .is_some_and(|e| !["actif", "bloque", "archive", "fusionne"].contains(&e))
-        {
+        if f.etat.as_deref().is_some_and(|e| !["actif", "bloque", "archive", "fusionne"].contains(&e)) {
             return Err(refus("état inconnu"));
         }
-        let q =
-            f.q.as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(|s| format!("%{}%", s.to_lowercase().replace(['%', '_'], "")));
+        let q = f.q.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(|s| format!("%{}%", s.to_lowercase().replace(['%', '_'], "")));
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<LigneFournisseur> = sqlx::query_as(&format!(
             "SELECT {COLONNES_FOURNISSEUR} {SOURCE_FOURNISSEUR} WHERE f.etablissement_id = $1 AND ($2::text IS NULL OR f.etat = $2) \
@@ -1150,13 +919,7 @@ impl PgEnt {
     }
 
     /// Fiche complète d'un fournisseur.
-    pub async fn cg_fournisseur_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        id: Uuid,
-    ) -> Result<FournisseurDetailDto, EntDbError> {
+    pub async fn cg_fournisseur_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<FournisseurDetailDto, EntDbError> {
         self.lire_fournisseurs(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = detail(&mut tx, etab, id, Utc::now()).await?;
@@ -1174,8 +937,7 @@ impl PgEnt {
         b: &MotifBody,
         maintenant: DateTime<Utc>,
     ) -> Result<FournisseurDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FournisseursGerer).await?;
         let motif = b.motif.trim();
         if motif.is_empty() || motif.chars().count() > 300 {
             return Err(refus("motif : 1 à 300 caractères"));
@@ -1197,16 +959,7 @@ impl PgEnt {
         if n == 0 {
             return Err(conflit("fournisseur inconnu ou non actif"));
         }
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "fournisseur_bloque",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "fournisseur_bloque", Some(id), None, maintenant).await?;
         let d = fournisseur_dto(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -1221,8 +974,7 @@ impl PgEnt {
         id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<FournisseurDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FournisseursGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let par: Option<Option<Uuid>> = sqlx::query_scalar(
             "SELECT bloque_par_user_id FROM ent_cg_fournisseur WHERE etablissement_id = $1 AND id = $2 AND etat = 'bloque' FOR UPDATE",
@@ -1234,9 +986,7 @@ impl PgEnt {
         .map_err(db)?;
         let par = par.ok_or_else(|| conflit("fournisseur inconnu ou non bloqué"))?;
         if crate::individu::meme_individu_opt(&mut tx, etab, par, actor).await? {
-            return Err(conflit(
-                "le blocage se lève par une autre personne que celle qui l'a posé",
-            ));
+            return Err(conflit("le blocage se lève par une autre personne que celle qui l'a posé"));
         }
         sqlx::query(
             "UPDATE ent_cg_fournisseur SET etat = 'actif', bloque_motif = NULL, bloque_par_user_id = NULL, bloque_le = NULL, maj_le = $3 \
@@ -1248,16 +998,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "fournisseur_debloque",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "fournisseur_debloque", Some(id), None, maintenant).await?;
         let d = fournisseur_dto(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -1272,8 +1013,7 @@ impl PgEnt {
         id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<FournisseurDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FournisseursGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_cg_fournisseur SET etat = 'archive', maj_le = $3 WHERE etablissement_id = $1 AND id = $2 AND etat IN ('actif', 'bloque')")
             .bind(etab)
@@ -1286,16 +1026,7 @@ impl PgEnt {
         if n == 0 {
             return Err(conflit("fournisseur inconnu, archivé ou fusionné"));
         }
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "fournisseur_archive",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "fournisseur_archive", Some(id), None, maintenant).await?;
         let d = fournisseur_dto(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -1308,8 +1039,7 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<Vec<(DoublonFournisseurDto, DoublonFournisseurDto)>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FournisseursGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, String, Uuid, String, String, String)> = sqlx::query_as(
             "SELECT a.id, a.numero, a.raison_sociale, b.id, b.numero, b.raison_sociale, x.critere FROM ( \
@@ -1333,18 +1063,8 @@ impl PgEnt {
         Ok(l.into_iter()
             .map(|r| {
                 (
-                    DoublonFournisseurDto {
-                        fournisseur_id: r.0,
-                        numero: r.1,
-                        raison_sociale: r.2,
-                        critere: r.6.clone(),
-                    },
-                    DoublonFournisseurDto {
-                        fournisseur_id: r.3,
-                        numero: r.4,
-                        raison_sociale: r.5,
-                        critere: r.6,
-                    },
+                    DoublonFournisseurDto { fournisseur_id: r.0, numero: r.1, raison_sociale: r.2, critere: r.6.clone() },
+                    DoublonFournisseurDto { fournisseur_id: r.3, numero: r.4, raison_sociale: r.5, critere: r.6 },
                 )
             })
             .collect())
@@ -1362,47 +1082,31 @@ impl PgEnt {
         b: &AjouterContactBody,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<ContactFournisseurDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FournisseursGerer).await?;
         let nom = b.nom.trim();
         if nom.is_empty() || nom.chars().count() > 120 {
             return Err(refus("nom du contact : 1 à 120 caractères"));
         }
-        let fonction = b
-            .fonction
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
+        let fonction = b.fonction.as_deref().map(str::trim).filter(|s| !s.is_empty());
         if fonction.is_some_and(|s| s.chars().count() > 80) {
             return Err(refus("fonction : 80 caractères au plus"));
         }
-        let courriel = b
-            .courriel
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
+        let courriel = b.courriel.as_deref().map(str::trim).filter(|s| !s.is_empty());
         if courriel.is_some_and(|c| !courriel_valide(c)) {
             return Err(refus("courriel invalide"));
         }
-        let telephone = b
-            .telephone
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(telephone_normalise)
-            .transpose()?;
+        let telephone = b.telephone.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(telephone_normalise).transpose()?;
         if courriel.is_none() && telephone.is_none() {
             return Err(refus("un contact a un courriel ou un téléphone"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let etat: Option<String> = sqlx::query_scalar(
-            "SELECT etat FROM ent_cg_fournisseur WHERE etablissement_id = $1 AND id = $2 FOR SHARE",
-        )
-        .bind(etab)
-        .bind(fournisseur)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let etat: Option<String> =
+            sqlx::query_scalar("SELECT etat FROM ent_cg_fournisseur WHERE etablissement_id = $1 AND id = $2 FOR SHARE")
+                .bind(etab)
+                .bind(fournisseur)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         match etat.as_deref() {
             None => return Err(introuvable()),
             Some("archive" | "fusionne") => return Err(conflit("fournisseur archivé ou fusionné")),
@@ -1444,16 +1148,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "fournisseur_contact_ajoute",
-            Some(fournisseur),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "fournisseur_contact_ajoute", Some(fournisseur), None, maintenant).await?;
         let l = contacts_de(&mut tx, etab, fournisseur).await?;
         tx.commit().await.map_err(db)?;
         Ok(l)
@@ -1469,8 +1164,7 @@ impl PgEnt {
         contact: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<ContactFournisseurDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FournisseursGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE ent_cg_fournisseur_contact SET actif = false, principal = false WHERE etablissement_id = $1 AND fournisseur_id = $2 AND id = $3 AND actif",
@@ -1485,16 +1179,7 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "fournisseur_contact_retire",
-            Some(fournisseur),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "fournisseur_contact_retire", Some(fournisseur), None, maintenant).await?;
         let l = contacts_de(&mut tx, etab, fournisseur).await?;
         tx.commit().await.map_err(db)?;
         Ok(l)
@@ -1512,21 +1197,14 @@ impl PgEnt {
         b: &SaisirVigilanceBody,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<VigilanceDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursGerer)
-            .await?;
-        if !["urssaf", "fiscale", "kbis", "assurance", "autre"]
-            .contains(&b.type_attestation.as_str())
-        {
+        self.fin_exiger(etab, actor, role, Action::FournisseursGerer).await?;
+        if !["urssaf", "fiscale", "kbis", "assurance", "autre"].contains(&b.type_attestation.as_str()) {
             return Err(refus("type d'attestation inconnu"));
         }
         if b.echeance < b.emise_le {
             return Err(refus("l'échéance ne précède pas l'émission"));
         }
-        let reference = b
-            .reference
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
+        let reference = b.reference.as_deref().map(str::trim).filter(|s| !s.is_empty());
         if reference.is_some_and(|s| s.chars().count() > 160) {
             return Err(refus("référence : 160 caractères au plus"));
         }
@@ -1558,16 +1236,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "vigilance_fournisseur_saisie",
-            Some(fournisseur),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "vigilance_fournisseur_saisie", Some(fournisseur), None, maintenant).await?;
         let jour = jour_paris_db(&mut tx, maintenant).await?;
         let l = vigilances_de(&mut tx, etab, Some(fournisseur), None, jour).await?;
         tx.commit().await.map_err(db)?;
@@ -1589,14 +1258,7 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_paris_db(&mut tx, maintenant).await?;
-        let l = vigilances_de(
-            &mut tx,
-            etab,
-            None,
-            Some(jour + chrono::Duration::days(dans_jours)),
-            jour,
-        )
-        .await?;
+        let l = vigilances_de(&mut tx, etab, None, Some(jour + chrono::Duration::days(dans_jours)), jour).await?;
         tx.commit().await.map_err(db)?;
         Ok(l)
     }
@@ -1614,46 +1276,26 @@ impl PgEnt {
         b: &ProposerIbanBody,
         maintenant: DateTime<Utc>,
     ) -> Result<PropositionIbanDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FournisseursGerer).await?;
         let iban = iban_valide(&b.iban).map_err(refus)?;
         let titulaire = b.titulaire.trim();
         if titulaire.is_empty() || titulaire.chars().count() > 140 {
             return Err(refus("titulaire du compte : 1 à 140 caractères"));
         }
-        let bic = b
-            .bic
-            .as_deref()
-            .map(|s| s.split_whitespace().collect::<String>().to_uppercase())
-            .filter(|s| !s.is_empty());
-        if bic.as_deref().is_some_and(|s| {
-            !(s.len() == 8 || s.len() == 11) || !s.chars().all(|c| c.is_ascii_alphanumeric())
-        }) {
+        let bic = b.bic.as_deref().map(|s| s.split_whitespace().collect::<String>().to_uppercase()).filter(|s| !s.is_empty());
+        if bic.as_deref().is_some_and(|s| !(s.len() == 8 || s.len() == 11) || !s.chars().all(|c| c.is_ascii_alphanumeric())) {
             return Err(refus("BIC : 8 ou 11 caractères"));
         }
-        let rib = b
-            .rib_reference
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
+        let rib = b.rib_reference.as_deref().map(str::trim).filter(|s| !s.is_empty());
         if rib.is_some_and(|s| s.chars().count() > 160) {
             return Err(refus("référence du RIB : 160 caractères au plus"));
         }
-        let empreinte =
-            ent_auth::SecretBox::from_env()?.hmac_hex("fournisseur-iban-v1", iban.as_bytes())?;
+        let empreinte = ent_auth::SecretBox::from_env()?.hmac_hex("fournisseur-iban-v1", iban.as_bytes())?;
         let id = Uuid::new_v4();
         let c = coffre();
-        let iban_s = c
-            .sceller(T_BANQUE, "iban_chiffre", id, &iban)
-            .map_err(EntDbError::Domain)?;
-        let bic_s = bic
-            .as_deref()
-            .map(|v| c.sceller(T_BANQUE, "bic_chiffre", id, v))
-            .transpose()
-            .map_err(EntDbError::Domain)?;
-        let titulaire_s = c
-            .sceller(T_BANQUE, "titulaire_chiffre", id, titulaire)
-            .map_err(EntDbError::Domain)?;
+        let iban_s = c.sceller(T_BANQUE, "iban_chiffre", id, &iban).map_err(EntDbError::Domain)?;
+        let bic_s = bic.as_deref().map(|v| c.sceller(T_BANQUE, "bic_chiffre", id, v)).transpose().map_err(EntDbError::Domain)?;
+        let titulaire_s = c.sceller(T_BANQUE, "titulaire_chiffre", id, titulaire).map_err(EntDbError::Domain)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let etat: Option<String> =
             sqlx::query_scalar("SELECT etat FROM ent_cg_fournisseur WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
@@ -1733,28 +1375,13 @@ impl PgEnt {
         if valide {
             alertes.push("changement_d_iban_paiements_suspendus_jusqu_a_la_decision".to_string());
         }
-        if self
-            .cg_alerte_collision_conn(&mut tx, etab, id, &iban)
-            .await?
-        {
+        if self.cg_alerte_collision_conn(&mut tx, etab, id, &iban).await? {
             alertes.push("iban_connu_chez_un_salarie_ou_un_payeur".to_string());
         }
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "iban_fournisseur_propose",
-            Some(id),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "iban_fournisseur_propose", Some(id), None, maintenant).await?;
         let dto = banque_dto(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
-        Ok(PropositionIbanDto {
-            banque: dto,
-            alertes,
-        })
+        Ok(PropositionIbanDto { banque: dto, alertes })
     }
 
     /// Consigne le contre-appel (`fournisseurs.gerer`) : le numéro appelé est celui d'un contact **enregistré avant** la proposition
@@ -1768,8 +1395,7 @@ impl PgEnt {
         b: &ContreAppelBody,
         maintenant: DateTime<Utc>,
     ) -> Result<BanqueFournisseurDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursGerer)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FournisseursGerer).await?;
         let numero = telephone_normalise(&b.numero)?;
         let note = b.note.trim();
         if note.is_empty() || note.chars().count() > 300 {
@@ -1815,16 +1441,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "iban_fournisseur_contre_appel",
-            Some(banque),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "iban_fournisseur_contre_appel", Some(banque), None, maintenant).await?;
         let dto = banque_dto(&mut tx, etab, banque).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -1840,8 +1457,7 @@ impl PgEnt {
         banque: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<BanqueFournisseurDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursIbanValider)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FournisseursIbanValider).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let l: Option<(Uuid, String, Uuid, Option<DateTime<Utc>>)> = sqlx::query_as(
@@ -1858,14 +1474,10 @@ impl PgEnt {
             return Err(conflit("seul un IBAN en attente se valide"));
         }
         if crate::individu::meme_individu(&mut tx, etab, propose_par, actor).await? {
-            return Err(conflit(
-                "l'IBAN se valide par une autre personne que celle qui l'a proposé (R-CG23)",
-            ));
+            return Err(conflit("l'IBAN se valide par une autre personne que celle qui l'a proposé (R-CG23)"));
         }
         if contre_appel.is_none() {
-            return Err(conflit(
-                "contre-appel à consigner avant la validation (R-CG26)",
-            ));
+            return Err(conflit("contre-appel à consigner avant la validation (R-CG26)"));
         }
         let p = parametres(&mut tx, etab, entite).await?;
         let jour = jour_paris_db(&mut tx, maintenant).await?;
@@ -1891,16 +1503,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "iban_fournisseur_valide",
-            Some(banque),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "iban_fournisseur_valide", Some(banque), None, maintenant).await?;
         let dto = banque_dto(&mut tx, etab, banque).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -1916,8 +1519,7 @@ impl PgEnt {
         b: &MotifBody,
         maintenant: DateTime<Utc>,
     ) -> Result<BanqueFournisseurDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursIbanValider)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::FournisseursIbanValider).await?;
         let motif = b.motif.trim();
         if motif.is_empty() || motif.chars().count() > 300 {
             return Err(refus("motif : 1 à 300 caractères"));
@@ -1939,16 +1541,7 @@ impl PgEnt {
         if n == 0 {
             return Err(conflit("seul un IBAN en attente se refuse"));
         }
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "iban_fournisseur_refuse",
-            Some(banque),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "iban_fournisseur_refuse", Some(banque), None, maintenant).await?;
         let dto = banque_dto(&mut tx, etab, banque).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -1992,28 +1585,16 @@ pub(crate) async fn iban_payable(
     let c = coffre();
     Ok(Some(IbanPayable {
         banque_id: id,
-        iban: c
-            .ouvrir(T_BANQUE, "iban_chiffre", id, &iban_s)
-            .map_err(EntDbError::Domain)?,
-        bic: bic_s
-            .map(|s| c.ouvrir(T_BANQUE, "bic_chiffre", id, &s))
-            .transpose()
-            .map_err(EntDbError::Domain)?,
-        titulaire: c
-            .ouvrir(T_BANQUE, "titulaire_chiffre", id, &titulaire_s)
-            .map_err(EntDbError::Domain)?,
+        iban: c.ouvrir(T_BANQUE, "iban_chiffre", id, &iban_s).map_err(EntDbError::Domain)?,
+        bic: bic_s.map(|s| c.ouvrir(T_BANQUE, "bic_chiffre", id, &s)).transpose().map_err(EntDbError::Domain)?,
+        titulaire: c.ouvrir(T_BANQUE, "titulaire_chiffre", id, &titulaire_s).map_err(EntDbError::Domain)?,
         empreinte,
         propose_par,
         decide_par,
     }))
 }
 
-async fn detail(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    id: Uuid,
-    maintenant: DateTime<Utc>,
-) -> Result<FournisseurDetailDto, EntDbError> {
+async fn detail(conn: &mut PgConnection, etab: Uuid, id: Uuid, maintenant: DateTime<Utc>) -> Result<FournisseurDetailDto, EntDbError> {
     let fournisseur = fournisseur_dto(conn, etab, id).await?;
     let contacts = contacts_de(conn, etab, id).await?;
     let banques: Vec<LigneBanque> = sqlx::query_as(&format!(
@@ -2027,20 +1608,10 @@ async fn detail(
     let jour = jour_paris_db(conn, maintenant).await?;
     let vigilances = vigilances_de(conn, etab, Some(id), None, jour).await?;
     let doublons = doublons_de(conn, etab, id).await?;
-    Ok(FournisseurDetailDto {
-        fournisseur,
-        contacts,
-        banques: banques.into_iter().map(vers_banque).collect(),
-        vigilances,
-        doublons,
-    })
+    Ok(FournisseurDetailDto { fournisseur, contacts, banques: banques.into_iter().map(vers_banque).collect(), vigilances, doublons })
 }
 
-async fn categories(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    entite: Uuid,
-) -> Result<Vec<CategorieAchatDto>, EntDbError> {
+async fn categories(conn: &mut PgConnection, etab: Uuid, entite: Uuid) -> Result<Vec<CategorieAchatDto>, EntDbError> {
     let l: Vec<(Uuid, String, String, String, bool)> = sqlx::query_as(
         "SELECT k.id, k.code, k.libelle, c.numero, k.actif FROM ent_cg_categorie_achat k \
            JOIN ent_cg_compte c ON c.etablissement_id = k.etablissement_id AND c.id = k.compte_id \
@@ -2084,9 +1655,7 @@ async fn creer_categorie(
             .map_err(db)?;
     let (compte, classe) = compte.ok_or_else(|| refus("compte inconnu ou inactif"))?;
     if classe != 6 && classe != 2 {
-        return Err(refus(
-            "une catégorie d'achat pointe un compte de charge (6) ou d'immobilisation (2)",
-        ));
+        return Err(refus("une catégorie d'achat pointe un compte de charge (6) ou d'immobilisation (2)"));
     }
     let id = Uuid::new_v4();
     sqlx::query(
@@ -2104,16 +1673,7 @@ async fn creer_categorie(
     .execute(&mut *conn)
     .await
     .map_err(|e| if unique(&e) { conflit("ce code de catégorie existe déjà") } else { db(e) })?;
-    geste(
-        conn,
-        etab,
-        actor,
-        "categorie_achat_creee",
-        Some(id),
-        None,
-        maintenant,
-    )
-    .await?;
+    geste(conn, etab, actor, "categorie_achat_creee", Some(id), None, maintenant).await?;
     Ok(CategorieAchatDto {
         id,
         code: code.into(),
@@ -2124,12 +1684,7 @@ async fn creer_categorie(
     })
 }
 
-pub(crate) async fn categorie_par_code(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    entite: Uuid,
-    code: &str,
-) -> Result<Uuid, EntDbError> {
+pub(crate) async fn categorie_par_code(conn: &mut PgConnection, etab: Uuid, entite: Uuid, code: &str) -> Result<Uuid, EntDbError> {
     let id: Option<Uuid> =
         sqlx::query_scalar("SELECT id FROM ent_cg_categorie_achat WHERE etablissement_id = $1 AND entite_id = $2 AND code = $3 AND actif")
             .bind(etab)
@@ -2156,23 +1711,14 @@ mod tests {
 
     #[test]
     fn noms_normalises() {
-        assert_eq!(
-            normaliser_nom("Papeterie  Éco-Plus S.A.R.L."),
-            "papeterieecoplussarl"
-        );
-        assert_eq!(
-            normaliser_nom("PAPETERIE ÉCO PLUS SARL"),
-            normaliser_nom("papeterie eco plus sarl")
-        );
+        assert_eq!(normaliser_nom("Papeterie  Éco-Plus S.A.R.L."), "papeterieecoplussarl");
+        assert_eq!(normaliser_nom("PAPETERIE ÉCO PLUS SARL"), normaliser_nom("papeterie eco plus sarl"));
     }
 
     #[test]
     fn telephone_normalise_refuse_le_vide_et_le_trop_court() {
         assert_eq!(telephone_normalise("02 35 12 34 56").unwrap(), "0235123456");
-        assert_eq!(
-            telephone_normalise("+33 2 35 12 34 56").unwrap(),
-            "+33235123456"
-        );
+        assert_eq!(telephone_normalise("+33 2 35 12 34 56").unwrap(), "+33235123456");
         assert!(telephone_normalise("12").is_err());
     }
 }

@@ -20,19 +20,9 @@ use uuid::Uuid;
 
 pub(crate) const JOURNAL: &str = "INV";
 /// Natures extournées au début de l'exercice suivant (une provision reste jusqu'à sa reprise).
-const EXTOURNEES: [&str; 6] = [
-    "fnp",
-    "avoir_a_recevoir",
-    "cca",
-    "pca",
-    "charge_a_payer",
-    "produit_a_recevoir",
-];
+const EXTOURNEES: [&str; 6] = ["fnp", "avoir_a_recevoir", "cca", "pca", "charge_a_payer", "produit_a_recevoir"];
 
-pub(crate) async fn reglages_cloture(
-    conn: &mut PgConnection,
-    etab: Uuid,
-) -> Result<ReglagesCloture, EntDbError> {
+pub(crate) async fn reglages_cloture(conn: &mut PgConnection, etab: Uuid) -> Result<ReglagesCloture, EntDbError> {
     let r: Option<(bool, bool, bool)> = sqlx::query_as(
         "SELECT inventaire_double_validation, extourne_automatique, cloture_exige_inventaire FROM ent_cg_entite WHERE etablissement_id = $1",
     )
@@ -41,21 +31,12 @@ pub(crate) async fn reglages_cloture(
     .await
     .map_err(db)?;
     let (d, e, c) = r.ok_or_else(|| refus("entité comptable absente"))?;
-    Ok(ReglagesCloture {
-        inventaire_double_validation: d,
-        extourne_automatique: e,
-        cloture_exige_inventaire: c,
-    })
+    Ok(ReglagesCloture { inventaire_double_validation: d, extourne_automatique: e, cloture_exige_inventaire: c })
 }
 
 /// Livraisons conformes reçues jusqu'au `au` moins les quantités facturées à cette date, par commande et compte, sans les
 /// commandes déjà rattachées. Montant toutes taxes (l'établissement ne récupère pas la TVA).
-pub(crate) async fn propositions_fnp(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    exercice: Uuid,
-    au: NaiveDate,
-) -> Result<Vec<PropositionFnpDto>, EntDbError> {
+pub(crate) async fn propositions_fnp(conn: &mut PgConnection, etab: Uuid, exercice: Uuid, au: NaiveDate) -> Result<Vec<PropositionFnpDto>, EntDbError> {
     let r: Vec<(Uuid, String, String, String, i64)> = sqlx::query_as(
         "WITH recu AS (SELECT rl.commande_ligne_id AS id, sum(rl.quantite_conforme)::BIGINT AS q FROM ent_cg_reception_ligne rl \
               JOIN ent_cg_reception r ON r.etablissement_id = rl.etablissement_id AND r.id = rl.reception_id \
@@ -86,26 +67,11 @@ pub(crate) async fn propositions_fnp(
     .map_err(db)?;
     Ok(r.into_iter()
         .filter(|x| x.4 > 0)
-        .map(
-            |(commande_id, commande_numero, fournisseur, compte_numero, montant_centimes)| {
-                PropositionFnpDto {
-                    commande_id,
-                    commande_numero,
-                    fournisseur,
-                    compte_numero,
-                    montant_centimes,
-                }
-            },
-        )
+        .map(|(commande_id, commande_numero, fournisseur, compte_numero, montant_centimes)| PropositionFnpDto { commande_id, commande_numero, fournisseur, compte_numero, montant_centimes })
         .collect())
 }
 
-async fn exercice_de(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    entite: Uuid,
-    id: Uuid,
-) -> Result<(NaiveDate, NaiveDate, String), EntDbError> {
+async fn exercice_de(conn: &mut PgConnection, etab: Uuid, entite: Uuid, id: Uuid) -> Result<(NaiveDate, NaiveDate, String), EntDbError> {
     sqlx::query_as("SELECT du, au, etat FROM ent_cg_exercice WHERE etablissement_id = $1 AND entite_id = $2 AND id = $3")
         .bind(etab)
         .bind(entite)
@@ -117,11 +83,7 @@ async fn exercice_de(
 }
 
 /// Vrai si les comptes de l'exercice sont arrêtés.
-pub(crate) async fn arrete_actif(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    exercice: Uuid,
-) -> Result<bool, EntDbError> {
+pub(crate) async fn arrete_actif(conn: &mut PgConnection, etab: Uuid, exercice: Uuid) -> Result<bool, EntDbError> {
     sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_cg_arrete WHERE etablissement_id = $1 AND exercice_id = $2 AND leve_le IS NULL)")
         .bind(etab)
         .bind(exercice)
@@ -137,8 +99,7 @@ fn part_apres(montant: i64, du: NaiveDate, au: NaiveDate, cloture: NaiveDate) ->
     if total <= 0 || apres <= 0 {
         return 0;
     }
-    ((i128::from(montant) * i128::from(apres.min(total)) + i128::from(total / 2))
-        / i128::from(total)) as i64
+    ((i128::from(montant) * i128::from(apres.min(total)) + i128::from(total / 2)) / i128::from(total)) as i64
 }
 
 /// (compte de rattachement par défaut, le rattachement est au débit).
@@ -155,11 +116,7 @@ fn sens(nature: &str) -> Result<(Option<&'static str>, bool), EntDbError> {
 }
 
 /// Libellés des soldes de bilan d'un exercice, à partir de ses écritures validées.
-async fn soldes_de_bilan(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    exercice: Uuid,
-) -> Result<(Vec<LigneLivreInventaireDto>, String), EntDbError> {
+async fn soldes_de_bilan(conn: &mut PgConnection, etab: Uuid, exercice: Uuid) -> Result<(Vec<LigneLivreInventaireDto>, String), EntDbError> {
     let r: Vec<(String, String, Option<String>, i64)> = sqlx::query_as(
         "SELECT c.numero, c.libelle, t.numero, (sum(l.debit_centimes) - sum(l.credit_centimes))::BIGINT \
            FROM ent_cg_ecriture_ligne l \
@@ -175,22 +132,10 @@ async fn soldes_de_bilan(
     .fetch_all(conn)
     .await
     .map_err(db)?;
-    let texte: String = r
-        .iter()
-        .map(|(n, _, t, s)| format!("{n};{};{s}\n", t.as_deref().unwrap_or("")))
-        .collect();
+    let texte: String = r.iter().map(|(n, _, t, s)| format!("{n};{};{s}\n", t.as_deref().unwrap_or(""))).collect();
     let soldes = r
         .into_iter()
-        .map(
-            |(compte_numero, compte_libelle, tiers_numero, solde_centimes)| {
-                LigneLivreInventaireDto {
-                    compte_numero,
-                    compte_libelle,
-                    tiers_numero,
-                    solde_centimes,
-                }
-            },
-        )
+        .map(|(compte_numero, compte_libelle, tiers_numero, solde_centimes)| LigneLivreInventaireDto { compte_numero, compte_libelle, tiers_numero, solde_centimes })
         .collect();
     Ok((soldes, ent_object::sha256_hex(texte.as_bytes())))
 }
@@ -231,34 +176,16 @@ pub(crate) async fn a_la_cloture(
     .await
     .map_err(db)?;
     for ecriture in a_extourner {
-        crate::comptabilite::contrepasser_une(
-            conn,
-            etab,
-            actor,
-            ecriture,
-            Some(date_suivante),
-            "extourne",
-            maintenant,
-        )
-        .await?;
+        crate::comptabilite::contrepasser_une(conn, etab, actor, ecriture, Some(date_suivante), "extourne", maintenant).await?;
     }
     Ok(())
 }
 
 impl PgEnt {
-    async fn inventaire_dto(
-        &self,
-        conn: &mut PgConnection,
-        etab: Uuid,
-        exercice: Uuid,
-    ) -> Result<InventaireDto, EntDbError> {
+    async fn inventaire_dto(&self, conn: &mut PgConnection, etab: Uuid, exercice: Uuid) -> Result<InventaireDto, EntDbError> {
         let entite = entite_id(conn, etab).await?;
         let (_, au, etat) = exercice_de(conn, etab, entite, exercice).await?;
-        let propositions = if etat == "clos" {
-            vec![]
-        } else {
-            propositions_fnp(conn, etab, exercice, au).await?
-        };
+        let propositions = if etat == "clos" { vec![] } else { propositions_fnp(conn, etab, exercice, au).await? };
         let lignes: Vec<(Uuid, String, String, i64, Uuid, String, bool)> = sqlx::query_as(
             "SELECT i.id, i.nature, i.libelle, \
                     COALESCE((SELECT sum(l.debit_centimes) FROM ent_cg_ecriture_ligne l WHERE l.etablissement_id = $1 AND l.ecriture_id = i.ecriture_id), 0)::BIGINT, \
@@ -286,38 +213,15 @@ impl PgEnt {
             propositions_fnp: propositions,
             lignes: lignes
                 .into_iter()
-                .map(
-                    |(id, nature, libelle, montant_centimes, ecriture_id, etat, extournee)| {
-                        LigneInventaireDto {
-                            id,
-                            nature,
-                            libelle,
-                            montant_centimes,
-                            ecriture_id,
-                            etat,
-                            extournee,
-                        }
-                    },
-                )
+                .map(|(id, nature, libelle, montant_centimes, ecriture_id, etat, extournee)| LigneInventaireDto { id, nature, libelle, montant_centimes, ecriture_id, etat, extournee })
                 .collect(),
-            arrete: arrete.map(|(organe, date_arrete, ecritures_apres)| ArreteDto {
-                organe,
-                date_arrete,
-                ecritures_apres,
-            }),
+            arrete: arrete.map(|(organe, date_arrete, ecritures_apres)| ArreteDto { organe, date_arrete, ecritures_apres }),
             reglages: reglages_cloture(conn, etab).await?,
         })
     }
 
-    pub async fn cg_inventaire_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        exercice: Uuid,
-    ) -> Result<InventaireDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
-            .await?;
+    pub async fn cg_inventaire_a(&self, etab: Uuid, actor: Uuid, role: &str, exercice: Uuid) -> Result<InventaireDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.inventaire_dto(&mut tx, etab, exercice).await
     }
@@ -331,38 +235,21 @@ impl PgEnt {
         b: &PasserInventaireBody,
         maintenant: DateTime<Utc>,
     ) -> Result<InventaireDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteSaisir)
-            .await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteSaisir).await?;
         let (defaut, rattachement_au_debit) = sens(&b.nature)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
-        sqlx::query(
-            "SELECT pg_advisory_xact_lock(hashtextextended('cg_inventaire:' || $1::TEXT, 0))",
-        )
-        .bind(etab)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('cg_inventaire:' || $1::TEXT, 0))").bind(etab).execute(&mut *tx).await.map_err(db)?;
         let (du, au, etat) = exercice_de(&mut tx, etab, entite, exercice).await?;
         if etat == "clos" {
             return Err(conflit("exercice clos : aucune écriture"));
         }
         if arrete_actif(&mut tx, etab, exercice).await? {
-            return Err(conflit(
-                "comptes arrêtés : lever l'arrêté ou passer une écriture post-arrêté",
-            ));
+            return Err(conflit("comptes arrêtés : lever l'arrêté ou passer une écriture post-arrêté"));
         }
-        let contrepartie = b
-            .contrepartie_numero
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .or(defaut)
-            .ok_or_else(|| refus("compte de rattachement à indiquer"))?;
+        let contrepartie = b.contrepartie_numero.as_deref().map(str::trim).filter(|s| !s.is_empty()).or(defaut).ok_or_else(|| refus("compte de rattachement à indiquer"))?;
         if !matches!(contrepartie.as_bytes().first(), Some(b'1' | b'4')) {
-            return Err(refus(
-                "le compte de rattachement est un compte de tiers ou de provision (classe 1 ou 4)",
-            ));
+            return Err(refus("le compte de rattachement est un compte de tiers ou de provision (classe 1 ou 4)"));
         }
         // (compte de gestion, montant) : la proposition calculée, ou la saisie.
         let (parts, libelle, piece): (Vec<(String, i64)>, String, String) =
@@ -447,9 +334,7 @@ impl PgEnt {
         let total: i64 = parts.iter().map(|p| p.1).sum();
         for (compte, _) in &parts {
             if !matches!(compte.as_bytes().first(), Some(b'6' | b'7')) {
-                return Err(refus(
-                    "le compte de la ligne est un compte de charge ou de produit",
-                ));
+                return Err(refus("le compte de la ligne est un compte de charge ou de produit"));
             }
         }
         let ligne = |compte: &str, montant: i64, au_debit: bool| LigneOdBody {
@@ -461,10 +346,7 @@ impl PgEnt {
             credit_centimes: if au_debit { 0 } else { montant },
             echeance: None,
         };
-        let mut lignes: Vec<LigneOdBody> = parts
-            .iter()
-            .map(|(c, m)| ligne(c, *m, !rattachement_au_debit))
-            .collect();
+        let mut lignes: Vec<LigneOdBody> = parts.iter().map(|(c, m)| ligne(c, *m, !rattachement_au_debit)).collect();
         lignes.push(ligne(contrepartie, total, rattachement_au_debit));
         sqlx::query(
             "INSERT INTO ent_cg_journal (id, etablissement_id, entite_id, code, libelle, type, cree_le) VALUES ($1,$2,$3,$4,'Inventaire','od',$5) \
@@ -483,14 +365,7 @@ impl PgEnt {
                 &mut tx,
                 etab,
                 actor,
-                &SaisirOdBody {
-                    journal_code: Some(JOURNAL.into()),
-                    date_ecriture: au,
-                    date_piece: None,
-                    piece_ref: Some(piece),
-                    libelle: libelle.clone(),
-                    lignes,
-                },
+                &SaisirOdBody { journal_code: Some(JOURNAL.into()), date_ecriture: au, date_piece: None, piece_ref: Some(piece), libelle: libelle.clone(), lignes },
                 maintenant,
             )
             .await?;
@@ -511,31 +386,14 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "inventaire_passe",
-            Some(ecriture.id),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "inventaire_passe", Some(ecriture.id), None, maintenant).await?;
         let dto = self.inventaire_dto(&mut tx, etab, exercice).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
 
-    pub async fn cg_regler_cloture_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        r: &ReglagesCloture,
-        maintenant: DateTime<Utc>,
-    ) -> Result<ReglagesCloture, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
-            .await?;
+    pub async fn cg_regler_cloture_a(&self, etab: Uuid, actor: Uuid, role: &str, r: &ReglagesCloture, maintenant: DateTime<Utc>) -> Result<ReglagesCloture, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query("UPDATE ent_cg_entite SET inventaire_double_validation = $2, extourne_automatique = $3, cloture_exige_inventaire = $4 WHERE etablissement_id = $1")
             .bind(etab)
@@ -545,38 +403,18 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "reglages_cloture",
-            None,
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "reglages_cloture", None, None, maintenant).await?;
         let r = reglages_cloture(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
     }
 
     /// Arrêté (`comptabilite.parametrer`) : aucune écriture en brouillard ne reste sur l'exercice.
-    pub async fn cg_arreter_comptes_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        exercice: Uuid,
-        b: &ArreterComptesBody,
-        maintenant: DateTime<Utc>,
-    ) -> Result<InventaireDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
-            .await?;
+    pub async fn cg_arreter_comptes_a(&self, etab: Uuid, actor: Uuid, role: &str, exercice: Uuid, b: &ArreterComptesBody, maintenant: DateTime<Utc>) -> Result<InventaireDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
         let organe = b.organe.trim();
         if organe.is_empty() || organe.chars().count() > 120 {
-            return Err(refus(
-                "organe qui arrête les comptes : de 1 à 120 caractères",
-            ));
+            return Err(refus("organe qui arrête les comptes : de 1 à 120 caractères"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
@@ -594,9 +432,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if brouillards {
-            return Err(conflit(
-                "des écritures sont encore en brouillard : les valider avant l'arrêté",
-            ));
+            return Err(conflit("des écritures sont encore en brouillard : les valider avant l'arrêté"));
         }
         if arrete_actif(&mut tx, etab, exercice).await? {
             return Err(conflit("comptes déjà arrêtés"));
@@ -612,32 +448,14 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "comptes_arretes",
-            Some(exercice),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "comptes_arretes", Some(exercice), None, maintenant).await?;
         let dto = self.inventaire_dto(&mut tx, etab, exercice).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
 
-    pub async fn cg_lever_arrete_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        exercice: Uuid,
-        b: &LeverArreteBody,
-        maintenant: DateTime<Utc>,
-    ) -> Result<InventaireDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
-            .await?;
+    pub async fn cg_lever_arrete_a(&self, etab: Uuid, actor: Uuid, role: &str, exercice: Uuid, b: &LeverArreteBody, maintenant: DateTime<Utc>) -> Result<InventaireDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
         let motif = b.motif.trim();
         if motif.chars().count() < 3 || motif.chars().count() > 300 {
             return Err(refus("motif de 3 à 300 caractères"));
@@ -660,52 +478,29 @@ impl PgEnt {
         if n == 0 {
             return Err(conflit("les comptes ne sont pas arrêtés"));
         }
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "arrete_leve",
-            Some(exercice),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "arrete_leve", Some(exercice), None, maintenant).await?;
         let dto = self.inventaire_dto(&mut tx, etab, exercice).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
 
     /// Saisie après l'arrêté (`comptabilite.saisir`), motivée et tracée ; elle reste à valider.
-    pub async fn cg_saisir_post_arrete_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        b: &PostArreteBody,
-        maintenant: DateTime<Utc>,
-    ) -> Result<EcritureDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteSaisir)
-            .await?;
+    pub async fn cg_saisir_post_arrete_a(&self, etab: Uuid, actor: Uuid, role: &str, b: &PostArreteBody, maintenant: DateTime<Utc>) -> Result<EcritureDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteSaisir).await?;
         let motif = b.motif.trim();
         if motif.chars().count() < 3 || motif.chars().count() > 300 {
             return Err(refus("motif de 3 à 300 caractères"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let dto = self
-            .cg_saisir_od_tx(&mut tx, etab, actor, &b.ecriture, maintenant)
-            .await?;
-        let exercice: Uuid = sqlx::query_scalar(
-            "SELECT exercice_id FROM ent_cg_ecriture WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(dto.id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        let dto = self.cg_saisir_od_tx(&mut tx, etab, actor, &b.ecriture, maintenant).await?;
+        let exercice: Uuid = sqlx::query_scalar("SELECT exercice_id FROM ent_cg_ecriture WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(dto.id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         if !arrete_actif(&mut tx, etab, exercice).await? {
-            return Err(conflit(
-                "les comptes de cet exercice ne sont pas arrêtés : saisie ordinaire",
-            ));
+            return Err(conflit("les comptes de cet exercice ne sont pas arrêtés : saisie ordinaire"));
         }
         sqlx::query("INSERT INTO ent_cg_post_arrete (ecriture_id, etablissement_id, exercice_id, motif, saisie_par_user_id, saisie_le) VALUES ($1,$2,$3,$4,$5,$6)")
             .bind(dto.id)
@@ -717,29 +512,13 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        geste(
-            &mut tx,
-            etab,
-            actor,
-            "ecriture_post_arrete",
-            Some(dto.id),
-            None,
-            maintenant,
-        )
-        .await?;
+        geste(&mut tx, etab, actor, "ecriture_post_arrete", Some(dto.id), None, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
 
-    pub async fn cg_livre_inventaire_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        exercice: Uuid,
-    ) -> Result<LivreInventaireDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
-            .await?;
+    pub async fn cg_livre_inventaire_a(&self, etab: Uuid, actor: Uuid, role: &str, exercice: Uuid) -> Result<LivreInventaireDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let (_, au, _) = exercice_de(&mut tx, etab, entite, exercice).await?;
@@ -750,13 +529,7 @@ impl PgEnt {
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-        Ok(LivreInventaireDto {
-            exercice_id: exercice,
-            au,
-            conforme_au_sceau: sceau.map(|s| s == empreinte),
-            soldes,
-            empreinte,
-        })
+        Ok(LivreInventaireDto { exercice_id: exercice, au, conforme_au_sceau: sceau.map(|s| s == empreinte), soldes, empreinte })
     }
 }
 
@@ -768,17 +541,8 @@ mod tests {
     fn prorata_des_constates_d_avance() {
         let d = |a, m, j| NaiveDate::from_ymd_opt(a, m, j).unwrap();
         // Assurance d'un an payée le 1er janvier, clôture au 31 août : 122 jours sur 365 après la clôture.
-        assert_eq!(
-            part_apres(36_500, d(2027, 1, 1), d(2027, 12, 31), d(2027, 8, 31)),
-            12_200
-        );
-        assert_eq!(
-            part_apres(1_000, d(2027, 9, 1), d(2027, 9, 30), d(2027, 8, 31)),
-            1_000
-        );
-        assert_eq!(
-            part_apres(1_000, d(2027, 1, 1), d(2027, 6, 30), d(2027, 8, 31)),
-            0
-        );
+        assert_eq!(part_apres(36_500, d(2027, 1, 1), d(2027, 12, 31), d(2027, 8, 31)), 12_200);
+        assert_eq!(part_apres(1_000, d(2027, 9, 1), d(2027, 9, 30), d(2027, 8, 31)), 1_000);
+        assert_eq!(part_apres(1_000, d(2027, 1, 1), d(2027, 6, 30), d(2027, 8, 31)), 0);
     }
 }

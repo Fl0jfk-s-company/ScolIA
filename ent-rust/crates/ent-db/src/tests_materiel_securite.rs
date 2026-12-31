@@ -10,17 +10,13 @@ use ent_auth::Role;
 use ent_types::materiel_securite::*;
 
 async fn compter(ent: &PgEnt, etab: uuid::Uuid) -> i64 {
-    let mut t = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
+    let mut t = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = $2")
+        .bind(etab)
+        .bind(KIND_ECHEANCE)
+        .fetch_one(&mut *t)
         .await
         .unwrap();
-    let n: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = $2",
-    )
-    .bind(etab)
-    .bind(KIND_ECHEANCE)
-    .fetch_one(&mut *t)
-    .await
-    .unwrap();
     t.commit().await.unwrap();
     n
 }
@@ -34,15 +30,9 @@ fn periodicites_et_etats() {
     assert_eq!(regles::commission_mois(Some(5), true), None);
     assert_eq!(regles::commission_mois(None, true), None);
     let j = NaiveDate::from_ymd_opt(2026, 9, 10).unwrap();
-    assert_eq!(
-        regles::etat_echeance(j - Duration::days(1), j, 30),
-        "depasse"
-    );
+    assert_eq!(regles::etat_echeance(j - Duration::days(1), j, 30), "depasse");
     assert_eq!(regles::etat_echeance(j, j, 30), "proche");
-    assert_eq!(
-        regles::etat_echeance(j + Duration::days(31), j, 30),
-        "a_jour"
-    );
+    assert_eq!(regles::etat_echeance(j + Duration::days(31), j, 30), "a_jour");
 }
 
 #[tokio::test]
@@ -63,11 +53,7 @@ async fn verifications_prescriptions_et_rappels() {
         derniere_le: Some(jour - Duration::days(500)),
         prochaine_le: None,
     };
-    assert!(c
-        .ent
-        .securite_controle_creer(&prof, saisie.clone())
-        .await
-        .is_err());
+    assert!(c.ent.securite_controle_creer(&prof, saisie.clone()).await.is_err());
     assert!(c.ent.securite_registre(&parent).await.is_err());
     let k = c.ent.securite_controle_creer(&dir, saisie).await.unwrap();
     assert_eq!((k.periodicite_mois, k.etat.as_str()), (12, "depasse"));
@@ -86,17 +72,10 @@ async fn verifications_prescriptions_et_rappels() {
         resultat: "observations".into(),
         rapport_ref: None,
     };
-    assert!(c
-        .ent
-        .securite_verifier(&dir, k.id, v(jour + Duration::days(1)))
-        .await
-        .is_err());
+    assert!(c.ent.securite_verifier(&dir, k.id, v(jour + Duration::days(1))).await.is_err());
     let ver = c.ent.securite_verifier(&dir, k.id, v(jour)).await.unwrap();
     let k2 = &c.ent.securite_controles(&dir).await.unwrap()[0];
-    assert_eq!(
-        (k2.etat.as_str(), k2.prochaine_le),
-        ("a_jour", ver.prochaine_le)
-    );
+    assert_eq!((k2.etat.as_str(), k2.prochaine_le), ("a_jour", ver.prochaine_le));
     // Modification avec version périmée : refusée.
     let modif = SecuControleModifDto {
         version: k.version,
@@ -106,11 +85,7 @@ async fn verifications_prescriptions_et_rappels() {
         suivi: Some("Collectivité relancée".into()),
         actif: true,
     };
-    assert!(c
-        .ent
-        .securite_controle_modifier(&dir, k.id, modif)
-        .await
-        .is_err());
+    assert!(c.ent.securite_controle_modifier(&dir, k.id, modif).await.is_err());
 
     // Prescription : le responsable la voit et la lève ; une seule fois.
     let p = c
@@ -129,32 +104,11 @@ async fn verifications_prescriptions_et_rappels() {
         .unwrap();
     assert!(p.en_retard && p.origine.is_some());
     assert_eq!(c.ent.securite_prescriptions(&prof).await.unwrap().len(), 1);
-    assert!(c
-        .ent
-        .securite_prescriptions(&c.a(c.prof2, Role::Prof))
-        .await
-        .unwrap()
-        .is_empty());
-    let levee = SecuLeveeDto {
-        justificatif: "Facture 12".into(),
-    };
-    assert!(c
-        .ent
-        .securite_prescription_lever(&c.a(c.prof2, Role::Prof), p.id, levee.clone())
-        .await
-        .is_err());
-    assert!(c
-        .ent
-        .securite_prescription_lever(&prof, p.id, levee.clone())
-        .await
-        .unwrap()
-        .levee_le
-        .is_some());
-    assert!(c
-        .ent
-        .securite_prescription_lever(&dir, p.id, levee)
-        .await
-        .is_err());
+    assert!(c.ent.securite_prescriptions(&c.a(c.prof2, Role::Prof)).await.unwrap().is_empty());
+    let levee = SecuLeveeDto { justificatif: "Facture 12".into() };
+    assert!(c.ent.securite_prescription_lever(&c.a(c.prof2, Role::Prof), p.id, levee.clone()).await.is_err());
+    assert!(c.ent.securite_prescription_lever(&prof, p.id, levee.clone()).await.unwrap().levee_le.is_some());
+    assert!(c.ent.securite_prescription_lever(&dir, p.id, levee).await.is_err());
 }
 
 #[tokio::test]
@@ -167,25 +121,14 @@ async fn registre_commission_exercices_et_dangers() {
     c.ent
         .securite_regler(
             &dir,
-            SecuReglageDto {
-                categorie_erp: Some(3),
-                hebergement: false,
-                commission_mois: None,
-                exercices_par_an: 3,
-                rappel_jours: 30,
-            },
+            SecuReglageDto { categorie_erp: Some(3), hebergement: false, commission_mois: None, exercices_par_an: 3, rappel_jours: 30 },
         )
         .await
         .unwrap();
     c.ent
         .securite_commission_creer(
             &dir,
-            SecuCommissionSaisieDto {
-                passee_le: jour,
-                type_visite: "periodique".into(),
-                avis: "favorable".into(),
-                pv_ref: None,
-            },
+            SecuCommissionSaisieDto { passee_le: jour, type_visite: "periodique".into(), avis: "favorable".into(), pv_ref: None },
         )
         .await
         .unwrap();
@@ -196,33 +139,13 @@ async fn registre_commission_exercices_et_dangers() {
         detail: None,
         entreprise: entreprise.map(Into::into),
     };
-    assert!(c
-        .ent
-        .securite_entree_creer(&dir, entree("travaux", None))
-        .await
-        .is_err());
-    c.ent
-        .securite_entree_creer(&dir, entree("travaux", Some("Entreprise")))
-        .await
-        .unwrap();
-    let ex = c
-        .ent
-        .securite_entree_creer(&dir, entree("exercice", None))
-        .await
-        .unwrap();
+    assert!(c.ent.securite_entree_creer(&dir, entree("travaux", None)).await.is_err());
+    c.ent.securite_entree_creer(&dir, entree("travaux", Some("Entreprise"))).await.unwrap();
+    let ex = c.ent.securite_entree_creer(&dir, entree("exercice", None)).await.unwrap();
     let t = c.ent.securite_tableau(&dir).await.unwrap();
     assert_eq!(t.commission_prochaine, Some(regles::plus_mois(jour, 36)));
     assert_eq!(t.exercices.as_ref().map(|e| e.faits), Some(1));
-    c.ent
-        .securite_entree_annuler(
-            &dir,
-            ex.id,
-            SecuAnnulationDto {
-                motif: "erreur".into(),
-            },
-        )
-        .await
-        .unwrap();
+    c.ent.securite_entree_annuler(&dir, ex.id, SecuAnnulationDto { motif: "erreur".into() }).await.unwrap();
     let r = c.ent.securite_registre(&dir).await.unwrap();
     assert!(r.exercices.is_empty());
     assert_eq!(r.entrees.len(), 2);
@@ -230,39 +153,12 @@ async fn registre_commission_exercices_et_dangers() {
     // Danger grave et imminent : tout le personnel inscrit, seuls les gestionnaires lisent.
     let d = c
         .ent
-        .securite_dgi_signaler(
-            &prof,
-            SecuDgiSaisieDto {
-                lieu: "Labo".into(),
-                description: "Odeur de gaz".into(),
-            },
-        )
+        .securite_dgi_signaler(&prof, SecuDgiSaisieDto { lieu: "Labo".into(), description: "Odeur de gaz".into() })
         .await
         .unwrap();
     assert_eq!(d.numero, 1);
     assert!(c.ent.securite_dgi(&prof).await.is_err());
-    c.ent
-        .securite_dgi_suivre(
-            &dir,
-            d.id,
-            SecuDgiSuiviDto {
-                mesures: "Gaz coupé".into(),
-                clore: true,
-            },
-        )
-        .await
-        .unwrap();
+    c.ent.securite_dgi_suivre(&dir, d.id, SecuDgiSuiviDto { mesures: "Gaz coupé".into(), clore: true }).await.unwrap();
     assert!(c.ent.securite_dgi(&dir).await.unwrap()[0].clos_le.is_some());
-    assert!(c
-        .ent
-        .securite_dgi_suivre(
-            &dir,
-            d.id,
-            SecuDgiSuiviDto {
-                mesures: "x".into(),
-                clore: false
-            }
-        )
-        .await
-        .is_err());
+    assert!(c.ent.securite_dgi_suivre(&dir, d.id, SecuDgiSuiviDto { mesures: "x".into(), clore: false }).await.is_err());
 }

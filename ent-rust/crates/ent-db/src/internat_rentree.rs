@@ -1391,11 +1391,7 @@ impl PgEnt {
             annee_id: Some(annee),
             annees: annees
                 .into_iter()
-                .map(|(id, libelle, courante)| AnneeVoeuxDto {
-                    id,
-                    libelle,
-                    courante,
-                })
+                .map(|(id, libelle, courante)| AnneeVoeuxDto { id, libelle, courante })
                 .collect(),
         })
     }
