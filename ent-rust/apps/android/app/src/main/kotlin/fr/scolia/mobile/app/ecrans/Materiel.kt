@@ -76,6 +76,7 @@ fun EcranMateriel(modele: AppModele) {
     var bien by remember { mutableStateOf<BienScanne?>(null) }
     var autreLieu by rememberSaveable { mutableStateOf(false) }
     var lieu by rememberSaveable { mutableStateOf("") }
+    var salle by rememberSaveable { mutableStateOf<String?>(null) }
     var nature by rememberSaveable { mutableStateOf("panne") }
     var urgence by rememberSaveable { mutableStateOf("normale") }
     var description by rememberSaveable { mutableStateOf("") }
@@ -113,18 +114,27 @@ fun EcranMateriel(modele: AppModele) {
     }
 
     fun lire(code: String) {
+        val s = Materiel.salleDuCode(code)
+        if (s != null) {
+            salle = s
+            autreLieu = true
+            bien = null
+            recue = null
+            erreur = null
+            return
+        }
         val e = Materiel.etiquetteDuCode(code)
-        if (e == null) erreur = "Ce code n'est pas une étiquette de matériel ScolIA." else chercher(e)
+        if (e == null) erreur = "Ce code n'est ni une étiquette de matériel ni une salle ScolIA." else chercher(e)
     }
 
     val scanner = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let { lire(it) } }
     val cible = bien != null || autreLieu
     val erreurDescription = Materiel.erreurDescription(description)
-    val erreurLieu = if (autreLieu) Materiel.erreurLieu(lieu) else null
+    val erreurLieu = if (autreLieu && salle == null) Materiel.erreurLieu(lieu) else null
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Matériel")
-        Text("Scannez l'étiquette de l'objet en panne : la demande est transmise à la personne qui s'en occupe.")
+        Text("Scannez le code de la salle ou l'étiquette de l'objet en panne : la demande est transmise à la personne qui s'en occupe.")
         recue?.let { r ->
             Card(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("materiel-recue")) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -137,11 +147,11 @@ fun EcranMateriel(modele: AppModele) {
             Button(
                 onClick = {
                     scanner.launch(
-                        ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Visez l'étiquette de l'objet").setBeepEnabled(false),
+                        ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Visez l'étiquette ou le code de la salle").setBeepEnabled(false),
                     )
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("materiel-scanner"),
-            ) { Text("Scanner une étiquette") }
+            ) { Text("Scanner un code") }
             OutlinedTextField(
                 saisie, { saisie = it },
                 label = { Text("Ou saisissez l'étiquette") },
@@ -173,10 +183,11 @@ fun EcranMateriel(modele: AppModele) {
                     }
                 }
             }
+            salle?.let { Text("Salle $it", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("materiel-salle")) }
             if (autreLieu) {
                 OutlinedTextField(
                     lieu, { lieu = it.take(Materiel.LIEU_MAX + 20) },
-                    label = { Text("Où ? (salle, bâtiment…)") },
+                    label = { Text(if (salle == null) "Où ? (salle, bâtiment…)" else "Précision sur le lieu (facultatif)") },
                     isError = tente && erreurLieu != null,
                     supportingText = { if (tente && erreurLieu != null) Text(erreurLieu) },
                     singleLine = true,
@@ -204,19 +215,19 @@ fun EcranMateriel(modele: AppModele) {
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("materiel-envoyer"),
             ) { Text("Signaler") }
             TextButton(
-                onClick = { bien = null; autreLieu = false; erreur = null; tente = false },
+                onClick = { bien = null; autreLieu = false; salle = null; erreur = null; tente = false },
                 modifier = Modifier.heightIn(min = 48.dp),
             ) { Text("Changer d'objet") }
         }
 
         if (confirmer) {
             val corps: SignalementMaterielBody = bien?.let { Materiel.corpsBien(it.id, nature, urgence, description) }
-                ?: Materiel.corpsLieu(lieu, nature, urgence, description)
+                ?: Materiel.corpsLieu(lieu, nature, urgence, description, salle)
             AlertDialog(
                 properties = DIALOGUE_SECURISE,
                 onDismissRequest = { if (!envoi) confirmer = false },
                 title = { Text("Envoyer la demande ?") },
-                text = { Text("${Materiel.libelleNature(corps.nature)} (${Materiel.libelleUrgence(corps.urgence).lowercase()}) sur ${bien?.libelle ?: corps.lieuLibelle} : « ${corps.description} »") },
+                text = { Text("${Materiel.libelleNature(corps.nature)} (${Materiel.libelleUrgence(corps.urgence).lowercase()}) sur ${bien?.libelle ?: corps.lieuLibelle ?: "la salle ${corps.salleCode}"} : « ${corps.description} »") },
                 confirmButton = {
                     TextButton(
                         enabled = !envoi,
@@ -229,6 +240,7 @@ fun EcranMateriel(modele: AppModele) {
                                     recue = modele.cles.executer(Materiel.intention(corps)) { k -> client.signalerMateriel(corps, k) }
                                     bien = null
                                     autreLieu = false
+                                    salle = null
                                     saisie = ""
                                     lieu = ""
                                     description = ""

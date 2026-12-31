@@ -28,13 +28,15 @@ public struct SignalementMaterielBody: Codable, Equatable, Sendable {
     public let nature: String
     public let urgence: String
     public let description: String
+    public let salleCode: String?
 
-    public init(bienId: String? = nil, lieuLibelle: String? = nil, nature: String, urgence: String, description: String) {
+    public init(bienId: String? = nil, lieuLibelle: String? = nil, nature: String, urgence: String, description: String, salleCode: String? = nil) {
         self.bienId = bienId
         self.lieuLibelle = lieuLibelle
         self.nature = nature
         self.urgence = urgence
         self.description = description
+        self.salleCode = salleCode
     }
 }
 
@@ -59,6 +61,16 @@ public enum Materiel {
     public static let etiquetteMax = 60
     public static let lieuMax = 120
     public static let prefixeCode = "MAT:"
+
+    /// Code affiché dans une salle (RM4) : `SALLE:<code>`.
+    public static let prefixeSalle = "SALLE:"
+
+    public static func salleDuCode(_ code: String) -> String? {
+        let t = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.hasPrefix(prefixeSalle) else { return nil }
+        let c = String(t.dropFirst(prefixeSalle.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return (1...60).contains(c.unicodeScalars.count) ? c : nil
+    }
 
     /// Après une erreur de transport l'issue est incertaine : renvoyer sans rien changer rejoue la même clé.
     public static let messageCoupure = "La connexion a échoué : la demande n'est peut-être pas partie. Renvoyez-la sans modifier le texte (elle ne sera pas enregistrée deux fois) ou ouvrez « Mes demandes » pour vérifier."
@@ -112,13 +124,14 @@ public enum Materiel {
     }
 
     /// Demande sur un lieu (objet absent de l'inventaire : fuite, prise arrachée…).
-    public static func corpsLieu(lieu: String, nature: String, urgence: String, description: String) -> SignalementMaterielBody {
-        SignalementMaterielBody(lieuLibelle: net(lieu), nature: nature, urgence: urgence, description: net(description))
+    public static func corpsLieu(lieu: String, nature: String, urgence: String, description: String, salle: String? = nil) -> SignalementMaterielBody {
+        let l = net(lieu)
+        return SignalementMaterielBody(lieuLibelle: l.isEmpty ? nil : l, nature: nature, urgence: urgence, description: net(description), salleCode: salle)
     }
 
     /// Intention d'écriture : le même contenu, la même intention (clé d'idempotence gardée après un échec incertain).
     public static func intention(_ c: SignalementMaterielBody) -> String {
-        "materiel:\(c.bienId ?? "")\u{1F}\(c.lieuLibelle ?? "")\u{1F}\(c.nature)\u{1F}\(c.urgence)\u{1F}\(c.description)"
+        "materiel:\(c.bienId ?? "")\u{1F}\(c.lieuLibelle ?? "")\u{1F}\(c.nature)\u{1F}\(c.urgence)\u{1F}\(c.description)\u{1F}\(c.salleCode ?? "")"
     }
 
     public static func libelleNature(_ n: String) -> String {

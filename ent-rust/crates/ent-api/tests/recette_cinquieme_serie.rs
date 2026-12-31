@@ -104,3 +104,54 @@ fn restauration_periscolaire_et_personne_de_confiance() {
         assert_eq!(m.appel("GET", &mesures, Some(&proche), None).await.statut, StatusCode::FORBIDDEN);
     });
 }
+
+#[test]
+fn salle_signalee_par_son_code_fermee_puis_rouverte() {
+    let Some(m) = monde() else { return };
+    rt().block_on(async {
+        let dir = m.jeton(Acteur::Direction);
+        let prof = m.jeton(Acteur::Prof);
+        let parent = m.jeton(Acteur::Parent);
+
+        // La saisie courte passe par le référentiel : droit, site et journal (RRM-02).
+        let site = json!({ "code": "RM4", "libelle": "Bâtiment des salles" });
+        let r = m.appel("POST", "/referentiel/sites", Some(&dir), Some(&site)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let salle = json!({ "code": "rm4-b12", "libelle": "Salle B12", "site": "RM4" });
+        assert_eq!(m.appel("POST", "/salles", Some(&prof), Some(&salle)).await.statut, StatusCode::FORBIDDEN);
+        let r = m.appel("POST", "/salles", Some(&dir), Some(&salle)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+
+        let demande = json!({ "salle_code": "rm4-b12", "nature": "securite", "urgence": "haute",
+                              "description": "Vitre cassée" });
+        assert_eq!(m.appel("POST", "/materiel/interventions", Some(&parent), Some(&demande)).await.statut, StatusCode::FORBIDDEN);
+        let inconnue = json!({ "salle_code": "nulle", "nature": "panne", "urgence": "basse", "description": "Rien" });
+        assert_eq!(m.appel("POST", "/materiel/interventions", Some(&prof), Some(&inconnue)).await.statut, StatusCode::NOT_FOUND);
+        let r = m.appel("POST", "/materiel/interventions", Some(&prof), Some(&demande)).await;
+        assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
+        assert_eq!(r.json["lieu_libelle"], json!("Salle B12"), "{}", r.texte);
+        assert!(r.json["salle_id"].is_string(), "{}", r.texte);
+        let id = r.json["id"].as_str().unwrap().to_string();
+
+        let fermer = format!("/materiel/interventions/{id}/fermeture-salle");
+        let rouvrir = format!("/materiel/interventions/{id}/reouverture-salle");
+        let constat = json!({ "constat": "Vitre remplacée" });
+        assert_eq!(m.appel("POST", &fermer, Some(&prof), None).await.statut, StatusCode::FORBIDDEN);
+        assert_eq!(m.appel("POST", &rouvrir, Some(&dir), Some(&constat)).await.statut, StatusCode::CONFLICT);
+        let r = m.appel("POST", &fermer, Some(&dir), None).await;
+        assert_eq!(r.statut, StatusCode::NO_CONTENT, "{}", r.texte);
+        assert_eq!(m.appel("POST", &fermer, Some(&dir), None).await.statut, StatusCode::CONFLICT);
+        let r = m.appel("GET", "/materiel/interventions?ouvertes=true", Some(&dir), None).await;
+        let ligne = r.json.as_array().unwrap().iter().find(|i| i["id"] == json!(id)).unwrap().clone();
+        assert_eq!(ligne["salle_fermee"], json!(true), "{}", r.texte);
+
+        assert!(m.appel("POST", &rouvrir, Some(&dir), Some(&json!({ "constat": " " }))).await.statut.is_client_error());
+        let r = m.appel("POST", &rouvrir, Some(&dir), Some(&constat)).await;
+        assert_eq!(r.statut, StatusCode::NO_CONTENT, "{}", r.texte);
+
+        assert_eq!(m.appel("GET", "/materiel/salles/etiquettes", Some(&prof), None).await.statut, StatusCode::FORBIDDEN);
+        let r = m.appel("GET", "/materiel/salles/etiquettes", Some(&dir), None).await;
+        assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+        assert!(r.json["nombre"].as_i64().unwrap() >= 1, "{}", r.texte);
+    });
+}

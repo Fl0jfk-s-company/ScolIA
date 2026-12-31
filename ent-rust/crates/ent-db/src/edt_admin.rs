@@ -703,7 +703,7 @@ impl PgEnt {
         Ok(())
     }
 
-    /// Met à jour une salle du référentiel (libellé, capacité, active).
+    /// Met à jour une salle du référentiel (libellé, capacité, active) : droit du référentiel (RRM-02).
     pub async fn edt_salle_modifier(
         &self,
         a: &Acteur<'_>,
@@ -712,7 +712,7 @@ impl PgEnt {
         capacite: Option<i32>,
         actif: bool,
     ) -> Result<(), EntDbError> {
-        self.exiger_edt(a, Action::EdtGerer).await?;
+        self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         if libelle.trim().is_empty()
             || libelle.len() > 120
             || capacite.is_some_and(|c| !(0..=500).contains(&c))

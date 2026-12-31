@@ -1,6 +1,7 @@
 //! Matériel (socle 44, lot M1) : routes `/materiel/*` d'`ent-api`. Droits, états et unicité du prêt ouvert sont vérifiés
 //! par le serveur ; ce client n'en suppose aucun.
 
+use ent_types::cdi_campagne::PlancheCdiDto;
 use ent_types::materiel::EmprunteurDto;
 use ent_types::materiel::{
     BienDto, BienSaisieDto, EtiquetteDto, ImportRapportDto, InterventionDto, InterventionSaisieDto,
@@ -125,6 +126,32 @@ impl ApiClient {
             None,
         )
         .await
+    }
+
+    /// `POST /materiel/interventions/{id}/fermeture-salle`.
+    pub async fn materiel_salle_fermer(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/materiel/interventions/{id}/fermeture-salle"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /materiel/interventions/{id}/reouverture-salle` : après vérification.
+    pub async fn materiel_salle_rouvrir(&self, id: Uuid, constat: &str) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/materiel/interventions/{id}/reouverture-salle"),
+            Some(json!({ "constat": constat })),
+        )
+        .await
+    }
+
+    /// `GET /materiel/salles/etiquettes` : planche des codes à afficher dans les salles.
+    pub async fn materiel_salles_etiquettes(&self) -> Result<PlancheCdiDto, ApiError> {
+        self.appel(Methode::Get, "/materiel/salles/etiquettes", None)
+            .await
     }
 
     /// Demandes ouvertes à traiter (toutes pour qui gère, sinon les siennes).

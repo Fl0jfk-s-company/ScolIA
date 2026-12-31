@@ -70,10 +70,18 @@ pub struct InterventionDto {
     pub version: i32,
     pub cree_le: DateTime<Utc>,
     pub mienne: bool,
+    #[serde(default)]
+    pub salle_id: Option<Uuid>,
+    /// La salle est fermée à cause de cette demande.
+    #[serde(default)]
+    pub salle_fermee: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InterventionSaisieDto {
+    /// Code lu dans la salle : il la désigne et sert de lieu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub salle_code: Option<String>,
     pub bien_id: Option<Uuid>,
     pub lieu_libelle: Option<String>,
     pub nature: String,

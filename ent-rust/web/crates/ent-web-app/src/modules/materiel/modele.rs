@@ -284,8 +284,9 @@ pub fn composer_signalement(
     urgence: &str,
     lieu: &str,
     description: &str,
+    salle_code: &str,
 ) -> Result<InterventionSaisieDto, String> {
-    if lieu.trim().is_empty() {
+    if lieu.trim().is_empty() && salle_code.trim().is_empty() {
         return Err("Indiquez où se trouve le problème.".into());
     }
     if description.trim().is_empty() {
@@ -293,7 +294,8 @@ pub fn composer_signalement(
     }
     Ok(InterventionSaisieDto {
         bien_id: None,
-        lieu_libelle: Some(lieu.trim().to_string()),
+        salle_code: Some(salle_code.trim().to_string()).filter(|c| !c.is_empty()),
+        lieu_libelle: Some(lieu.trim().to_string()).filter(|l| !l.is_empty()),
         nature: nature.to_string(),
         urgence: Some(urgence.to_string()),
         description: description.trim().to_string(),
@@ -502,9 +504,10 @@ mod tests {
 
     #[test]
     fn signalement() {
-        assert!(composer_signalement("panne", "haute", "", "x").is_err());
-        assert!(composer_signalement("panne", "haute", "Salle 3", " ").is_err());
-        let s = composer_signalement("panne", "haute", " Salle 3 ", " Ne s'allume plus ").unwrap();
+        assert!(composer_signalement("panne", "haute", "", "x", "").is_err());
+        assert!(composer_signalement("panne", "haute", "Salle 3", " ", "").is_err());
+        let s =
+            composer_signalement("panne", "haute", " Salle 3 ", " Ne s'allume plus ", "").unwrap();
         assert_eq!(
             (s.lieu_libelle.as_deref(), s.description.as_str(), s.bien_id),
             (Some("Salle 3"), "Ne s'allume plus", None)
