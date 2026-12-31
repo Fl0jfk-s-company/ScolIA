@@ -2280,6 +2280,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_ori_fiche_delegation", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("ent_ori_fiche_demande", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("ent_ori_fiche_lecture", "evaluations_pedagogie", Portee::Etablissement).perso(),
+    t("ent_ori_fiche_source_choix", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("ent_ori_formation_cible", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_ori_intervenant", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("ent_ori_lien", "evaluations_pedagogie", Portee::Etablissement).perso(),

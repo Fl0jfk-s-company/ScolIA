@@ -343,9 +343,9 @@ pub use orientation_param::{
     ChampFicheOri, DateCalendrierOri, LigneAdmissionOri, ModeCampagneOri, ParametresOri,
 };
 pub use orientation_parcoursup::{
-    AvancementFichesOri, AvisOri, DelegationFicheOri, DemandeCorrectionOri, FicheOri, FigeageOri,
-    LectureFicheOri, LigneFicheOri, LotAvisOri, SourceFicheOri, ValeurAvisOri, ValeurFicheOri,
-    VoeuPsupOri,
+    AvancementFichesOri, AvisOri, AvisSuggereOri, DelegationFicheOri, DemandeCorrectionOri,
+    FicheOri, FigeageOri, LectureFicheOri, LigneFicheOri, LotAvisOri, SourceFicheOri,
+    ValeurAvisOri, ValeurFicheOri, VoeuPsupOri,
 };
 pub use orientation_suivi::{ActionSuiviOri, ReorientationOri, SuiviOri};
 pub use personnels_invitation::SaisieAcceptation;

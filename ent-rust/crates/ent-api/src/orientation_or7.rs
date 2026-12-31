@@ -8,7 +8,7 @@ use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use ent_db::orientation_or7::{AvancementFiches, AvisVue, FicheVue, LotAvis, NouveauPsupVoeu, PsupVoeuVue, ResultatFigeage};
-use ent_db::orientation_fiche_suite::{DelegationVue, DemandeCorrectionVue, LectureVue, NouvelleDelegation, NouvelleDemandeCorrection, ReponseCorrection, SourceFiche};
+use ent_db::orientation_fiche_suite::{DelegationVue, DemandeCorrectionVue, LectureVue, NouvelleDelegation, NouvelleDemandeCorrection, ReponseCorrection, SourceFiche, AvisSuggere, ChoixSource};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -23,6 +23,8 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/orientation/parcoursup/voeux", get(voeux).post(voeu_declarer))
         .route("/orientation/parcoursup/eleves/{id}/fiche/sources", get(sources))
+        .route("/orientation/parcoursup/eleves/{id}/fiche/sources/{appreciation}", post(source_choisir))
+        .route("/orientation/parcoursup/eleves/{id}/avis-suggestion", get(avis_suggestion))
         .route("/orientation/parcoursup/eleves/{id}/fiche/delegations", get(delegations).post(deleguer))
         .route("/orientation/parcoursup/delegations/{id}/retrait", post(delegation_retirer))
         .route("/orientation/parcoursup/eleves/{id}/fiche/lectures", get(lectures))
@@ -162,6 +164,14 @@ async fn delegation_retirer(State(st): State<AppState>, s: EntSession, Path(id):
 
 async fn lectures(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<LectureVue>>> {
     json(st.ent.orientation_fiche_lectures_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn source_choisir(State(st): State<AppState>, s: EntSession, Path((id, appreciation)): Path<(Uuid, Uuid)>, Json(c): Json<ChoixSource>) -> Res<StatusCode> {
+    st.ent.orientation_fiche_source_choisir_for_actor(s.etablissement_id, s.user_id, &s.role, id, appreciation, c).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn avis_suggestion(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Option<AvisSuggere>>> {
+    json(st.ent.orientation_avis_suggestion_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
 async fn corrections(State(st): State<AppState>, s: EntSession, Query(q): Query<Cible>) -> Res<Json<Vec<DemandeCorrectionVue>>> {
