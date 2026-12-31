@@ -11,8 +11,8 @@ pub mod modele;
 
 use ent_types::communication::{EnseignantCreneauxDto, LignePlanningDto, RencontreDto};
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Selection, Squelette, Taille,
-    TonEtat, Variante,
+    Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, LienBouton, Selection, Squelette,
+    Taille, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -74,6 +74,7 @@ fn FormulaireRencontre(
     let titre = RwSignal::new(String::new());
     let classe = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
+    let en_visio = RwSignal::new(false);
     view! {
         <form
             class="ra-section"
@@ -81,7 +82,8 @@ fn FormulaireRencontre(
                 ev.prevent_default();
                 match composer_rencontre(&titre.get_untracked(), &classe.get_untracked()) {
                     Err(m) => erreur.set(Some(m)),
-                    Ok(body) => {
+                    Ok(mut body) => {
+                        body.en_visio = en_visio.get_untracked();
                         erreur.set(None);
                         ecriture.lancer(async move {
                             session::client().creer_rencontre(&body).await?;
@@ -102,6 +104,7 @@ fn FormulaireRencontre(
                 _ => view! { <Squelette lignes=1 libelle="Chargement des classes…"/> }.into_any(),
             }}
             {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
+            <Case id="renc-visio" libelle="Rendez-vous en visio" coche=en_visio/>
             <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>
                 "Créer la rencontre"
             </Bouton>

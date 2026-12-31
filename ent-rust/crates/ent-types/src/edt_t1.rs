@@ -108,3 +108,16 @@ pub struct RapportRepriseDto {
     pub sans_lieu: i64,
     pub sans_cours: Vec<CreneauSansCoursDto>,
 }
+
+/// Verrouiller ou déverrouiller des placements d'un brouillon (`POST /edt/versions/{id}/verrous`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerrousBody {
+    pub placement_ids: Vec<Uuid>,
+    pub verrouiller: bool,
+}
+
+/// Échanger la place de deux cours (`POST /edt/placements/{id}/echanger`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EchangePlacementBody {
+    pub avec: Uuid,
+}

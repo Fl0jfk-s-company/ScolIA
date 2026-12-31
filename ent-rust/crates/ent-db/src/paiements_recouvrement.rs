@@ -160,10 +160,12 @@ struct LigneCredit {
     motif: Option<String>,
     cree_le: DateTime<Utc>,
     dormant_depuis: Option<NaiveDate>,
+    attend_second_regard: bool,
 }
 
 const SELECT_CREDIT: &str = "SELECT c.id, c.numero, c.foyer_id, fo.libelle AS foyer, c.origine, c.montant_centimes,
-        ent_pay_credit_reste(c.etablissement_id, c.id)::BIGINT AS reste, c.motif, c.cree_le, c.dormant_depuis
+        ent_pay_credit_reste(c.etablissement_id, c.id)::BIGINT AS reste, c.motif, c.cree_le, c.dormant_depuis,
+        (c.second_regard_requis AND c.valide_le IS NULL) AS attend_second_regard
    FROM ent_pay_credit c LEFT JOIN ent_foyer fo ON fo.id = c.foyer_id AND fo.etablissement_id = c.etablissement_id";
 
 #[derive(sqlx::FromRow)]
@@ -574,6 +576,7 @@ async fn dto_credit(
         motif: l.motif,
         cree_le: l.cree_le,
         dormant_depuis: l.dormant_depuis,
+        attend_second_regard: l.attend_second_regard,
         remboursements,
     })
 }
@@ -1010,6 +1013,54 @@ impl PgEnt {
         Ok(d)
     }
 
+    /// Second regard sur un crédit saisi à la main : sans lui, il n'est ni imputable ni remboursable.
+    pub async fn valider_credit_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<CreditDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationExporter)
+            .await?;
+        let mut tx = self.fin_tx(etab).await?;
+        let r: Option<(Uuid, Option<Uuid>, i64, bool)> = sqlx::query_as(
+            "SELECT foyer_id, cree_par, montant_centimes, second_regard_requis AND valide_le IS NULL
+               FROM ent_pay_credit WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (foyer, cree_par, montant, attend) = r.ok_or_else(introuvable)?;
+        if !attend {
+            return Err(conflit("ce crédit n'attend pas de second regard"));
+        }
+        if crate::individu::meme_individu_opt(&mut tx, etab, cree_par, actor).await? {
+            return Err(conflit("le créateur d'un crédit ne le valide pas : une autre personne le fait"));
+        }
+        sqlx::query("UPDATE ent_pay_credit SET valide_par = $3, valide_le = now() WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .bind(actor)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        evt(&mut tx, etab, &format!("{EVT_CREDIT}_valide"), id, Some(actor), &[]).await?;
+        journaliser_tx(
+            &mut tx,
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "credit.valider", "credit")
+                .objet(id)
+                .foyer(foyer)
+                .montant(montant),
+        )
+        .await?;
+        let d = charger_credit(&mut tx, etab, id).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(d)
+    }
+
     pub async fn credits_for_actor(
         &self,
         etab: Uuid,
@@ -1101,6 +1152,7 @@ impl PgEnt {
         let mut tx = self.fin_tx(etab).await?;
         let ls: Vec<LigneCredit> = sqlx::query_as(&format!(
             "{SELECT_CREDIT} WHERE c.etablissement_id = $1 AND c.foyer_id = ANY($2)
+               AND NOT (c.second_regard_requis AND c.valide_le IS NULL)
                AND (ent_pay_credit_reste(c.etablissement_id, c.id) > 0 OR EXISTS (SELECT 1 FROM ent_pay_remboursement r WHERE r.credit_id = c.id AND r.statut <> 'annule'))
              ORDER BY c.cree_le DESC LIMIT 200"
         ))
@@ -1174,6 +1226,7 @@ impl PgEnt {
             return Err(introuvable());
         }
         verrou_foyer(&mut tx, etab, foyer).await?;
+        exiger_credit_vu(&mut tx, etab, credit).await?;
         let f = facture_row(&mut tx, etab, b.facture_id).await?;
         if f.foyer_id != foyer || f.type_piece != "facture" || f.statut != "emise" {
             return Err(conflit(
@@ -2118,8 +2171,24 @@ pub(crate) async fn charger_remb(
     dto_remb(conn, etab, r).await
 }
 
+/// Un crédit saisi à la main qui attend son second regard ne sort pas (la base le garde aussi, 8101).
+async fn exiger_credit_vu(conn: &mut PgConnection, etab: Uuid, credit: Uuid) -> Result<(), EntDbError> {
+    let (attend,): (bool,) = sqlx::query_as(
+        "SELECT second_regard_requis AND valide_le IS NULL FROM ent_pay_credit WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(credit)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    if attend {
+        return Err(conflit("ce crédit saisi à la main attend la validation d'une seconde personne"));
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
-async fn inserer_credit(
+pub(crate) async fn inserer_credit(
     conn: &mut PgConnection,
     etab: Uuid,
     actor: Uuid,
@@ -2214,6 +2283,7 @@ pub(crate) async fn demander_tx(
         return Err(invalide("mode inconnu : virement ou chèque"));
     }
     verrou_foyer(conn, etab, foyer).await?;
+    exiger_credit_vu(conn, etab, credit).await?;
     let (reste,): (i64,) = sqlx::query_as("SELECT ent_pay_credit_reste($1, $2)::BIGINT")
         .bind(etab)
         .bind(credit)

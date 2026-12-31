@@ -386,6 +386,28 @@ pub struct PlanifierBody {
     pub secretaire_user_id: Option<Uuid>,
 }
 
+/// BUL-105 : les conseils de plusieurs classes à la suite, le même jour, à partir d'une heure.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SerieLocaleBody {
+    pub periode_id: Uuid,
+    pub libelle: String,
+    pub president_user_id: Uuid,
+    pub jour: chrono::NaiveDate,
+    pub heure: chrono::NaiveTime,
+    /// Minutes entre deux débuts (15 à 240).
+    pub intervalle_minutes: u32,
+    #[serde(default)]
+    pub salle_id: Option<Uuid>,
+    /// Dans l'ordre de passage.
+    pub classes: Vec<Uuid>,
+}
+
+/// Nombre de personnes convoquées (ou prévenues de l'annulation).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConvocationDto {
+    pub personnes: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ReporterBody {
     pub jour: chrono::NaiveDate,
@@ -393,6 +415,16 @@ pub struct ReporterBody {
     #[serde(default)]
     pub salle_id: Option<Uuid>,
     pub motif: String,
+}
+
+/// `POST /conseils/{id}/seance/rouvrir` (BUL-170).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReouvertureDto {
+    pub motif: String,
+    /// 48 h par défaut.
+    #[serde(default)]
+    pub heures: Option<i64>,
+    pub eleve_ids: Vec<Uuid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -418,6 +450,46 @@ pub struct EleveConseilDto {
     pub absences: i64,
     pub absences_non_justifiees: i64,
     pub retards: i64,
+    /// BUL-140 : mentions que les règles de l'établissement proposent ; jamais appliquées seules (R-V20).
+    #[serde(default)]
+    pub mentions_proposees: Vec<Uuid>,
+}
+
+/// Une matière du dossier « en un clic » (BUL-120) : réservé au personnel du conseil, statistiques complètes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DossierMatiereDto {
+    pub matiere: String,
+    pub moyenne: Option<f64>,
+    /// Moyenne de la période de notes précédente : « ce qui a changé ».
+    pub precedente: Option<f64>,
+    pub classe: Option<f64>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    /// Appréciation validée par le professeur ; absente tant qu'elle ne l'est pas.
+    pub appreciation: Option<String>,
+    /// Synthèse de compétences validée.
+    pub synthese: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MentionPasseeDto {
+    pub periode: String,
+    pub mentions: Vec<String>,
+    pub appreciation: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DossierEleveDto {
+    pub eleve_id: Uuid,
+    pub moyenne_generale: Option<f64>,
+    pub moyenne_precedente: Option<f64>,
+    pub matieres: Vec<DossierMatiereDto>,
+    /// Matières notées dont l'appréciation n'est pas encore validée.
+    pub sans_appreciation: u32,
+    /// Conseils précédents tenus, le plus récent d'abord.
+    pub mentions_passees: Vec<MentionPasseeDto>,
+    /// Signaux calculés (EVA-209), jamais une décision.
+    pub alertes: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -438,6 +510,11 @@ pub struct FicheConseilDto {
     pub peut_planifier: bool,
     pub peut_deleguer: bool,
     pub peut_preparer: bool,
+    /// Pendant une réouverture : fin du délai et élèves concernés.
+    #[serde(default)]
+    pub rouvert_jusqu_au: Option<String>,
+    #[serde(default)]
+    pub rouvert_eleves: Vec<Uuid>,
     pub preside: bool,
     pub secretaire_de_seance: bool,
     pub moi: Uuid,

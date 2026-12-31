@@ -51,6 +51,7 @@
 @import "examens.css";
 @import "cahier-exercices.css";
 @import "plan-classe.css";
+@import "assiduite-secours.css";
 @import "rgpd-violations.css";
 @import "ia.css";
 @import "sante-consignes.css";
@@ -91,6 +92,8 @@
 .pile { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--esp-3); }
 /* Un bouton au texte long passe à la ligne au lieu d'élargir la page sur téléphone. */
 .pile > .ui-btn, .rangee > .ui-btn { white-space: normal; line-height: 1.25; padding-block: var(--esp-2); }
+/* Saisie rapide des compétences : le niveau enregistré reste marqué. */
+.ui-btn[aria-pressed="true"] { background: var(--c-ok-doux); color: var(--c-ok); box-shadow: inset 0 0 0 2px var(--c-ok); }
 .grille-demo { display: flex; flex-wrap: wrap; gap: var(--esp-3); align-items: center; }
 
 /* Fil d'Ariane (appel) */
@@ -902,3 +905,24 @@
 .jvs-tableau { border-collapse: collapse; text-align: left; }
 .jvs-tableau th, .jvs-tableau td { padding: 0.25rem 0.75rem 0.25rem 0; }
 @media (max-width: 480px) { .jvs-tableau { display: block; max-width: 100%; overflow-x: auto; } }
+
+/* Socle 17, AN4 : coupons papier d'une campagne (seuls les coupons s'impriment). */
+@media print {
+  body:has(.impression) * { visibility: hidden; }
+  .impression, .impression * { visibility: visible; }
+  .impression { position: absolute; left: 0; top: 0; width: 100%; }
+  .coupon { break-inside: avoid; border-bottom: 1px dashed; padding: 0.8rem 0; }
+}
+
+/* BUL-136 : devant les délégués, rien de confidentiel à l'écran. */
+.eva-conseil--projetee .eva-prive,
+.eva-conseil--projetee .eva-eleve details,
+.eva-conseil--projetee .eva-eleve__tete .ui-badge { display: none; }
+
+/* Affichette de salle : seule imprimée quand elle est ouverte. */
+@media print {
+  body:has(.agd-affichette) * { visibility: hidden; }
+  body:has(.agd-affichette) .agd-affichette, body:has(.agd-affichette) .agd-affichette * { visibility: visible; }
+  body:has(.agd-affichette) .agd-affichette { position: absolute; top: 0; left: 0; }
+  body:has(.agd-affichette) .agd-affichette button { display: none; }
+}

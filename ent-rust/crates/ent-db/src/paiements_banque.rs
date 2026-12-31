@@ -235,6 +235,8 @@ enum Decision {
     Prelevement { id: Uuid, foyer_id: Uuid, action: ActionPrelevement },
     Reglement { id: Uuid, foyer_id: Uuid, regle: &'static str },
     Virement { facture_id: Uuid, foyer_id: Uuid },
+    /// Un seul crédit pour tout un bordereau de chèques.
+    Remise { id: Uuid },
     Frais,
     Exception { raison: &'static str, explication: String, suggestions: Vec<SuggestionDto> },
 }
@@ -339,7 +341,36 @@ async fn reglements_candidats(conn: &mut PgConnection, etab: Uuid, l: &LigneRow)
             AND NOT EXISTS (SELECT 1 FROM ent_fin_rapprochement x WHERE x.etablissement_id = r.etablissement_id
                              AND x.objet_type = 'reglement' AND x.objet_id = r.id AND x.annule_le IS NULL)
             AND NOT EXISTS (SELECT 1 FROM ent_fin_reglement_annulation a WHERE a.etablissement_id = r.etablissement_id AND a.reglement_id = r.id)
+            AND NOT EXISTS (SELECT 1 FROM ent_fin_remise_ligne rl JOIN ent_fin_rapprochement x
+                              ON x.etablissement_id = rl.etablissement_id AND x.objet_type = 'remise' AND x.objet_id = rl.remise_id AND x.annule_le IS NULL
+                             WHERE rl.etablissement_id = r.etablissement_id AND rl.reglement_id = r.id)
           ORDER BY r.recu_le, r.id",
+    )
+    .bind(etab)
+    .bind(l.montant_centimes)
+    .bind(jour - Duration::days(FENETRE_JOURS))
+    .bind(jour + Duration::days(1))
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)
+}
+
+/// Bordereaux de ce total, établis dans les `FENETRE_JOURS` qui précèdent le crédit, dont aucun chèque n'est annulé ni déjà
+/// adossé à une ligne.
+async fn remises_candidates(conn: &mut PgConnection, etab: Uuid, l: &LigneRow) -> Result<Vec<(Uuid, i32, i32)>, EntDbError> {
+    let jour = l.jour();
+    sqlx::query_as(
+        "SELECT m.id, m.numero, m.nombre FROM ent_fin_remise m
+          WHERE m.etablissement_id = $1 AND m.total_centimes = $2 AND m.cree_le::date BETWEEN $3 AND $4
+            AND NOT EXISTS (SELECT 1 FROM ent_fin_rapprochement x WHERE x.etablissement_id = m.etablissement_id
+                             AND x.objet_type = 'remise' AND x.objet_id = m.id AND x.annule_le IS NULL)
+            AND NOT EXISTS (SELECT 1 FROM ent_fin_remise_ligne rl JOIN ent_fin_rapprochement x
+                              ON x.etablissement_id = rl.etablissement_id AND x.objet_type = 'reglement' AND x.objet_id = rl.reglement_id AND x.annule_le IS NULL
+                             WHERE rl.etablissement_id = m.etablissement_id AND rl.remise_id = m.id)
+            AND NOT EXISTS (SELECT 1 FROM ent_fin_remise_ligne rl JOIN ent_fin_reglement_annulation a
+                              ON a.etablissement_id = rl.etablissement_id AND a.reglement_id = rl.reglement_id
+                             WHERE rl.etablissement_id = m.etablissement_id AND rl.remise_id = m.id)
+          ORDER BY m.numero",
     )
     .bind(etab)
     .bind(l.montant_centimes)
@@ -523,17 +554,35 @@ async fn analyser(conn: &mut PgConnection, etab: Uuid, l: &LigneRow, ouvertes: &
             return Ok(Decision::Reglement { id: c.id, foyer_id: c.foyer_id, regle: "reference" });
         }
     }
+    let bordereaux = remises_candidates(conn, etab, l).await?;
+    // Un bordereau, une seule ligne de ce montant, aucun règlement isolé du même montant : le crédit est certain.
+    if let [(id, ..)] = bordereaux.as_slice() {
+        if candidats.is_empty() && lignes_concurrentes(conn, etab, l).await? == 1 {
+            return Ok(Decision::Remise { id: *id });
+        }
+    }
     let remises: Vec<&ReglementCandidat> = candidats.iter().filter(|c| c.moyen == "cheque" || c.moyen == "especes").collect();
     if let [c] = remises.as_slice() {
         // Un seul règlement, une seule ligne : sinon c'est ambigu (deux chèques de même montant le même jour).
-        if candidats.len() == 1 && lignes_concurrentes(conn, etab, l).await? == 1 {
+        if candidats.len() == 1 && bordereaux.is_empty() && lignes_concurrentes(conn, etab, l).await? == 1 {
             return Ok(Decision::Reglement { id: c.id, foyer_id: c.foyer_id, regle: "montant_date" });
         }
     }
-    let mut sugg = suggestions_reglements(&candidats);
+    let mut sugg: Vec<SuggestionDto> = bordereaux
+        .iter()
+        .map(|(id, numero, nombre)| SuggestionDto {
+            cible: "remise".into(),
+            objet_id: *id,
+            foyer_id: None,
+            libelle: format!("Bordereau de chèques n° {numero} ({nombre} chèques, {})", euros(l.montant_centimes)),
+            montant_centimes: l.montant_centimes,
+            raison: "total du bordereau égal au crédit".into(),
+        })
+        .collect();
+    sugg.extend(suggestions_reglements(&candidats));
     sugg.extend(suggestions_factures(l, ouvertes));
     sugg.truncate(SUGGESTIONS_MAX);
-    if candidats.len() > 1 || (candidats.len() == 1 && lignes_concurrentes(conn, etab, l).await? > 1) {
+    if candidats.len() + bordereaux.len() > 1 || (candidats.len() + bordereaux.len() == 1 && lignes_concurrentes(conn, etab, l).await? > 1) {
         return Ok(exception("ambigu", "plusieurs règlements ou plusieurs lignes se ressemblent : aucun rapprochement automatique", sugg));
     }
     Ok(exception("credit_inconnu", "crédit non identifié : à affecter à une pièce, à un règlement ou à un tiers", sugg))
@@ -1078,6 +1127,10 @@ impl PgEnt {
                 self.virement_vers_facture(etab, actor, role, l, facture_id, foyer_id, "auto", "reference_facture").await?;
                 res.virements_imputes += 1;
             }
+            Decision::Remise { id } => {
+                self.poser_rapprochement(etab, actor, role, l, "remise", Some(id), None, "auto", "total_remise", None, None).await?;
+                res.reglements_lies += 1;
+            }
             Decision::Frais => {
                 self.rapprocher_frais(etab, actor, role, l, "auto").await?;
                 res.frais_bancaires += 1;
@@ -1359,7 +1412,7 @@ impl PgEnt {
                 .map_err(db)?
                 .ok_or_else(introuvable)?
         };
-        if let (true, Some(e2e)) = (matches!(b.cible.as_str(), "reglement" | "facture"), &l.end_to_end_id) {
+        if let (true, Some(e2e)) = (matches!(b.cible.as_str(), "reglement" | "remise" | "facture"), &l.end_to_end_id) {
             // Cet argent entre (ou est entré) par le constat du lot : un règlement de plus le compterait deux fois. Seul un prélèvement
             // d'un lot annulé, que la banque aurait présenté quand même, s'affecte à la main.
             let mut tx = self.fin_tx(etab).await?;
@@ -1398,10 +1451,53 @@ impl PgEnt {
                 if annule {
                     return Err(conflit("ce règlement est annulé : imputer la ligne sur la pièce"));
                 }
+                let (dans_remise,): (bool,) = sqlx::query_as(
+                    "SELECT EXISTS (SELECT 1 FROM ent_fin_remise_ligne rl JOIN ent_fin_rapprochement x
+                        ON x.etablissement_id = rl.etablissement_id AND x.objet_type = 'remise' AND x.objet_id = rl.remise_id AND x.annule_le IS NULL
+                      WHERE rl.etablissement_id = $1 AND rl.reglement_id = $2)",
+                )
+                .bind(etab)
+                .bind(rid)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+                if dans_remise {
+                    return Err(conflit("ce chèque est déjà crédité par son bordereau de remise"));
+                }
                 if l.montant_centimes <= 0 || montant != l.montant_centimes {
                     return Err(conflit("le montant du règlement diffère de celui de la ligne de relevé"));
                 }
                 let dto = self.lier_tx(&mut tx, etab, actor, role, &l, "reglement", Some(rid), Some(foyer), "manuel", "manuel", b.motif.as_deref(), None).await?;
+                tx.commit().await.map_err(db)?;
+                Ok(dto)
+            }
+            "remise" => {
+                let rid = b.objet_id.ok_or(invalide("bordereau à choisir"))?;
+                let mut tx = self.fin_tx(etab).await?;
+                let r: Option<(i64,)> = sqlx::query_as("SELECT total_centimes FROM ent_fin_remise WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(rid)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(db)?;
+                let (total,) = r.ok_or_else(introuvable)?;
+                if l.montant_centimes != total {
+                    return Err(conflit("le total du bordereau diffère du montant de la ligne de relevé"));
+                }
+                let (pris,): (bool,) = sqlx::query_as(
+                    "SELECT EXISTS (SELECT 1 FROM ent_fin_remise_ligne rl JOIN ent_fin_rapprochement x
+                        ON x.etablissement_id = rl.etablissement_id AND x.objet_type = 'reglement' AND x.objet_id = rl.reglement_id AND x.annule_le IS NULL
+                      WHERE rl.etablissement_id = $1 AND rl.remise_id = $2)",
+                )
+                .bind(etab)
+                .bind(rid)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+                if pris {
+                    return Err(conflit("un chèque de ce bordereau est déjà adossé à une autre ligne"));
+                }
+                let dto = self.lier_tx(&mut tx, etab, actor, role, &l, "remise", Some(rid), None, "manuel", "manuel", b.motif.as_deref(), None).await?;
                 tx.commit().await.map_err(db)?;
                 Ok(dto)
             }
@@ -1418,7 +1514,7 @@ impl PgEnt {
                 let m = motif_valide(b.motif.as_deref().unwrap_or(""))?;
                 self.poser_rapprochement(etab, actor, role, &l, "autre", None, None, "manuel", "manuel", Some(&m), None).await
             }
-            _ => Err(invalide("cible : reglement, facture, frais_bancaires ou autre")),
+            _ => Err(invalide("cible : reglement, remise, facture, frais_bancaires ou autre")),
         }
     }
 

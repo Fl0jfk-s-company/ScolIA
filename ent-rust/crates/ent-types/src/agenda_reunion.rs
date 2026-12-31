@@ -128,6 +128,35 @@ pub struct ReunionDetail {
     pub ma_presence: Option<String>,
     /// Personnes qui recevraient la convocation (à confirmer à l'écran).
     pub nb_destinataires: usize,
+    /// Délai de convocation attendu pour ce type de réunion (absent : aucun).
+    #[serde(default)]
+    pub delai: Option<DelaiConvocation>,
+    /// Convoqués qui n'ont pas répondu (rédacteurs seulement).
+    #[serde(default)]
+    pub sans_reponse: usize,
+    #[serde(default)]
+    pub relancee_le: Option<DateTime<Utc>>,
+}
+
+/// Le délai de convocation appliqué à une réunion (R-AG10), en jours calendaires.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DelaiConvocation {
+    pub jours: i16,
+    pub urgence_jours: Option<i16>,
+    /// Jours entre la convocation (ou aujourd'hui si elle n'est pas partie) et la réunion.
+    pub jours_avant: i64,
+    pub respecte: bool,
+    /// Motif saisi quand la réunion a été convoquée en urgence.
+    pub urgence_motif: Option<String>,
+}
+
+/// Réglage de l'établissement pour un type de réunion.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DelaiReunion {
+    pub type_reunion: String,
+    pub delai_jours: i16,
+    #[serde(default)]
+    pub urgence_jours: Option<i16>,
 }
 
 /// Création : soit un nouvel événement, soit un événement existant dont je suis l'organisateur.
@@ -152,6 +181,9 @@ pub struct OrdreDuJour {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DemandeConvocation {
     pub nb_destinataires: usize,
+    /// Sous le délai : motif de l'urgence, quand le type de réunion l'admet.
+    #[serde(default)]
+    pub urgence_motif: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -37,12 +37,12 @@ pub(crate) struct EleveDuJour {
 }
 
 #[derive(Debug, Clone, Default)]
-struct Comptes {
-    total: u32,
-    forfait: u32,
-    reserves: u32,
-    retires: u32,
-    paniers_famille: u32,
+pub(crate) struct Comptes {
+    pub(crate) total: u32,
+    pub(crate) forfait: u32,
+    pub(crate) reserves: u32,
+    pub(crate) retires: u32,
+    pub(crate) paniers_famille: u32,
     en_sortie: u32,
     pris: u32,
     manquants: u32,
@@ -50,7 +50,7 @@ struct Comptes {
     par_cause: BTreeMap<&'static str, u32>,
 }
 
-fn compter(l: &[EleveDuJour]) -> Comptes {
+pub(crate) fn compter(l: &[EleveDuJour]) -> Comptes {
     let mut c = Comptes::default();
     for e in l {
         match e.statut {

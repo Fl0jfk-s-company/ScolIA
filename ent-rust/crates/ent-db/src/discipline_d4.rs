@@ -624,6 +624,16 @@ pub(crate) async fn reconcilier_tx(tx: &mut TenantTx<'_>, etab: Uuid, eleve: Uui
             .execute(&mut **tx)
             .await
             .map_err(db)?;
+        // Restauration : les repas retirés pour cet état reviennent (annulés, jamais supprimés).
+        sqlx::query(
+            "UPDATE ent_repas_non_repas SET annule_le = now()
+              WHERE etablissement_id = $1 AND source_socle = 'discipline' AND source_id = $2 AND annule_le IS NULL",
+        )
+        .bind(etab)
+        .bind(e.id)
+        .execute(&mut **tx)
+        .await
+        .map_err(db)?;
         if let Some(sit) = e.situation_id {
             sqlx::query(
                 "UPDATE ent_asd_situation SET etat = 'annulee', modifie_le = now()
@@ -702,12 +712,52 @@ pub(crate) async fn reconcilier_tx(tx: &mut TenantTx<'_>, etab: Uuid, eleve: Uui
         .execute(&mut **tx)
         .await
         .map_err(db)?;
+        retirer_repas_de_l_exclu(tx, etab, eleve, id, v.etat, v.service.as_deref(), v.debut, v.fin).await?;
         journaliser(tx, etab, "etat_attendu", id, "etat_publie", Some(acteur), Origine::Systeme, None).await?;
         publier(tx, etab, ev::EXCLUSION_EFFET, id, Some(eleve),
                 json!({ "etat_attendu_id": id, "action": "publie", "etat": v.etat.code(), "service": v.service,
                         "acces_interdit": v.etat.acces_interdit(), "debut": v.debut.to_string(),
                         "fin": v.fin.to_string() }), acteur).await?;
     }
+    Ok(())
+}
+
+/// Un élève exclu n'est pas attendu à table : ses repas sont retirés (cause « exclusion ») pour la durée de l'état.
+/// Exclusion de l'établissement, conservatoire ou accès suspendu : midi et soir ; demi-pension : midi ; internat : soir.
+/// La classe ou un autre service ne touchent pas les repas.
+#[allow(clippy::too_many_arguments)]
+async fn retirer_repas_de_l_exclu(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    etat_id: Uuid,
+    etat: EtatAttendu,
+    service: Option<&str>,
+    debut: NaiveDate,
+    fin: NaiveDate,
+) -> Result<(), EntDbError> {
+    let services: &[&str] = match (etat.code(), service) {
+        ("exclu_etablissement" | "mesure_conservatoire" | "acces_suspendu", _) => &["midi", "soir"],
+        ("exclu_service", Some("demi_pension")) => &["midi"],
+        ("exclu_service", Some("internat")) => &["soir"],
+        _ => return Ok(()),
+    };
+    sqlx::query(
+        "INSERT INTO ent_repas_non_repas (id, etablissement_id, eleve_id, activite_id, jour, cause, source_socle, source_id)
+         SELECT gen_random_uuid(), a.etablissement_id, $2, a.id, j::date, 'exclusion', 'discipline', $5
+           FROM ent_repas_activite a, generate_series($3::date, LEAST($4::date, $3::date + 366), interval '1 day') j
+          WHERE a.etablissement_id = $1 AND a.actif AND a.kind = ANY($6)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(debut)
+    .bind(fin)
+    .bind(etat_id)
+    .bind(services)
+    .execute(&mut *tx)
+    .await
+    .map_err(db)?;
     Ok(())
 }
 

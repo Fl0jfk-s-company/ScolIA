@@ -165,6 +165,7 @@ fn FicheDossier(d: StageDto, ecriture: Ecriture) -> impl IntoView {
                         "modifie" => "Fiche modifiée",
                         "horaires" => "Horaires modifiés",
                         "transition" => "Changement d'état",
+                        "retablissement" => "Stage rétabli",
                         _ => "Mise à jour",
                     };
                     view! {
@@ -186,6 +187,20 @@ fn Gestes(id: Uuid, version: i32, etat: String, ecriture: Ecriture) -> impl Into
     let vers = RwSignal::new(String::new());
     let motif = RwSignal::new(String::new());
     let ouvert = RwSignal::new(false);
+    let annule = etat == "annule";
+    let retablir = move |_| {
+        ecriture.lancer(async move {
+            session::client()
+                .stages_retablir(id, version)
+                .await
+                .map(|d| {
+                    format!(
+                        "Stage rétabli : {}.",
+                        libelle_etat_stage(&d.etat).to_lowercase()
+                    )
+                })
+        });
+    };
     let gestes = gestes_transition(&etat);
     let envoyer = move |v: String| match corps_transition(version, &v, &motif.get()) {
         Ok(corps) => {
@@ -222,6 +237,11 @@ fn Gestes(id: Uuid, version: i32, etat: String, ecriture: Ecriture) -> impl Into
                 </div>
             })
         }}
+        {move || (annule && moteur.get().a("stages.preparer")).then(|| view! {
+            <div class="stg-actions">
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(retablir)>"Rétablir (direction, sous 7 jours)"</Bouton>
+            </div>
+        })}
         <Dialogue ouvert=ouvert titre="Motif de la décision".to_string() id="stg-motif".to_string()>
             <ZoneTexte id="stg-motif-texte" libelle="Motif (500 caractères au plus)".to_string() valeur=motif requis=true/>
             <div class="ui-dialogue__actions">

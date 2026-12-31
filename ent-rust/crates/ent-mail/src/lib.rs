@@ -172,6 +172,16 @@ impl MailService {
         self.send_avec_reponse(mail, None).await
     }
 
+    /// Comme [`send`](Self::send), avec des en-têtes en plus (désabonnement en un clic, RFC 8058). Un nom ou une
+    /// valeur portant un saut de ligne est écarté.
+    pub async fn send_avec_entetes(
+        &self,
+        mail: OutgoingMail,
+        entetes: Vec<(String, String)>,
+    ) -> Result<MailReceipt, MailError> {
+        self.envoyer(mail, None, entetes).await
+    }
+
     /// Comme [`send`](Self::send), avec une adresse de réponse (`Reply-To`). Une adresse illisible est
     /// ignorée : elle ne doit pas empêcher le message de partir.
     pub async fn send_avec_reponse(
@@ -179,6 +189,19 @@ impl MailService {
         mail: OutgoingMail,
         reply_to: Option<&str>,
     ) -> Result<MailReceipt, MailError> {
+        self.envoyer(mail, reply_to, Vec::new()).await
+    }
+
+    async fn envoyer(
+        &self,
+        mail: OutgoingMail,
+        reply_to: Option<&str>,
+        entetes: Vec<(String, String)>,
+    ) -> Result<MailReceipt, MailError> {
+        let entetes: Vec<(String, String)> = entetes
+            .into_iter()
+            .filter(|(n, v)| !format!("{n}{v}").chars().any(|c| matches!(c, '\r' | '\n' | '\0')))
+            .collect();
         let reply_to = reply_to
             .map(str::trim)
             .filter(|r| r.parse::<lettre::message::Mailbox>().is_ok())
@@ -220,7 +243,7 @@ impl MailService {
             }
         } else {
             let cfg = self.config.as_ref().expect("is_live implies config");
-            match smtp::send_smtp(cfg, &mail, reply_to.as_deref()).await {
+            match smtp::send_smtp(cfg, &mail, reply_to.as_deref(), &entetes).await {
                 Ok(message_id) => MailReceipt {
                     to: to.clone(),
                     subject: subject.clone(),

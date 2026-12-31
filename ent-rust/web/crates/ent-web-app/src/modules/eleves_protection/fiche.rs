@@ -451,6 +451,30 @@ fn Coordonnees(eleve: Uuid) -> impl IntoView {
     }
 }
 
+/// ITP-56 : dans quels exports cet élève figure (rien si l'on n'a pas le droit d'exporter).
+#[component]
+fn TracesExport(eleve: Uuid) -> impl IntoView {
+    let l = LocalResource::new(move || async move { session::client().traces_eleve(eleve).await });
+    view! {
+        {move || l.get().and_then(Result::ok).map(|l| view! {
+            <h3>"Exports qui contiennent cet élève"</h3>
+            {if l.is_empty() {
+                view! { <p class="texte-attenue">"Aucun."</p> }.into_any()
+            } else {
+                view! {
+                    <ul>
+                        {l.into_iter().map(|t| view! {
+                            <li>{format!("{} : {}, par {}.", t.le.format("%d/%m/%Y"),
+                                crate::modules::echanges_ecrans::libelle_export(&t.type_export),
+                                t.par.unwrap_or_else(|| "compte supprimé".into()))}</li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any()
+            }}
+        })}
+    }
+}
+
 #[component]
 fn Reversibilite(eleve: Uuid) -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| ()));
@@ -470,6 +494,7 @@ fn Reversibilite(eleve: Uuid) -> impl IntoView {
                         .map_err(ApiError::Invalide)?;
                     Ok("Export téléchargé.".to_string())
                 }))>"Télécharger"</Bouton>
+            <TracesExport eleve=eleve/>
         </section>
     }
 }

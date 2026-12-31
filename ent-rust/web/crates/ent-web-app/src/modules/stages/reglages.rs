@@ -43,6 +43,7 @@ pub fn SectionReglages() -> impl IntoView {
                 </ul>
             }.into_any(),
         }}
+        <ApercuPurge/>
         <h2 class="stg-titre-section">"Paramètres de l'établissement"</h2>
         {move || match parametres.get() {
             None => view! { <Squelette lignes=6 libelle="Chargement des paramètres…"/> }.into_any(),
@@ -54,6 +55,22 @@ pub fn SectionReglages() -> impl IntoView {
         <super::reglementaire::SectionDerogations/>
         <super::reglementaire::SectionGratification/>
         <super::abri::ReglagesAbri/>
+    }
+}
+
+/// STG-305 : ce que la purge de nuit retirera. Rien n'est affiché à qui n'a pas le droit de régler les stages.
+#[component]
+fn ApercuPurge() -> impl IntoView {
+    let apercu = LocalResource::new(|| async { session::client().stages_apercu_purge().await });
+    view! {
+        {move || apercu.get().and_then(|r| r.ok()).map(|p| view! {
+            <h2 class="stg-titre-section">"Conservation des données"</h2>
+            <p>{format!(
+                "La purge de nuit retirera : {} lien(s) de tuteur périmé(s), les coordonnées de {} contact(s) sans stage \
+                 depuis la durée réglée ci-dessous, et {} offre(s) échue(s) depuis plus d'un an.",
+                p.liens_tuteur, p.contacts, p.offres
+            )}</p>
+        })}
     }
 }
 

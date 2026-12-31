@@ -664,7 +664,12 @@ impl PgEnt {
                  SELECT 1 FROM ent_ecole_classe_equipe q
                   WHERE q.etablissement_id = c.etablissement_id AND q.classe_id = c.id AND q.user_id = $4
                     AND q.fonction IN ('titulaire', 'remplacant', 'decloisonne', 'decharge')
-                    AND q.du <= $3 AND (q.au IS NULL OR q.au >= $3) AND q.annule_le IS NULL))
+                    AND q.du <= $3 AND (q.au IS NULL OR q.au >= $3) AND q.annule_le IS NULL)
+                 -- Le directeur d'école voit les classes de son école (E50-0).
+                 OR EXISTS (
+                 SELECT 1 FROM ent_ecole_profil dp
+                  WHERE dp.etablissement_id = c.etablissement_id AND dp.site_id = c.site_id
+                    AND dp.directeur_user_id = $4))
              ORDER BY c.code"
         ))
         .bind(etablissement_id)

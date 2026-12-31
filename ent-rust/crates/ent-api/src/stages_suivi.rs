@@ -28,6 +28,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/stages/suivis", get(suivis))
         .route("/stages/periodes/{id}/message-tuteurs", post(message_tuteurs))
+        .route("/stages/periodes/{id}/referent", post(affecter_referent))
         .route("/stages/dossiers/{id}/suivi", get(suivi))
         .route("/stages/dossiers/{id}/suivi/lien", post(envoyer_lien))
         .route(
@@ -290,6 +291,25 @@ async fn message_tuteurs(
 ) -> Result<axum::Json<ent_db::stages_message::EnvoiGroupe>, (axum::http::StatusCode, String)> {
     s.ent
         .stages_message_tuteurs_for_actor(&acteur(&se), id, &m.objet, &m.texte)
+        .await
+        .map(axum::Json)
+        .map_err(crate::routes::map_db)
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct Referent {
+    referent_personne_id: uuid::Uuid,
+}
+
+/// STG-133 : un référent pour tous les dossiers d'une période qui n'en ont pas.
+async fn affecter_referent(
+    axum::extract::State(s): axum::extract::State<crate::AppState>,
+    se: crate::auth::EntSession,
+    axum::extract::Path(id): axum::extract::Path<uuid::Uuid>,
+    axum::Json(r): axum::Json<Referent>,
+) -> Result<axum::Json<ent_db::stages_alertes::ReferentsAffectes>, (axum::http::StatusCode, String)> {
+    s.ent
+        .stages_affecter_referent_for_actor(&acteur(&se), id, r.referent_personne_id)
         .await
         .map(axum::Json)
         .map_err(crate::routes::map_db)

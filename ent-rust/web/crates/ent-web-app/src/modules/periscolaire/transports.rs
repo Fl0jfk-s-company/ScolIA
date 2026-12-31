@@ -182,6 +182,35 @@ fn DetailLigne(l: LigneDto, gerer: bool, ecriture: Ecriture) -> impl IntoView {
                                         let ab = x.abonnement_id;
                                         view! {
                                             <Bouton
+                                                variante=Variante::Danger
+                                                libelle_accessible="Signaler que cet élève n'est pas monté ce matin"
+                                                on_click=Callback::new(move |_| {
+                                                    ecriture.lancer(async move {
+                                                        session::client().transports_non_monte(ab, "matin").await?;
+                                                        Ok("Famille et vie scolaire prévenues (matin).".to_string())
+                                                    });
+                                                })
+                                            >
+                                                "Pas monté ce matin"
+                                            </Bouton>
+                                            <Bouton
+                                                variante=Variante::Danger
+                                                libelle_accessible="Signaler que cet élève n'est pas monté ce soir"
+                                                on_click=Callback::new(move |_| {
+                                                    ecriture.lancer(async move {
+                                                        session::client().transports_non_monte(ab, "soir").await?;
+                                                        Ok("Famille et vie scolaire prévenues (soir).".to_string())
+                                                    });
+                                                })
+                                            >
+                                                "Pas monté ce soir"
+                                            </Bouton>
+                                        }
+                                    })}
+                                    {gerer.then(|| {
+                                        let ab = x.abonnement_id;
+                                        view! {
+                                            <Bouton
                                                 variante=Variante::Discret
                                                 libelle_accessible="Clore cet abonnement aujourd'hui"
                                                 on_click=Callback::new(move |_| {
@@ -440,7 +469,7 @@ fn AvisLigne(ligne: Uuid, ecriture: Ecriture) -> impl IntoView {
     }
 }
 
-fn libelle_perturbation(nature: &str, minutes: Option<i16>) -> String {
+pub(super) fn libelle_perturbation(nature: &str, minutes: Option<i16>) -> String {
     match nature {
         "annulee" => "ligne annulée".to_string(),
         "retard" => format!("retard d'environ {} min", minutes.unwrap_or(0)),

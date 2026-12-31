@@ -11,6 +11,7 @@ use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_db::cfa_calcul::Reglage;
 use ent_db::cfa_financement::{Echeance, NouveauBareme};
+use ent_db::cfa_employeur::{InfoEmployeur, ReglageEmployeur};
 use ent_db::cfa_suivi::Recap;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -87,6 +88,12 @@ pub fn routes() -> Router<AppState> {
             get(recaps).post(recap_preparer),
         )
         .route("/apprentissage/recaps/{id}/valider", post(recap_valider))
+        .route("/apprentissage/employeur/reglage", get(reglage_employeur).post(reglage_employeur_ecrire))
+        .route("/apprentissage/employeur/fermetures", post(fermeture))
+        .route("/apprentissage/employeur/attestations/{id}/vue", post(attestation_vue))
+        .route("/apprentissage/contrats/{id}/employeur", get(suivi_employeur))
+        .route("/apprentissage/contrats/{id}/exclusions", post(exclusion))
+        .route("/apprentissage/contrats/{id}/heures-distance", post(heures_distance))
         .route("/apprentissage/mes-recaps", get(mes_recaps))
         .route("/apprentissage/mes-recaps/{id}/signaler", post(signaler))
         .route("/apprentissage/sans-employeur", get(sans_employeur))
@@ -666,4 +673,102 @@ async fn bpf(State(st): State<AppState>, s: EntSession, Path(annee): Path<i32>) 
         format!("bpf-{annee}.csv"),
         csv.into_bytes(),
     ))
+}
+
+fn reglage_employeur_json(r: ReglageEmployeur) -> Value {
+    json!({"informer_titulaires": r.informer_titulaires, "motif_exclusion": r.motif_exclusion, "heures_distance": r.heures_distance})
+}
+
+async fn reglage_employeur(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
+    let r = st.ent.cfa_reglage_employeur(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(reglage_employeur_json(r)))
+}
+
+#[derive(Deserialize)]
+struct ReglageEmployeurBody {
+    informer_titulaires: bool,
+    motif_exclusion: bool,
+    heures_distance: bool,
+}
+
+async fn reglage_employeur_ecrire(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<ReglageEmployeurBody>,
+) -> Res<StatusCode> {
+    let r = ReglageEmployeur {
+        informer_titulaires: b.informer_titulaires,
+        motif_exclusion: b.motif_exclusion,
+        heures_distance: b.heures_distance,
+    };
+    st.ent.cfa_reglage_employeur_ecrire(s.etablissement_id, s.user_id, &s.role, r).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct PeriodeBody {
+    du: chrono::NaiveDate,
+    au: chrono::NaiveDate,
+    #[serde(default)]
+    motif: Option<String>,
+}
+
+async fn fermeture(State(st): State<AppState>, s: EntSession, Json(b): Json<PeriodeBody>) -> Res<Json<Value>> {
+    let n = st.ent.cfa_fermeture_signaler(s.etablissement_id, s.user_id, &s.role, b.du, b.au).await.map_err(map_db)?;
+    Ok(Json(json!({ "contrats": n })))
+}
+
+async fn exclusion(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<PeriodeBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .cfa_exclusion_signaler(s.etablissement_id, s.user_id, &s.role, id, b.du, b.au, b.motif.as_deref())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct HeuresBody {
+    jour: chrono::NaiveDate,
+    minutes: i32,
+    preuve: String,
+}
+
+async fn heures_distance(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<HeuresBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .cfa_heures_distance_declarer(s.etablissement_id, s.user_id, &s.role, id, b.jour, b.minutes, &b.preuve)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn suivi_employeur(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Value>> {
+    let v = st.ent.cfa_suivi_employeur(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(Json(json!({
+        "infos": v.infos.iter().map(info_json).collect::<Vec<_>>(),
+        "attestations": v.attestations.iter()
+            .map(|a| json!({"id": a.id, "du": a.du, "au": a.au, "texte": a.texte, "recue_le": a.recue_le, "vue": a.vue}))
+            .collect::<Vec<_>>(),
+        "heures": v.heures.iter()
+            .map(|h| json!({"jour": h.jour, "minutes": h.minutes, "preuve": h.preuve}))
+            .collect::<Vec<_>>(),
+    })))
+}
+
+pub(crate) fn info_json(i: &InfoEmployeur) -> Value {
+    json!({"nature": i.nature, "du": i.du, "au": i.au, "motif": i.motif})
+}
+
+async fn attestation_vue(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cfa_attestation_vue(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }

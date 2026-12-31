@@ -124,6 +124,9 @@ pub struct PublicationFilDto {
     pub prise_faite: bool,
     #[serde(default)]
     pub prise_echeance: Option<NaiveDate>,
+    /// Note de service parue pendant une absence de la personne (ANN-175).
+    #[serde(default)]
+    pub pendant_absence: bool,
 }
 
 /// `GET /publications/rubriques`.

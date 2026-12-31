@@ -3,10 +3,11 @@
 
 use chrono::NaiveDate;
 use ent_types::agenda::AttenduAccueil;
-use ent_web_ui::{Badge, ChampTexte, EnTetePage, EtatVide, Squelette, TonEtat};
+use ent_web_ui::{Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, TonEtat, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::date_longue;
@@ -38,6 +39,7 @@ pub fn PageAccueilJour() -> impl IntoView {
         let j = jour.get().parse::<NaiveDate>().ok();
         async move { session::client().agenda_accueil_jour(j).await }
     });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| donnees.refetch()));
     view! {
         <Title text="Attendus du jour"/>
         <EnTetePage
@@ -45,6 +47,7 @@ pub fn PageAccueilJour() -> impl IntoView {
             titre="Attendus du jour".to_string()
             sous_titre="Rendez-vous sur place et événements avec les familles. Aucun motif n'est affiché.".to_string()
         />
+        <RetourEcriture ecriture=ecriture/>
         <ChampTexte id="acc-jour" libelle="Autre jour (vide : aujourd'hui)" genre="date" valeur=jour/>
         {move || match donnees.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement de la liste…"/> }.into_any(),
@@ -57,7 +60,7 @@ pub fn PageAccueilJour() -> impl IntoView {
                     view! {
                         <h2>{titre}</h2>
                         <ul class="agd-elements">
-                            {l.elements.into_iter().map(|e| view! { <LigneAttendu e=e/> }).collect_view()}
+                            {l.elements.into_iter().map(|e| view! { <LigneAttendu e=e ecriture=ecriture/> }).collect_view()}
                         </ul>
                     }.into_any()
                 }
@@ -67,7 +70,7 @@ pub fn PageAccueilJour() -> impl IntoView {
 }
 
 #[component]
-fn LigneAttendu(e: AttenduAccueil) -> impl IntoView {
+fn LigneAttendu(e: AttenduAccueil, ecriture: Ecriture) -> impl IntoView {
     let heure = plage(&e);
     let attendus = qui(&e);
     view! {
@@ -76,6 +79,19 @@ fn LigneAttendu(e: AttenduAccueil) -> impl IntoView {
             <span class="agd-element__titre">{e.libelle}</span>
             {e.lieu.map(|l| view! { <span class="agd-element__lieu texte-attenue">{l}</span> })}
             {attendus.map(|a| view! { <span>{a}</span> })}
+            {match (e.rdv_id, e.arrivee) {
+                (_, Some(h)) => Some(view! { <Badge libelle=format!("Arrivé à {}", h.format("%H:%M")) ton=TonEtat::Ok/> }.into_any()),
+                (Some(id), None) if !e.annule => Some(view! {
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+                        on_click=Callback::new(move |_| ecriture.lancer(async move {
+                            session::client().agenda_accueil_arrivee(id).await?;
+                            Ok("Arrivée notée, l'hôte est prévenu.".to_string())
+                        }))>
+                        "Est arrivé"
+                    </Bouton>
+                }.into_any()),
+                _ => None,
+            }}
             {e.hote_nom.map(|h| view! { <span class="texte-attenue">{format!("À prévenir : {h}")}</span> })}
             <span class="agd-element__badges">
                 {e.annule.then(|| view! { <Badge libelle="Annulé" ton=TonEtat::Mal/> })}
@@ -103,6 +119,8 @@ mod tests {
             nb_familles: 0,
             confidentiel: true,
             annule: false,
+            rdv_id: None,
+            arrivee: None,
         };
         assert_eq!(plage(&e), "09:00–09:30");
         assert_eq!(qui(&e).as_deref(), Some("Attendu : Mme A, M. B"));

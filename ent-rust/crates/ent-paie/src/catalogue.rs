@@ -54,6 +54,11 @@ pub const MUTUELLE: &str = "mutuelle";
 pub const FORMATION: &str = "formation_professionnelle";
 pub const DIALOGUE_SOCIAL: &str = "contribution_dialogue_social";
 pub const CPF_CDD: &str = "cpf_cdd";
+/// Contribution patronale sur la part exonérée d'une rupture conventionnelle ou d'une mise à la retraite (CSS, art. L137-12).
+pub const CONTRIBUTION_RUPTURE: &str = "contribution_rupture";
+/// Codes des primes du solde de tout compte que le moteur traite à part (RH19).
+pub const PRIME_RUPTURE_CSG_SEULE: &str = "indemnite_rupture_csg";
+pub const PRIME_ASSIETTE_CONTRIBUTION_RUPTURE: &str = "assiette_contribution_rupture";
 pub const REDUCTION_HS_SAL: &str = "reduction_cotisations_hs";
 pub const RGDU: &str = "reduction_generale";
 /// Part de la réduction générale imputée sur la retraite complémentaire (organisme Agirc-Arrco).
@@ -156,6 +161,12 @@ pub const CATALOGUE: &[Rubrique] = &[
     ),
     rub!(CPF_CDD, "Contribution CPF pour les CDD", Cotisation, 292),
     rub!(
+        CONTRIBUTION_RUPTURE,
+        "Contribution patronale sur l'indemnité de rupture",
+        Cotisation,
+        293
+    ),
+    rub!(
         REDUCTION_HS_SAL,
         "Réduction de cotisations sur heures supplémentaires",
         Reduction,
@@ -207,6 +218,10 @@ const LIBELLES_SORTIE: &[(&str, &str)] = &[
         "Indemnité compensatrice de congés payés",
     ),
     ("indemnite_rupture", "Indemnité de rupture du contrat"),
+    (
+        "indemnite_rupture_imposable",
+        "Indemnité de rupture, part soumise",
+    ),
     ("indemnite_preavis", "Indemnité compensatrice de préavis"),
 ];
 

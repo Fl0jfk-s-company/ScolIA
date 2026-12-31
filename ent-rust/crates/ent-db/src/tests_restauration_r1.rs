@@ -342,3 +342,86 @@ async fn services_horaires_formules_et_points_de_service() {
     let r = ent.formule_poser_for_actor(etab, role, FormuleSaisie { activite_id: Uuid::new_v4(), ..saisie }).await;
     assert!(r.is_err());
 }
+
+/// RES-128 : une absence d'interne annoncée retire le dîner des soirs couverts.
+#[tokio::test]
+async fn absence_annoncee_a_l_internat_retire_le_diner() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, lea) = (cast.etablissement_id, cast.eleve_lea_id);
+    let lundi = lundi_futur();
+    let act = service_et_grille(&ent, etab, lea, lundi).await;
+    sqlx::query(
+        "INSERT INTO ent_internat_absence (id, etablissement_id, eleve_id, du_nuit, au_nuit, annonce_par_user_id, annonce_qualite, statut)
+         VALUES (gen_random_uuid(), $1, $2, $3, $3, $4, 'personnel', 'annoncee')",
+    )
+    .bind(etab).bind(lea).bind(lundi).bind(cast.cpe.user_id)
+    .execute(ent.pool_verif()).await.unwrap();
+    assert_eq!(statut(&ent, etab, lea, act, lundi).await, ("non_du".into(), Some("internat_absent".into())));
+    assert_eq!(statut(&ent, etab, lea, act, lundi + Duration::days(1)).await.0, "du");
+}
+
+#[tokio::test]
+async fn la_famille_demande_des_jours_et_la_restauration_decide() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, lea) = (cast.etablissement_id, cast.eleve_lea_id);
+    let lundi = lundi_futur();
+    let act = service_et_grille(&ent, etab, lea, lundi).await;
+    let jours = [true, false, false, false, false, false, false];
+    let parent = cast.parent_lea.user_id;
+    let cuisine = cast.direction.user_id;
+    let id = ent
+        .repas_demander_jours_for_actor(etab, parent, Role::Parent.as_str(), lea, act, jours, lundi)
+        .await
+        .unwrap();
+    assert_eq!(
+        ent.repas_demandes_jours_for_actor(etab, cuisine, Role::Direction.as_str()).await.unwrap().len(),
+        1
+    );
+    assert!(ent
+        .repas_demande_jours_decider_for_actor(etab, parent, Role::Parent.as_str(), id, true)
+        .await
+        .is_err());
+    ent.repas_demande_jours_decider_for_actor(etab, cuisine, Role::Direction.as_str(), id, true)
+        .await
+        .unwrap();
+    assert_eq!(statut(&ent, etab, lea, act, lundi).await.0, "du");
+    let jours_poses = ent
+        .repas_jours_eleve_for_actor(etab, parent, Role::Parent.as_str(), lea)
+        .await
+        .unwrap();
+    // La grille commence un lundi futur : elle se lit sur la table.
+    let (mar,): (bool,) = sqlx::query_as(
+        "SELECT mar FROM ent_eleve_grille_repas WHERE etablissement_id = $1 AND eleve_id = $2 AND activite_id = $3 AND date_debut = $4",
+    )
+    .bind(etab)
+    .bind(lea)
+    .bind(act)
+    .bind(lundi)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(!mar);
+    assert!(jours_poses.iter().any(|j| j.activite_id == act && j.demande.is_none()));
+    assert!(ent
+        .repas_demande_jours_decider_for_actor(etab, cuisine, Role::Direction.as_str(), id, true)
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn les_previsions_se_figent_seules_une_fois() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, lea) = (cast.etablissement_id, cast.eleve_lea_id);
+    let lundi = lundi_futur();
+    service_et_grille(&ent, etab, lea, lundi).await;
+    let midi = instant(lundi);
+    let poses = ent.repas_previsions_auto_a(etab, midi).await.unwrap();
+    assert!(poses >= 1);
+    assert_eq!(ent.repas_previsions_auto_a(etab, midi).await.unwrap(), 0);
+}

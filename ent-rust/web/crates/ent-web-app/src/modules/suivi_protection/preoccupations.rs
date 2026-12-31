@@ -100,6 +100,28 @@ fn FormulaireSignalement(ecriture: Ecriture) -> impl IntoView {
     let texte = RwSignal::new(String::new());
     let erreur_texte = RwSignal::new(None::<String>);
     let erreur = RwSignal::new(None::<String>);
+    // Venu d'un autre écran (appel, discipline…) : élève, origine et référence suivent ; jamais de texte par l'adresse.
+    let requete = leptos_router::hooks::use_query_map();
+    let parametre = move |nom: &str| requete.with_untracked(|q| q.get(nom));
+    let origine_venue = parametre("origine");
+    let reference = parametre("ref").and_then(|r| r.parse::<Uuid>().ok());
+    let eleve_venu = parametre("eleve").and_then(|r| r.parse::<Uuid>().ok());
+    let envoyee = RwSignal::new(None::<Uuid>);
+    Effect::new(move |_| {
+        if let Some(o) = origine_venue.clone() {
+            origine.set(o);
+        }
+        if let Some(id) = eleve_venu {
+            leptos::task::spawn_local(async move {
+                let noms = libelles(vec![id]).await;
+                let nom = noms
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or_else(|| "Élève".to_string());
+                eleve.set(Some((id, nom)));
+            });
+        }
+    });
     let soumettre = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let Some((id, _)) = eleve.get_untracked() else {
@@ -121,7 +143,8 @@ fn FormulaireSignalement(ecriture: Ecriture) -> impl IntoView {
             danger.get_untracked(),
         );
         ecriture.lancer(async move {
-            session::client().preoccupation_signaler(id, &o, &c, d, &t).await.map(|a| {
+            session::client().preoccupation_signaler_ref(id, &o, reference, &c, d, &t).await.map(|a| {
+                envoyee.set(Some(a.id));
                 if a.personne_prevenue {
                     "Préoccupation transmise au service. Si l'élève est en danger immédiat, appelez le 17, le 15 ou le 119 : aucun avis envoyé par ScolIA ne remplace un appel.".to_string()
                 } else {
@@ -159,6 +182,7 @@ fn FormulaireSignalement(ecriture: Ecriture) -> impl IntoView {
                 {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
                 <Bouton soumettre=true en_cours=ecriture.en_cours>"Transmettre"</Bouton>
             </form>
+            {move || envoyee.get().map(|id| view! { <super::complements::JoindreCapture id=id ecriture=ecriture/> })}
         </section>
     }
 }
@@ -269,6 +293,7 @@ fn CorpsPreoccupation(detail: DetailPreoccupationDto, ecriture: Ecriture) -> imp
         <h3>"Texte transmis"</h3>
         <p class="texte-attenue">"L'ouverture de ce texte est consignée dans le journal d'accès."</p>
         <pre class="texte-protege">{detail.texte}</pre>
+        <super::complements::CapturesJointes id=id/>
         {detail.complements.into_iter().map(|c| view! { <pre class="texte-protege">{c}</pre> }).collect_view()}
         {(!detail.regroupee_avec.is_empty()).then(|| view! { <p>{format!("Regroupée avec {} autre(s) préoccupation(s).", detail.regroupee_avec.len())}</p> })}
         {detail.dossier_id.map(|_| view! { <p>"Un dossier de protection est ouvert : voir « Protection de l'enfance »."</p> })}

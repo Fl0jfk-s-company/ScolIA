@@ -281,6 +281,13 @@ pub const CERTIFICAT_PARCOURS: NatureDecl = NatureDecl {
     ..CERTIFICAT_SCOLARITE
 };
 
+/// Certificat de radiation (INS-I9) : l'élève a quitté l'établissement, avec ses dates d'entrée et de départ.
+pub const CERTIFICAT_RADIATION: NatureDecl = NatureDecl {
+    code: "eleve.certificat_radiation",
+    libelle: "Certificat de radiation",
+    ..CERTIFICAT_SCOLARITE
+};
+
 /// Attestation d'inscription (socle 3) : « l'élève X est inscrit pour l'année Y, en niveau Z ».
 pub const ATTESTATION_INSCRIPTION: NatureDecl = NatureDecl {
     code: "inscriptions.attestation_inscription",
@@ -434,6 +441,7 @@ pub const NATURES: &[NatureDecl] = &[
     ACCORD_FAMILLE,
     ATTESTATION_STAGE,
     CERTIFICAT_SCOLARITE,
+    CERTIFICAT_RADIATION,
     ATTESTATION_INSCRIPTION,
     ATTESTATION_ASSIDUITE,
     CERTIFICAT_PARCOURS,

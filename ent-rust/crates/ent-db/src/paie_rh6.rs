@@ -445,8 +445,26 @@ impl PgEnt {
         s: &MarquerFaiteBody,
         maintenant: DateTime<Utc>,
     ) -> Result<EcheanceFaiteDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::RhDossierGerer)
-            .await?;
+        // La personne à qui l'échéance est déléguée (RHP-275) la traite sans le droit général.
+        if let Err(e) = self
+            .fin_exiger(etab, actor, role, Action::RhDossierGerer)
+            .await
+        {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let confiee: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_rh_echeance WHERE etablissement_id = $1 AND id = $2 AND delegue_a_user_id = $3)",
+            )
+            .bind(etab)
+            .bind(id)
+            .bind(actor)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            tx.commit().await.map_err(db)?;
+            if !confiee {
+                return Err(e);
+            }
+        }
         let note = s
             .preuve_note
             .as_deref()

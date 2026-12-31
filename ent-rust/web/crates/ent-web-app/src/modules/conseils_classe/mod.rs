@@ -8,7 +8,7 @@ pub use fiche::PageConseilClasse;
 
 use ent_types::conseils::*;
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, TonEtat, Variante,
+    Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -58,7 +58,10 @@ pub fn PageConseilsClasse() -> impl IntoView {
 fn Accueil(accueil: AccueilConseilsDto, ecriture: Ecriture) -> impl IntoView {
     let liste = accueil.conseils.clone();
     let planifier = accueil.peut_planifier.then(|| {
-        view! { <Planification accueil=accueil.clone() ecriture=ecriture/> }
+        view! {
+            <Planification accueil=accueil.clone() ecriture=ecriture/>
+            <Serie accueil=accueil.clone() ecriture=ecriture/>
+        }
     });
     let mentions = accueil.peut_parametrer.then(|| {
         view! { <Mentions mentions=accueil.mentions.clone() ecriture=ecriture/> }
@@ -146,10 +149,104 @@ fn Planification(accueil: AccueilConseilsDto, ecriture: Ecriture) -> impl IntoVi
 }
 
 #[component]
+fn Serie(accueil: AccueilConseilsDto, ecriture: Ecriture) -> impl IntoView {
+    let libelle = RwSignal::new(String::new());
+    let periode = RwSignal::new(String::new());
+    let president = RwSignal::new(String::new());
+    let jour = RwSignal::new(String::new());
+    let heure = RwSignal::new("16:00".to_string());
+    let intervalle = RwSignal::new("75".to_string());
+    let salle = RwSignal::new(String::new());
+    let classes: Vec<(Uuid, String, RwSignal<bool>)> = accueil
+        .classes
+        .iter()
+        .map(|c| (c.id, c.libelle.clone(), RwSignal::new(false)))
+        .collect();
+    let choix = StoredValue::new(classes.clone());
+    let envoyer = Callback::new(move |_| {
+        let id = |s: RwSignal<String>| Uuid::parse_str(&s.get_untracked()).ok();
+        let retenues: Vec<Uuid> = choix.with_value(|c| {
+            c.iter()
+                .filter(|x| x.2.get_untracked())
+                .map(|x| x.0)
+                .collect()
+        });
+        let (
+            Some(periode_id),
+            Some(president_user_id),
+            Ok(jour),
+            Ok(heure),
+            Ok(intervalle_minutes),
+        ) = (
+            id(periode),
+            id(president),
+            jour.get_untracked().parse(),
+            chrono::NaiveTime::parse_from_str(&heure.get_untracked(), "%H:%M"),
+            intervalle.get_untracked().trim().parse::<u32>(),
+        )
+        else {
+            ecriture.erreur.set(Some(
+                "Choisissez la période, le président, la date, l'heure et l'intervalle.".into(),
+            ));
+            return;
+        };
+        if retenues.is_empty() || libelle.get_untracked().trim().is_empty() {
+            ecriture.erreur.set(Some(
+                "Nommez la série et cochez au moins une classe.".into(),
+            ));
+            return;
+        }
+        let body = SerieLocaleBody {
+            periode_id,
+            libelle: libelle.get_untracked().trim().to_string(),
+            president_user_id,
+            jour,
+            heure,
+            intervalle_minutes,
+            salle_id: id(salle),
+            classes: retenues,
+        };
+        ecriture.lancer(async move {
+            let s = session::client().conseil_serie_suite(&body).await?;
+            Ok(format!(
+                "{} conseils planifiés à la suite.",
+                s.conseils.len()
+            ))
+        });
+    });
+    view! {
+        <details class="eva-details">
+            <summary>"Planifier une série à la suite"</summary>
+            <div class="eva-formulaire">
+                <ChampTexte id="cs-libelle" libelle="Nom de la série" valeur=libelle/>
+                <Selection id="cs-periode" libelle="Période" valeur=periode options=options(&accueil.periodes, "Choisir…")/>
+                <Selection id="cs-president" libelle="Président" valeur=president options=options(&accueil.personnel, "Choisir…")/>
+                <ChampTexte id="cs-jour" libelle="Date" genre="date" valeur=jour/>
+                <ChampTexte id="cs-heure" libelle="Heure du premier" genre="time" valeur=heure/>
+                <ChampTexte id="cs-intervalle" libelle="Minutes entre deux conseils" genre="number" valeur=intervalle/>
+                <Selection id="cs-salle" libelle="Salle" valeur=salle options=options(&accueil.salles, "Aucune")/>
+                <fieldset>
+                    <legend>"Classes, dans l'ordre affiché"</legend>
+                    {classes.into_iter().map(|(id, l, c)| view! { <Case id=format!("cs-c-{id}") libelle=l coche=c/> }).collect_view()}
+                </fieldset>
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=envoyer>"Planifier la série"</Bouton>
+            </div>
+        </details>
+    }
+}
+
+fn nombre(s: RwSignal<String>) -> Option<f64> {
+    s.get_untracked().trim().replace(',', ".").parse().ok()
+}
+
+#[component]
 fn Mentions(mentions: Vec<MentionTypeDto>, ecriture: Ecriture) -> impl IntoView {
     let libelle = RwSignal::new(String::new());
     let nature = RwSignal::new("distinction".to_string());
     let ordre = mentions.len() as i16 + 1;
+    let regle_moyenne = RwSignal::new(String::new());
+    let regle_sous = RwSignal::new(String::new());
+    let regle_absences = RwSignal::new(String::new());
     let ajouter = Callback::new(move |_| {
         let l = libelle.get_untracked().trim().to_string();
         if l.is_empty() {
@@ -164,9 +261,9 @@ fn Mentions(mentions: Vec<MentionTypeDto>, ecriture: Ecriture) -> impl IntoView 
             nature: nature.get_untracked(),
             imprimee: true,
             ordre,
-            regle_moyenne_min: None,
-            regle_aucune_sous: None,
-            regle_absences_nj_max: None,
+            regle_moyenne_min: nombre(regle_moyenne),
+            regle_aucune_sous: nombre(regle_sous),
+            regle_absences_nj_max: nombre(regle_absences).map(|x| x as i16),
         };
         ecriture.lancer(async move {
             session::client().conseil_mention_creer(&body).await?;
@@ -198,6 +295,9 @@ fn Mentions(mentions: Vec<MentionTypeDto>, ecriture: Ecriture) -> impl IntoView 
                     ("distinction".to_string(), "Distinction".to_string()),
                     ("mise_en_garde".to_string(), "Mise en garde".to_string()),
                 ]/>
+                <ChampTexte id="cc-regle-moy" libelle="Proposer si la moyenne atteint (facultatif)" valeur=regle_moyenne/>
+                <ChampTexte id="cc-regle-sous" libelle="Et aucune matière sous (facultatif)" valeur=regle_sous/>
+                <ChampTexte id="cc-regle-abs" libelle="Et au plus N demi-journées non justifiées (facultatif)" valeur=regle_absences/>
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=ajouter>"Ajouter"</Bouton>
             </div>
         </details>

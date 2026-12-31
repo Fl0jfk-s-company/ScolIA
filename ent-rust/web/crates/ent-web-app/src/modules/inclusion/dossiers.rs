@@ -160,6 +160,7 @@ fn Dossier(d: DossierInclusion, ecriture: Ecriture) -> impl IntoView {
                 <strong>{format!("{} {}", d.prenom, d.nom)}</strong> " " {libelle_piste(&d.piste)} " "
                 <Badge libelle=libelle_etape(&d.etape) ton=TonEtat::Neutre/>
             </summary>
+            <crate::modules::suivi_protection::LienPreoccupation origine="inclusion" eleve_id=d.eleve_id reference=id discret=true/>
             {preparation.then(|| view! {
                 <div class="fgc-actions">
                     <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {

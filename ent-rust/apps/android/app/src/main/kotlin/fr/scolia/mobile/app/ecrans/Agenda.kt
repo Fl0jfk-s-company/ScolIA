@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -44,6 +45,7 @@ import fr.scolia.mobile.app.ui.MessageErreur
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.app.ui.dateFr
+import fr.scolia.mobile.core.AccueilMobile
 import fr.scolia.mobile.core.AgendaMobile
 import fr.scolia.mobile.core.ElementAgenda
 import fr.scolia.mobile.core.ErreurApi
@@ -86,12 +88,24 @@ fun EcranCalendrier(modele: AppModele, c: EtatConnexion.Connecte) {
         else -> {
             // Personnel : la réservation de salles part de l'agenda (le serveur juge les droits).
             var salles by remember { mutableStateOf(false) }
+            var accueil by remember { mutableStateOf(false) }
+            // Le bouton « Accueil du jour » n'est montré qu'à qui en a le droit ; le serveur le revérifie.
+            val aLAccueil by produceState(false) {
+                value = runCatching { modele.client!!.mesDroits().any { it.action == AccueilMobile.DROIT } }.getOrDefault(false)
+            }
             if (salles) {
                 EcranSalles(modele) { salles = false }
+            } else if (accueil) {
+                EcranAccueilJour(modele) { accueil = false }
             } else {
                 Column {
                     TextButton(onClick = { salles = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("agenda-salles")) {
                         Text("Réserver une salle")
+                    }
+                    if (aLAccueil) {
+                        TextButton(onClick = { accueil = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("agenda-accueil")) {
+                            Text("Accueil du jour")
+                        }
                     }
                     Calendrier(modele, null)
                 }

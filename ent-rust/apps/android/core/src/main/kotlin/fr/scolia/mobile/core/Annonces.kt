@@ -27,6 +27,8 @@ data class PublicationFil(
     @SerialName("prise_requise") val priseRequise: Boolean = false,
     @SerialName("prise_faite") val priseFaite: Boolean = false,
     @SerialName("prise_echeance") val priseEcheance: String? = null,
+    // ANN-175 : note de service parue pendant une absence de la personne.
+    @SerialName("pendant_absence") val pendantAbsence: Boolean = false,
 )
 
 @Serializable
@@ -39,9 +41,51 @@ data class PriseConnaissance(
     @SerialName("pris_le") val prisLe: String? = null,
 )
 
+/** AN4 : ce qu'une campagne attend encore d'un enfant (`GET /publications/mes-attentes`). Aucune réponse, aucun montant. */
+@Serializable
+data class MonAttente(
+    @SerialName("publication_id") val publicationId: String,
+    @SerialName("attente_id") val attenteId: String,
+    @SerialName("type_attente") val type: String = "",
+    val libelle: String = "",
+    val echeance: String? = null,
+    @SerialName("eleve_id") val eleveId: String = "",
+    @SerialName("eleve_prenom") val elevePrenom: String = "",
+    val etat: String = "a_faire",
+)
+
 /** Logique d'écran pure (testée hors Android). Le serveur décide de l'audience ; l'appli affiche et pose l'accusé. */
 object Annonces {
     const val CHEMIN_FIL = "/publications/fil"
+    const val CHEMIN_MES_ATTENTES = "/publications/mes-attentes"
+
+    fun attentesDe(l: List<MonAttente>, publication: String): List<MonAttente> = l.filter { it.publicationId == publication }
+
+    fun libelleEtat(e: String): String = when (e) {
+        "fait" -> "fait"
+        "en_cours" -> "en contrôle"
+        "partiel" -> "partiel"
+        "refuse" -> "à refaire"
+        "non_facture" -> "pas encore facturé"
+        else -> "attendu"
+    }
+
+    /** « Autorisation · Léa · attendu avant le 05/03/2026 ». */
+    fun libelleAttente(a: MonAttente): String = buildList {
+        add(a.libelle)
+        if (a.elevePrenom.isNotEmpty()) add(a.elevePrenom)
+        val d = date(a.echeance)?.takeIf { a.etat != "fait" }
+        add(libelleEtat(a.etat) + (d?.let { " avant le $it" } ?: ""))
+    }.joinToString(" · ")
+
+    /** Où répondre (le 17 ne porte aucune réponse). */
+    fun ouRepondre(type: String): String? = when (type) {
+        "formulaire" -> "Répondre dans « Formulaires »."
+        "document" -> "Déposer la pièce dans « Mes documents »."
+        "creneau" -> "Choisir un créneau dans « Rencontres »."
+        "paiement" -> "Régler depuis vos factures."
+        else -> null
+    }
 
     fun lue(id: String) = "/publications/${ApiClient.seg(id)}/lue"
 
@@ -91,6 +135,7 @@ object Annonces {
         if (p.importance == "importante") add("importante")
         add(libelleNature(p.nature))
         date(p.publieeLe)?.let { add(it) }
+        if (p.pendantAbsence) add("publiée pendant votre absence")
         if (!p.lue) add("non lue")
         if (priseAFaire(p)) add("à accuser")
     }.joinToString(" · ")
@@ -105,6 +150,10 @@ object Annonces {
 suspend fun ApiClient.filAnnonces(): List<PublicationFil> =
     get(Annonces.CHEMIN_FIL, ListSerializer(PublicationFil.serializer()))
 
+/** `GET /publications/mes-attentes` : ce que les campagnes attendent encore, enfant par enfant. */
+suspend fun ApiClient.mesAttentes(): List<MonAttente> =
+    get(Annonces.CHEMIN_MES_ATTENTES, ListSerializer(MonAttente.serializer()))
+
 /** `POST /publications/{id}/lue` : accusé de lecture (idempotent côté serveur ; clé rejouée en cas de doute). */
 suspend fun ApiClient.accuserLecture(id: String, cle: String? = null): AccuseLecture =
     post(Annonces.lue(id), "{}", AccuseLecture.serializer(), cle = cle)
@@ -112,6 +161,19 @@ suspend fun ApiClient.accuserLecture(id: String, cle: String? = null): AccuseLec
 /** `POST /publications/{id}/prise-de-connaissance` : le geste, horodaté par le serveur (idempotent tant qu'aucune correction de fond). */
 suspend fun ApiClient.prendreConnaissance(id: String, cle: String? = null): PriseConnaissance =
     post(Annonces.priseDeConnaissance(id), "{}", PriseConnaissance.serializer(), cle = cle)
+
+/** ANN-199 : menus publiés et cours annulés du jour, pour un enfant (famille) ou pour soi (élève). */
+@Serializable
+data class InformationsDuJour(
+    val menus: List<String> = emptyList(),
+    @SerialName("cours_annules") val coursAnnules: List<String> = emptyList(),
+)
+
+suspend fun ApiClient.informationsDuJour(eleveId: String? = null): InformationsDuJour =
+    get(
+        "/publications/jour" + (eleveId?.let { "?eleve_id=${ApiClient.seg(it)}" } ?: ""),
+        InformationsDuJour.serializer(),
+    )
 
 /** Informations (socle 17) : le fil des publications adressées à la personne. Tous les profils. */
 val MODULE_ANNONCES = Module("ANNONCES", "Informations", 199, "message")

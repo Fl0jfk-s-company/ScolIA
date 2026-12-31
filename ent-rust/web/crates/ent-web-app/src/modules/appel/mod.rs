@@ -4,8 +4,11 @@
 
 mod dictee;
 mod feuille;
+mod ma_classe;
+mod mes_absences;
 pub mod modele;
 pub mod modele_v2;
+mod urgence;
 
 use chrono::NaiveDate;
 use ent_web_api::{Creneau, EnseignementApi};
@@ -183,7 +186,11 @@ pub fn PageAppel() -> impl IntoView {
         {move || match (creneau_id.get(), creneaux.get()) {
             (_, None) => view! { <Squelette lignes=4 libelle="Chargement des séances…"/> }.into_any(),
             (_, Some(Err(e))) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| creneaux.refetch())/> }.into_any(),
-            (None, Some(Ok(list))) => view! { <ChoixSeance creneaux=list enseignements=enseignements.get().unwrap_or_default() faits=appels_faits.get().flatten() jour=jour.get()/> }.into_any(),
+            (None, Some(Ok(list))) => view! {
+                <ChoixSeance creneaux=list enseignements=enseignements.get().unwrap_or_default() faits=appels_faits.get().flatten() jour=jour.get()/>
+                <mes_absences::MesAbsences/>
+                <ma_classe::MaClasse/>
+            }.into_any(),
             (Some(id), Some(Ok(list))) => {
                 if list.iter().any(|c| c.id == id) {
                     view! { <feuille::FeuilleAppel creneau_id=id jour=jour.get()/> }.into_any()

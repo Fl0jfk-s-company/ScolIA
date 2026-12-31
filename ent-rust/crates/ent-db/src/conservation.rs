@@ -405,6 +405,8 @@ pub fn categorie_de_table(t: &ClasseTable) -> &'static str {
         // Traces d'accès : leur durée est le réglage que la purge applique.
         "conformite" if n == "acc_trace" => "acc.trace",
         "conformite" => "rgpd.gouvernance",
+        // Déclarations d'intérêts des administrateurs et dirigeants (socle 48, CGA-323) : pièces comptables.
+        "comptabilite" if t.donnees_personnelles => "fin.piece",
         "documents" => "doc.document",
         "espaces" => "esp.espace",
         "vie_scolaire" => "disc.sanction",
@@ -444,6 +446,8 @@ pub fn categorie_de_table(t: &ClasseTable) -> &'static str {
         "sante" if t.donnees_personnelles => "rgpd.gouvernance",
         // Factures reçues par courriel (message, pièces, expéditeurs) : elles suivent la pièce comptable.
         "comptabilite" if t.donnees_personnelles => "fin.piece",
+        // Trace de qui figure dans un export : journal, qui suit l'objet.
+        "echanges" if t.donnees_personnelles => "jrn.modification",
         _ => "tech.parametrage",
     }
 }

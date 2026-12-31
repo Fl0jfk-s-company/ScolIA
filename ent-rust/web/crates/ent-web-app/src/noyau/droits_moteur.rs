@@ -387,6 +387,16 @@ impl DroitsMoteur {
     }
 
     /// Consulter la comptabilité (la gestion implique la lecture, comme côté serveur).
+    /// Cohabitation avec la comptabilité externe et reprise (F14).
+    pub fn peut_reprendre_facturation(&self) -> bool {
+        self.a_etablissement("facturation.reprise")
+    }
+
+    /// Signataires des contrats et comptes payeurs (F4).
+    pub fn peut_gerer_engagements(&self) -> bool {
+        self.a_etablissement("facturation.engagements")
+    }
+
     pub fn peut_lire_facturation(&self) -> bool {
         self.a_etablissement("facturation.lire") || self.a_etablissement("facturation.gerer")
     }
@@ -485,6 +495,11 @@ impl DroitsMoteur {
     /// Socle 27, lot G3a : arbitrages de la direction (prolonger, refuser, rouvrir).
     pub fn peut_arbitrer_demandes_droits(&self) -> bool {
         self.a_etablissement("droits.arbitrer")
+    }
+
+    /// Socle 11, lot MB7 : parc des téléphones.
+    pub fn peut_gerer_parc_mobile(&self) -> bool {
+        self.a_etablissement("mobile.parc.gerer")
     }
 
     /// Socle 27, lot G4 : traces d'accès d'un sujet ou d'un agent (demande ou contrôle ouverts), alertes d'accès.

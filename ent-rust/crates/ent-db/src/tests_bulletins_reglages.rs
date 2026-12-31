@@ -77,6 +77,9 @@ async fn les_cases_reglees_decident_du_contenu_fige_du_bulletin() {
              VALUES (gen_random_uuid(), $1, 'Atelier du bois', $2) RETURNING id)
          INSERT INTO ent_convention_stage (id, etablissement_id, eleve_id, entreprise_id, debut, fin, tuteur_nom, created_by_user_id)
          SELECT gen_random_uuid(), $1, $7, e.id, p.date_debut, p.date_debut + 4, 'M. Tuteur', $2 FROM e, ent_note_periode p WHERE p.id = $5",
+        "INSERT INTO cmp_synthese (id, etablissement_id, eleve_id, matiere_id, periode_id, statut, niveau_id, auteur_user_id)
+         SELECT gen_random_uuid(), $1, $7, $4, $5, 'valide', n.id, $2
+           FROM ref_cmp_echelle_niveau n JOIN ref_cmp_echelle e ON e.id = n.echelle_id WHERE e.code = 'maitrise' AND n.code = 'satisfaisante'",
         "INSERT INTO ent_eleve_dispositif (id, etablissement_id, eleve_id, kind, date_debut)
          SELECT gen_random_uuid(), $1, $7, k, date_debut FROM ent_note_periode, unnest(ARRAY['pap', 'autre']) k WHERE id = $5",
         // Appréciations saisies à l'écran actuel : celle du cours de maths et la générale.
@@ -100,8 +103,7 @@ async fn les_cases_reglees_decident_du_contenu_fige_du_bulletin() {
     let gen = GenererBulletinsBody {
         classe_id: m.classe,
         periode_id: m.periode,
-        motif: None,
-    };
+        motif: None, sans_conseil: false };
     let rapport = ent
         .generer_bulletins_for_actor(etab, dir, "direction", &gen)
         .await
@@ -138,6 +140,11 @@ async fn les_cases_reglees_decident_du_contenu_fige_du_bulletin() {
         .lignes
         .iter()
         .any(|l| l.elements == ["Les fractions ; La proportionnalité"]));
+    assert!(
+        avant.lignes.iter().any(|l| l.synthese.as_deref() == Some("Maîtrise satisfaisante")),
+        "la synthèse validée du professeur est sur le bulletin : {:?}",
+        avant.lignes
+    );
     assert!(p.coefficients && p.moyenne_generale && p.rang.is_none());
     assert!(avant.moyenne_generale.is_some());
 

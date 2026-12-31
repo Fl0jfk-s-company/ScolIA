@@ -327,6 +327,13 @@ fn Journal(epreuve: Uuid) -> impl IntoView {
 
 // ── Copies ─────────────────────────────────────────────────────────────────────────────────────
 
+/// « 20 » ou « 17,5 » en millièmes de point ; au centième près, de 0,01 à 1000.
+fn bareme_millimes(t: &str) -> Option<i64> {
+    let v: f64 = t.trim().replace(',', ".").parse().ok()?;
+    let m = (v * 100.0).round();
+    ((1.0..=100_000.0).contains(&m)).then(|| m as i64 * 10)
+}
+
 fn libelle_etat_copie(code: &str) -> &'static str {
     match code {
         "ouverte" => "À répartir",
@@ -371,6 +378,7 @@ pub fn CopiesEpreuve(epreuve: Uuid) -> impl IntoView {
     });
     let choisis: RwSignal<Vec<Uuid>> = RwSignal::new(Vec::new());
     let lever = RwSignal::new(false);
+    let bareme = RwSignal::new("20".to_string());
     let repartir = move |_| {
         let c = choisis.get_untracked();
         if c.is_empty() {
@@ -401,6 +409,21 @@ pub fn CopiesEpreuve(epreuve: Uuid) -> impl IntoView {
                         Ok(format!("{n} copie(s) ouverte(s) d'après l'émargement."))
                     }))>"Ouvrir les copies rendues"</Bouton>
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| lever.set(true))>"Lever l'anonymat"</Bouton>
+            </div>
+            <ChampTexte id="exa-cop-bareme" libelle="Barème des évaluations" valeur=bareme/>
+            <div class="exa-actions">
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+                    on_click=Callback::new(move |_| {
+                        let Some(b) = bareme_millimes(&bareme.get_untracked()) else {
+                            ecriture.erreur.set(Some("Barème attendu entre 0,01 et 1000.".to_string()));
+                            return;
+                        };
+                        ecriture.lancer(async move {
+                            let (n, sans) = session_web::client().examens_evaluations_creer(epreuve, b).await?;
+                            let reste = if sans > 0 { format!(", {sans} candidat(s) sans cours de la matière à noter à part") } else { String::new() };
+                            Ok(format!("{n} évaluation(s) créée(s) dans les notes{reste}."))
+                        });
+                    })>"Créer les évaluations de l'épreuve"</Bouton>
             </div>
             <Confirmation ouvert=lever id="exa-cop-lever" titre="Lever l'anonymat ?"
                 message="C'est possible une seule fois, quand toutes les copies non perdues sont corrigées." libelle_confirmer="Lever l'anonymat"

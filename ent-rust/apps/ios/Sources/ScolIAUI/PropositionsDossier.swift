@@ -89,7 +89,7 @@ private struct Proposer: View {
                         ForEach(lu.champs) { ch in
                             Button { champ = ch.code; saisie = ""; erreurSaisie = nil; message = nil } label: {
                                 HStack {
-                                    Image(systemName: choisi?.code == ch.code ? "largecircle.fill.circle" : "circle")
+                                    Image(systemName: choisi?.code == ch.code ? "largecircle.fill.circle" : "circle").accessibilityLabel(choisi?.code == ch.code ? "choisi" : "non choisi")
                                     Text(ch.libelle)
                                 }
                             }

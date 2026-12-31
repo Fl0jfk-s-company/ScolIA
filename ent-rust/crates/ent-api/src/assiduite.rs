@@ -28,6 +28,7 @@ use uuid::Uuid;
 
 use crate::auth::EntSession;
 use crate::routes::map_db;
+use ent_types::assiduite::{EchecLigneDto, LotFeuilleBody, LotFeuilleDto};
 use crate::AppState;
 
 type Res<T> = Result<T, (StatusCode, String)>;
@@ -44,10 +45,13 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/regles", get(regles).post(definir_regle))
         .route("/assiduite/regle-en-vigueur", get(regle_en_vigueur))
         .route("/assiduite/activites-appelees", get(activites).put(definir_activite))
+        .route("/assiduite/mon-perimetre", get(mon_perimetre))
         // Appel v2 (AS2)
+        .route("/appels/preparation", get(preparer_appels))
         .route("/appels/activites", post(ouvrir_activite))
         .route("/appels/{id}/v2", get(appel_v2))
         .route("/appels/{id}/v2/lignes", post(pointer))
+        .route("/appels/{id}/v2/lot", post(lot_feuille))
         .route("/appels/{id}/v2/valider", post(valider))
         .route("/appels/{id}/v2/corrections", post(corriger))
         .route("/appels/{id}/lignes/{eleve_id}/historique", get(historique))
@@ -59,6 +63,8 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/situations", get(situations_jour))
         .route("/assiduite/situations/localisation", post(localiser))
         .route("/assiduite/situations/retard-annonce", post(annoncer_retard))
+        .route("/assiduite/situations/mission", post(declarer_mission))
+        .route("/assiduite/eleves/{eleve_id}/missions", get(missions_eleve))
         .route("/assiduite/situations/{id}/lever", post(lever_situation))
         .route("/assiduite/situations/{id}/texte", get(texte_situation))
         // Accueil : situation d'un élève, lecture unitaire journalisée (AS14b, AS-216)
@@ -76,6 +82,8 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/episodes/{id}/requalification", post(requalifier))
         .route("/assiduite/episodes/{id}/propositions", post(proposer))
         .route("/assiduite/mes-episodes", get(mes_episodes))
+        .route("/assiduite/ma-classe", get(ma_classe))
+        .route("/assiduite/feuille-secours", get(feuille_secours))
         .route("/assiduite/eleves/{eleve_id}/episodes", get(episodes_famille))
         .route("/assiduite/episodes/{id}/justificatifs", get(justificatifs).post(deposer_justificatif).layer(corps_fichier()))
         .route("/assiduite/episodes/{id}/justificatifs/lectures", get(lectures_justificatifs))
@@ -208,6 +216,39 @@ async fn valider(State(state): State<AppState>, session: EntSession, Path(id): P
     avec_noms(&state, session.etablissement_id, a).await
 }
 
+/// La feuille du web en une requête : une coupure ne laisse plus un appel à moitié envoyé. Le traitement se poursuit
+/// même si le navigateur abandonne la connexion (tâche détachée) ; les droits sont ceux du pointage et de la validation.
+async fn lot_feuille(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(b): Json<LotFeuilleBody>) -> Res<Json<LotFeuilleDto>> {
+    if b.lignes.len() > ent_db::assiduite_as10::MAX_OPERATIONS {
+        return Err((StatusCode::BAD_REQUEST, "trop de lignes pour un seul appel".into()));
+    }
+    let canal = canal(&session);
+    let tache = tokio::spawn(async move {
+        let (etab, user, role) = (session.etablissement_id, session.user_id, session.role.clone());
+        let mut echecs = Vec::new();
+        for l in b.lignes {
+            let saisie = SaisieLigne { etat: l.etat, minutes: l.minutes, lieu_code: l.lieu_code };
+            if let Err(e) = state.ent.pointer_ligne_v2(etab, id, l.eleve_id, user, &role, saisie, canal).await {
+                let (statut, message) = map_db(e);
+                // Droit ou appel : inutile d'essayer les lignes suivantes.
+                if matches!(statut, StatusCode::FORBIDDEN | StatusCode::UNAUTHORIZED) {
+                    return Err((statut, message));
+                }
+                echecs.push(EchecLigneDto { eleve_id: l.eleve_id, message });
+            }
+        }
+        if !echecs.is_empty() {
+            return Ok(LotFeuilleDto { valide: false, echecs, refus_validation: None });
+        }
+        let v = ValidationAppel { confirme_non_pointes: b.confirme_non_pointes, canal: Some(canal.into()) };
+        match state.ent.valider_appel_v2(etab, id, user, &role, v).await {
+            Ok(_) => Ok(LotFeuilleDto { valide: true, echecs: Vec::new(), refus_validation: None }),
+            Err(e) => Ok(LotFeuilleDto { valide: false, echecs: Vec::new(), refus_validation: Some(map_db(e).1) }),
+        }
+    });
+    tache.await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "l'envoi de l'appel a été interrompu".to_string()))?.map(Json)
+}
+
 #[derive(Deserialize)]
 struct CorrigerBody {
     eleve_id: Uuid,
@@ -272,6 +313,16 @@ async fn annoncer_retard(State(state): State<AppState>, session: EntSession, Jso
     state.ent.annoncer_retard_for_actor(session.etablissement_id, session.user_id, &session.role, a).await.map(|s| (StatusCode::CREATED, Json(s))).map_err(map_db)
 }
 
+async fn declarer_mission(State(state): State<AppState>, session: EntSession, Json(m): Json<ent_types::assiduite::DeclarerMissionBody>)
+    -> Res<(StatusCode, Json<SituationAsd>)> {
+    state.ent.declarer_mission_for_actor(session.etablissement_id, session.user_id, &session.role, m).await.map(|s| (StatusCode::CREATED, Json(s))).map_err(map_db)
+}
+
+async fn missions_eleve(State(state): State<AppState>, session: EntSession, Path(eleve_id): Path<Uuid>)
+    -> Res<Json<Vec<ent_types::assiduite::MissionDelegueDto>>> {
+    state.ent.missions_eleve_for_actor(session.etablissement_id, session.user_id, &session.role, eleve_id).await.map(Json).map_err(map_db)
+}
+
 #[derive(Deserialize)]
 struct LeverBody {
     #[serde(default)]
@@ -333,6 +384,22 @@ async fn apercu_masse(State(state): State<AppState>, session: EntSession, Json(s
 
 async fn qualifier_masse(State(state): State<AppState>, session: EntSession, Json(s): Json<SelectionMasse>) -> Res<Json<BilanMasse>> {
     state.ent.qualifier_masse_for_actor(session.etablissement_id, session.user_id, &session.role, s).await.map(Json).map_err(map_db)
+}
+
+/// Feuille d'appel de secours du jour (AS-197).
+async fn feuille_secours(State(state): State<AppState>, session: EntSession, Query(q): Query<JourQuery>)
+    -> Res<Json<Vec<ent_types::assiduite::FeuilleSecoursClasseDto>>> {
+    let jour = match q.jour {
+        Some(j) => j,
+        None => state.ent.aujourdhui_etablissement(session.etablissement_id).await.map_err(map_db)?,
+    };
+    state.ent.assiduite_feuille_secours_for_actor(session.etablissement_id, session.user_id, &session.role, jour).await.map(Json).map_err(map_db)
+}
+
+/// Vue de classe du professeur principal : des comptes, aucun motif (AS-237).
+async fn ma_classe(State(state): State<AppState>, session: EntSession)
+    -> Res<Json<Vec<ent_types::assiduite::LigneMaClasseDto>>> {
+    state.ent.assiduite_ma_classe_for_actor(session.etablissement_id, session.user_id, &session.role).await.map(Json).map_err(map_db)
 }
 
 /// Vue du professeur : l'état de régularisation des épisodes de ses séances, sans motif (R-AS21).
@@ -431,4 +498,14 @@ async fn rectifications(State(state): State<AppState>, session: EntSession, Path
 
 async fn rectification_vue(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
     state.ent.rectification_vue_for_actor(session.etablissement_id, session.user_id, &session.role, id).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+/// Listes des séances du jour, à garder sur le téléphone pour l'appel sans réseau.
+async fn preparer_appels(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::assiduite_as10::AppelPrepare>>> {
+    st.ent.appels_a_preparer_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(Json).map_err(map_db)
+}
+
+/// Classes d'un CPE référent (file des absences limitée par défaut) ; vide : aucune limite.
+async fn mon_perimetre(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<String>>> {
+    st.ent.perimetre_cpe_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(Json).map_err(map_db)
 }

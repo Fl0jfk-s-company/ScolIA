@@ -187,6 +187,188 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /comptabilite/exercices/{id}/inventaire` : livraisons sans facture proposées, lignes passées, arrêté, réglages.
+    pub async fn cg_inventaire(&self, exercice: Uuid) -> Result<InventaireDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/exercices/{exercice}/inventaire"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/exercices/{id}/inventaire` : passe une écriture d'inventaire en brouillard.
+    pub async fn cg_passer_inventaire(
+        &self,
+        exercice: Uuid,
+        b: &PasserInventaireBody,
+    ) -> Result<InventaireDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/exercices/{exercice}/inventaire"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/exercices/{id}/arrete`.
+    pub async fn cg_arreter_comptes(
+        &self,
+        exercice: Uuid,
+        b: &ArreterComptesBody,
+    ) -> Result<InventaireDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/exercices/{exercice}/arrete"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/exercices/{id}/arrete/lever`.
+    pub async fn cg_lever_arrete(
+        &self,
+        exercice: Uuid,
+        motif: &str,
+    ) -> Result<InventaireDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/exercices/{exercice}/arrete/lever"),
+            Some(corps(&LeverArreteBody {
+                motif: motif.to_string(),
+            })?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/exercices/{id}/livre-inventaire`.
+    pub async fn cg_livre_inventaire(
+        &self,
+        exercice: Uuid,
+    ) -> Result<LivreInventaireDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/exercices/{exercice}/livre-inventaire"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /comptabilite/reglages-cloture` (`comptabilite.parametrer`).
+    pub async fn cg_regler_cloture(
+        &self,
+        b: &ReglagesCloture,
+    ) -> Result<ReglagesCloture, ApiError> {
+        self.appel(
+            Methode::Put,
+            "/comptabilite/reglages-cloture",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/ecritures/post-arrete` : écriture saisie après l'arrêté, avec son motif.
+    pub async fn cg_saisir_post_arrete(&self, b: &PostArreteBody) -> Result<EcritureDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/ecritures/post-arrete",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/exercices/{id}/annexe`.
+    pub async fn cg_annexe(&self, exercice: Uuid) -> Result<AnnexeDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/exercices/{exercice}/annexe"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /comptabilite/exercices/{id}/annexe` : un texte de l'annexe.
+    pub async fn cg_ecrire_annexe(
+        &self,
+        exercice: Uuid,
+        b: &TexteAnnexeBody,
+    ) -> Result<AnnexeDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/comptabilite/exercices/{exercice}/annexe"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/exercices/{id}/affectation` (`comptabilite.parametrer`).
+    pub async fn cg_affecter_resultat(
+        &self,
+        exercice: Uuid,
+        b: &AffecterResultatBody,
+    ) -> Result<AnnexeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/exercices/{exercice}/affectation"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/exercices/{id}/publication` (`comptabilite.exporter`).
+    pub async fn cg_paquet_publication(
+        &self,
+        exercice: Uuid,
+    ) -> Result<PaquetPublicationDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/exercices/{exercice}/publication"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/contributions-volontaires`.
+    pub async fn cg_recenser_contribution(
+        &self,
+        b: &ContributionVolontaireBody,
+    ) -> Result<EcritureDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/contributions-volontaires",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/exercices/{id}/reprise-immobilisations`.
+    pub async fn cg_reprendre_immobilisations(
+        &self,
+        exercice: Uuid,
+        b: &ReprendreImmobilisationsBody,
+    ) -> Result<RepriseImmobilisationsDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/exercices/{exercice}/reprise-immobilisations"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/exercices/{id}/balance-n1` : nombre de comptes enregistrés.
+    pub async fn cg_saisir_balance_n1(
+        &self,
+        exercice: Uuid,
+        b: &BalanceN1Body,
+    ) -> Result<i64, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/exercices/{exercice}/balance-n1"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
     /// `GET /comptabilite/exercices/{id}/archive` : écritures validées, empreintes et sceaux (vérifiable hors ligne).
     pub async fn cg_archive(&self, exercice: Uuid) -> Result<ArchiveExerciceDto, ApiError> {
         self.appel(
@@ -253,6 +435,131 @@ impl ApiClient {
     pub async fn cg_creer_budget(&self, b: &CreerBudgetBody) -> Result<BudgetDto, ApiError> {
         self.appel(Methode::Post, "/comptabilite/budgets", Some(corps(b)?))
             .await
+    }
+
+    /// `POST /comptabilite/budgets/{id}/variation` : scénario sur un brouillon.
+    pub async fn cg_varier_budget(
+        &self,
+        id: Uuid,
+        b: &VariationBudgetBody,
+    ) -> Result<BudgetDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/budgets/{id}/variation"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/budgets/{id}/presentation` : le document PDF du conseil.
+    pub async fn cg_presentation_budget(&self, id: Uuid) -> Result<FichierBudgetDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/budgets/{id}/presentation"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/commande-publique` : compteur par famille d'achat.
+    pub async fn cg_compteur_commande(&self) -> Result<CompteurCommandeDto, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/commande-publique", None)
+            .await
+    }
+
+    pub async fn cg_regler_compteur_commande(
+        &self,
+        b: &ReglerCompteurBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            "/comptabilite/commande-publique",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn cg_export_engagements(&self) -> Result<ExportEngagementsDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            "/comptabilite/commande-publique/engagements",
+            None,
+        )
+        .await
+    }
+
+    pub async fn cg_attestation_service_fait(
+        &self,
+        id: Uuid,
+    ) -> Result<FichierBudgetDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/achats/commandes/{id}/service-fait"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/enveloppes` : celles du dernier exercice ouvert.
+    pub async fn cg_enveloppes(&self) -> Result<EnveloppesDto, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/enveloppes", None)
+            .await
+    }
+
+    pub async fn cg_creer_enveloppe(
+        &self,
+        b: &CreerEnveloppeBody,
+    ) -> Result<EnveloppesDto, ApiError> {
+        self.appel(Methode::Post, "/comptabilite/enveloppes", Some(corps(b)?))
+            .await
+    }
+
+    pub async fn cg_virer_enveloppe(&self, b: &VirementEnveloppeBody) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/enveloppes/virements",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn cg_rattacher_demande_enveloppe(
+        &self,
+        id: Uuid,
+        b: &RattacherDemandeBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/enveloppes/{id}/demandes"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn cg_demander_depassement(
+        &self,
+        id: Uuid,
+        b: &DepassementEnveloppeBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/enveloppes/{id}/depassements"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn cg_decider_depassement(
+        &self,
+        id: Uuid,
+        b: &DeciderDepassementBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/enveloppes/depassements/{id}/decision"),
+            Some(corps(b)?),
+        )
+        .await
     }
 
     /// `GET /comptabilite/budgets/{id}`.

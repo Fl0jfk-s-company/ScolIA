@@ -157,7 +157,7 @@ pub(crate) async fn parametres_tx(
     let row = sqlx::query(
         "SELECT heure_limite_annonce, heure_limite_appel, seuil_retard_minutes, \
                 heure_recuperation_vendredi, jour_bilan, voisins_visibles_familles, depot_telephones, \
-                garde_honorabilite, impression_presents, majeur_info_parents, rythme_dimanche, \
+                garde_honorabilite, impression_presents, majeur_info_parents, informer_familles_absence_nuit, rythme_dimanche, \
                 rythme_lundi, rythme_mardi, rythme_mercredi, rythme_jeudi, rythme_vendredi, rythme_samedi \
            FROM ent_internat_parametres WHERE etablissement_id = $1",
     )
@@ -179,6 +179,7 @@ pub(crate) async fn parametres_tx(
         garde_honorabilite: r.get("garde_honorabilite"),
         impression_presents: r.get("impression_presents"),
         majeur_info_parents: r.get("majeur_info_parents"),
+        informer_familles_absence_nuit: r.get("informer_familles_absence_nuit"),
         rythme_defaut: JoursRythmeDto {
             dimanche: r.get("rythme_dimanche"),
             lundi: r.get("rythme_lundi"),
@@ -205,6 +206,7 @@ pub fn parametres_defaut() -> ParametresInternatDto {
         garde_honorabilite: false,
         impression_presents: true,
         majeur_info_parents: "si_a_charge".into(),
+        informer_familles_absence_nuit: true,
         rythme_defaut: rythme_vers_dto(&Rythme::DEFAUT),
     }
 }
@@ -522,6 +524,22 @@ pub(crate) async fn affecter_tx(
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
+
+    // Éloignement de la vie scolaire (13/D9) : jamais levé par une dérogation de l'internat.
+    let occupants: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT eleve_id FROM ent_internat_affectation
+          WHERE etablissement_id = $1 AND chambre_id = $2 AND eleve_id <> $3 AND (fin IS NULL OR fin >= $4)",
+    )
+    .bind(etab)
+    .bind(d.chambre_id)
+    .bind(d.eleve_id)
+    .bind(d.debut)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    if crate::eloignements::eloignes_parmi(conn, etab, d.eleve_id, &occupants, "chambre").await? > 0 {
+        return Err(crate::eloignements::refus());
+    }
 
     let ctx = ContexteAffectation {
         regime,
@@ -1664,6 +1682,9 @@ impl PgEnt {
             }
             p.majeur_info_parents = v.clone();
         }
+        if let Some(v) = m.informer_familles_absence_nuit {
+            p.informer_familles_absence_nuit = v;
+        }
         if let Some(v) = &m.rythme_defaut {
             if !dto_vers_rythme(v).au_moins_un_soir() {
                 return Err(DomainError::InternatRythmeInvalide.into());
@@ -1676,8 +1697,8 @@ impl PgEnt {
                     seuil_retard_minutes, heure_recuperation_vendredi, jour_bilan, voisins_visibles_familles, \
                     depot_telephones, garde_honorabilite, impression_presents, majeur_info_parents, \
                     rythme_dimanche, rythme_lundi, rythme_mardi, rythme_mercredi, rythme_jeudi, \
-                    rythme_vendredi, rythme_samedi, modifie_par) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) \
+                    rythme_vendredi, rythme_samedi, modifie_par, informer_familles_absence_nuit) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) \
              ON CONFLICT (etablissement_id) DO UPDATE SET \
                     heure_limite_annonce = EXCLUDED.heure_limite_annonce, \
                     heure_limite_appel = EXCLUDED.heure_limite_appel, \
@@ -1689,6 +1710,7 @@ impl PgEnt {
                     garde_honorabilite = EXCLUDED.garde_honorabilite, \
                     impression_presents = EXCLUDED.impression_presents, \
                     majeur_info_parents = EXCLUDED.majeur_info_parents, \
+                    informer_familles_absence_nuit = EXCLUDED.informer_familles_absence_nuit, \
                     rythme_dimanche = EXCLUDED.rythme_dimanche, rythme_lundi = EXCLUDED.rythme_lundi, \
                     rythme_mardi = EXCLUDED.rythme_mardi, rythme_mercredi = EXCLUDED.rythme_mercredi, \
                     rythme_jeudi = EXCLUDED.rythme_jeudi, rythme_vendredi = EXCLUDED.rythme_vendredi, \
@@ -1714,6 +1736,7 @@ impl PgEnt {
         .bind(r.vendredi)
         .bind(r.samedi)
         .bind(actor)
+        .bind(p.informer_familles_absence_nuit)
         .execute(&mut *tx)
         .await
         .map_err(db)?;

@@ -44,17 +44,11 @@ pub struct PageCahierJournal {
     pub jour: NaiveDate,
     pub visee: bool,
     pub entrees: Vec<EntreeCahierJournal>,
+    /// L'appelant peut viser ou rouvrir cette page (direction, ou directeur de l'école).
+    pub peut_viser: bool,
 }
 
 impl PgEnt {
-    fn exiger_cahier_journal(role: &str, action: Action) -> Result<(), EntDbError> {
-        if Self::peut_etablissement(role, action) {
-            Ok(())
-        } else {
-            Err(EntDbError::Forbidden)
-        }
-    }
-
     async fn page_lire_tx(tx: &mut TenantTx<'_>, etab: Uuid, id: Uuid) -> Result<PageCahierJournal, EntDbError> {
         let p = sqlx::query(
             "SELECT id, classe_id, jour, visa_le FROM public.ent_ecole_cahier_journal WHERE etablissement_id = $1 AND id = $2",
@@ -88,6 +82,7 @@ impl PgEnt {
             jour: p.get("jour"),
             visee: p.get::<Option<chrono::DateTime<chrono::Utc>>, _>("visa_le").is_some(),
             entrees,
+            peut_viser: false,
         })
     }
 
@@ -186,7 +181,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        let r = Self::page_lire_tx(&mut tx, etablissement_id, page).await?;
+        let mut r = Self::page_lire_tx(&mut tx, etablissement_id, page).await?;
+        r.peut_viser =
+            Self::exiger_visa_ecole(&mut tx, etablissement_id, role, user_id, classe_id, Action::CahierViser).await.is_ok();
         tx.commit().await.map_err(db)?;
         Ok(r)
     }
@@ -215,8 +212,86 @@ impl PgEnt {
         .map_err(db)?;
         match id {
             None => Ok(None),
-            Some(id) => Ok(Some(Self::page_lire_tx(&mut tx, etablissement_id, id).await?)),
+            Some(id) => {
+                let mut p = Self::page_lire_tx(&mut tx, etablissement_id, id).await?;
+                p.peut_viser =
+                    Self::exiger_visa_ecole(&mut tx, etablissement_id, role, user_id, classe_id, Action::CahierViser)
+                        .await
+                        .is_ok();
+                Ok(Some(p))
+            }
         }
+    }
+
+    /// Les pages d'une classe sur une période, en un PDF à remettre à l'inspection (lecture seule, mêmes droits que
+    /// la lecture à l'écran ; le directeur et la direction voient toutes les classes).
+    pub async fn ecole_cahier_journal_pdf_for_actor(
+        &self,
+        etablissement_id: Uuid,
+        role: &str,
+        user_id: Uuid,
+        classe_id: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<Vec<u8>, EntDbError> {
+        if !Self::porte_classe_ouverte(role, Action::CahierLire) {
+            return Err(EntDbError::Forbidden);
+        }
+        if au < du || (au - du).num_days() > 200 {
+            return Err(invalide("période : de 1 à 200 jours"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        Self::acces_classe(&mut tx, etablissement_id, role, user_id, classe_id, au, Action::CahierLire).await?;
+        let classe: String = sqlx::query_scalar(
+            "SELECT libelle FROM public.ent_classe WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etablissement_id)
+        .bind(classe_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or(invalide("classe inconnue"))?;
+        let rows: Vec<(NaiveDate, Option<chrono::DateTime<chrono::Utc>>, String, String, String)> = sqlx::query_as(
+            "SELECT j.jour, j.visa_le, e.demi_journee, e.domaine, e.contenu
+               FROM public.ent_ecole_cahier_journal j
+               JOIN public.ent_ecole_cahier_entree e
+                 ON e.etablissement_id = j.etablissement_id AND e.journal_id = j.id
+              WHERE j.etablissement_id = $1 AND j.classe_id = $2 AND j.jour BETWEEN $3 AND $4
+              ORDER BY j.jour, e.rang",
+        )
+        .bind(etablissement_id)
+        .bind(classe_id)
+        .bind(du)
+        .bind(au)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        if rows.is_empty() {
+            return Err(conflit("aucune page sur la période"));
+        }
+        let mut doc = ent_pdf::Document::new(ent_pdf::Meta {
+            titre: "Cahier journal".into(),
+            auteur: classe.clone(),
+            creation: None,
+        })
+        .avec_en_tete(&classe);
+        doc.titre("Cahier journal");
+        doc.paragraphe(&format!("{classe}, du {} au {}", du.format("%d/%m/%Y"), au.format("%d/%m/%Y")));
+        let mut courant = None;
+        for (jour, visa, demi, domaine, contenu) in rows {
+            if courant != Some(jour) {
+                courant = Some(jour);
+                doc.espace(8.0);
+                let v = visa.map_or_else(
+                    || "non visée".to_string(),
+                    |v| format!("visée le {}", domain_eleve::heure_paris(v).date().format("%d/%m/%Y")),
+                );
+                doc.paragraphe(&format!("{} ({v})", jour.format("%d/%m/%Y")));
+            }
+            let demi = if demi == "matin" { "Matin" } else { "Après-midi" };
+            doc.paragraphe(&format!("{demi} - {} : {contenu}", crate::ecole_e3::libelle_domaine(&domaine)));
+        }
+        Ok(doc.octets())
     }
 
     /// Vise la page (directeur) : elle est figée. Une page vide ne se vise pas.
@@ -227,9 +302,12 @@ impl PgEnt {
         user_id: Uuid,
         page_id: Uuid,
     ) -> Result<PageCahierJournal, EntDbError> {
-        Self::exiger_cahier_journal(role, Action::CahierViser)?;
+        if !Self::porte_classe_ouverte(role, Action::CahierViser) {
+            return Err(EntDbError::Forbidden);
+        }
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let p = Self::page_lire_tx(&mut tx, etablissement_id, page_id).await?;
+        Self::exiger_visa_ecole(&mut tx, etablissement_id, role, user_id, p.classe_id, Action::CahierViser).await?;
         if p.visee {
             return Err(conflit("page déjà visée"));
         }
@@ -255,11 +333,15 @@ impl PgEnt {
         &self,
         etablissement_id: Uuid,
         role: &str,
+        user_id: Uuid,
         page_id: Uuid,
     ) -> Result<PageCahierJournal, EntDbError> {
-        Self::exiger_cahier_journal(role, Action::CahierViser)?;
+        if !Self::porte_classe_ouverte(role, Action::CahierViser) {
+            return Err(EntDbError::Forbidden);
+        }
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let p = Self::page_lire_tx(&mut tx, etablissement_id, page_id).await?;
+        Self::exiger_visa_ecole(&mut tx, etablissement_id, role, user_id, p.classe_id, Action::CahierViser).await?;
         if !p.visee {
             return Err(conflit("page non visée"));
         }

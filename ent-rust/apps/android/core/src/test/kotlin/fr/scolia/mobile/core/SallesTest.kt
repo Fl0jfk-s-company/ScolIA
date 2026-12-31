@@ -55,4 +55,11 @@ class SallesTest {
         c.annulerReservation("r1", serie = true)
         assertTrue(s.recues[1].corps!!.contains("\"serie\""))
     }
+
+    @Test
+    fun rechercheDeSalleLibre() {
+        assertEquals(RechercheSalle("2026-12-07", "14:00:00", "15:30:00"), Salles.recherche("2026-12-07", "14h", "15:30"))
+        assertNull(Salles.recherche("2026-12-07", "15:00", "14:00"))
+        assertEquals("12 places · sur validation", Salles.libelleDispo(SalleDispo("s1", "B12", 12, mode = "sur_validation")))
+    }
 }

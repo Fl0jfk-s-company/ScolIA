@@ -5,7 +5,7 @@
 
 pub mod modele;
 
-use ent_web_api::{EtatFermetures, LigneRegistre};
+use ent_web_api::{DeclarationInfirmerie, EtatFermetures, LigneRegistre};
 use ent_web_ui::{
     AccesRefuse, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, TonEtat,
     Variante,
@@ -58,6 +58,7 @@ fn Registre() -> impl IntoView {
     view! {
         <RetourEcriture ecriture=ecriture/>
         {move || moteur.get().peut_fermer_infirmerie().then(|| view! { <Fermetures ecriture=ecriture version=version/> })}
+        {move || moteur.get().peut_fermer_infirmerie().then(|| view! { <DeclarationInfos ecriture=ecriture version=version/> })}
         {move || moteur.get().peut_lire_registre_sante().then(|| view! { <Mouvements ecriture=ecriture version=version/> })}
     }
 }
@@ -335,5 +336,78 @@ fn Correction(id: uuid::Uuid, ecriture: Ecriture) -> impl IntoView {
                 {move || erreur.get().map(|m| view! { <p class="srg-erreur" role="alert">{m}</p> })}
             </div>
         })}
+    }
+}
+
+// ── Déclaration de l'infirmerie (SAN-105) ──────────────────────────────────────────────────────
+
+/// Lieu, horaires et téléphone de l'infirmerie, lus par tout le monde (l'astreinte : personnel seulement).
+/// Rien n'est affiché tant que l'établissement n'a rien saisi.
+#[component]
+pub fn CarteInfirmerie() -> impl IntoView {
+    let d = LocalResource::new(|| async { session::client().sante_declaration_infirmerie().await });
+    view! {
+        {move || d.get().and_then(Result::ok).map(|d| {
+            let lignes: Vec<(&str, String)> = [
+                ("Où", d.lieu),
+                ("Horaires", d.horaires),
+                ("Téléphone", d.telephone),
+                ("En dehors des horaires", d.astreinte),
+            ]
+            .into_iter()
+            .filter_map(|(l, v)| v.map(|v| (l, v)))
+            .collect();
+            (!lignes.is_empty()).then(|| view! {
+                <ul class="srg-liste" aria-label="Infirmerie">
+                    {lignes.into_iter().map(|(l, v)| view! { <li class="srg-ligne">{format!("{l} : {v}")}</li> }).collect_view()}
+                </ul>
+            })
+        })}
+    }
+}
+
+#[component]
+fn DeclarationInfos(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let actuel = LocalResource::new(move || {
+        let _ = version.get();
+        async { session::client().sante_declaration_infirmerie().await }
+    });
+    view! {
+        <section class="srg-section" aria-labelledby="srg-declaration">
+            <h2 id="srg-declaration" class="vs-section-titre">"Informations données aux familles et au personnel"</h2>
+            {move || match actuel.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| actuel.refetch())/> }.into_any(),
+                Some(Ok(d)) => view! { <SaisieDeclaration d=d ecriture=ecriture/> }.into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn SaisieDeclaration(d: DeclarationInfirmerie, ecriture: Ecriture) -> impl IntoView {
+    let lieu = RwSignal::new(d.lieu.unwrap_or_default());
+    let horaires = RwSignal::new(d.horaires.unwrap_or_default());
+    let telephone = RwSignal::new(d.telephone.unwrap_or_default());
+    let astreinte = RwSignal::new(d.astreinte.unwrap_or_default());
+    let enregistrer = Callback::new(move |_| {
+        let plein = |s: RwSignal<String>| Some(s.get_untracked()).filter(|v| !v.trim().is_empty());
+        let corps = DeclarationInfirmerie {
+            lieu: plein(lieu),
+            horaires: plein(horaires),
+            telephone: plein(telephone),
+            astreinte: plein(astreinte),
+        };
+        ecriture.lancer(async move {
+            session::client().sante_declarer_infirmerie(&corps).await?;
+            Ok("Informations enregistrées.".to_string())
+        });
+    });
+    view! {
+        <ChampTexte id="srg-lieu" libelle="Où" valeur=lieu aide="Bâtiment, étage, salle."/>
+        <ChampTexte id="srg-horaires" libelle="Horaires" valeur=horaires/>
+        <ChampTexte id="srg-telephone" libelle="Téléphone" valeur=telephone/>
+        <ChampTexte id="srg-astreinte" libelle="En dehors des horaires (personnel seulement)" valeur=astreinte/>
+        <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=enregistrer>"Enregistrer"</Bouton>
     }
 }

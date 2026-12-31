@@ -359,6 +359,36 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        // R-RS36 / RES-248 : menu modifié (allergènes changés) ou publié le jour même : la cuisine et le responsable
+        // revérifient les assiettes adaptées. Le texte ne porte aucune donnée de santé.
+        let aujourdhui = crate::dossier_personnes::aujourdhui_tx(&mut tx, etablissement_id).await?;
+        let change = match publie {
+            Some(ancien) => allergenes_tx(&mut tx, etablissement_id, ancien).await? != allergenes_tx(&mut tx, etablissement_id, vid).await?,
+            None => false,
+        };
+        if jour >= aujourdhui && (change || jour == aujourdhui) {
+            let corps = format!(
+                "Le menu du {} a changé ou vient d'être publié : vérifiez les assiettes adaptées avant le service.",
+                jour.format("%d/%m")
+            );
+            for u in crate::internat_sorties::avis::comptes_avec_action_tx(&mut tx, etablissement_id, ent_auth::Action::RepasGerer).await? {
+                if u == actor_user_id {
+                    continue;
+                }
+                crate::notifications::notifier_personne(
+                    &mut tx,
+                    crate::notifications::EnvoiAPlanifier {
+                        etablissement_id, user_id: u, kind: "restauration_assiettes_adaptees", titre: "Assiettes adaptées à vérifier",
+                        corps: &corps, eleve_id: None, notification_id: None, source_type: "evenement", source_id: vid,
+                        cle_dedup: format!("menu:{vid}:assiettes"), droit_requis: None, regroupable: false,
+                        canaux_voulus: &["email", "push"],
+                    },
+                    vid,
+                    chrono::Utc::now(),
+                )
+                .await?;
+            }
+        }
         tx.commit().await.map_err(db)?;
         Ok(PublicationMenu::Publie { version, avertissements })
     }
@@ -638,4 +668,19 @@ fn borne(mut s: String, max: usize) -> String {
         s.push('…');
     }
     s
+}
+
+/// Allergènes présents ou en traces des plats d'une version de menu (pour voir si une modification les change).
+async fn allergenes_tx(conn: &mut sqlx::PgConnection, etab: Uuid, version: Uuid) -> Result<Vec<(String, String)>, EntDbError> {
+    sqlx::query_as(
+        "SELECT DISTINCT a.allergene_code, a.presence FROM ent_repas_menu_ligne l
+           JOIN ent_repas_plat_allergene a ON a.etablissement_id = l.etablissement_id AND a.plat_id = l.plat_id
+          WHERE l.etablissement_id = $1 AND l.menu_version_id = $2 AND a.presence IN ('present', 'traces')
+          ORDER BY 1, 2",
+    )
+    .bind(etab)
+    .bind(version)
+    .fetch_all(conn)
+    .await
+    .map_err(db)
 }

@@ -218,4 +218,35 @@ impl ApiClient {
         ))
         .await
     }
+
+    /// `GET /personnels/rectorat/absences` : les absences des agents de l'État qui restent à transmettre.
+    pub async fn absp_a_transmettre(
+        &self,
+    ) -> Result<Vec<ent_types::absences_personnels::TransmissionRectoratDto>, ApiError> {
+        self.appel(Methode::Get, "/personnels/rectorat/absences", None)
+            .await
+    }
+
+    /// CSV des absences à transmettre, ou bordereau de celles transmises un jour donné (tracé par le serveur).
+    pub async fn absp_rectorat_csv(
+        &self,
+        transmises_le: Option<NaiveDate>,
+    ) -> Result<Vec<u8>, ApiError> {
+        let suite = transmises_le.map_or(String::new(), |d| format!("?transmises_le={}", jour(d)));
+        self.absp_csv(&format!("/personnels/rectorat/absences.csv{suite}"))
+            .await
+    }
+
+    /// `POST /personnels/rectorat/transmises`.
+    pub async fn absp_marquer_transmises(
+        &self,
+        absences: Vec<uuid::Uuid>,
+    ) -> Result<ent_types::absences_personnels::TransmissionsBilanDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/personnels/rectorat/transmises",
+            Some(serde_json::json!({ "absences": absences })),
+        )
+        .await
+    }
 }

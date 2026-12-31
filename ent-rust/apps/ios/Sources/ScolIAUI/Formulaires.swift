@@ -161,7 +161,7 @@ private struct VueQuestion: View {
                         }
                     } label: {
                         HStack {
-                            Image(systemName: Formulaires.choixMultiple(q) ? (coche ? "checkmark.square" : "square") : (coche ? "largecircle.fill.circle" : "circle"))
+                            Image(systemName: Formulaires.choixMultiple(q) ? (coche ? "checkmark.square" : "square") : (coche ? "largecircle.fill.circle" : "circle")).accessibilityLabel(coche ? "choisi" : "non choisi")
                             Text(o.libelle)
                         }
                         .frame(minHeight: 44, alignment: .leading)

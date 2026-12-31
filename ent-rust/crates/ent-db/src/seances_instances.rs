@@ -19,6 +19,7 @@ use crate::instances_dem0::{evenement, instance_ouverte};
 use crate::notif_modules::{notifier_comptes, Avis};
 use crate::ref_commun::db;
 use crate::sante_s1::{introuvable, refus, texte_ligne};
+use crate::seances_dossier::{pieces_de_seance, siege_comme_eleve, PieceSeance};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 
@@ -130,6 +131,8 @@ pub struct PointVue {
     pub nature: String,
     pub objet_type: Option<String>,
     pub projet_texte: Option<String>,
+    /// Texte amendé en séance, qui sera voté à la place du projet.
+    pub texte_amende: Option<String>,
     pub vote: Option<VoteVue>,
     pub deports: Vec<Uuid>,
 }
@@ -142,6 +145,9 @@ pub struct MembrePresence {
     pub voix: String,
     pub statut: Option<String>,
     pub represente_par: Option<Uuid>,
+    /// Heure (Paris) d'arrivée en cours de séance, puis de départ.
+    pub arrive_a: Option<String>,
+    pub parti_a: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -154,6 +160,10 @@ pub struct SeanceDetail {
     /// `None` : la règle de quorum de ce type d'instance n'est pas définie.
     pub quorum_atteint: Option<bool>,
     pub pv_texte: Option<String>,
+    /// Le projet de procès-verbal a été adressé aux membres.
+    pub pv_diffuse: bool,
+    pub secretaire_mandat_id: Option<Uuid>,
+    pub pieces: Vec<PieceSeance>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -185,7 +195,7 @@ pub struct DelaiActe {
 }
 
 impl PgEnt {
-    async fn sea_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
+    pub(crate) async fn sea_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
         if self.a_action_etablissement(etab, acteur, role, action).await? {
             Ok(())
         } else {
@@ -322,6 +332,9 @@ impl PgEnt {
         if points == 0 {
             return Err(refus(RefusMetier::Conflit, "l'ordre du jour est vide"));
         }
+        if pieces_de_seance(&mut tx, etab, seance_id).await?.iter().any(|p| !p.fournie) {
+            return Err(refus(RefusMetier::Conflit, "une pièce annoncée manque : déposez-la ou retirez-la avant de convoquer"));
+        }
         let regle: Option<(Option<i32>, Option<i32>, Option<i32>, Option<i32>)> = sqlx::query_as(
             "SELECT r.delai_convocation_jours, r.delai_urgence_jours, r.seconde_conv_min_jours, r.seconde_conv_max_jours
                FROM ent_instance i JOIN ref_instance_regle r ON r.type_id = i.type_id
@@ -406,7 +419,9 @@ impl PgEnt {
                 "INSERT INTO ent_seance_presence (etablissement_id, seance_id, mandat_id, statut, represente_par, saisi_par)
                  SELECT $1, $2, m.id, $4, $5, $6 FROM ent_mandat m WHERE m.etablissement_id = $1 AND m.id = $3 AND m.instance_id = $7
                     AND m.du <= $8 AND COALESCE(m.clos_le, m.au_prevu, 'infinity'::date) > $8
-                 ON CONFLICT (seance_id, mandat_id) DO UPDATE SET statut = EXCLUDED.statut, represente_par = EXCLUDED.represente_par, saisi_par = EXCLUDED.saisi_par, saisi_le = now()",
+                 ON CONFLICT (seance_id, mandat_id) DO UPDATE SET statut = EXCLUDED.statut, represente_par = EXCLUDED.represente_par, saisi_par = EXCLUDED.saisi_par, saisi_le = now(),
+                     arrive_a = CASE WHEN ent_seance_presence.statut = EXCLUDED.statut THEN ent_seance_presence.arrive_a END,
+                     parti_a = CASE WHEN ent_seance_presence.statut = EXCLUDED.statut THEN ent_seance_presence.parti_a END",
             )
             .bind(etab)
             .bind(seance_id)
@@ -644,6 +659,13 @@ impl PgEnt {
             for p in &mut d.points {
                 p.deports.clear();
             }
+            if d.seance.pv_etat != "approuve" && !d.pv_diffuse {
+                d.pv_texte = None;
+            }
+            if siege_comme_eleve(&mut tx, etab, acteur, id).await? {
+                d.pieces.retain(|p| !p.nominative);
+            }
+            d.pieces.retain(|p| p.fournie);
             out.push(d);
         }
         Ok(out)
@@ -800,10 +822,10 @@ impl PgEnt {
 
 // ───────────────────────────── Interne ─────────────────────────────
 
-struct Seance {
-    id: Uuid,
-    instance_id: Uuid,
-    date_seance: NaiveDate,
+pub(crate) struct Seance {
+    pub(crate) id: Uuid,
+    pub(crate) instance_id: Uuid,
+    pub(crate) date_seance: NaiveDate,
     heure: NaiveTime,
     urgence: bool,
     quorum: Option<u32>,
@@ -815,7 +837,7 @@ struct Seance {
 /// Écrit un résultat de vote dans la transaction de l'appelant : saisie à la main, ou clôture d'un vote sur tablette.
 /// Les droits sont vérifiés avant.
 pub(crate) async fn enregistrer_vote(tx: &mut PgConnection, etab: Uuid, acteur: Uuid, point_id: Uuid, cmd: Voter) -> Result<Option<DeliberationVue>, EntDbError> {
-    let p = sqlx::query("SELECT seance_id, intitule, nature, objet_type, objet_id, projet_texte FROM ent_seance_point WHERE etablissement_id = $1 AND id = $2")
+    let p = sqlx::query("SELECT seance_id, intitule, nature, objet_type, objet_id, COALESCE(texte_amende, projet_texte) AS projet_texte FROM ent_seance_point WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(point_id)
         .fetch_optional(&mut *tx)
@@ -956,7 +978,7 @@ pub(crate) async fn enregistrer_vote(tx: &mut PgConnection, etab: Uuid, acteur: 
     Ok(v)
 }
 
-async fn exiger_etat(conn: &mut PgConnection, etab: Uuid, id: Uuid, etats: &[&str], message: &'static str) -> Result<Seance, EntDbError> {
+pub(crate) async fn exiger_etat(conn: &mut PgConnection, etab: Uuid, id: Uuid, etats: &[&str], message: &'static str) -> Result<Seance, EntDbError> {
     let r = sqlx::query("SELECT id, instance_id, date_seance, heure, urgence, etat, quorum_requis, sans_quorum_de FROM ent_seance WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
         .bind(etab)
         .bind(id)
@@ -981,7 +1003,7 @@ async fn exiger_etat(conn: &mut PgConnection, etab: Uuid, id: Uuid, etats: &[&st
 }
 
 /// Comptes des membres en exercice le jour de la séance.
-async fn comptes_des_membres(conn: &mut PgConnection, etab: Uuid, s: &Seance) -> Result<Vec<Uuid>, EntDbError> {
+pub(crate) async fn comptes_des_membres(conn: &mut PgConnection, etab: Uuid, s: &Seance) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT DISTINCT COALESCE(p.user_id, ec.user_id) FROM ent_mandat m
            JOIN ent_personne p ON p.etablissement_id = m.etablissement_id AND p.id = m.personne_id
@@ -1025,7 +1047,7 @@ async fn points_approbation(conn: &mut PgConnection, etab: Uuid, instance: Uuid,
 async fn comptes(conn: &mut PgConnection, etab: Uuid, s: &Seance, point: Option<Uuid>) -> Result<(u32, u32), EntDbError> {
     let (p, r): (i64, i64) = sqlx::query_as(
         "WITH pres AS (
-            SELECT pr.mandat_id, pr.statut, pr.represente_par, g.id AS siege, g.titulaire_siege_id AS titulaire
+            SELECT pr.mandat_id, CASE WHEN pr.parti_a IS NULL THEN pr.statut ELSE 'absent' END AS statut, pr.represente_par, g.id AS siege, g.titulaire_siege_id AS titulaire
               FROM ent_seance_presence pr
               JOIN ent_mandat m ON m.etablissement_id = pr.etablissement_id AND m.id = pr.mandat_id
               JOIN ent_instance_siege g ON g.etablissement_id = m.etablissement_id AND g.id = m.siege_id AND g.voix = 'deliberative'
@@ -1035,7 +1057,7 @@ async fn comptes(conn: &mut PgConnection, etab: Uuid, s: &Seance, point: Option<
                     AND NOT EXISTS (SELECT 1 FROM pres t WHERE t.siege = a.titulaire AND t.statut IN ('present', 'represente'))),
                 count(*) FILTER (WHERE a.statut = 'represente'
                     AND EXISTS (SELECT 1 FROM ent_seance_presence q WHERE q.etablissement_id = $1 AND q.seance_id = $2
-                                   AND q.mandat_id = a.represente_par AND q.statut = 'present'))
+                                   AND q.mandat_id = a.represente_par AND q.statut = 'present' AND q.parti_a IS NULL))
            FROM pres a",
     )
     .bind(etab)
@@ -1105,7 +1127,7 @@ async fn seance_vue(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Sea
 async fn detail(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<SeanceDetail, EntDbError> {
     let seance = seance_vue(&mut *conn, etab, id).await?;
     let points = sqlx::query(
-        "SELECT p.id, p.ordre, p.intitule, p.nature, p.objet_type, p.projet_texte, v.mode, v.presents, v.representes, v.pour, v.contre,
+        "SELECT p.id, p.ordre, p.intitule, p.nature, p.objet_type, p.projet_texte, p.texte_amende, v.mode, v.presents, v.representes, v.pour, v.contre,
                 v.abstentions, v.refus, v.voix_preponderante, v.adopte
            FROM ent_seance_point p LEFT JOIN ent_vote v ON v.etablissement_id = p.etablissement_id AND v.point_id = p.id
           WHERE p.etablissement_id = $1 AND p.seance_id = $2 ORDER BY p.ordre",
@@ -1125,7 +1147,8 @@ async fn detail(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<SeanceD
     .await
     .map_err(db)?;
     let membres = sqlx::query(
-        "SELECT m.id, btrim(pe.nom || ' ' || COALESCE(pe.prenom, '')) AS nom, g.college_code, g.voix, pr.statut, pr.represente_par
+        "SELECT m.id, btrim(pe.nom || ' ' || COALESCE(pe.prenom, '')) AS nom, g.college_code, g.voix, pr.statut, pr.represente_par,
+                to_char(pr.arrive_a AT TIME ZONE 'Europe/Paris', 'HH24:MI') AS arrive_a, to_char(pr.parti_a AT TIME ZONE 'Europe/Paris', 'HH24:MI') AS parti_a
            FROM ent_mandat m
            JOIN ent_instance_siege g ON g.etablissement_id = m.etablissement_id AND g.id = m.siege_id
            JOIN ent_personne pe ON pe.etablissement_id = m.etablissement_id AND pe.id = m.personne_id
@@ -1149,9 +1172,11 @@ async fn detail(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<SeanceD
             voix: r.get("voix"),
             statut: r.get("statut"),
             represente_par: r.get("represente_par"),
+            arrive_a: r.get("arrive_a"),
+            parti_a: r.get("parti_a"),
         })
         .collect();
-    let (pv_texte, sans_quorum_de): (Option<String>, Option<Uuid>) = sqlx::query_as("SELECT pv_texte, sans_quorum_de FROM ent_seance WHERE etablissement_id = $1 AND id = $2")
+    let (pv_texte, sans_quorum_de, pv_diffuse, secretaire_mandat_id): (Option<String>, Option<Uuid>, bool, Option<Uuid>) = sqlx::query_as("SELECT pv_texte, sans_quorum_de, pv_diffuse_le IS NOT NULL, secretaire_mandat_id FROM ent_seance WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(id)
         .fetch_one(&mut *conn)
@@ -1167,6 +1192,7 @@ async fn detail(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<SeanceD
         sans_quorum_de,
         convoquee: seance.etat == "convoquee",
     };
+    let pieces = pieces_de_seance(&mut *conn, etab, id).await?;
     let (presents, representes) = comptes(&mut *conn, etab, &s, None).await?;
     let comptes = presents + representes;
     let quorum = match seance.quorum_requis {
@@ -1185,6 +1211,7 @@ async fn detail(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<SeanceD
                     nature: r.get("nature"),
                     objet_type: r.get("objet_type"),
                     projet_texte: r.get("projet_texte"),
+                    texte_amende: r.get("texte_amende"),
                     vote: r.get::<Option<String>, _>("mode").map(|mode| VoteVue {
                         mode,
                         presents: r.get("presents"),
@@ -1205,6 +1232,9 @@ async fn detail(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<SeanceD
         comptes,
         quorum_atteint: quorum.map(|q| comptes >= q),
         pv_texte,
+        pv_diffuse,
+        secretaire_mandat_id,
+        pieces,
     })
 }
 
@@ -1276,6 +1306,17 @@ fn trame_pv(d: &SeanceDetail) -> String {
     match s.quorum_requis {
         Some(q) => t.push(format!("Quorum requis : {q}. Membres comptés : {}.", d.comptes)),
         None => t.push("Quorum : règle non définie pour ce type d'instance.".to_string()),
+    }
+    if let Some(sec) = d.secretaire_mandat_id.and_then(|i| d.membres.iter().find(|m| m.mandat_id == i)) {
+        t.push(format!("Secrétaire de séance : {}.", sec.nom));
+    }
+    for m in &d.membres {
+        match (&m.arrive_a, &m.parti_a) {
+            (Some(a), Some(p)) => t.push(format!("{} : arrivée à {a}, départ à {p}.", m.nom)),
+            (Some(a), None) => t.push(format!("{} : arrivée à {a}.", m.nom)),
+            (None, Some(p)) => t.push(format!("{} : départ à {p}.", m.nom)),
+            (None, None) => {}
+        }
     }
     for p in &d.points {
         t.push(format!("\n{}. {}", p.ordre, p.intitule));

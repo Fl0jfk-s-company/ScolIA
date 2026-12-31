@@ -62,7 +62,7 @@ pub fn libelle_etat_acte(d: &Deliberation) -> &'static str {
 }
 
 /// Écriture générique : `POST` puis message de réussite.
-fn poster(ecr: Ecriture, chemin: String, corps: Value, message: &'static str) {
+pub(crate) fn poster(ecr: Ecriture, chemin: String, corps: Value, message: &'static str) {
     ecr.lancer(async move {
         session::client().post_json(&chemin, corps).await?;
         Ok(message.to_string())
@@ -279,6 +279,8 @@ fn Election(d: ElectionDetail, ecr: Ecriture) -> impl IntoView {
             </section>
         })}
         <Reclamations d=d.clone() ecr=ecr/>
+        {["liste_figee", "candidatures_arretees", "proclamee"].contains(&etat.as_str()).then(|| view! { <crate::modules::instances_dossier::MaterielScrutin d=d.clone() ecr=ecr/> })}
+        <crate::modules::instances_dossier::VieScrutin d=d.clone() ecr=ecr/>
         {(etat == "proclamee").then(|| view! { <RecoursSection d=d.clone() ecr=ecr/> })}
         {["proclamee", "calculee"].contains(&etat.as_str()).then(|| view! { <ProcesVerbalElection id=e.id/> })}
     }
@@ -870,8 +872,10 @@ fn SeanceVueEcran(d: SeanceDetail, ecr: Ecriture) -> impl IntoView {
                         <li class="pile carte">
                             <p><strong>{p.intitule.clone()}</strong></p>
                             {p.projet_texte.clone().map(|t| view! { <p class="inst-texte">{t}</p> })}
+                            {p.texte_amende.clone().map(|t| view! { <p class="inst-texte"><strong>"Amendé : "</strong>{t}</p> })}
                             {p.vote.clone().map(|v| view! { <p>{format!("Pour {}, contre {}, abstentions {}, refus {} : {}", v.pour, v.contre, v.abstentions, v.refus, if v.adopte { "adopté" } else { "rejeté" })}</p> })}
                             {preparable.then(|| view! { <Action ecr=ecr chemin=format!("/seances/points/{pid}/retrait") libelle="Retirer le point" reussite="Point retiré."/> })}
+                            {(en_seance && p.nature == "vote" && p.vote.is_none()).then(|| view! { <crate::modules::instances_dossier::Amendement point=pid depart=p.texte_amende.clone().or_else(|| p.projet_texte.clone()).unwrap_or_default() ecr=ecr/> })}
                             {votable.then(|| view! {
                                 <crate::modules::representants::VoteTablette seance=seance_id point=pid ecr=ecr/>
                             })}
@@ -881,9 +885,17 @@ fn SeanceVueEcran(d: SeanceDetail, ecr: Ecriture) -> impl IntoView {
             }}
             {preparable.then(|| view! { <FormPoint seance=s.id ecr=ecr/> })}
         </section>
+        <crate::modules::instances_dossier::Dossier d=d.clone() ecr=ecr/>
+        {(etat != "annulee").then(|| view! { <crate::modules::instances_dossier::Secretaire d=d.clone() ecr=ecr/> })}
         {(etat == "convoquee" || en_seance).then(|| view! { <Presences d=d.clone() ecr=ecr/> })}
+        {en_seance.then(|| view! { <crate::modules::instances_dossier::Mouvements d=d.clone() ecr=ecr/> })}
         {(etat == "annulee" && s.convoquee_le.is_some()).then(|| view! { <SecondeConvocation seance=s.clone() ecr=ecr/> })}
         {(etat == "close").then(|| view! { <Pv seance=s.id texte=d.pv_texte.clone().unwrap_or_default() approuve=s.pv_etat == "approuve" ecr=ecr/> })}
+        {(etat == "close" && s.pv_etat == "projet" && d.pv_texte.is_some()).then(|| if d.pv_diffuse {
+            view! { <p>"Le projet de procès-verbal a été adressé aux membres."</p> }.into_any()
+        } else {
+            view! { <div class="fgc-actions"><Action ecr=ecr chemin=format!("{base}/pv/diffusion") libelle="Diffuser le projet aux membres" reussite="Projet diffusé."/></div> }.into_any()
+        })}
     }
 }
 
@@ -1218,6 +1230,10 @@ pub fn PageMesInstances() -> impl IntoView {
                                     <ul>{m.listes.iter().map(|l| view! { <li>{texte_liste(l)}{l.profession_foi.clone().map(|p| view! { <details><summary>"Profession de foi"</summary><p class="inst-texte">{p}</p></details> })}</li> }).collect_view()}</ul>
                                     {(!m.elus.is_empty()).then(|| view! { <p>"Élus : "{m.elus.iter().map(|x| x.nom.clone()).collect::<Vec<_>>().join(", ")}</p> })}
                                     {m.ma_reclamation.clone().map(|x| view! { <p>{format!("Votre réclamation : {x}")}</p> })}
+                                    {m.accord_attendu.then(|| view! {
+                                        <p>"Une candidature à votre nom attend votre accord."</p>
+                                        <Action ecr=ecr chemin=format!("/elections-ca/{id}/accord") libelle="J'accepte ma candidature" reussite="Accord enregistré."/>
+                                    })}
                                     {reclamable.then(|| view! {
                                         <details><summary>"Signaler une erreur sur la liste électorale"</summary>
                                             <form class="fgc-formulaire" on:submit=reclamer novalidate=true>
@@ -1238,6 +1254,7 @@ pub fn PageMesInstances() -> impl IntoView {
                             <li class="pile carte">
                                 <p><strong>{format!("{} · séance n° {}", d.seance.instance_libelle, d.seance.numero)}</strong>" "<Badge libelle=libelle_etat_seance(&d.seance.etat) ton=TonEtat::Info/></p>
                                 <p>{format!("{} à {}", d.seance.date_seance.format("%d/%m/%Y"), d.seance.heure)}{d.seance.lieu.clone().map(|l| format!(" · {l}"))}</p>
+                                <crate::modules::instances_dossier::LecturePieces pieces=d.pieces.clone() ecr=ecr/>
                                 <ol>{d.points.iter().map(|p| view! { <li>{p.intitule.clone()}{p.vote.clone().map(|v| if v.adopte { " : adopté" } else { " : rejeté" })}</li> }).collect_view()}</ol>
                                 {d.pv_texte.clone().map(|t| view! { <details><summary>{if d.seance.pv_etat == "approuve" { "Procès-verbal" } else { "Projet de procès-verbal" }}</summary><pre class="inst-texte">{t}</pre></details> })}
                             </li>

@@ -33,6 +33,52 @@ pub const EN_TETE_CODE: &str = "x-scolia-code";
 const MESSAGE_MAX: usize = 500;
 const CORPS_LU_MAX: usize = 16 * 1024;
 
+/// MB14 (R-MO30) : version minimale par plateforme, `ENT_APPLI_MINIMALE_ANDROID` / `ENT_APPLI_MINIMALE_IOS`
+/// (`1.4.0`). Sans réglage, rien n'est refusé.
+fn version(texte: &str) -> Option<(u32, u32, u32)> {
+    let mut p = texte.trim().split('.').map(|x| x.parse::<u32>().ok());
+    Some((p.next()??, p.next().unwrap_or(Some(0))?, p.next().unwrap_or(Some(0))?))
+}
+
+/// `true` si l'en-tête (`android/1.4.2 (build 142)`) annonce une version sous le minimum de sa plateforme.
+pub fn appli_trop_ancienne(en_tete: &str, android: Option<&str>, ios: Option<&str>) -> bool {
+    let Some((plateforme, reste)) = en_tete.split_once('/') else {
+        return false;
+    };
+    let minimum = match plateforme {
+        "android" => android,
+        "ios" => ios,
+        _ => None,
+    };
+    let annoncee = reste.split_whitespace().next().and_then(version);
+    matches!((annoncee, minimum.and_then(version)), (Some(v), Some(m)) if v < m)
+}
+
+/// Sous le minimum, les **écritures** sont refusées (426) ; lectures et connexion restent possibles.
+pub async fn version_minimale(req: Request, next: axum::middleware::Next) -> Response<Body> {
+    let ecrit = !matches!(req.method().as_str(), "GET" | "HEAD" | "OPTIONS")
+        && !req.uri().path().starts_with("/auth/");
+    let trop_ancienne = ecrit
+        && req
+            .headers()
+            .get(EN_TETE_APPLI)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| {
+                appli_trop_ancienne(
+                    v,
+                    std::env::var("ENT_APPLI_MINIMALE_ANDROID").ok().as_deref(),
+                    std::env::var("ENT_APPLI_MINIMALE_IOS").ok().as_deref(),
+                )
+            });
+    if trop_ancienne {
+        return avec_code(
+            CodeErreur::AppliTropAncienne,
+            CodeErreur::AppliTropAncienne.message_neutre(),
+        );
+    }
+    next.run(req).await
+}
+
 /// `true` si la requête déclare une appli (`X-ScolIA-Appli` non vide) : seule condition qui rend `Idempotency-Key`
 /// obligatoire sur une écriture authentifiée.
 pub fn declare_appli(en_tetes: &axum::http::HeaderMap) -> bool {
@@ -298,5 +344,21 @@ mod tests_mb2_401 {
         ] {
             assert!(!route_sans_session(c), "{c}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests_version_minimale {
+    use super::appli_trop_ancienne;
+
+    #[test]
+    fn seule_une_version_sous_le_minimum_de_sa_plateforme_est_refusee() {
+        let t = |h| appli_trop_ancienne(h, Some("1.4"), None);
+        assert!(t("android/1.3.9 (build 1)"));
+        assert!(!t("android/1.4.0 (build 2)"));
+        assert!(!t("android/2.0"));
+        assert!(!t("ios/0.1"));
+        assert!(!t("android/inconnue"));
+        assert!(!appli_trop_ancienne("android/0.1", None, None));
     }
 }

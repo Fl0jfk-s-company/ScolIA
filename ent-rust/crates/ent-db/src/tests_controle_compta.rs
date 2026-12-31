@@ -262,6 +262,21 @@ async fn fec_a_nouveaux_en_tete() {
     // Validée avant la clôture : sa date de validation précède celle des à-nouveaux.
     let tot = facture(&ent, &c, d(2027, 11, 5), fam.id, 500).await;
     valider(&ent, &c, tot).await;
+    // Les factures semées sont comptabilisées et validées : la clôture l'exige (CGA-227).
+    let periode = ent_types::comptabilite::ComptabiliserFinancesBody { du: d(2026, 9, 1), au: d(2027, 8, 31) };
+    let r = ent.cg_comptabiliser_finances_a(c.etab, c.sec, SEC, &periode, t(9, 15)).await.unwrap();
+    assert!(r.refuses.is_empty(), "{:?}", r.refuses);
+    let brouillards: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM ent_cg_ecriture WHERE etablissement_id = $1 AND exercice_id = $2 AND etat = 'brouillard'",
+    )
+    .bind(c.etab)
+    .bind(c.exercice)
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    for id in brouillards {
+        valider(&ent, &c, id).await;
+    }
     clore_periodes(&ent, &c).await;
     let ex = ent.cg_exercices_a(c.etab, c.compta, COMPTA).await.unwrap().into_iter().find(|e| e.id == suivant.id).unwrap();
     ent.cg_cloturer_periode_a(c.etab, c.compta, COMPTA, ex.periodes[0].id, t(9, 17)).await.unwrap();
@@ -270,6 +285,32 @@ async fn fec_a_nouveaux_en_tete() {
     let premiere: Vec<&str> = fec.contenu.lines().nth(1).unwrap().split('\t').collect();
     assert_eq!((premiere[0], premiere[3]), ("AN", "20270901"), "{}", fec.contenu);
     assert_eq!(fec.controles, Vec::<String>::new(), "{}", fec.contenu);
+}
+
+/// Balance reprise en N+1 puis clôture de N : refusée, sinon l'ouverture compterait deux fois.
+#[tokio::test]
+async fn cloture_refusee_si_balance_reprise_dans_l_exercice_suivant() {
+    let Some((ent, cast)) = labo().await else { return };
+    let c = cadre(&ent, &cast).await;
+    let suivant = ent
+        .cg_ouvrir_exercice_a(c.etab, c.sec, SEC, &OuvrirExerciceBody { du: d(2027, 9, 1), au: d(2028, 8, 31) }, t(9, 15))
+        .await
+        .unwrap();
+    let l = |numero: &str, debit, credit| LigneRepriseBody {
+        compte_numero: numero.into(),
+        tiers_numero: None,
+        debit_centimes: debit,
+        credit_centimes: credit,
+    };
+    let corps = ReprendreBalanceBody {
+        reference: "Balance 2027".into(),
+        total_debit_centimes: 1_000,
+        total_credit_centimes: 1_000,
+        lignes: vec![l("512000", 1_000, 0), l("101000", 0, 1_000)],
+    };
+    ent.cg_reprendre_balance_a(c.etab, c.sec, SEC, suivant.id, &corps, t(9, 16)).await.unwrap();
+    let pre = ent.cg_preparer_cloture_a(c.etab, c.compta, COMPTA, c.exercice).await.unwrap();
+    assert!(pre.controles.iter().any(|x| x.code == "reprise_absente" && !x.ok), "{:?}", pre.controles);
 }
 
 #[test]

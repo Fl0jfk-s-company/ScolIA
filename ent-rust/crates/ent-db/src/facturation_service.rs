@@ -47,8 +47,21 @@ pub const FICHIERS_DU_SERVICE: &[&str] = &[
     "finances.rs",
     "finances_auto.rs",
     "finances_ajustements.rs",
+    // Cohabitation avec la comptabilité externe (F14) : aucune écriture comptable, chaque geste est journalisé.
+    "finances_cohabitation.rs",
     // Clôture et réouverture des mois comptables (5408) : chaque geste est journalisé.
     "finances_periodes.rs",
+    "finances_documents.rs",
+    // Engagements (R-F29) et échantillon avant émission (F4) : chaque geste est journalisé.
+    "finances_engagements.rs",
+    // Contestations des familles (F7) : dépôt par le payeur, réponse par la comptabilité, journalisés.
+    "finances_contestations.rs",
+    // Suivi des dépôts aux organismes (F11) : une étape par ligne, journalisée.
+    "finances_depots.rs",
+    // Créances en perte (P6) : décision de la direction, journalisée.
+    "paiements_pertes.rs",
+    // Remises d'ordre (F6) : relecture, refus, périodes, seuil d'émission ; chaque geste est journalisé.
+    "finances_remises.rs",
     "finances_reactions.rs",
     "finances_repas.rs",
     "finances_sepa.rs",
@@ -183,8 +196,56 @@ fn coupe(s: &str, max: usize) -> Option<String> {
     (!t.is_empty()).then(|| t.chars().take(max).collect())
 }
 
+/// Refus : un personnel n'agit pas sur son propre compte de famille.
+pub(crate) const MSG_SON_PROPRE_FOYER: &str =
+    "Personne n'agit sur le compte de sa propre famille : un collègue habilité le fait.";
+
+/// Gestes financiers **manuels** sur un foyer : refusés à un personnel pour le sien. Les gestes de masse ou obligés
+/// (émission, préavis, attestation, retours bancaires) n'y sont pas.
+const GESTES_PAS_POUR_SOI: &[&str] = &[
+    "reglement.enregistrer", "reglement.annuler", "avoir.creer", "mode_paiement.modifier", "credits.accord",
+    "relances.pause", "relance.annuler", "prelevements.reporter", "rapprochement.lier",
+    "plan.proposer", "plan.retenir", "plan.refuser", "plan.revoquer", "plan.maintenir",
+    "dossier.preparer", "dossier.decider", "dossier.envoyer", "dossier.clore",
+    "porte_monnaie.ouvrir", "porte_monnaie.recharger", "porte_monnaie.annuler_recharge",
+    "transmission.proposer", "transmission.decider", "situation.ouvrir", "situation.clore",
+    "credit.creer", "credit.valider", "remboursement.demander", "remboursement.valider", "remboursement.remettre",
+    "remboursement.executer", "remboursement.rejeter", "remboursement.annuler",
+    "surendettement.declarer", "surendettement.bodacc", "surendettement.decider",
+    "rtransaction.enquete_conclure", "rtransaction.representer",
+];
+
+/// Refuse au personnel d'agir sur un foyer qui est le sien (8100). Sans effet pour une casquette de famille.
+pub(crate) async fn exiger_pas_son_foyer(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    role: &str,
+    foyer: Uuid,
+) -> Result<(), EntDbError> {
+    if !ent_auth::Role::parse(role).map(ent_auth::Role::is_staff).unwrap_or(false) {
+        return Ok(());
+    }
+    let sien: bool = sqlx::query_scalar("SELECT public.ent_fin_foyer_de_l_acteur($1, $2, $3)")
+        .bind(etab)
+        .bind(actor)
+        .bind(foyer)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+    if sien {
+        return Err(EntDbError::ConflitDossier(MSG_SON_PROPRE_FOYER));
+    }
+    Ok(())
+}
+
 /// Écrit la ligne de journal **dans la transaction du geste** (ajout seul, migration 521).
 pub async fn journaliser_tx(conn: &mut PgConnection, a: &Acte) -> Result<Uuid, EntDbError> {
+    if let (Chemin::Finances, Some(acteur), Some(foyer)) = (&a.chemin, a.acteur, a.foyer_id) {
+        if GESTES_PAS_POUR_SOI.contains(&a.action.as_str()) {
+            exiger_pas_son_foyer(&mut *conn, a.etab, acteur, &a.casquette, foyer).await?;
+        }
+    }
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_fin_journal (id, etablissement_id, acteur_user_id, casquette, chemin, action,

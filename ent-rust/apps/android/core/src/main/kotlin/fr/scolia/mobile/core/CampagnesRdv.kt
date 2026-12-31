@@ -38,6 +38,16 @@ data class InscriptionAttente(
     @SerialName("eleve_id") val eleveId: String,
 )
 
+/** Un rendez-vous de campagne à venir de la personne qui reçoit (« ma soirée »). */
+@Serializable
+data class LigneSoiree(
+    val campagne: String,
+    @SerialName("eleve_nom") val eleveNom: String? = null,
+    val salle: String? = null,
+    val modalite: String,
+    val debut: String,
+)
+
 /** Les créneaux d'un hôte dans une campagne. */
 data class HoteCampagne(val hoteUserId: String, val nom: String, val creneaux: List<CreneauCampagne>) {
     /** L'enfant a déjà un rendez-vous avec cet hôte. */
@@ -61,6 +71,13 @@ object CampagnesRdv {
         c.salleLibelle,
     ).joinToString(" · ")
 
+    fun libelleSoiree(l: LigneSoiree): String = listOfNotNull(
+        MesRendezVous.moment(l.debut),
+        l.eleveNom?.takeIf { it.isNotBlank() },
+        MesRendezVous.libelleModalite(l.modalite),
+        l.salle,
+    ).joinToString(" · ")
+
     fun resume(c: CampagneOuverte): String = listOfNotNull(
         "Créneaux de ${c.dureeMin} min",
         c.fermetureLe?.let { "réservations jusqu'au ${MesRendezVous.moment(it)}" },
@@ -71,6 +88,9 @@ object CampagnesRdv {
 
 suspend fun ApiClient.campagnesOuvertes(eleveId: String): List<CampagneOuverte> =
     get("/agenda/campagnes-ouvertes?eleve_id=${ApiClient.q(eleveId)}", ListSerializer(CampagneOuverte.serializer()))
+
+suspend fun ApiClient.maSoiree(): List<LigneSoiree> =
+    get("/agenda/campagnes-ma-soiree", ListSerializer(LigneSoiree.serializer()))
 
 suspend fun ApiClient.creneauxCampagne(campagneId: String, eleveId: String): List<CreneauCampagne> = get(
     "/agenda/campagnes/${ApiClient.seg(campagneId)}/creneaux?eleve_id=${ApiClient.q(eleveId)}",

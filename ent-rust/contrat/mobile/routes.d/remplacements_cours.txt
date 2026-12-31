@@ -1,0 +1,5 @@
+# Remplacements de cours (socle 15, lot A4), personnel enseignant : répondre à une demande, confirmer une désignation.
+GET /personnels/absences/mes-sollicitations
+POST /personnels/absences/sollicitations/{id}/accepter
+POST /personnels/absences/sollicitations/{id}/refuser
+POST /personnels/absences/sollicitations/{id}/accuser

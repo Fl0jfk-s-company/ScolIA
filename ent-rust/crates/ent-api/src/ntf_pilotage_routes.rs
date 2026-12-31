@@ -7,6 +7,7 @@
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::response::Html;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::NaiveDate;
@@ -29,6 +30,11 @@ pub fn routes() -> Router<AppState> {
         .route("/notifications/journal", get(journal))
         .route("/notifications/preuve", get(preuve))
         .route("/notifications/remises/{id}/demasquer", post(demasquer))
+        // RFC 8058 : sans session, le jeton du message fait foi. Le GET n'écrit rien.
+        .route(
+            "/notifications/desabonnement/{etablissement_id}/{jeton}",
+            get(page_desabonnement).post(desabonner),
+        )
         .route("/notifications/registre", get(registre))
         .route(
             "/notifications/conservation",
@@ -75,6 +81,29 @@ lecture!(bruit, ntf_bruit_for_actor, Bruit);
 lecture!(a_prevenir, ntf_a_prevenir_for_actor, Vec<APrevenir>);
 lecture!(bilan, ntf_bilan_matin_for_actor, Bilan);
 lecture!(sms_recus, ntf_sms_entrants_for_actor, Vec<SmsEntrantVu>);
+
+async fn page_desabonnement() -> Html<&'static str> {
+    Html(
+        "<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">\
+         <title>Ne plus recevoir ces avis</title></head><body><main><h1>Ne plus recevoir ces avis par e-mail</h1>\
+         <p>Les avis importants (absence, sécurité) continueront de vous parvenir.</p>\
+         <form method=\"post\"><button type=\"submit\">Confirmer</button></form></main></body></html>",
+    )
+}
+
+async fn desabonner(
+    State(s): State<AppState>,
+    Path((etab, jeton)): Path<(Uuid, String)>,
+) -> Res<Html<&'static str>> {
+    let fait = s.ent.ntf_desabonner(etab, &jeton).await.map_err(map_db)?;
+    if !fait {
+        return Err((StatusCode::NOT_FOUND, "Ce lien n'est plus valable.".into()));
+    }
+    Ok(Html(
+        "<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"utf-8\"><title>C'est noté</title></head>\
+         <body><main><h1>C'est noté</h1><p>Vous ne recevrez plus ce type d'avis par e-mail.</p></main></body></html>",
+    ))
+}
 
 async fn journal(
     State(s): State<AppState>,

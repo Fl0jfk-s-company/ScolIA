@@ -120,7 +120,7 @@ pub(crate) struct PositionCellule {
 }
 
 impl PgEnt {
-    async fn ip_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
+    pub(crate) async fn ip_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
         if self.a_action_etablissement(etab, acteur, role, action).await? {
             Ok(())
         } else {
@@ -191,7 +191,7 @@ impl PgEnt {
     }
 
     /// Charge un dossier (verrouillé) et vérifie que l'acteur y a accès : cellule (membre, droit de lecture) ou rédacteur.
-    async fn ip_charger(
+    pub(crate) async fn ip_charger(
         &self,
         conn: &mut sqlx::PgConnection,
         etab: Uuid,

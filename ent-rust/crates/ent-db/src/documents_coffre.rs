@@ -502,7 +502,7 @@ fn ligne(c: &Candidate) -> LigneCoffre {
 }
 
 /// Cellule CSV sûre : séparateur `;`, guillemets doublés, et neutralisation des formules (`=`, `+`, `-`, `@`).
-fn cellule_csv(v: &str) -> String {
+pub(crate) fn cellule_csv(v: &str) -> String {
     let mut s = v.replace(['\r', '\n'], " ");
     if s.starts_with(['=', '+', '-', '@', '\t']) {
         s.insert(0, '\'');

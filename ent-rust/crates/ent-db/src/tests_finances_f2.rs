@@ -1083,7 +1083,7 @@ async fn f1_droits_fins_sur_les_commandes() {
     // Le secrétariat n'émet pas, ne paramètre pas, ne fait pas d'avoir, n'a pas le journal.
     assert!(matches!(ent.emettre_for_actor(etab, su, sr, &EmissionBody { factures: vec![Uuid::new_v4()] }).await, Err(EntDbError::Forbidden)));
     assert!(matches!(ent.parametres_finances_for_actor(etab, su, sr).await, Err(EntDbError::Forbidden)));
-    assert!(matches!(ent.creer_avoir_for_actor(etab, su, sr, Uuid::new_v4(), &AvoirBody { motif: "x".into(), montant_centimes: None }).await, Err(EntDbError::Forbidden)));
+    assert!(matches!(ent.creer_avoir_for_actor(etab, su, sr, Uuid::new_v4(), &AvoirBody { motif: "x".into(), montant_centimes: None, lignes: vec![] }).await, Err(EntDbError::Forbidden)));
     assert!(matches!(ent.reprendre_comptes_for_actor(etab, su, sr).await, Err(EntDbError::Forbidden)));
     // Mais il a les engagements (désigner) et la vue guichet.
     assert!(ent.taches_for_actor(etab, su, sr, &TachesFiltre::default()).await.is_ok());

@@ -4,8 +4,11 @@
 //! Aussi : réglage, suivi d'assiduité des boursiers, listes de l'année, information préalable (PBA-152, 159, 266) et
 //! `/postbac/mon-dossier-bourse/*`, le libre-service de l'étudiant (PBA-154, 160), sans droit de catalogue.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
+use axum::response::Response;
+use base64::Engine;
+use ent_db::upload::{PolitiqueFichiers, UsageFichier};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
@@ -29,6 +32,9 @@ pub fn routes() -> Router<AppState> {
         .route("/postbac/crous/justificatifs", get(justificatif_lister).post(justificatif_demander))
         .route("/postbac/crous/justificatifs/{id}/reponse", post(justificatif_reponse))
         .route("/postbac/crous/justificatifs/{id}/conclure", post(justificatif_conclure))
+        .route("/postbac/crous/justificatifs/{id}/piece", get(justificatif_piece_lire).post(justificatif_piece).layer(corps_fichier()))
+        .route("/postbac/crous/pieces", post(piece_deposer).layer(corps_fichier()))
+        .route("/postbac/mon-dossier-bourse/justificatifs/{id}/piece", post(mon_piece).layer(corps_fichier()))
         .route("/postbac/crous/listes", get(listes).post(liste_preparer))
         .route("/postbac/crous/reglage", get(reglage_lire).post(reglage_ecrire))
         .route("/postbac/crous/suivi", get(suivi))
@@ -43,6 +49,52 @@ pub fn routes() -> Router<AppState> {
         .route("/postbac/crous/lignes/{id}/retirer", post(ligne_retirer))
         .route("/postbac/crous/listes/{id}/signer", post(liste_signer))
         .route("/postbac/crous/listes/{id}/transmettre", post(liste_transmettre))
+}
+
+fn corps_fichier() -> DefaultBodyLimit {
+    DefaultBodyLimit::max(PolitiqueFichiers::depuis_env().limite_corps_base64(UsageFichier::Document))
+}
+
+#[derive(Deserialize)]
+struct FichierBody {
+    nom: String,
+    mime_type: String,
+    contenu_base64: String,
+}
+
+fn octets(f: &FichierBody) -> Res<Vec<u8>> {
+    base64::engine::general_purpose::STANDARD
+        .decode(f.contenu_base64.trim())
+        .map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".to_string()))
+}
+
+async fn piece_deposer(State(st): State<AppState>, s: EntSession, Json(f): Json<FichierBody>) -> Res<(StatusCode, Json<Uuid>)> {
+    let o = octets(&f)?;
+    let id = st.ent.postbac_crous_piece_deposer(s.etablissement_id, s.user_id, &s.role, &f.nom, Some(&f.mime_type), &o).await.map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(id)))
+}
+
+async fn justificatif_piece(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(f): Json<FichierBody>) -> Res<StatusCode> {
+    let o = octets(&f)?;
+    st.ent.postbac_justificatif_piece_joindre(s.etablissement_id, s.user_id, &s.role, id, &f.nom, Some(&f.mime_type), &o).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn mon_piece(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(f): Json<FichierBody>) -> Res<StatusCode> {
+    let o = octets(&f)?;
+    st.ent.postbac_mon_justificatif_piece(s.etablissement_id, s.user_id, id, &f.nom, Some(&f.mime_type), &o).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn justificatif_piece_lire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Response> {
+    let (o, mime) = st.ent.postbac_justificatif_piece_lire(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    let ext = match mime.as_str() {
+        "application/pdf" => "pdf",
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        _ => "bin",
+    };
+    crate::routes::attachment_response_dyn(o, &format!("justificatif.{ext}"), &mime)
 }
 
 #[derive(Deserialize)]
@@ -98,7 +150,7 @@ async fn justificatif_lister(State(st): State<AppState>, s: EntSession, Query(q)
         d.iter()
             .map(|x| {
                 json!({"id": x.id, "eleve_id": x.eleve_id, "nom": x.nom, "prenom": x.prenom, "echeance": x.echeance,
-                       "repondue": x.repondue, "reponse_texte": x.reponse_texte, "echue": x.echue, "issue": x.issue})
+                       "repondue": x.repondue, "reponse_texte": x.reponse_texte, "echue": x.echue, "issue": x.issue, "piece": x.piece})
             })
             .collect(),
     ))
@@ -267,7 +319,7 @@ async fn mon_dossier(State(st): State<AppState>, s: EntSession) -> Res<Json<Valu
     let demandes: Vec<Value> = d
         .demandes
         .iter()
-        .map(|x| json!({"id": x.id, "echeance": x.echeance, "repondue": x.repondue, "reponse_texte": x.reponse_texte, "issue": x.issue}))
+        .map(|x| json!({"id": x.id, "echeance": x.echeance, "repondue": x.repondue, "reponse_texte": x.reponse_texte, "issue": x.issue, "piece": x.piece}))
         .collect();
     let informations: Vec<Value> = d
         .informations

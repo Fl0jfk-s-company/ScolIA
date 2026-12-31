@@ -191,6 +191,61 @@ async fn assurer_schema_annulation(
     Ok(())
 }
 
+/// Numéros des factures, avoirs, règlements et rejets datés de `du` à `au` sans écriture (mêmes critères que le
+/// rattrapage). N'y sont pas, faute de schéma validé : les pièces portant une bourse (441) et les imputations de crédits.
+pub(crate) async fn pieces_sans_ecriture(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    du: NaiveDate,
+    au: NaiveDate,
+) -> Result<Vec<String>, EntDbError> {
+    let fuseau: String = sqlx::query_scalar(
+        "SELECT COALESCE((SELECT fuseau FROM ent_etablissement_parametre WHERE etablissement_id = $1), 'Europe/Paris')",
+    )
+    .bind(etab)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    sqlx::query_scalar(
+        "SELECT x.libelle FROM ( \
+            SELECT f.numero AS libelle FROM ent_fac_facture f \
+              WHERE f.etablissement_id = $1 AND f.statut <> 'brouillon' AND f.emise_at IS NOT NULL AND f.total_centimes <> 0 \
+                AND (f.emise_at AT TIME ZONE $4)::DATE BETWEEN $2 AND $3 \
+                AND NOT EXISTS (SELECT 1 FROM ent_fac_ligne l WHERE l.etablissement_id = f.etablissement_id AND l.facture_id = f.id \
+                                AND l.categorie = 'bourse') \
+                AND NOT EXISTS (SELECT 1 FROM ent_cg_ecriture e WHERE e.etablissement_id = f.etablissement_id \
+                                AND e.origine_type IN ('facture_famille', 'avoir_famille') AND e.origine_id = f.id) \
+            UNION ALL \
+            SELECT 'règlement ' || f.numero FROM ent_fac_encaissement c \
+               JOIN ent_fac_facture f ON f.id = c.facture_id AND f.etablissement_id = c.etablissement_id \
+              WHERE c.etablissement_id = $1 AND (c.montant_centimes > 0 OR c.contrepasse_encaissement_id IS NULL) \
+                AND (c.encaisse_at AT TIME ZONE $4)::DATE BETWEEN $2 AND $3 \
+                AND NOT EXISTS (SELECT 1 FROM ent_pay_credit_mouvement m \
+                                  JOIN ent_pay_credit k ON k.etablissement_id = m.etablissement_id AND k.id = m.credit_id \
+                                 WHERE m.etablissement_id = c.etablissement_id AND m.encaissement_id = c.id \
+                                   AND m.type IN ('imputation', 'reprise') AND k.origine <> 'trop_percu') \
+                AND NOT EXISTS (SELECT 1 FROM ent_cg_ecriture e WHERE e.etablissement_id = c.etablissement_id \
+                                AND (e.origine_type LIKE 'encaissement\\_%' OR e.origine_type LIKE 'annulation\\_encaissement\\_%') \
+                                AND e.origine_id = c.id) \
+            UNION ALL \
+            SELECT 'rejet ' || f.numero FROM ent_fin_rejet r \
+               JOIN ent_fac_sepa_prelevement pr ON pr.id = r.prelevement_id AND pr.etablissement_id = r.etablissement_id \
+               JOIN ent_fac_facture f ON f.id = r.facture_id AND f.etablissement_id = r.etablissement_id \
+              WHERE r.etablissement_id = $1 AND pr.encaissement_id IS NOT NULL \
+                AND (r.traite_le AT TIME ZONE $4)::DATE BETWEEN $2 AND $3 \
+                AND NOT EXISTS (SELECT 1 FROM ent_cg_ecriture e WHERE e.etablissement_id = r.etablissement_id \
+                                AND e.origine_type = 'rejet_prelevement' AND e.origine_id = r.id) \
+         ) x ORDER BY x.libelle LIMIT 5000",
+    )
+    .bind(etab)
+    .bind(du)
+    .bind(au)
+    .bind(&fuseau)
+    .fetch_all(conn)
+    .await
+    .map_err(db)
+}
+
 impl PgEnt {
     /// Comptabilise en brouillard les faits des socles 24 et 25 de la période, sans écriture à ce jour (`comptabilite.saisir`).
     /// Idempotent : un fait déjà comptabilisé n'est pas relu. Un fait refusé est listé, rien n'est écrit pour lui ; un fait refusé

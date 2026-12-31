@@ -377,6 +377,13 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected() as u32
             + corrigees;
+        // 4. Nuits, astreintes et temps partiel thérapeutique (R-RH50, RHP-277).
+        let (n_creees, n_annulees) = crate::paie_rh_garanties::importer_nuits_et_tpt(
+            &mut tx, etab, employeur, mois, periode, actor, maintenant,
+        )
+        .await?;
+        let creees = creees + n_creees;
+        let annulees = annulees + n_annulees;
         if creees + annulees > 0 {
             journaliser_detail(
                 &mut tx,

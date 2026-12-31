@@ -1,3 +1,6 @@
 # Clés et casiers (socle 44, lot RM5) : consultation de « mes clés, mon casier ». Gestion, remises et pertes restent sur
 # le web (D-003).
 GET /materiel/cles/moi
+# « Mon matériel » (socle 44, RSM-136) : élèves et familles, lecture seule.
+GET /materiel/mon-materiel
+POST /materiel/interventions/{id}/reouverture

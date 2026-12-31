@@ -158,6 +158,26 @@ fn Ligne(a: Accompagnement, ecriture: Ecriture, alerte: RwSignal<Option<String>>
             Ok("Plages enregistrées.".to_string())
         });
     };
+    let remplacant = RwSignal::new(None::<(Uuid, String)>);
+    let fin_remplacement = RwSignal::new(String::new());
+    let remplacer = move |(): ()| {
+        let (Some((agent, _)), Ok(fin)) = (
+            remplacant.get_untracked(),
+            chrono::NaiveDate::parse_from_str(&fin_remplacement.get_untracked(), "%Y-%m-%d"),
+        ) else {
+            ecriture.erreur.set(Some(
+                "Choisissez un remplaçant et le dernier jour.".to_string(),
+            ));
+            return;
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .inclusion_remplacer_accompagnant(id, agent, fin)
+                .await?;
+            Ok("Remplacement enregistré : les plages sont reprises.".to_string())
+        });
+    };
+    let remplacable = a.fin_prevue.is_none();
     let terminer = move |(): ()| {
         let m = motif.get_untracked();
         ecriture.lancer(async move {
@@ -204,6 +224,17 @@ fn Ligne(a: Accompagnement, ecriture: Ecriture, alerte: RwSignal<Option<String>>
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(ajouter)>"Ajouter la plage"</Bouton>
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(enregistrer)>"Enregistrer les plages"</Bouton>
             </div>
+            {a.fin_prevue.map(|d| view! { <p>{format!("Remplacement jusqu'au {} inclus.", date_longue(d))}</p> })}
+            {remplacable.then(|| view! {
+                <details>
+                    <summary>"Remplacer cet accompagnant absent"</summary>
+                    <ChoixAgent id=format!("inc-rem-agent-{id}") choisi=remplacant/>
+                    <ChampTexte id=format!("inc-rem-fin-{id}") libelle="Dernier jour" genre="date" valeur=fin_remplacement/>
+                    <div class="fgc-actions">
+                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(remplacer)>"Remplacer"</Bouton>
+                    </div>
+                </details>
+            })}
             <Selection id=format!("inc-fin-{id}") libelle="Motif de fin" valeur=motif options=options_motifs_fin()/>
             <div class="fgc-actions">
                 <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(terminer)>"Terminer l'accompagnement"</Bouton>

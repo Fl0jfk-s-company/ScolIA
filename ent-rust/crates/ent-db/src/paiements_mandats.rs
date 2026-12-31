@@ -318,10 +318,7 @@ fn est_famille(role: &str) -> bool {
 impl PgEnt {
     async fn mandat_staff(&self, etab: Uuid, actor: Uuid, role: &str, ecriture: bool) -> Result<bool, EntDbError> {
         let action = if ecriture { Action::FacturationGerer } else { Action::FacturationLire };
-        if self.fin_exiger(etab, actor, role, action).await.is_ok() {
-            return Ok(true);
-        }
-        Ok(false)
+        Ok(self.fin_exiger(etab, actor, role, action).await.is_ok())
     }
 
     /// PAY-111 — le payeur demande un mandat (R-P4 : un non-payeur est refusé, RS3-01).

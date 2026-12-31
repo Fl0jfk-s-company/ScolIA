@@ -273,10 +273,12 @@ fn NouveauMouvement(caisse: Uuid, ecriture: Ecriture, reglements: Reglements) ->
     let reference = RwSignal::new(String::new());
     let motif = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
+    let recharges =
+        LocalResource::new(|| async { session::client().gch_recharges_a_entrer().await });
     let natures = vec![
         (
             "encaissement".to_string(),
-            "Encaisser un règlement en espèces".to_string(),
+            "Encaisser des espèces (règlement ou recharge de cantine)".to_string(),
         ),
         ("apport".to_string(), "Apport de monnaie".to_string()),
         ("retrait".to_string(), "Retrait".to_string()),
@@ -296,6 +298,12 @@ fn NouveauMouvement(caisse: Uuid, ecriture: Ecriture, reglements: Reglements) ->
                     Some(Ok(l)) => {
                         let mut options = vec![(String::new(), "Choisir un règlement".to_string())];
                         options.extend(l.iter().map(|r| (r.id.to_string(), phrase_reglement(r))));
+                        if let Some(Ok(r)) = recharges.get() {
+                            options.extend(r.iter().map(|x| (
+                                format!("recharge:{}", x.id),
+                                format!("Recharge cantine de {} — {} le {}", x.eleve, euros(x.montant_centimes), x.jour.format("%d/%m/%Y")),
+                            )));
+                        }
                         view! { <Selection id=format!("gch-mv-reg-{caisse}") libelle="Règlement en espèces" valeur=reglement options=options/> }.into_any()
                     }
                 }

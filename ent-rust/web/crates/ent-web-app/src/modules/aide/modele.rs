@@ -24,6 +24,32 @@ pub fn lien_utile(lien: Option<&str>, chemin: &str) -> Option<String> {
     lien.filter(|l| *l != chemin).map(Into::into)
 }
 
+/// Où reprendre la visite guidée : la première fiche non lue, ou le début quand tout est lu.
+pub fn premiere_a_voir(parcours: &[ent_types::aide::FicheVue]) -> usize {
+    parcours.iter().position(|f| !f.lue).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests_visite {
+    use super::*;
+    use ent_types::aide::FicheVue;
+
+    #[test]
+    fn la_visite_reprend_ou_elle_s_est_arretee() {
+        let f = |lue| FicheVue {
+            code: "c".into(),
+            titre: "t".into(),
+            etapes: vec![],
+            astuce: None,
+            lien: None,
+            lue,
+        };
+        assert_eq!(premiere_a_voir(&[f(true), f(false), f(false)]), 1);
+        assert_eq!(premiere_a_voir(&[f(true), f(true)]), 0);
+        assert_eq!(premiere_a_voir(&[]), 0);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

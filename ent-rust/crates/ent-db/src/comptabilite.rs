@@ -111,6 +111,26 @@ pub(crate) async fn geste(
     Ok(())
 }
 
+/// Exercice courant : l'exercice ouvert qui contient le jour de l'établissement, sinon le plus récent des ouverts (en juin,
+/// l'exercice suivant est déjà ouvert sans avoir commencé).
+pub(crate) async fn exercice_courant(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    entite: Uuid,
+    maintenant: DateTime<Utc>,
+) -> Result<Option<(Uuid, NaiveDate, NaiveDate)>, EntDbError> {
+    sqlx::query_as(
+        "SELECT id, du, au FROM ent_cg_exercice WHERE etablissement_id = $1 AND entite_id = $2 AND etat = 'ouvert' \
+          ORDER BY (($3::timestamptz AT TIME ZONE 'Europe/Paris')::date BETWEEN du AND au) DESC, du DESC LIMIT 1",
+    )
+    .bind(etab)
+    .bind(entite)
+    .bind(maintenant)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)
+}
+
 pub(crate) async fn entite_id(conn: &mut PgConnection, etab: Uuid) -> Result<Uuid, EntDbError> {
     let id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM ent_cg_entite WHERE etablissement_id = $1")
         .bind(etab)
@@ -309,6 +329,28 @@ pub(crate) async fn date_et_exercice(
     .map_err(db)?;
     let debut = debut.ok_or_else(|| conflit("aucune période ouverte à cette date ou après dans l'exercice"))?;
     Ok((jour.max(debut), exercice))
+}
+
+/// `jour`, ou le début de la première période ouverte d'un exercice non clos postérieur si `jour` tombe dans un exercice clos.
+async fn jour_hors_exercice_clos(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    entite: Uuid,
+    jour: NaiveDate,
+) -> Result<NaiveDate, EntDbError> {
+    let reporte: Option<NaiveDate> = sqlx::query_scalar::<_, Option<NaiveDate>>(
+        "SELECT (SELECT min(p.debut) FROM ent_cg_periode p JOIN ent_cg_exercice x ON x.etablissement_id = p.etablissement_id AND x.id = p.exercice_id \
+                  WHERE x.etablissement_id = $1 AND x.entite_id = $2 AND x.du > c.au AND x.etat <> 'clos' AND p.etat = 'ouverte') \
+           FROM ent_cg_exercice c WHERE c.etablissement_id = $1 AND c.entite_id = $2 AND c.du <= $3 AND c.au >= $3 AND c.etat = 'clos'",
+    )
+    .bind(etab)
+    .bind(entite)
+    .bind(jour)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?
+    .flatten();
+    Ok(reporte.unwrap_or(jour))
 }
 
 async fn journal_par_code_ou_type(
@@ -970,7 +1012,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (schema_id, journal_type) = schema.ok_or_else(|| refus("aucun schéma comptable pour ce type de fait à cette date"))?;
-        let (date_ecriture, exercice) = date_et_exercice(conn, etab, entite, fait.date_fait).await?;
+        // Un fait daté d'un exercice clos entre dans la première période ouverte qui suit (sa date de pièce le garde).
+        let jour = jour_hors_exercice_clos(conn, etab, entite, fait.date_fait).await?;
+        let (date_ecriture, exercice) = date_et_exercice(conn, etab, entite, jour).await?;
         let (journal_id, _, _) = journal_par_code_ou_type(conn, etab, entite, fait.journal_code.as_deref(), &journal_type).await?;
 
         #[derive(sqlx::FromRow)]
@@ -1167,6 +1211,18 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::ComptabiliteSaisir).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let dto = self.cg_saisir_od_tx(&mut tx, etab, actor, s, maintenant).await?;
+        let arretes: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_cg_ecriture e JOIN ent_cg_arrete a ON a.etablissement_id = e.etablissement_id AND a.exercice_id = e.exercice_id AND a.leve_le IS NULL \
+              WHERE e.etablissement_id = $1 AND e.id = $2)",
+        )
+        .bind(etab)
+        .bind(dto.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if arretes {
+            return Err(conflit("comptes arrêtés : saisir une écriture post-arrêté, avec son motif"));
+        }
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
@@ -1367,6 +1423,19 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let nouvelle = contrepasser_une(&mut tx, etab, actor, ecriture, s.date, motif, maintenant).await?;
         let dto = charger_ecriture(&mut tx, etab, nouvelle).await?;
+        // Comme pour la saisie : sur un exercice arrêté, seule une écriture post-arrêté motivée est admise.
+        let arretes: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_cg_ecriture e JOIN ent_cg_arrete a ON a.etablissement_id = e.etablissement_id AND a.exercice_id = e.exercice_id AND a.leve_le IS NULL \
+              WHERE e.etablissement_id = $1 AND e.id = $2)",
+        )
+        .bind(etab)
+        .bind(nouvelle)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if arretes {
+            return Err(conflit("comptes arrêtés : saisir une écriture post-arrêté, avec son motif"));
+        }
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
@@ -1750,6 +1819,13 @@ pub(crate) async fn valider_une(
             .fetch_one(&mut *conn)
             .await
             .map_err(db)?;
+    if jcode == crate::comptabilite_inventaire::JOURNAL
+        && h.saisie_manuelle
+        && h.cree_par_user_id == actor
+        && crate::comptabilite_inventaire::reglages_cloture(conn, etab).await?.inventaire_double_validation
+    {
+        return Err(conflit("écriture d'inventaire : la validation revient à une autre personne que son auteur"));
+    }
     if h.piece_ref.is_none() && jtype != "a_nouveaux" && h.contrepasse_ecriture_id.is_none() {
         return Err(refus("écriture sans pièce (R-CG13)"));
     }

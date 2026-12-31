@@ -33,7 +33,16 @@ data class FichierEspace(
     val etat: String = "",
     @SerialName("auteur_nom") val auteurNom: String = "",
     val taille: Long? = null,
-)
+    /** `fichier`, `lien` ou `page`. */
+    val nature: String = "fichier",
+) {
+    /** Un lien ou une page : rien à enregistrer, on l'ouvre. */
+    val estNote: Boolean get() = nature == "lien" || nature == "page"
+}
+
+/** Contenu d'un lien ou d'une page (texte simple). */
+@Serializable
+data class NoteEspace(val id: String, val nature: String, val nom: String, val url: String? = null, val texte: String? = null)
 
 @Serializable
 data class ContenuEspace(
@@ -118,6 +127,8 @@ object Espaces {
     }
 
     fun detail(f: FichierEspace): String = listOfNotNull(
+        "Lien".takeIf { f.nature == "lien" },
+        "Page".takeIf { f.nature == "page" },
         f.taille?.let(::tailleLisible),
         f.auteurNom.takeIf { it.isNotBlank() },
         "vérification antivirus en cours".takeIf { f.etat == "analyse" },
@@ -145,6 +156,9 @@ suspend fun ApiClient.creerDossierEspace(espaceId: String, parentId: String?, no
         DossierEspace.serializer(),
         cle = cle,
     )
+
+suspend fun ApiClient.noteEspace(elementId: String): NoteEspace =
+    get("/espaces/elements/${ApiClient.seg(elementId)}/note", NoteEspace.serializer())
 
 suspend fun ApiClient.octetsFichierEspace(elementId: String, version: Int? = null): Pair<String, ByteArray> {
     val lien = get(

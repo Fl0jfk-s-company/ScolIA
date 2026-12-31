@@ -1,0 +1,7 @@
+/* Feuille d'appel de secours (AS-197) : à l'impression, elle seule, une classe par page. */
+@media print {
+    body:has(.feuille-secours) * { visibility: hidden; }
+    .feuille-secours, .feuille-secours * { visibility: visible; }
+    .feuille-secours { position: absolute; inset: 0 auto auto 0; width: 100%; }
+    .feuille-secours__classe { break-after: page; }
+}

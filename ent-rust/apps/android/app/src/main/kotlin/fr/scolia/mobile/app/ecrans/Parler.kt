@@ -92,6 +92,7 @@ fun EcranParler(modele: AppModele) {
             }
         }
         MessageErreur(erreur)
+        EcritureDiscreteMobile(modele)
 
         Chargeur("adultes", modele::sessionPerdue, {
             val adultes = runCatching { client.adultesDeConfiance() }.getOrDefault(emptyList())

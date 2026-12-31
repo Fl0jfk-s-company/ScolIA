@@ -1,0 +1,9 @@
+{
+  "corps": {
+    "code": "assurance",
+    "fichier_etat": "en_quarantaine",
+    "statut": "deposee"
+  },
+  "route": "POST /inscriptions/famille/reinscriptions/{id}/pieces/{code}/fichiers",
+  "statut": 200
+}

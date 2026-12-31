@@ -1,10 +1,13 @@
 //! Socle 9 : historique des imports, contrôle avant export, registre des exports et liens de téléchargement.
 
 use ent_types::echanges_ecrans::{
-    AnnulationImportDto, EcartImportDto, ExportTraceDto, ImportAgendaBody, LotImportResumeDto,
-    PreControleExportDto, RapportImportAgendaDto, RetourBanqueBody, RetourBanqueDto,
+    AnnulationImportDto, CorrespondanceDto, DeciderEcartBody, EcartImportDto, ExportTraceDto,
+    ImportAgendaBody, LeverGardeFouBody, LotImportResumeDto, PaquetChiffreDto,
+    PreControleExportDto, RapportImportAgendaDto, RapprochementLigneDto, RapprocherBody,
+    RetourBanqueBody, RetourBanqueDto, TransmissionDto,
 };
 use ent_types::inscriptions::LotImportDto;
+use ent_types::sso::{SsoLienDto, SsoMotifBody, SsoRefusDto};
 use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode, PREFIXE_RELAIS};
@@ -41,6 +44,13 @@ pub fn lien_export_parcoursup(classe: &str, annee_scolaire: &str) -> String {
     )
 }
 
+fn motif_sso(motif: &str) -> Result<serde_json::Value, ApiError> {
+    serde_json::to_value(SsoMotifBody {
+        motif: motif.to_string(),
+    })
+    .map_err(|e| ApiError::Decodage(e.to_string()))
+}
+
 /// Sans classe : tous les élèves.
 pub fn lien_export_onde(classe: &str) -> String {
     if classe.is_empty() {
@@ -54,10 +64,6 @@ pub fn lien_export_oneroster() -> String {
     format!("{PREFIXE_RELAIS}/exports/oneroster.zip")
 }
 
-pub fn lien_reversibilite(partie: &str) -> String {
-    format!("{PREFIXE_RELAIS}/exports/reversibilite/{partie}")
-}
-
 pub fn lien_export_sds() -> String {
     format!("{PREFIXE_RELAIS}/exports/sds.zip")
 }
@@ -67,6 +73,62 @@ pub fn lien_export_apple() -> String {
 }
 
 impl ApiClient {
+    /// ★ passkey récente : l'archive revient chiffrée avec son mot de passe.
+    pub async fn exporter_reversibilite(&self, partie: &str) -> Result<PaquetChiffreDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/exports/reversibilite/{partie}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn traces_eleve(&self, eleve: Uuid) -> Result<Vec<TransmissionDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/exports/traces/eleves/{eleve}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn mes_transmissions(&self) -> Result<Vec<TransmissionDto>, ApiError> {
+        self.appel(Methode::Get, "/exports/mes-transmissions", None)
+            .await
+    }
+
+    pub async fn sso_liens(&self) -> Result<Vec<SsoLienDto>, ApiError> {
+        self.appel(Methode::Get, "/sso/liens", None).await
+    }
+
+    pub async fn sso_refus(&self) -> Result<Vec<SsoRefusDto>, ApiError> {
+        self.appel(Methode::Get, "/sso/refus", None).await
+    }
+
+    /// `geste` : `suspendre`, `reactiver` ou `revoquer` (★ passkey récente).
+    pub async fn sso_lien_geste(
+        &self,
+        lien: Uuid,
+        geste: &str,
+        motif: &str,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/sso/liens/{lien}/{geste}"),
+            Some(motif_sso(motif)?),
+        )
+        .await
+    }
+
+    pub async fn sso_couper(&self, compte: Uuid, motif: &str) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/sso/comptes/{compte}/couper"),
+            Some(motif_sso(motif)?),
+        )
+        .await
+    }
+
     /// Défait un lot déjà appliqué : les fiches qui ont servi depuis sont gardées.
     pub async fn defaire_import(&self, lot: Uuid) -> Result<AnnulationImportDto, ApiError> {
         self.appel(Methode::Post, &format!("/imports/{lot}/defaire"), None)
@@ -75,6 +137,67 @@ impl ApiClient {
 
     pub async fn import_ecarts(&self, lot: Uuid) -> Result<Vec<EcartImportDto>, ApiError> {
         self.appel(Methode::Get, &format!("/imports/{lot}/ecarts"), None)
+            .await
+    }
+
+    pub async fn decider_import_ecart(
+        &self,
+        lot: Uuid,
+        b: &DeciderEcartBody,
+    ) -> Result<(), ApiError> {
+        let c = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/imports/{lot}/ecarts/decider"),
+            Some(c),
+        )
+        .await
+    }
+
+    pub async fn import_rapprochements(
+        &self,
+        lot: Uuid,
+    ) -> Result<Vec<RapprochementLigneDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/imports/{lot}/rapprochements"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn rapprocher_ligne_import(&self, ligne: Uuid, meme: bool) -> Result<(), ApiError> {
+        let c = serde_json::to_value(RapprocherBody { meme })
+            .map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/imports/lignes/{ligne}/rapprochement"),
+            Some(c),
+        )
+        .await
+    }
+
+    pub async fn import_correspondances(&self) -> Result<Vec<CorrespondanceDto>, ApiError> {
+        self.appel(Methode::Get, "/imports/correspondances", None)
+            .await
+    }
+
+    pub async fn oublier_correspondance(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/imports/correspondances/{id}/oublier"),
+            None,
+        )
+        .await
+    }
+
+    /// ★ passkey récente.
+    pub async fn lever_garde_fou(&self, lot: Uuid, motif: &str) -> Result<(), ApiError> {
+        let c = serde_json::to_value(LeverGardeFouBody {
+            motif: motif.to_string(),
+        })
+        .map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, &format!("/imports/{lot}/garde-fou"), Some(c))
             .await
     }
 

@@ -96,6 +96,15 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                         Err(e) => tracing::warn!("publication des décisions d'inscription : {e}"),
                     }
                 }
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("inscriptions.sans_reponse", &instance_id(), || {
+                        ent.clore_reinscriptions_echues_tache()
+                    })
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("réinscriptions sans réponse : {e}");
+                }
                 if let Err(e) = ent.expedier_envois_accueil_public(50).await {
                     tracing::warn!("expédition des envois d'accueil : {e}");
                 }
@@ -143,7 +152,9 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             loop {
                 if let Err(e) = ent
                     .tache_de_fond("ecole.appels_retard", &instance_id(), || async {
-                        ent.ecole_alerter_appels_en_retard(chrono::Utc::now()).await.map(|n| n as i64)
+                        ent.ecole_alerter_appels_en_retard(chrono::Utc::now())
+                            .await
+                            .map(|n| n as i64)
                     })
                     .await
                 {
@@ -153,22 +164,76 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             }
         });
     }
+    // Socle 10, lot T4 (EDT-238) : un changement de dernière minute sans accusé une heure avant alerte la vie scolaire.
+    if distributeur_actif() {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Err(e) = ent
+                    .tache_de_fond("edt.accuses", &instance_id(), || async {
+                        ent.edt_alerter_non_accuses(chrono::Utc::now()).await.map(|n| n as i64)
+                    })
+                    .await
+                {
+                    tracing::warn!("alerte des changements non vus : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+            }
+        });
+    }
+    // Socle 10, lot T2 : les séances suivent les fermetures, jours fériés, grilles et services changés après publication.
+    if distributeur_actif() {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Err(e) = ent
+                    .tache_de_fond("edt.regeneration", &instance_id(), || async {
+                        ent.edt_regenerer_en_attente().await.map(|n| n as i64)
+                    })
+                    .await
+                {
+                    tracing::warn!("recalcul des séances : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            }
+        });
+    }
     // Rendez-vous d'inscription et portes ouvertes : reconfirmation avant le jour (une fois par rendez-vous) et purge.
     if distributeur_actif() {
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                match ent.demander_reconfirmations_rdv_insc().await {
-                    Ok(n) if n > 0 => tracing::info!(n, "reconfirmations de rendez-vous demandées"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("reconfirmation des rendez-vous : {e}"),
-                }
-                if let Err(e) = ent.purger_accueil_public().await {
-                    tracing::warn!("purge des rendez-vous et visiteurs : {e}");
-                }
-                if let Err(e) = ent.purger_listes_crous(domain_eleve::horloge::jour_paris()).await {
-                    tracing::warn!("purge des listes CROUS : {e}");
-                }
+                let _ = ent
+                    .tache_de_fond(
+                        "inscriptions.rdv_reconfirmations",
+                        &instance_id(),
+                        || async {
+                            let mut echec = false;
+                            match ent.demander_reconfirmations_rdv_insc().await {
+                                Ok(n) if n > 0 => {
+                                    tracing::info!(n, "reconfirmations de rendez-vous demandées")
+                                }
+                                Ok(_) => {}
+                                Err(e) => {
+                                    echec = true;
+                                    tracing::warn!("reconfirmation des rendez-vous : {e}")
+                                }
+                            }
+                            if let Err(e) = ent.purger_accueil_public().await {
+                                echec = true;
+                                tracing::warn!("purge des rendez-vous et visiteurs : {e}");
+                            }
+                            if let Err(e) = ent
+                                .purger_listes_crous(domain_eleve::horloge::jour_paris())
+                                .await
+                            {
+                                echec = true;
+                                tracing::warn!("purge des listes CROUS : {e}");
+                            }
+                            etapes(echec)
+                        },
+                    )
+                    .await;
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         });
@@ -194,7 +259,10 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                     .tache_de_fond("portail.nettoyage", &instance_id(), || async {
                         let n = ent.portail_nettoyer_partout().await?;
                         if n > 0 {
-                            tracing::info!(lignes = n, "rappels de l'année passée et nombres d'audience anciens effacés");
+                            tracing::info!(
+                                lignes = n,
+                                "rappels de l'année passée et nombres d'audience anciens effacés"
+                            );
                         }
                         Ok(n)
                     })
@@ -223,6 +291,15 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                     .await;
                 if let Err(e) = r {
                     tracing::warn!("relances d'activation : {e}");
+                }
+                let r = ent
+                    .tache_de_fond("appel.operations.purge", &instance_id(), || async {
+                        let n = ent.purger_operations_appel_partout().await?;
+                        Ok(n as i64)
+                    })
+                    .await;
+                if let Err(e) = r {
+                    tracing::warn!("purge du journal d'appel hors ligne : {e}");
                 }
                 let r = ent
                     .tache_de_fond("demandes.purge", &instance_id(), || async {
@@ -264,7 +341,9 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                     tracing::warn!("passage des règles : {e}");
                 }
                 let r = ent
-                    .tache_de_fond("controles.passage", &instance_id(), || async { Ok(ent.controles_passer_partout().await? as i64) })
+                    .tache_de_fond("controles.passage", &instance_id(), || async {
+                        Ok(ent.controles_passer_partout().await? as i64)
+                    })
                     .await;
                 if let Err(e) = r {
                     tracing::warn!("passage des contrôles : {e}");
@@ -291,6 +370,23 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                     .await;
                 if let Err(e) = r {
                     tracing::warn!("levées programmées de fermetures : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            }
+        });
+    }
+    // Socle 5 (STR-16, STR-20) : ouvertures d'année programmées et fin des réouvertures temporaires.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                let r = ent
+                    .tache_de_fond("structure.annees_scolaires", &instance_id(), || async {
+                        Ok(ent.ref_annees_tache().await? as i64)
+                    })
+                    .await;
+                if let Err(e) = r {
+                    tracing::warn!("années scolaires : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;
             }
@@ -422,15 +518,24 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                match ent.cg_achats_tache().await {
-                    Ok((g, r)) if g + r > 0 => tracing::info!(
-                        brouillons = g,
-                        relances = r,
-                        "achats récurrents et relances"
-                    ),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("achats récurrents et relances : {e}"),
-                }
+                let _ = ent
+                    .tache_de_fond("achats.passage", &instance_id(), || async {
+                        let mut echec = false;
+                        match ent.cg_achats_tache().await {
+                            Ok((g, r)) if g + r > 0 => tracing::info!(
+                                brouillons = g,
+                                relances = r,
+                                "achats récurrents et relances"
+                            ),
+                            Ok(_) => {}
+                            Err(e) => {
+                                echec = true;
+                                tracing::warn!("achats récurrents et relances : {e}")
+                            }
+                        }
+                        etapes(echec)
+                    })
+                    .await;
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         });
@@ -508,18 +613,88 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             }
         });
     }
+    // Socle 43 (R-PS18) : élèves non récupérés après la fin d'une activité de garde, chaque minute ; idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(r) = ent
+                    .tache_de_fond_valeur("periscolaire.non_recuperes", &instance_id(), || {
+                        ent.periscolaire_veille_tache()
+                    })
+                    .await
+                    .transpose()
+                {
+                    match r {
+                        Ok(n) if n > 0 => tracing::info!(alertes = n, "élèves non récupérés"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("veille des non récupérés : {e}"),
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            }
+        });
+    }
+    // Socle 40 (RES-181) : prévisions J-7, J-1 et J0 figées seules ; idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("repas.previsions", &instance_id(), || ent.repas_previsions_tache())
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("prévision des repas : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(900)).await;
+            }
+        });
+    }
+    // Socle 40 (RES-120) : inscription au service des élèves dont l'inscription vient d'être validée ; idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(r) = ent
+                    .tache_de_fond_valeur("repas.inscriptions", &instance_id(), || ent.repas_inscriptions_tache())
+                    .await
+                    .transpose()
+                {
+                    match r {
+                        Ok(n) if n > 0 => tracing::info!(eleves = n, "inscriptions à la restauration posées"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("inscriptions à la restauration : {e}"),
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(900)).await;
+            }
+        });
+    }
     // Socle 14 (AC0) : anonymisation des visites de plus de 6 mois, chaque heure ; idempotent.
     {
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                match ent.accueil_tache().await {
-                    Ok(n) if n > 0 => {
-                        tracing::info!(visites = n, "anonymisation du registre des visiteurs")
-                    }
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("anonymisation du registre des visiteurs : {e}"),
-                }
+                let _ = ent
+                    .tache_de_fond("accueil.registre", &instance_id(), || async {
+                        let mut echec = false;
+                        match ent.accueil_tache().await {
+                            Ok(n) if n > 0 => {
+                                tracing::info!(
+                                    visites = n,
+                                    "anonymisation du registre des visiteurs"
+                                )
+                            }
+                            Ok(_) => {}
+                            Err(e) => {
+                                echec = true;
+                                tracing::warn!("anonymisation du registre des visiteurs : {e}")
+                            }
+                        }
+                        etapes(echec)
+                    })
+                    .await;
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         });
@@ -539,9 +714,11 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(60)).await;
                     if let Some(Err(e)) = ent
-                        .tache_de_fond_valeur("messagerie.courriels_secours", &instance_id(), || {
-                            ent.msg_courriels_secours_tache()
-                        })
+                        .tache_de_fond_valeur(
+                            "messagerie.courriels_secours",
+                            &instance_id(),
+                            || ent.msg_courriels_secours_tache(),
+                        )
                         .await
                         .transpose()
                     {
@@ -556,7 +733,9 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             tokio::spawn(async move {
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-                    let media = crate::visio_classe_media::serveur_media().ok().map(|(_, m)| m);
+                    let media = crate::visio_classe_media::serveur_media()
+                        .ok()
+                        .map(|(_, m)| m);
                     if let Some(Err(e)) = ent
                         .tache_de_fond_valeur("visio.passage", &instance_id(), || {
                             ent.visio_passage_tache(media.as_deref(), chrono::Utc::now())
@@ -1019,9 +1198,16 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(120)).await;
             loop {
-                if let Err(e) = ent.finances_passe_tous().await {
-                    tracing::warn!("passe de facturation : {e}");
-                }
+                let _ = ent
+                    .tache_de_fond("finances.facturation", &instance_id(), || async {
+                        let mut echec = false;
+                        if let Err(e) = ent.finances_passe_tous().await {
+                            echec = true;
+                            tracing::warn!("passe de facturation : {e}");
+                        }
+                        etapes(echec)
+                    })
+                    .await;
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         });
@@ -1033,7 +1219,13 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                if let Some(r) = ent.tache_de_fond_valeur("suivi.escalade_preoccupations", &instance_id(), || ent.preoccupations_escalader_tache()).await.transpose() {
+                if let Some(r) = ent
+                    .tache_de_fond_valeur("suivi.escalade_preoccupations", &instance_id(), || {
+                        ent.preoccupations_escalader_tache()
+                    })
+                    .await
+                    .transpose()
+                {
                     match r {
                         Ok(n) if n > 0 => tracing::info!(paliers = n, "préoccupations escaladées"),
                         Ok(_) => {}
@@ -1052,6 +1244,43 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                 if let Some(Err(e)) = ent.tache_de_fond_valeur("suivi.alertes_dossier", &instance_id(), || ent.so9_alertes_tache()).await.transpose() {
                     tracing::warn!("alertes de dossier : {e}");
                 }
+                // SOC-246 : trop de dossiers ouverts en une heure par un même compte.
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("suivi.lecture_massive", &instance_id(), || ent.suivi_lectures_massives_tache()).await.transpose() {
+                    tracing::warn!("alerte de lecture massive : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("stages.purge", &instance_id(), || ent.stages_purge_tache()).await.transpose() {
+                    tracing::warn!("purge des données de stage : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(86400)).await;
+            }
+        });
+    }
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("stages.conventions_incompletes", &instance_id(), || ent.stages_alertes_incompletes_tache()).await.transpose() {
+                    tracing::warn!("conventions incomplètes : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("examens.campagnes_relances", &instance_id(), || ent.examens_campagnes_tache()).await.transpose() {
+                    tracing::warn!("relances d'aménagements : {e}");
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         });
@@ -1067,22 +1296,58 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             }
         });
     }
+    // Rappels d'orientation (activités, échéances Affelnet et Parcoursup, suivis sans solution). Idempotents.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("orientation.rappels", &instance_id(), || ent.orientation_rappels_tache()).await.transpose() {
+                    tracing::warn!("rappels d'orientation : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // Demandes en retard et heures non déclarées (avis au service), résumé hebdomadaire du cahier aux familles
     // (préparé seulement le dimanche à partir de 17 h). Idempotents.
     {
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                if let Some(Err(e)) = ent.tache_de_fond_valeur("demandes.retards", &instance_id(), || ent.demandes_retards_tache()).await.transpose() {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("demandes.retards", &instance_id(), || {
+                        ent.demandes_retards_tache()
+                    })
+                    .await
+                    .transpose()
+                {
                     tracing::warn!("demandes en retard : {e}");
                 }
-                if let Some(Err(e)) = ent.tache_de_fond_valeur("demandes.hse_non_declarees", &instance_id(), || ent.demandes_hse_non_declarees_tache()).await.transpose() {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("demandes.hse_non_declarees", &instance_id(), || {
+                        ent.demandes_hse_non_declarees_tache()
+                    })
+                    .await
+                    .transpose()
+                {
                     tracing::warn!("heures non déclarées : {e}");
                 }
-                if let Some(Err(e)) = ent.tache_de_fond_valeur("cahier.resume_hebdomadaire", &instance_id(), || ent.cdt_resumes_tache()).await.transpose() {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("cahier.resume_hebdomadaire", &instance_id(), || {
+                        ent.cdt_resumes_tache()
+                    })
+                    .await
+                    .transpose()
+                {
                     tracing::warn!("résumé hebdomadaire du cahier : {e}");
                 }
-                if let Some(Err(e)) = ent.tache_de_fond_valeur("formulaires.avis", &instance_id(), || ent.frm_avis_tache()).await.transpose() {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("formulaires.avis", &instance_id(), || {
+                        ent.frm_avis_tache()
+                    })
+                    .await
+                    .transpose()
+                {
                     tracing::warn!("avis des formulaires : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(900)).await;
@@ -1094,7 +1359,13 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                if let Some(Err(e)) = ent.tache_de_fond_valeur("publications.echeances", &instance_id(), || ent.pub_echeances_tache()).await.transpose() {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("publications.echeances", &instance_id(), || {
+                        ent.pub_echeances_tache()
+                    })
+                    .await
+                    .transpose()
+                {
                     tracing::warn!("échéances des publications : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;
@@ -1106,7 +1377,13 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                if let Some(Err(e)) = ent.tache_de_fond_valeur("publications.resume", &instance_id(), || ent.pub_resume_tache()).await.transpose() {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("publications.resume", &instance_id(), || {
+                        ent.pub_resume_tache()
+                    })
+                    .await
+                    .transpose()
+                {
                     tracing::warn!("résumé hebdomadaire des publications : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(900)).await;
@@ -1118,7 +1395,13 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                if let Some(Err(e)) = ent.tache_de_fond_valeur("droits.echeances", &instance_id(), || ent.droits_echeances_tache()).await.transpose() {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("droits.echeances", &instance_id(), || {
+                        ent.droits_echeances_tache()
+                    })
+                    .await
+                    .transpose()
+                {
                     tracing::warn!("alertes d'échéance des demandes de droits : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
@@ -1131,7 +1414,13 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                if let Some(Err(e)) = ent.tache_de_fond_valeur("materiel.veille", &instance_id(), || ent.materiel_veille_tache()).await.transpose() {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("materiel.veille", &instance_id(), || {
+                        ent.materiel_veille_tache()
+                    })
+                    .await
+                    .transpose()
+                {
                     tracing::warn!("veille du matériel : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;
@@ -1143,7 +1432,13 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                if let Some(Err(e)) = ent.tache_de_fond_valeur("materiel.preventif", &instance_id(), || ent.preventif_tache()).await.transpose() {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("materiel.preventif", &instance_id(), || {
+                        ent.preventif_tache()
+                    })
+                    .await
+                    .transpose()
+                {
                     tracing::warn!("entretien préventif : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
@@ -1154,7 +1449,13 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                if let Some(Err(e)) = ent.tache_de_fond_valeur("materiel.rentree", &instance_id(), || ent.rentree_rappels_tache()).await.transpose() {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("materiel.rentree", &instance_id(), || {
+                        ent.rentree_rappels_tache()
+                    })
+                    .await
+                    .transpose()
+                {
                     tracing::warn!("rappels de rentrée : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
@@ -1166,7 +1467,13 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                if let Some(Err(e)) = ent.tache_de_fond_valeur("securite_locaux.echeances", &instance_id(), || ent.securite_rappels_tache()).await.transpose() {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("securite_locaux.echeances", &instance_id(), || {
+                        ent.securite_rappels_tache()
+                    })
+                    .await
+                    .transpose()
+                {
                     tracing::warn!("rappels de sécurité des locaux : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
@@ -1178,7 +1485,13 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                if let Some(Err(e)) = ent.tache_de_fond_valeur("copies.repro", &instance_id(), || ent.copies_repro_tache()).await.transpose() {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("copies.repro", &instance_id(), || {
+                        ent.copies_repro_tache()
+                    })
+                    .await
+                    .transpose()
+                {
                     tracing::warn!("passage de la reprographie : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
@@ -1191,7 +1504,13 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                if let Some(Err(e)) = ent.tache_de_fond_valeur("assiduite.signalements", &instance_id(), || ent.assiduite_signalements_tache()).await.transpose() {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("assiduite.signalements", &instance_id(), || {
+                        ent.assiduite_signalements_tache()
+                    })
+                    .await
+                    .transpose()
+                {
                     tracing::warn!("préparation des signalements d'assiduité : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(6 * 3600)).await;
@@ -1204,7 +1523,15 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                if let Some(r) = ent.tache_de_fond_valeur("inscriptions.campagnes_programmees", &instance_id(), || ent.campagnes_programmees_tache(domain_eleve::horloge::jour_paris())).await.transpose() {
+                if let Some(r) = ent
+                    .tache_de_fond_valeur(
+                        "inscriptions.campagnes_programmees",
+                        &instance_id(),
+                        || ent.campagnes_programmees_tache(domain_eleve::horloge::jour_paris()),
+                    )
+                    .await
+                    .transpose()
+                {
                     match r {
                         Ok(n) if n > 0 => tracing::info!(campagnes = n, "campagnes programmées"),
                         Ok(_) => {}
@@ -1217,18 +1544,25 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
     }
     // Socle 27 (G12) : gels des demandes de droit, retours et sorties d'élèves, reprise des effacements validés. Toutes
     // les heures, idempotent. Désactivable (`ENT_TACHE_CONFORMITE=0`).
-    let _conformite = (!valeur_desactivante(&std::env::var("ENT_TACHE_CONFORMITE").unwrap_or_default())).then(|| {
+    let _conformite = (!valeur_desactivante(
+        &std::env::var("ENT_TACHE_CONFORMITE").unwrap_or_default(),
+    ))
+    .then(|| {
         let ent = state.ent.clone();
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(180)).await;
             loop {
                 if let Some(r) = ent
-                    .tache_de_fond_valeur("rgpd.conformite", &instance_id(), || ent.tache_conformite())
+                    .tache_de_fond_valeur("rgpd.conformite", &instance_id(), || {
+                        ent.tache_conformite()
+                    })
                     .await
                     .transpose()
                 {
                     match r {
-                        Ok(b) if b != Default::default() => tracing::info!(?b, "tâche de conformité"),
+                        Ok(b) if b != Default::default() => {
+                            tracing::info!(?b, "tâche de conformité")
+                        }
                         Ok(_) => {}
                         Err(e) => tracing::warn!("tâche de conformité : {e}"),
                     }
@@ -1246,7 +1580,9 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             tokio::time::sleep(std::time::Duration::from_secs(180)).await;
             loop {
                 if let Some(r) = ent
-                    .tache_de_fond_valeur("personnel.echeances", &instance_id(), || ent.rh_passage_nocturne(chrono::Utc::now()))
+                    .tache_de_fond_valeur("personnel.echeances", &instance_id(), || {
+                        ent.rh_passage_nocturne(chrono::Utc::now())
+                    })
                     .await
                     .transpose()
                 {
@@ -1268,7 +1604,9 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             tokio::time::sleep(std::time::Duration::from_secs(200)).await;
             loop {
                 if let Some(Err(e)) = ent
-                    .tache_de_fond_valeur("rh.compteurs", &instance_id(), || ent.rh_passage_compteurs(chrono::Utc::now()))
+                    .tache_de_fond_valeur("rh.compteurs", &instance_id(), || {
+                        ent.rh_passage_compteurs(chrono::Utc::now())
+                    })
                     .await
                     .transpose()
                 {
@@ -1296,26 +1634,44 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             tokio::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(90)).await;
                 loop {
-                    match ent.constater_heures_assurees().await {
-                        Ok(b) if b.constatees > 0 => tracing::info!(?b, "heures constatées"),
-                        Ok(_) => {}
-                        Err(e) => tracing::warn!("heures constatées : {e}"),
-                    }
-                    if let Err(e) = ent.preparer_dsn_planifie().await {
-                        tracing::warn!("file DSN : {e}");
-                    }
-                    // A8 : rattrapages dus (création manquante, créneaux assurés par l'appel, relance J+10, échéance).
-                    // A9 : une fermeture de l'établissement neutralise les absences du jour (impacts « sans objet »).
-                    if let Err(e) = ent.neutraliser_absences_fermees().await {
-                        tracing::warn!("fermeture : {e}");
-                    }
-                    match ent.suivre_rattrapages().await {
-                        Ok(b) if b.crees + b.relances + b.alertes_echeance + b.soldes > 0 => {
-                            tracing::info!(?b, "rattrapages suivis")
-                        }
-                        Ok(_) => {}
-                        Err(e) => tracing::warn!("rattrapages : {e}"),
-                    }
+                    let _ = ent
+                        .tache_de_fond("paie.heures_dsn", &instance_id(), || async {
+                            let mut echec = false;
+                            match ent.constater_heures_assurees().await {
+                                Ok(b) if b.constatees > 0 => {
+                                    tracing::info!(?b, "heures constatées")
+                                }
+                                Ok(_) => {}
+                                Err(e) => {
+                                    echec = true;
+                                    tracing::warn!("heures constatées : {e}")
+                                }
+                            }
+                            if let Err(e) = ent.preparer_dsn_planifie().await {
+                                echec = true;
+                                tracing::warn!("file DSN : {e}");
+                            }
+                            // A8 : rattrapages dus (création manquante, créneaux assurés par l'appel, relance J+10, échéance).
+                            // A9 : une fermeture de l'établissement neutralise les absences du jour (impacts « sans objet »).
+                            if let Err(e) = ent.neutraliser_absences_fermees().await {
+                                echec = true;
+                                tracing::warn!("fermeture : {e}");
+                            }
+                            match ent.suivre_rattrapages().await {
+                                Ok(b)
+                                    if b.crees + b.relances + b.alertes_echeance + b.soldes > 0 =>
+                                {
+                                    tracing::info!(?b, "rattrapages suivis")
+                                }
+                                Ok(_) => {}
+                                Err(e) => {
+                                    echec = true;
+                                    tracing::warn!("rattrapages : {e}")
+                                }
+                            }
+                            etapes(echec)
+                        })
+                        .await;
                     tokio::time::sleep(std::time::Duration::from_secs(300)).await;
                 }
             })
@@ -1331,6 +1687,9 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         Some(tokio::spawn(async move {
             loop {
+                let _ = ent
+ .tache_de_fond("documents.analyse", &instance_id(), || async {
+ let mut echec = false;
                 match ent.analyser_pieces_tache(av.clone(), 20).await {
                     Ok(b) if b.antivirus_indisponible => {
                         tracing::warn!("antivirus indisponible : pièces maintenues en quarantaine")
@@ -1339,7 +1698,10 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                         tracing::info!(analyses = ?b.analyses, "pièces analysées")
                     }
                     Ok(_) => {}
-                    Err(e) => tracing::warn!("analyse des pièces : {e}"),
+                    Err(e) => {
+ echec = true;
+ tracing::warn!("analyse des pièces : {e}")
+ },
                 }
                 // Messagerie (M5) : mêmes règles — pièces jointes en quarantaine, antivirus puis normalisation.
                 match ent.analyser_pieces_messagerie_tache(av.clone(), 20).await {
@@ -1350,11 +1712,18 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                         tracing::info!(analyses = ?b, "pièces de messagerie analysées")
                     }
                     Ok(_) => {}
-                    Err(e) => tracing::warn!("analyse des pièces de messagerie : {e}"),
+                    Err(e) => {
+ echec = true;
+ tracing::warn!("analyse des pièces de messagerie : {e}")
+ },
                 }
                 if let Err(e) = ent.col_analyser_pieces_tache(av.clone(), 20).await {
-                    tracing::warn!("analyse des pièces entre collègues : {e}");
+                    echec = true;
+ tracing::warn!("analyse des pièces entre collègues : {e}");
                 }
+ etapes(echec)
+ })
+ .await;
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;
             }
         }))
@@ -1369,10 +1738,17 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                let moteur = crate::moteur_documents::MoteurDocuments::depuis_env();
-                if let Err(e) = ent.traiter_envois_documents_tache(&moteur.moteur()).await {
-                    tracing::warn!("envois de documents par lot : {e}");
-                }
+                let _ = ent
+                    .tache_de_fond("documents.envois_lots", &instance_id(), || async {
+                        let mut echec = false;
+                        let moteur = crate::moteur_documents::MoteurDocuments::depuis_env();
+                        if let Err(e) = ent.traiter_envois_documents_tache(&moteur.moteur()).await {
+                            echec = true;
+                            tracing::warn!("envois de documents par lot : {e}");
+                        }
+                        etapes(echec)
+                    })
+                    .await;
                 tokio::time::sleep(std::time::Duration::from_secs(30)).await;
             }
         })
@@ -1383,108 +1759,169 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(120)).await;
             loop {
-                // Socle 27 (G3a, E1) : destruction des pièces d'identité des demandes de droits closes, demandée
-                // à la clôture et rejouée tant que le magasin ne l'a pas confirmée.
-                match ent.droits_destruction_pieces_tache().await {
-                    Ok(n) if n > 0 => {
-                        tracing::info!(n, "pièces d'identité de demandes de droits détruites")
-                    }
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("destruction des pièces d'identité (droits) : {e}"),
-                }
-                // Retour d'un absent : son suppléant sort de ses conversations.
-                match ent.suppleances_echues_tache().await {
-                    Ok(n) if n > 0 => tracing::info!(n, "suppléances de messagerie terminées"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("fin des suppléances de messagerie : {e}"),
-                }
-                // Conservation de la messagerie entre collègues (durée réglée par établissement).
-                if let Err(e) = ent.col_purger_tache().await {
-                    tracing::warn!("purge de la messagerie entre collègues : {e}");
-                }
-                // Socle 27 (G3b) : objets des extraits remis, supprimés à la fin de la mise à disposition (7 jours).
-                match ent.droits_extraits_purger_tache().await {
-                    Ok(n) if n > 0 => tracing::info!(n, "fichiers d'extraits RGPD purgés"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("purge des extraits RGPD : {e}"),
-                }
-                // Socle 30 (assistant IA) : conversations échues effacées (démarrage puis toutes les heures).
-                match ent.ia_conversations_purger_tous().await {
-                    Ok(n) if n > 0 => tracing::info!(n, "conversations de l'assistant effacées"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("effacement des conversations de l'assistant : {e}"),
-                }
-                // Socle 30 (CH3) : contenu des actions proposées et jamais confirmées, effacé après leur délai.
-                match ent.brouillon_purger_tous().await {
-                    Ok(n) if n > 0 => tracing::info!(n, "contenus de brouillons de l'assistant effacés"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("effacement des brouillons de l'assistant : {e}"),
-                }
-                // Socle 28 (MS5) : essais de reprise de fichier jamais repris et lignes écartées, effacés après 30 jours.
-                match ent.reprise_essais_purger_tous().await {
-                    Ok(n) if n > 0 => tracing::info!(n, "lignes d'essais de reprise effacées"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("effacement des essais de reprise : {e}"),
-                }
-                // Socle 27 (G4) : partitions mensuelles des traces d'accès créées à l'avance (mois courant et deux suivants).
-                if let Err(e) = ent.acces_partitions_assurer().await {
-                    tracing::warn!("partitions des traces d'accès : {e}");
-                }
-                // Alertes d'accès (RGP-196) puis purge des partitions échues (RGP-198) : idempotentes, une fois par heure.
-                match ent.acces_alertes_evaluer_tous_a(chrono::Utc::now()).await {
-                    Ok(n) if n > 0 => tracing::info!(n, "alertes d'accès créées"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("alertes d'accès : {e}"),
-                }
-                match ent.acces_purger_a(chrono::Utc::now()).await {
-                    Ok(r) if !r.purgees.is_empty() || !r.differees.is_empty() => {
-                        tracing::info!(
-                            purgees = r.purgees.len(),
-                            differees = r.differees.len(),
-                            "purge des traces d'accès"
-                        )
-                    }
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("purge des traces d'accès : {e}"),
-                }
-                match ent.purger_objets_pieces_infectees_tache(retention).await {
-                    Ok(b) if b.purges > 0 || b.echecs > 0 => {
-                        tracing::info!(?b, "objets de pièces infectées purgés")
-                    }
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("purge des pièces infectées : {e}"),
-                }
-                // Messagerie (M5) : originaux des pièces refusées (infectées 7 jours, rejetées 30 jours par défaut).
-                let (j_inf, j_rej) = ent_db::retention_pieces_msg_depuis_env();
-                match ent
-                    .purger_pieces_messagerie_refusees_tache(j_inf, j_rej)
-                    .await
-                {
-                    Ok(b) if b.purges > 0 || b.echecs > 0 => {
-                        tracing::info!(?b, "originaux de pièces de messagerie refusées purgés")
-                    }
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("purge des pièces de messagerie refusées : {e}"),
-                }
-                // Socle 48 (CG20) : fichiers des courriels de factures rejetés, après le délai réglé par établissement.
-                match ent.cg_courriels_purger_tache().await {
-                    Ok(n) if n > 0 => tracing::info!(n, "courriels rejetés purgés"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("purge des courriels rejetés : {e}"),
-                }
-                // Socle 3 (I3) : fichiers des dossiers d'inscription non aboutis, après le délai de recours.
-                match ent
-                    .purger_pieces_non_aboutis_tache(
-                        ent_db::inscriptions_pieces::PURGE_NON_ABOUTIS_JOURS,
-                    )
-                    .await
-                {
-                    Ok(b) if b.dossiers > 0 || b.echecs > 0 => {
-                        tracing::info!(?b, "pièces de dossiers d'inscription non aboutis purgées")
-                    }
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("purge des pièces d'inscription : {e}"),
-                }
+                let _ = ent
+                    .tache_de_fond("conservation.purges", &instance_id(), || async {
+                        let mut echec = false;
+                        // Socle 27 (G3a, E1) : destruction des pièces d'identité des demandes de droits closes, demandée
+                        // à la clôture et rejouée tant que le magasin ne l'a pas confirmée.
+                        match ent.droits_destruction_pieces_tache().await {
+                            Ok(n) if n > 0 => {
+                                tracing::info!(
+                                    n,
+                                    "pièces d'identité de demandes de droits détruites"
+                                )
+                            }
+                            Ok(_) => {}
+                            Err(e) => {
+                                echec = true;
+                                tracing::warn!("destruction des pièces d'identité (droits) : {e}")
+                            }
+                        }
+                        // Retour d'un absent : son suppléant sort de ses conversations.
+                        match ent.suppleances_echues_tache().await {
+                            Ok(n) if n > 0 => {
+                                tracing::info!(n, "suppléances de messagerie terminées")
+                            }
+                            Ok(_) => {}
+                            Err(e) => {
+                                echec = true;
+                                tracing::warn!("fin des suppléances de messagerie : {e}")
+                            }
+                        }
+                        // Conservation de la messagerie entre collègues (durée réglée par établissement).
+                        if let Err(e) = ent.col_purger_tache().await {
+                            echec = true;
+                            tracing::warn!("purge de la messagerie entre collègues : {e}");
+                        }
+                        // Socle 27 (G3b) : objets des extraits remis, supprimés à la fin de la mise à disposition (7 jours).
+                        match ent.droits_extraits_purger_tache().await {
+                            Ok(n) if n > 0 => tracing::info!(n, "fichiers d'extraits RGPD purgés"),
+                            Ok(_) => {}
+                            Err(e) => {
+                                echec = true;
+                                tracing::warn!("purge des extraits RGPD : {e}")
+                            }
+                        }
+                        // Socle 30 (assistant IA) : conversations échues effacées (démarrage puis toutes les heures).
+                        match ent.ia_conversations_purger_tous().await {
+                            Ok(n) if n > 0 => {
+                                tracing::info!(n, "conversations de l'assistant effacées")
+                            }
+                            Ok(_) => {}
+                            Err(e) => {
+                                echec = true;
+                                tracing::warn!("effacement des conversations de l'assistant : {e}")
+                            }
+                        }
+                        // Socle 30 (CH3) : contenu des actions proposées et jamais confirmées, effacé après leur délai.
+                        match ent.brouillon_purger_tous().await {
+                            Ok(n) if n > 0 => {
+                                tracing::info!(n, "contenus de brouillons de l'assistant effacés")
+                            }
+                            Ok(_) => {}
+                            Err(e) => {
+                                echec = true;
+                                tracing::warn!("effacement des brouillons de l'assistant : {e}")
+                            }
+                        }
+                        // Socle 28 (MS5) : essais de reprise de fichier jamais repris et lignes écartées, effacés après 30 jours.
+                        match ent.reprise_essais_purger_tous().await {
+                            Ok(n) if n > 0 => {
+                                tracing::info!(n, "lignes d'essais de reprise effacées")
+                            }
+                            Ok(_) => {}
+                            Err(e) => {
+                                echec = true;
+                                tracing::warn!("effacement des essais de reprise : {e}")
+                            }
+                        }
+                        // Socle 27 (G4) : partitions mensuelles des traces d'accès créées à l'avance (mois courant et deux suivants).
+                        if let Err(e) = ent.acces_partitions_assurer().await {
+                            echec = true;
+                            tracing::warn!("partitions des traces d'accès : {e}");
+                        }
+                        // Alertes d'accès (RGP-196) puis purge des partitions échues (RGP-198) : idempotentes, une fois par heure.
+                        match ent.acces_alertes_evaluer_tous_a(chrono::Utc::now()).await {
+                            Ok(n) if n > 0 => tracing::info!(n, "alertes d'accès créées"),
+                            Ok(_) => {}
+                            Err(e) => {
+                                echec = true;
+                                tracing::warn!("alertes d'accès : {e}")
+                            }
+                        }
+                        match ent.acces_purger_a(chrono::Utc::now()).await {
+                            Ok(r) if !r.purgees.is_empty() || !r.differees.is_empty() => {
+                                tracing::info!(
+                                    purgees = r.purgees.len(),
+                                    differees = r.differees.len(),
+                                    "purge des traces d'accès"
+                                )
+                            }
+                            Ok(_) => {}
+                            Err(e) => {
+                                echec = true;
+                                tracing::warn!("purge des traces d'accès : {e}")
+                            }
+                        }
+                        match ent.purger_objets_pieces_infectees_tache(retention).await {
+                            Ok(b) if b.purges > 0 || b.echecs > 0 => {
+                                tracing::info!(?b, "objets de pièces infectées purgés")
+                            }
+                            Ok(_) => {}
+                            Err(e) => {
+                                echec = true;
+                                tracing::warn!("purge des pièces infectées : {e}")
+                            }
+                        }
+                        // Messagerie (M5) : originaux des pièces refusées (infectées 7 jours, rejetées 30 jours par défaut).
+                        let (j_inf, j_rej) = ent_db::retention_pieces_msg_depuis_env();
+                        match ent
+                            .purger_pieces_messagerie_refusees_tache(j_inf, j_rej)
+                            .await
+                        {
+                            Ok(b) if b.purges > 0 || b.echecs > 0 => {
+                                tracing::info!(
+                                    ?b,
+                                    "originaux de pièces de messagerie refusées purgés"
+                                )
+                            }
+                            Ok(_) => {}
+                            Err(e) => {
+                                echec = true;
+                                tracing::warn!("purge des pièces de messagerie refusées : {e}")
+                            }
+                        }
+                        // Socle 48 (CG20) : fichiers des courriels de factures rejetés, après le délai réglé par établissement.
+                        match ent.cg_courriels_purger_tache().await {
+                            Ok(n) if n > 0 => tracing::info!(n, "courriels rejetés purgés"),
+                            Ok(_) => {}
+                            Err(e) => {
+                                echec = true;
+                                tracing::warn!("purge des courriels rejetés : {e}")
+                            }
+                        }
+                        // Socle 3 (I3) : fichiers des dossiers d'inscription non aboutis, après le délai de recours.
+                        match ent
+                            .purger_pieces_non_aboutis_tache(
+                                ent_db::inscriptions_pieces::PURGE_NON_ABOUTIS_JOURS,
+                            )
+                            .await
+                        {
+                            Ok(b) if b.dossiers > 0 || b.echecs > 0 => {
+                                tracing::info!(
+                                    ?b,
+                                    "pièces de dossiers d'inscription non aboutis purgées"
+                                )
+                            }
+                            Ok(_) => {}
+                            Err(e) => {
+                                echec = true;
+                                tracing::warn!("purge des pièces d'inscription : {e}")
+                            }
+                        }
+                        etapes(echec)
+                    })
+                    .await;
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         })
@@ -1503,12 +1940,18 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         tokio::spawn(async move {
             let mut derniere_proposition: Option<std::time::Instant> = None;
             loop {
+ let _ = ent
+ .tache_de_fond("espaces.passage", &instance_id(), || async {
+ let mut echec = false;
                 if derniere_proposition.is_none_or(|d| d.elapsed().as_secs() >= 3600) {
                     derniere_proposition = Some(std::time::Instant::now());
                     match ent.espaces_proposer_cours_tous_etablissements(chrono::Utc::now()).await {
                         Ok(b) if b.proposes > 0 => tracing::info!(?b, "espaces : espaces de cours proposés"),
                         Ok(_) => {}
-                        Err(e) => tracing::warn!("espaces : proposition des espaces de cours : {e}"),
+                        Err(e) => {
+ echec = true;
+ tracing::warn!("espaces : proposition des espaces de cours : {e}")
+ },
                     }
                 }
                 match ent.espaces_tache_tous_etablissements(antivirus.clone(), chrono::Utc::now()).await {
@@ -1520,9 +1963,34 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                             tracing::warn!(indisponibles = analyse.indisponibles, "espaces : analyse indisponible, fichiers maintenus invisibles");
                         }
                     }
-                    Err(e) => tracing::warn!("espaces : tâches de fond : {e}"),
+                    Err(e) => {
+ echec = true;
+ tracing::warn!("espaces : tâches de fond : {e}")
+ },
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+ etapes(echec)
+ })
+ .await;
+ tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            }
+        })
+    });
+
+    // Socle 7, lot D6 : les circuits de signature dont l'échéance est passée sont clos, une fois par heure.
+    let echeances_signatures = distributeur_actif().then(|| {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                match ent.expirer_circuits_tous_etablissements().await {
+                    Ok(n) if n > 0 => tracing::info!(expires = n, "signatures : circuits échus clos"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("signatures : expiration des circuits : {e}"),
+                }
+                // Socle 6, PRS-104 : la fenêtre d'observation est d'une heure, la passe aussi.
+                if let Err(e) = ent.acces_massifs_signaler_tous_etablissements().await {
+                    tracing::warn!("accès massifs : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         })
     });
@@ -1533,19 +2001,31 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
+ let _ = ent
+ .tache_de_fond("visio.purge", &instance_id(), || async {
+ let mut echec = false;
                 match ent.visio_purger_tous_etablissements(None, chrono::Utc::now()).await {
                     Ok(b) if b.enregistrements_restants > 0 => {
                         tracing::warn!(?b, "visio : enregistrements expirés non effacés (aucun service d'enregistrement)")
                     }
                     Ok(_) => {}
-                    Err(e) => tracing::warn!("visio : purge planifiée : {e}"),
+                    Err(e) => {
+ echec = true;
+ tracing::warn!("visio : purge planifiée : {e}")
+ },
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(86_400)).await;
+ etapes(echec)
+ })
+ .await;
+ tokio::time::sleep(std::time::Duration::from_secs(86_400)).await;
             }
         })
     });
 
     let resultat = travail.await;
+    if let Some(t) = echeances_signatures {
+        t.abort();
+    }
     if let Some(t) = purge_visio {
         t.abort();
     }
@@ -1640,6 +2120,16 @@ fn valeur_desactivante(v: &str) -> bool {
     )
 }
 
+/// Résultat d'un passage à plusieurs étapes : en échec si l'une d'elles a échoué (journal des tâches de fond).
+fn etapes(echec: bool) -> Result<i64, ent_db::EntDbError> {
+    if echec {
+        return Err(ent_db::EntDbError::ConflitDossier(
+            "une étape a échoué",
+        ));
+    }
+    Ok(0)
+}
+
 fn taches_eleves_actives() -> bool {
     !matches!(
         std::env::var("ENT_TACHES_ELEVES")
@@ -1675,5 +2165,22 @@ mod tests_planificateur {
         for v in ["", "1", "true", "oui"] {
             assert!(!valeur_desactivante(v), "{v}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests_declarations {
+    /// Une tâche de fond non déclarée au catalogue est refusée à chaque passage : elle ne tournerait jamais.
+    #[test]
+    fn toute_tache_lancee_est_declaree() {
+        let source = include_str!("taches.rs");
+        let mut vus = 0;
+        for morceau in source.split(".tache_de_fond").skip(1) {
+            let Some(reste) = morceau.split_once('(').map(|(_, r)| r.trim_start()) else { continue };
+            let Some(code) = reste.strip_prefix('"').and_then(|r| r.split_once('"')).map(|(c, _)| c) else { continue };
+            assert!(ent_db::auto_taches::tache_declaree(code).is_some(), "tâche non déclarée : {code}");
+            vus += 1;
+        }
+        assert!(vus > 5, "lecture des tâches lancées");
     }
 }

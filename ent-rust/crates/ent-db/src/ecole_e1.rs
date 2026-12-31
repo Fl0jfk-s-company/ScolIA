@@ -35,6 +35,10 @@ pub struct AppelEcole {
     pub lignes: Vec<LigneAppelEcole>,
     /// Élèves de la classe ce jour-là, avec leur ligne si elle est saisie.
     pub attendus: Vec<Uuid>,
+    /// Élèves en sortie scolaire sur la demi-journée (socle 42).
+    pub en_sortie: Vec<Uuid>,
+    /// Élèves remis à une personne pendant la demi-journée (socle 14).
+    pub departs: Vec<crate::ecole_e1b::DepartEcole>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -137,14 +141,19 @@ impl PgEnt {
         })
         .collect();
         let attendus = Self::eleves_attendus(tx, etab, classe, jour).await?;
+        let demi: String = a.get("demi_journee");
+        let en_sortie = crate::ecole_e1b::eleves_en_sortie(tx, etab, &attendus, jour, &demi).await?;
+        let departs = crate::ecole_e1b::departs_de_la_demi_journee(tx, etab, &attendus, jour, &demi).await?;
         Ok(AppelEcole {
             id: a.get("id"),
             classe_id: classe,
             jour,
-            demi_journee: a.get("demi_journee"),
+            demi_journee: demi,
             cloture: a.get::<Option<chrono::DateTime<chrono::Utc>>, _>("cloture_le").is_some(),
             lignes,
             attendus,
+            en_sortie,
+            departs,
         })
     }
 
@@ -186,15 +195,15 @@ impl PgEnt {
             sam: profil.get("ouvert_sam"),
             dim: profil.get("ouvert_dim"),
         };
-        if !jours.actif_le(jour) {
-            return Err(invalide("l'école n'a pas classe ce jour-là"));
-        }
         let site: Uuid = sqlx::query_scalar("SELECT site_id FROM public.ent_classe WHERE etablissement_id = $1 AND id = $2")
             .bind(etablissement_id)
             .bind(classe_id)
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
+        if !crate::ecole_e1b::jours_ecole_le(&mut tx, etablissement_id, site, jour, jours).await?.actif_le(jour) {
+            return Err(invalide("l'école n'a pas classe ce jour-là"));
+        }
         if crate::ecole_tableau::jour_sans_classe(&mut tx, etablissement_id, site, jour).await?.is_some() {
             return Err(invalide("pas de classe ce jour-là (férié, vacances ou fermeture)"));
         }
@@ -240,7 +249,11 @@ impl PgEnt {
                 id
             }
         };
-        let r = Self::appel_lire_tx(&mut tx, etablissement_id, id).await?;
+        let mut r = Self::appel_lire_tx(&mut tx, etablissement_id, id).await?;
+        if !r.cloture {
+            crate::ecole_e1b::preremplir_tx(&mut tx, etablissement_id, id, &r.attendus, jour, dj.as_str(), user_id).await?;
+            r = Self::appel_lire_tx(&mut tx, etablissement_id, id).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(r)
     }

@@ -443,6 +443,8 @@ pub struct RemiseDirecte {
     pub destination: String,
     pub sujet: String,
     pub corps: String,
+    /// Lien de désabonnement en un clic : seulement pour les avis qu'on peut refuser (U0, U1).
+    pub desabonnement: Option<String>,
 }
 
 /// Issue de l'envoi direct d'une remise.
@@ -548,6 +550,17 @@ pub async fn reserver_remises_sans_compte(
         };
         let pt = params_texte(&mut tx, etablissement_id, avis_id).await?;
         let (sujet, corps) = rendre_pour(&mut tx, etablissement_id, Some(personne_id), n, &prenom, jour, &pt).await?;
+        let desabonnement = if n.urgence <= super::contrat::Urgence::U1 {
+            let jeton = super::desabonnement::creer(&mut tx, etablissement_id, dest_id, maintenant)
+                .await
+                .map_err(db)?;
+            Some(format!(
+                "{}/notifications/desabonnement/{etablissement_id}/{jeton}",
+                crate::inscriptions_reactions::base_publique().trim_end_matches('/')
+            ))
+        } else {
+            None
+        };
         prises.push(RemiseDirecte {
             remise_id,
             etablissement_id,
@@ -556,6 +569,7 @@ pub async fn reserver_remises_sans_compte(
             destination: adresse,
             sujet,
             corps,
+            desabonnement,
         });
     }
     tx.commit().await.map_err(db)?;

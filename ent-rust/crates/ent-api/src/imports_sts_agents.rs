@@ -43,6 +43,7 @@ async fn lire_et_controler(state: &AppState, s: &EntSession, b: &ImportStsBody) 
         .map_err(crate::routes::map_db)?;
     // Décodage et analyse hors des fils du serveur : plusieurs mégaoctets de XML.
     let fichier_b64 = b.xml_b64.clone();
+    let ent = state.ent.clone();
     let lecture = tokio::task::spawn_blocking(move || {
         let octets = base64::engine::general_purpose::STANDARD
             .decode(fichier_b64.trim())
@@ -53,6 +54,7 @@ async fn lire_et_controler(state: &AppState, s: &EntSession, b: &ImportStsBody) 
                 "fichier trop volumineux (6 Mo au plus)".to_string(),
             ));
         }
+        ent.analyser_echange("sts.xml", &octets).map_err(crate::routes::map_db)?;
         let xml = decoder_xml(&octets).map_err(|e| refus(e.to_string()))?;
         lire(&xml).map_err(|e| refus(e.to_string()))
     })

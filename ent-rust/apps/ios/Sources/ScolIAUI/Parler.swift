@@ -19,6 +19,7 @@ struct EcranParler: View {
     @State private var envoi = false
     @State private var erreur: String?
     @State private var resultat: String?
+    @State private var boitesDiscretes: [BoiteDiscrete] = []
 
     var body: some View {
         List {
@@ -29,6 +30,7 @@ struct EcranParler: View {
             Section { Text(ParlerQuelquun.confidentialite) }
             if let r = resultat { Section { Text(r).font(Academie.police(.headline)).accessibilityAddTraits(.updatesFrequently) } }
             if let e = erreur { Section { MessageErreur(texte: e) } }
+            SectionEcritureDiscrete(modele: modele, boites: boitesDiscretes)
             Chargeur(modele: modele, cle: "parler-adultes", charger: {
                 proposes = (try? await modele.client!.destinatairesSuivi()) ?? []
                 return direct((try? await modele.client!.adultesDeConfiance()) ?? [])
@@ -46,6 +48,7 @@ struct EcranParler: View {
         }
         .navigationTitle("Parler à quelqu'un")
         .masqueSiCapture()
+        .task { @MainActor in boitesDiscretes = (try? await modele.client!.boitesDiscretes()) ?? [] }
     }
 
     @ViewBuilder

@@ -312,7 +312,7 @@ const SELECT_ADMIN: &str =
    LEFT JOIN ent_groupe g ON g.id = c.groupe_id AND g.etablissement_id = c.etablissement_id
    LEFT JOIN ent_user u ON u.id = c.prof_user_id");
 
-fn est_personnel(role: &str) -> bool {
+pub(crate) fn est_personnel(role: &str) -> bool {
     Role::parse(role).is_some_and(|r| r.is_staff())
 }
 
@@ -715,12 +715,23 @@ impl PgEnt {
         self.exiger_edt(a, Action::EdtGerer).await?;
         if libelle.trim().is_empty()
             || libelle.len() > 120
-            || capacite.is_some_and(|c| !(0..=5000).contains(&c))
+            || capacite.is_some_and(|c| !(0..=500).contains(&c))
         {
             return Err(invalide());
         }
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await?;
-        let res = sqlx::query(
+        let avant: Option<(String, Option<i32>, bool)> = sqlx::query_as(
+            "SELECT libelle, capacite, actif FROM ent_salle WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(a.etablissement_id)
+        .bind(salle_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let Some(avant) = avant else {
+            return Err(introuvable());
+        };
+        sqlx::query(
             "UPDATE ent_salle SET libelle = btrim($3), capacite = $4, actif = $5
               WHERE etablissement_id = $1 AND id = $2",
         )
@@ -732,10 +743,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        crate::structure_etab::journaliser(
+            &mut tx,
+            a,
+            "salle",
+            &salle_id.to_string(),
+            "modifie",
+            Some(serde_json::json!({ "libelle": avant.0, "capacite": avant.1, "actif": avant.2 })),
+            Some(serde_json::json!({ "libelle": libelle.trim(), "capacite": capacite, "actif": actif })),
+        )
+        .await?;
         tx.commit().await?;
-        if res.rows_affected() == 0 {
-            return Err(introuvable());
-        }
         Ok(())
     }
 }
@@ -912,6 +930,10 @@ pub struct SeanceSemaine {
     /// Nouveau jour d'un cours déplacé (sur la séance d'origine) ou jour d'origine (sur la nouvelle).
     pub deplace_vers: Option<NaiveDate>,
     pub deplace_depuis: Option<NaiveDate>,
+    /// Absence longue du professeur (élève et classe) : « remplacement en recherche » ou « remplacé par… », jamais
+    /// le motif (EDT-228, R-E35).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remplacement_etat: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -933,6 +955,24 @@ pub struct SemaineEdt {
     #[serde(default)]
     pub jours_accueil: Vec<JourFerme>,
     pub seances: Vec<SeanceSemaine>,
+}
+
+/// Séance réelle qui s'écarte du plan (heures ou salle changées, ou ajoutée hors plan).
+#[derive(Debug, Clone, FromRow)]
+struct SeanceReelle {
+    creneau_id: Uuid,
+    jour: NaiveDate,
+    heure_debut: NaiveTime,
+    heure_fin: NaiveTime,
+    classe: String,
+    classe_id: Option<Uuid>,
+    groupe_id: Option<Uuid>,
+    matiere_libelle: String,
+    prof_user_id: Uuid,
+    remplacant_user_id: Option<Uuid>,
+    salle: Option<String>,
+    statut: String,
+    source: String,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -1151,6 +1191,22 @@ impl PgEnt {
             }
             _ => Vec::new(),
         };
+        // Socle 10, lot T3 : ce que le plan recalculé ne sait pas (heures ou salle d'une séance changées,
+        // séances ajoutées hors plan) se lit sur la séance elle-même.
+        let reelles: Vec<SeanceReelle> = sqlx::query_as(
+            "SELECT s.creneau_id, s.jour, s.heure_debut, s.heure_fin, s.classe, s.classe_id, c.groupe_id,
+                    s.matiere_libelle, s.prof_user_id, s.remplacant_user_id, s.salle, s.statut, s.source
+               FROM ent_edt_seance s
+               JOIN ent_edt_creneau c ON c.id = s.creneau_id AND c.etablissement_id = s.etablissement_id
+              WHERE s.etablissement_id = $1 AND s.jour BETWEEN $2 AND $3 AND s.statut <> 'retiree'
+                AND (s.source = 'manuel' OR (s.source = 'genere' AND s.etat = 'modifiee'))",
+        )
+        .bind(etab)
+        .bind(lundi)
+        .bind(dimanche)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         let retient =
             |p: &PlanEdt, salle: Option<&str>, prof: Uuid, remplacant: Option<Uuid>| match &cible {
                 CibleEdt::Personnel(u) => prof == *u || remplacant == Some(*u),
@@ -1210,6 +1266,7 @@ impl PgEnt {
                 statut: statut.to_string(),
                 deplace_vers: depl.map(|d| d.nouveau_jour),
                 deplace_depuis: None,
+                remplacement_etat: None,
             });
             ids.push(pl.prof_user_id);
             ids.extend(pl.remplacant_user_id);
@@ -1247,12 +1304,96 @@ impl PgEnt {
                 statut: "ajoutee".to_string(),
                 deplace_vers: None,
                 deplace_depuis: Some(d.jour_origine),
+                remplacement_etat: None,
             });
             ids.push(src.plan.prof_user_id);
+        }
+        for r in reelles {
+            let place = seances
+                .iter_mut()
+                .find(|s| s.creneau_id == r.creneau_id && s.jour == r.jour && s.deplace_depuis.is_none());
+            if r.source == "genere" {
+                // Seulement ce qui est déjà retenu pour la cible ; l'annulation reste dite par le plan.
+                if let Some(s) = place {
+                    s.heure_debut = r.heure_debut;
+                    s.heure_fin = r.heure_fin;
+                    s.salle = r.salle;
+                }
+                continue;
+            }
+            let retenue = match &cible {
+                CibleEdt::Personnel(u) => r.prof_user_id == *u || r.remplacant_user_id == Some(*u),
+                CibleEdt::Classe(c) => r.classe_id == Some(*c),
+                CibleEdt::Salle(code) => r.salle.as_deref().is_some_and(|s| norm(s) == norm(code)),
+                CibleEdt::Eleve(_) => match accueils.iter().find(|a| a.0 == r.jour) {
+                    Some((_, _, classe)) => r.groupe_id.is_none() && *classe == r.classe_id,
+                    None => match r.groupe_id {
+                        Some(g) => groupes_eleve.contains(&g),
+                        None => r.classe_id.is_some_and(|c| classes_eleve.contains(&c)),
+                    },
+                },
+            };
+            if !retenue {
+                continue;
+            }
+            let statut = if r.statut == "annulee" { "annulee" } else { "ajoutee" };
+            ids.push(r.prof_user_id);
+            ids.extend(r.remplacant_user_id);
+            let ajout = SeanceSemaine {
+                creneau_id: r.creneau_id,
+                jour: r.jour,
+                classe: r.classe,
+                classe_id: r.classe_id,
+                groupe_id: r.groupe_id,
+                matiere_libelle: r.matiere_libelle,
+                prof_user_id: r.prof_user_id,
+                prof_nom: None,
+                remplacant_user_id: r.remplacant_user_id,
+                remplacant_nom: None,
+                salle: r.salle,
+                heure_debut: r.heure_debut,
+                heure_fin: r.heure_fin,
+                statut: statut.to_string(),
+                deplace_vers: None,
+                deplace_depuis: None,
+                remplacement_etat: None,
+            };
+            match place {
+                Some(s) => *s = ajout,
+                None => seances.push(ajout),
+            }
         }
         ids.sort();
         ids.dedup();
         // Cette vue est lue aussi par les familles et les élèves (cible « élève ») : AR-04.
+        // Une absence longue se lit par l'état de son remplacement, chez l'élève, sa famille et la classe.
+        if matches!(cible, CibleEdt::Eleve(_) | CibleEdt::Classe(_)) {
+            let profs: Vec<Uuid> = seances.iter().map(|s| s.prof_user_id).collect();
+            let etats = crate::edt_t4_complements::etats_remplacement_tx(&mut tx, etab, &profs, lundi, dimanche).await?;
+            for s in &mut seances {
+                s.remplacement_etat = etats.get(&(s.prof_user_id, s.jour)).cloned();
+            }
+            // Poste vacant (plus aucun service sur le cours) : dit « non assuré », jamais un motif.
+            let creneaux: Vec<Uuid> = seances.iter().map(|s| s.creneau_id).collect();
+            let vacants: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+                "SELECT c.id, j::date FROM ent_edt_creneau c
+                  CROSS JOIN generate_series($3::date, $4::date, interval '1 day') j
+                  WHERE c.etablissement_id = $1 AND c.id = ANY($2)
+                    AND c.cours_id IN (SELECT v.cours_id FROM ent_cours_vacants($1, j::date) v)",
+            )
+            .bind(etab)
+            .bind(&creneaux)
+            .bind(lundi)
+            .bind(dimanche)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            for s in &mut seances {
+                if s.remplacant_user_id.is_none() && s.remplacement_etat.is_none() && vacants.contains(&(s.creneau_id, s.jour)) {
+                    s.remplacement_etat = Some("Cours non assuré (poste à pourvoir)".to_string());
+                }
+            }
+        }
         let noms = self.noms_publics(etab, &ids).await?;
         for s in &mut seances {
             s.prof_nom = noms.get(&s.prof_user_id).cloned();

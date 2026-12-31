@@ -63,6 +63,9 @@ pub struct AvisNonPartis {
     pub total: i64,
     pub avis_du_jour: i64,
     pub eleves: Vec<AvisNonParti>,
+    /// Élèves comptés dans `total` mais hors des classes d'un CPE référent : non listés.
+    #[serde(default)]
+    pub autres: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

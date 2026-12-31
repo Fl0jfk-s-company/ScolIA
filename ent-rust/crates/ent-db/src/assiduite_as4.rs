@@ -1103,6 +1103,132 @@ impl PgEnt {
             .collect())
     }
 
+    // ── Feuille d'appel de secours (AS-197) ──────────────────────────────────────────────────
+
+    /// Les classes qui ont cours ce jour, leurs séances et leurs élèves, à imprimer en cas de panne (CA-62). Réservée à
+    /// qui vérifie l'appel ; aucune information sur l'élève hors son nom ; préparée à la demande, jamais d'office.
+    pub async fn assiduite_feuille_secours_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, jour: NaiveDate)
+        -> Result<Vec<ent_types::assiduite::FeuilleSecoursClasseDto>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier).await?;
+        let seances = self.seances_du_jour(etab, jour).await?;
+        let mut par_classe: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+        for s in seances {
+            par_classe.entry(s.classe).or_default().push(format!(
+                "{}-{} {}",
+                s.heure_debut.format("%H:%M"),
+                s.heure_fin.format("%H:%M"),
+                s.matiere
+            ));
+        }
+        let classes: Vec<String> = par_classe.keys().cloned().collect();
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let eleves: Vec<(String, String)> = sqlx::query_as(
+            "SELECT classe, btrim(concat_ws(' ', nom, prenom)) FROM ent_eleve
+              WHERE etablissement_id = $1 AND classe = ANY($2) AND (date_sortie IS NULL OR date_sortie > $3)
+              ORDER BY classe, nom, prenom",
+        )
+        .bind(etab)
+        .bind(&classes)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(par_classe
+            .into_iter()
+            .map(|(classe, seances)| {
+                let eleves = eleves.iter().filter(|e| e.0 == classe).map(|e| e.1.clone()).collect();
+                ent_types::assiduite::FeuilleSecoursClasseDto { classe, seances, eleves }
+            })
+            .collect())
+    }
+
+    // ── Vue de classe du professeur principal (AS-237) ────────────────────────────────────────
+
+    /// Élèves des classes dont l'acteur est professeur principal aujourd'hui, avec leurs comptes de l'année scolaire.
+    /// Liste vide pour qui n'est pas professeur principal ; aucun motif ni détail d'absence.
+    pub async fn assiduite_ma_classe_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
+        -> Result<Vec<ent_types::assiduite::LigneMaClasseDto>, EntDbError> {
+        if matches!(role, "parent" | "eleve") {
+            return Err(EntDbError::Forbidden);
+        }
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let eleves: Vec<(Uuid, String, String)> = sqlx::query_as(
+            "SELECT DISTINCT e.id, btrim(concat_ws(' ', e.nom, e.prenom)), c.libelle
+               FROM ent_mission m
+               JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'professeur_principal'
+               JOIN ent_agent ag ON ag.etablissement_id = m.etablissement_id AND ag.id = m.agent_id
+               JOIN ent_personne pe ON pe.etablissement_id = ag.etablissement_id AND pe.id = ag.personne_id
+               JOIN ent_mission_perimetre p ON p.etablissement_id = m.etablissement_id AND p.mission_id = m.id
+                    AND p.nature = 'classe'
+               JOIN ent_classe c ON c.etablissement_id = m.etablissement_id AND c.id = p.cible_id
+               JOIN ent_annee_scolaire y ON y.etablissement_id = c.etablissement_id AND y.id = c.annee_id
+                    AND y.date_debut <= $3 AND y.date_fin >= $3
+               JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id
+                    AND (e.classe IN (c.code, c.libelle) OR EXISTS (
+                         SELECT 1 FROM ent_affectation a WHERE a.etablissement_id = c.etablissement_id AND a.classe_id = c.id
+                            AND a.eleve_id = e.id AND a.date_debut <= $3 AND (a.date_fin IS NULL OR a.date_fin >= $3)))
+              WHERE m.etablissement_id = $1 AND pe.user_id = $2 AND m.annule_le IS NULL
+                AND m.du <= $3 AND (m.au IS NULL OR m.au >= $3)
+                AND (e.date_sortie IS NULL OR e.date_sortie > $3)
+              ORDER BY 3, 2",
+        )
+        .bind(etab)
+        .bind(acteur)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        if eleves.is_empty() {
+            tx.commit().await.map_err(db)?;
+            return Ok(Vec::new());
+        }
+        let debut: NaiveDate = sqlx::query_scalar(
+            "SELECT date_debut FROM ent_annee_scolaire WHERE etablissement_id = $1 AND date_debut <= $2 AND date_fin >= $2
+              ORDER BY date_debut DESC LIMIT 1",
+        )
+        .bind(etab)
+        .bind(jour)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .unwrap_or(jour - chrono::Duration::days(PLAGE_MAX_JOURS));
+        let debut = debut.max(jour - chrono::Duration::days(PLAGE_MAX_JOURS));
+        let ids: Vec<Uuid> = eleves.iter().map(|e| e.0).collect();
+        let retards: Vec<(Uuid, i64)> = sqlx::query_as(
+            "SELECT eleve_id, count(*) FROM ent_retard
+              WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND jour BETWEEN $3 AND $4 GROUP BY eleve_id",
+        )
+        .bind(etab)
+        .bind(&ids)
+        .bind(debut)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let limite = jour - chrono::Duration::days(29);
+        let avant = limite - chrono::Duration::days(30);
+        let demi = self.calculer_demi_journees(etab, None, debut, jour).await?;
+        Ok(eleves
+            .into_iter()
+            .map(|(eleve_id, nom, classe)| {
+                let siennes = demi.iter().filter(|d| d.eleve_id == eleve_id && d.compte);
+                ent_types::assiduite::LigneMaClasseDto {
+                    eleve_id,
+                    nom,
+                    classe,
+                    demi_journees: siennes.clone().count() as i64,
+                    non_justifiees: siennes.clone().filter(|d| d.non_justifiee).count() as i64,
+                    retards: retards.iter().find(|r| r.0 == eleve_id).map_or(0, |r| r.1),
+                    recentes: siennes.clone().filter(|d| d.jour >= limite).count() as i64,
+                    precedentes: siennes.filter(|d| d.jour >= avant && d.jour < limite).count() as i64,
+                }
+            })
+            .collect())
+    }
+
     // ── Arrêt du mois ─────────────────────────────────────────────────────────────────────────
 
     /// Arrête un mois **terminé** (§13.2, AS-172) : recalcule, fige le décompte de chaque élève, fige

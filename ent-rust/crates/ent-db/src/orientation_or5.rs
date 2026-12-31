@@ -8,8 +8,8 @@
 //!   paramétrée au calendrier (R-OR16) ; une déclaration de la famille est marquée telle jusqu'à confirmation du secrétariat et n'écrase
 //!   jamais une saisie du secrétariat (R-OR30).
 //! - **Vœu vers le privé** : la démarche directe est signalée et suivie (R-OR15).
-//!   Hors lot (D-069) : préparation depuis les vœux définitifs et contrôle de cohérence avec la décision du socle 23 (R-OR11, port B8 absent),
-//!   import tableur (ORI-212), relance (ORI-210), pièces (7), inscription reçue du socle 3 (ORI-216).
+//!   Préparation depuis les vœux définitifs, cohérence avec la décision, import tableur et relance : `orientation_or5_suite.rs`.
+//!   Hors lot (D-069) : pièces (7), inscription reçue du socle 3 (ORI-216).
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -89,6 +89,8 @@ pub struct LigneSaisie {
     pub manque: Vec<String>,
     pub saisie_demandee: bool,
     pub saisi_le: Option<DateTime<Utc>>,
+    /// `ecart_decision` ou `attente_decision` : une alerte, jamais un blocage (R-OR11).
+    pub coherence: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -333,7 +335,7 @@ impl PgEnt {
     pub async fn orientation_aff_liste_saisie_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<LigneSaisie>, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (campagne, _, _) = campagne_de(&mut tx, etab, None).await?;
+        let (campagne, annee, _) = campagne_de(&mut tx, etab, None).await?;
         type E = (Uuid, String, String, Option<String>, bool, Option<DateTime<Utc>>);
         let eleves: Vec<E> = sqlx::query_as(
             "SELECT e.id, e.nom, e.prenom, e.ine, COALESCE(s.saisie_demandee, false), s.saisi_le
@@ -347,6 +349,7 @@ impl PgEnt {
                FROM ent_ori_aff_voeu v JOIN ent_ori_formation_cible f ON f.etablissement_id = v.etablissement_id AND f.id = v.formation_id
               WHERE v.etablissement_id = $1 AND v.campagne_id = $2 AND v.eleve_id = ANY($3) AND v.retire_le IS NULL ORDER BY v.eleve_id, v.rang")
             .bind(etab).bind(campagne).bind(&ids).fetch_all(&mut *tx).await.map_err(db)?;
+        let coherences = crate::orientation_or5_suite::coherence_voeux(&mut tx, etab, annee, &ids).await?;
         tx.commit().await.map_err(db)?;
         Ok(eleves.into_iter().map(|(eleve_id, nom, prenom, ine, saisie_demandee, saisi_le)| {
             let v: Vec<VoeuVue> = voeux.iter().filter(|x| x.0 == eleve_id).map(|x| vue_voeu((x.1, x.2, x.3, x.4.clone(), x.5.clone(), x.6.clone(), x.7.clone(), x.8.clone(), x.9.clone(), x.10))).collect();
@@ -362,13 +365,14 @@ impl PgEnt {
                     manque.push(format!("uai_manquant:{}", x.rang));
                 }
             }
-            LigneSaisie { eleve_id, nom, prenom, ine, voeux: v, manque, saisie_demandee, saisi_le }
+            let coherence = coherences.get(&eleve_id).cloned();
+            LigneSaisie { eleve_id, nom, prenom, ine, voeux: v, manque, saisie_demandee, saisi_le, coherence }
         }).collect())
     }
 
     // ── Résultats et inscription (ORI-211, 213, 215, 217) ──
 
-    async fn resultat_inserer(&self, tx: &mut PgConnection, etab: Uuid, acteur: Uuid, n: &NouveauResultat, declare_par: &str) -> Result<Uuid, EntDbError> {
+    pub(crate) async fn resultat_inserer(&self, tx: &mut PgConnection, etab: Uuid, acteur: Uuid, n: &NouveauResultat, declare_par: &str) -> Result<Uuid, EntDbError> {
         if !(1..=3).contains(&n.tour) || !ISSUES.contains(&n.issue.as_str())
             || (n.issue == "affecte") != n.formation_id.is_some() && n.issue != "liste_supplementaire"
             || (n.issue == "liste_supplementaire") != n.rang_liste.is_some() || n.rang_liste.is_some_and(|r| !(1..=9999).contains(&r)) {

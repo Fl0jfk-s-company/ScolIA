@@ -162,6 +162,7 @@ async fn lancer(
             mode: mode.to_string(),
             texte,
             mention: MENTION.to_string(),
+            journal_id: None,
         })
     };
 
@@ -175,11 +176,15 @@ async fn lancer(
             demande: saisie,
         };
         return match envoyer_au_modele(&s, &se, &demande).await? {
-            Issue::Texte(t) if m.code == "absences.message_familles" && donne_un_motif(&t) => Err((
+            Issue::Texte(t, _) if m.code == "absences.message_familles" && donne_un_motif(&t) => Err((
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "La proposition donnait la raison d'une absence : elle n'est pas montrée. Reformulez sans motif.".into(),
             )),
-            Issue::Texte(t) => Ok(reponse("avec_modele", t)),
+            Issue::Texte(t, journal) => {
+                let mut r = reponse("avec_modele", t);
+                r.journal_id = Some(journal);
+                Ok(r)
+            }
             Issue::Indisponible => Err(refus_http(Refus::ModeleIndisponible)),
             Issue::Refus(msg) => Err((StatusCode::UNPROCESSABLE_ENTITY, msg.to_string())),
         };

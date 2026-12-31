@@ -15,6 +15,8 @@ use leptos_meta::Title;
 use leptos_router::hooks::{use_navigate, use_params_map};
 use uuid::Uuid;
 
+use super::actions_protection::{BandeauRestriction, ProtectionFil};
+use super::complements::{AnalyseDuFil, DocumentsDuFil, DroitsSurMessages};
 use super::fichiers::{enregistrer_telechargement, lire_fichier_choisi, FichierChoisi, Lecture};
 use super::gestes::{
     CartesMessage, GestesConversation, GestesLigne, GestesMessage, RechargerContexte,
@@ -25,6 +27,7 @@ use super::modele::{
     valider_dossier, valider_message, valider_priorite, IssuePiece, MIME_PIECES, PIECE_MAX_OCTETS,
 };
 use super::plus_tard::PlusTard;
+use super::suivi_fil::SuiviConversation;
 use super::traduction::{a_demander, CorpsTraduit};
 use super::{focaliser, focaliser_si_perdu, suivre_le_flux, traiter_echec};
 use crate::modules::documents::{joindre_choisis, ChoisirDocuments};
@@ -114,7 +117,7 @@ pub fn PageConversation() -> impl IntoView {
 /// Résumé du fil par l'assistant, à la demande : rien n'est envoyé sans ce clic, et rien n'est gardé.
 #[component]
 fn ResumeFil(fil: Uuid) -> impl IntoView {
-    let resume = RwSignal::new(None::<String>);
+    let resume = RwSignal::new(None::<(String, Option<Uuid>)>);
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
     let demander = move |_| {
         resume.set(None);
@@ -124,7 +127,7 @@ fn ResumeFil(fil: Uuid) -> impl IntoView {
                 .await
                 .map_err(crate::modules::ia::modele::erreur_assistant)
                 .map(|r| {
-                    resume.set(Some(r.texte));
+                    resume.set(Some((r.texte, r.journal_id)));
                     "Résumé prêt.".to_string()
                 })
         });
@@ -133,9 +136,10 @@ fn ResumeFil(fil: Uuid) -> impl IntoView {
         <Bouton variante=Variante::Secondaire en_cours=Signal::derive(move || ecriture.en_cours.get())
             on_click=Callback::new(demander)>"Résumer ce fil"</Bouton>
         <RetourEcriture ecriture=ecriture/>
-        {move || resume.get().map(|t| view! {
+        {move || resume.get().map(|(t, journal)| view! {
             <p class="ia-reponse">{t}</p>
             <p class="ui-champ__aide">"Résumé automatique : relisez le fil avant d'agir."</p>
+            {journal.map(|id| view! { <crate::modules::ia::copilote::Avis journal_id=id/> })}
         })}
     }
 }
@@ -159,6 +163,7 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
         })
     });
 
+    let alerte_majeur = RwSignal::new(None::<String>);
     // --- Cartes d'action et réponse d'absence -------------------------------------------------
     let contexte = RwSignal::new(ContexteFil::default());
     let relire_contexte = Callback::new(move |_: ()| {
@@ -565,6 +570,22 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                 />
             </ol>
             <GestesConversation fil_id=Signal::derive(fil_id) recharger=recharger/>
+            {move || fil.get().map(|f| {
+                let personnel = droits.get().messagerie_personnel;
+                let moi = mon_id.get();
+                let mien = messages.with(|l| l.iter().rev().find(|m| Some(m.auteur_user_id) == moi).map(|m| m.id));
+                let extraits: Vec<(Uuid, String)> = messages.with(|l| l.iter()
+                    .map(|m| (m.id, format!("{} : {}", m.auteur_label.clone().unwrap_or_default(), m.corps.chars().take(60).collect::<String>())))
+                    .collect());
+                view! {
+                    <DocumentsDuFil fil_id=f.id eleve_id=f.eleve_id mon_message=mien.filter(|_| personnel)/>
+                    {personnel.then(|| view! { <AnalyseDuFil fil_id=f.id/> })}
+                    {droits.get().direction.then(|| view! { <DroitsSurMessages messages=extraits recharger=recharger/> })}
+                }
+            })}
+            <SuiviConversation fil_id=Signal::derive(fil_id) nb_messages=Signal::derive(move || messages.with(Vec::len)) recharger=recharger/>
+            <ProtectionFil fil_id=Signal::derive(fil_id) recharger=recharger/>
+            <BandeauRestriction/>
         </section>
 
         <Show
@@ -587,14 +608,30 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                     let nom = LANGUES_TRADUCTION.iter().find(|(c, _)| *c == l).map(|(_, n)| (*n).to_string()).unwrap_or(l);
                     view! { <p class="ui-champ__aide">{format!("Cette famille lit en {nom} : faites des phrases courtes.")}</p> }
                 })}
-                <ZoneTexte
-                    id="msg-reponse"
-                    libelle="Votre réponse"
-                    valeur=corps
-                    requis=true
-                    erreur=erreur_corps
-                    desactive=en_envoi
-                />
+                <div on:focusout=move |_| {
+                    if !droits.get_untracked().messagerie_personnel {
+                        return;
+                    }
+                    let (Some(f), texte) = (fil_id(), corps.get_untracked()) else {
+                        return;
+                    };
+                    if texte.trim().is_empty() {
+                        return alerte_majeur.set(None);
+                    }
+                    spawn_local(async move {
+                        alerte_majeur.set(session::client().alerte_redaction(f, &texte).await.ok().flatten());
+                    });
+                }>
+                    <ZoneTexte
+                        id="msg-reponse"
+                        libelle="Votre réponse"
+                        valeur=corps
+                        requis=true
+                        erreur=erreur_corps
+                        desactive=en_envoi
+                    />
+                </div>
+                {move || alerte_majeur.get().map(|m| view! { <Alerte niveau=Niveau::Avertissement titre=m/> })}
                 <div class="ui-champ">
                     <label class="ui-champ__libelle" for="msg-fichier">"Pièce jointe (facultative)"</label>
                     <input
@@ -748,7 +785,7 @@ fn LigneMessage(
                     </ul>
                 })}
                 {accuse.map(|a| view! { <p class="msg__accuse">{a}</p> })}
-                {(mien && message.corps != "Message retiré par son auteur.").then(|| view! { <GestesMessage message_id=message.id corps=message.corps.clone() recharger=recharger/> })}
+                {(mien && !message.corps.starts_with("Message retiré par ")).then(|| view! { <GestesMessage message_id=message.id corps=message.corps.clone() recharger=recharger/> })}
                 <CartesMessage message_id=message.id mien=mien/>
                 <GestesLigne fil_id=message.fil_id message_id=message.id mien=mien premier=premier recharger=recharger/>
             </article>

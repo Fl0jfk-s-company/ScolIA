@@ -4,10 +4,11 @@
 //! annoncés). Atteints depuis les pages « Mandats » et « Factures », sans entrée de menu propre. Le serveur décide
 //! (droits, seconde validation, délais, contrôle du fichier) ; l'écran n'affiche jamais un IBAN complet.
 
+mod demandes;
 mod modele;
 
 use ent_types::paiements_prelevements::{
-    AdresseCreancierDto, CreancierDto, LotDetailDto, LotDto, PrenotificationDto,
+    AdresseCreancierDto, CreancierDto, LotDetailDto, LotDto, PrenotificationDto, PreparerLotBody,
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
@@ -44,6 +45,7 @@ pub fn PagePrelevementsFamille() -> impl IntoView {
         <p><a href="/web/mes-mandats">"Gérer mes mandats de prélèvement"</a></p>
         <super::incidents_prelevement::SectionIncidentsFamille/>
         <super::recouvrement::SectionCreditsFamille/>
+        <demandes::SectionDemandesFamille/>
         <super::plans_apurement::SectionPlanFamille/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des annonces…"/> }.into_any(),
@@ -81,6 +83,7 @@ pub fn PagePrelevementsPersonnel() -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| creanciers.refetch())/> }.into_any(),
             Some(Ok(c)) => view! {
                 <SectionCreancier creanciers=c ecriture=ecriture/>
+                <demandes::SectionDemandesPersonnel/>
                 <SectionPrenotifications version=version ecriture=ecriture/>
                 <SectionLots version=version ecriture=ecriture/>
                 <crate::modules::echanges_ecrans::RetourBanque/>
@@ -454,7 +457,7 @@ fn CarteLot(lot: LotDto, ecriture: Ecriture, ouvert: RwSignal<Option<Uuid>>) -> 
                 view! { <p><a href=lien download=format!("prelevements-lot-{numero}.xml")>{format!("Enregistrer prelevements-lot-{numero}.xml")}</a></p> }
             })}
             {move || detail.get().flatten().map(|r| match r {
-                Ok(d) => view! { <DetailLot d=d/> }.into_any(),
+                Ok(d) => view! { <DetailLot d=d ecriture=ecriture/> }.into_any(),
                 Err(e) => view! { <Alerte niveau=Niveau::Erreur titre=e.to_string()/> }.into_any(),
             })}
         </div>
@@ -462,7 +465,35 @@ fn CarteLot(lot: LotDto, ecriture: Ecriture, ouvert: RwSignal<Option<Uuid>>) -> 
 }
 
 #[component]
-fn DetailLot(d: LotDetailDto) -> impl IntoView {
+fn DetailLot(d: LotDetailDto, ecriture: Ecriture) -> impl IntoView {
+    // PAY-132 : un lot ne se modifie pas, il se refait sans la famille (et sans celles déjà retirées).
+    let retirable = d.lot.statut == "prepare" && d.lot.fichier.is_none();
+    let id_lot = d.lot.id;
+    let mois = StoredValue::new(d.lot.mois.format("%Y-%m").to_string());
+    let serie = StoredValue::new(d.lot.serie.clone());
+    let deja: Vec<Uuid> = d
+        .ecartes
+        .iter()
+        .filter(|e| e.code == "retire_a_la_main")
+        .map(|e| e.foyer_id)
+        .collect();
+    let deja = StoredValue::new(deja);
+    let retirer = move |foyer: Uuid| {
+        let mut exclus = deja.get_value();
+        exclus.push(foyer);
+        let b = PreparerLotBody {
+            mois: mois.get_value(),
+            serie: Some(serie.get_value()),
+            exclure_foyers: exclus,
+        };
+        ecriture.lancer(async move {
+            let c = session::client();
+            c.lot_annuler(id_lot, "famille retirée du lot à la main", false)
+                .await?;
+            c.lot_refaire(&b).await?;
+            Ok("Lot refait sans cette famille.".to_string())
+        });
+    };
     view! {
         <div class="pile">
             <h3 class="vs-section-titre">"Prélèvements du lot"</h3>
@@ -471,10 +502,21 @@ fn DetailLot(d: LotDetailDto) -> impl IntoView {
             } else {
                 view! {
                     <ul>
-                        {d.lignes.iter().map(|l| view! {
-                            <li>{format!("{} — {} — {} — {} le {} ({})",
-                                l.foyer, l.facture_numero, l.iban_masque, euros(l.montant_centimes),
-                                l.date_execution.format("%d/%m/%Y"), l.sequence)}</li>
+                        {d.lignes.iter().map(|l| {
+                            let foyer = l.foyer_id;
+                            let nom = format!("Retirer {} de ce lot", l.foyer);
+                            view! {
+                                <li>
+                                    {format!("{} — {} — {} — {} le {} ({})",
+                                        l.foyer, l.facture_numero, l.iban_masque, euros(l.montant_centimes),
+                                        l.date_execution.format("%d/%m/%Y"), l.sequence)}
+                                    {retirable.then(|| view! {
+                                        " "
+                                        <Bouton variante=Variante::Discret taille=ent_web_ui::Taille::Compacte libelle_accessible=nom
+                                            on_click=Callback::new(move |_| retirer(foyer))>"Retirer"</Bouton>
+                                    })}
+                                </li>
+                            }
                         }).collect_view()}
                     </ul>
                 }.into_any()

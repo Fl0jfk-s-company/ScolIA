@@ -23,6 +23,8 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/conseils", get(accueil).post(planifier))
         .route("/conseils/series", post(serie))
+        .route("/conseils/series/suite", post(serie_a_la_suite))
+        .route("/conseils/{id}/convocation", post(convoquer))
         .route("/conseils/mentions", post(creer_mention))
         .route("/conseils/mentions/{id}/archiver", post(archiver_mention))
         .route("/conseils/{id}", get(fiche))
@@ -35,6 +37,7 @@ pub fn routes() -> Router<AppState> {
         .route("/conseils/{id}/transitions", get(transitions))
         .route("/conseils/{id}/preparation", get(etat_preparation))
         .route("/conseils/{id}/preparation/ouvrir", post(ouvrir_preparation))
+        .route("/conseils/{id}/eleves/{eleve}/dossier", get(dossier_eleve))
         .route("/conseils/{id}/avis", get(avis).post(deposer_avis))
         .route("/conseils/{id}/avis/retirer", post(retirer_avis))
         .route("/conseils/{id}/marquages", get(a_discuter).post(marquer))
@@ -42,6 +45,8 @@ pub fn routes() -> Router<AppState> {
         .route("/conseils/{id}/seance/ouvrir", post(ouvrir_seance))
         .route("/conseils/{id}/seance/emargement", post(emarger))
         .route("/conseils/{id}/seance/cloturer", post(cloturer))
+        .route("/conseils/{id}/seance/rouvrir", post(rouvrir))
+        .route("/conseils/{id}/seance/refermer", post(refermer))
         .route("/conseils/{id}/examens", get(examens).post(arreter))
         .route("/conseils/{id}/examens/en-lot", post(arreter_en_lot))
         .route("/conseils/{id}/delegues-sortis", post(delegues_sortis))
@@ -109,6 +114,62 @@ async fn serie(
         svc!(s, session, calculer_participants_a, c.id, Utc::now())?;
     }
     Ok(Json(serie))
+}
+
+/// Une série dont les conseils se suivent : heures locales de l'établissement, professeurs convoqués d'office.
+async fn serie_a_la_suite(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<SerieLocaleBody>,
+) -> Res<Json<SerieDto>> {
+    if !(15..=240).contains(&b.intervalle_minutes) || b.classes.is_empty() || b.classes.len() > 40 {
+        return Err((StatusCode::BAD_REQUEST, "de 1 à 40 classes, de 15 à 240 minutes entre deux conseils".into()));
+    }
+    let premier = s
+        .ent
+        .cns_instant(session.etablissement_id, b.jour, b.heure)
+        .await
+        .map_err(map_db)?;
+    let pas = Duration::minutes(i64::from(b.intervalle_minutes));
+    let classes = b
+        .classes
+        .iter()
+        .enumerate()
+        .map(|(i, classe_id)| {
+            let debut = premier + pas * i as i32;
+            ClasseDeSerieDto { classe_id: *classe_id, debut, fin: Some(debut + pas), salle_id: b.salle_id }
+        })
+        .collect();
+    let saisie = SerieSaisieDto {
+        periode_id: b.periode_id,
+        niveau_id: None,
+        libelle: b.libelle,
+        president_user_id: b.president_user_id,
+        classes,
+    };
+    let serie = svc!(s, session, creer_serie_a, &saisie, Utc::now())?;
+    for c in &serie.conseils {
+        svc!(s, session, calculer_participants_a, c.id, Utc::now())?;
+    }
+    Ok(Json(serie))
+}
+
+async fn convoquer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ConvocationDto>> {
+    let personnes = svc!(s, session, convoquer_conseil_a, id)?;
+    Ok(Json(ConvocationDto { personnes }))
+}
+
+async fn dossier_eleve(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path((id, eleve)): Path<(Uuid, Uuid)>,
+) -> Res<([(axum::http::HeaderName, &'static str); 1], Json<DossierEleveDto>)> {
+    let d = svc!(s, session, conseil_dossier_eleve_a, id, eleve, Utc::now())?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(d)))
 }
 
 async fn creer_mention(
@@ -355,6 +416,25 @@ async fn arreter_en_lot(
     Json(b): Json<ArretEnLotDto>,
 ) -> Res<Json<usize>> {
     svc!(s, session, arreter_en_lot_a, id, &b, Utc::now()).map(Json)
+}
+
+async fn rouvrir(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ReouvertureDto>,
+) -> Res<StatusCode> {
+    svc!(s, session, rouvrir_conseil_a, id, &b, Utc::now())?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn refermer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    svc!(s, session, refermer_conseil_a, id, Utc::now())?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn delegues_sortis(

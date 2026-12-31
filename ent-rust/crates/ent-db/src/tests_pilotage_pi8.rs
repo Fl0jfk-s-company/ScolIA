@@ -28,6 +28,8 @@ async fn vigie_et_objectif() {
     assert!(matches!(ent.pilotage_vigies_alertes(etab, prof, "prof", periode).await, Err(EntDbError::Forbidden)));
     ent.pilotage_vigie_regler(etab, dir, "direction", code, "en_dessous", 1_000_000.0, true).await.unwrap();
     let alertes = ent.pilotage_vigies_alertes(etab, dir, "direction", periode).await.unwrap();
+    // Le passage quotidien ne double pas une alerte déjà posée.
+    assert_eq!(ent.pilotage_vigies_passage_systeme(etab, domain_eleve::horloge::jour_paris()).await.unwrap(), 0);
     match mesure {
         // Cellule diffusable : une seule alerte, même relue deux fois.
         Some(v) => {

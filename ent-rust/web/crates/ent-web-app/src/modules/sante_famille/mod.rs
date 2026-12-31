@@ -18,6 +18,7 @@ use uuid::Uuid;
 use crate::composants_metier::sante::{
     libelle_info_famille, libelle_issue, libelle_motif, libelle_partie, libelle_portee_amenagement,
 };
+use crate::modules::sante_registre::CarteInfirmerie;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -76,6 +77,7 @@ fn ContenuFamille(enfants: Vec<Enfant>) -> impl IntoView {
         }
     });
     view! {
+        <CarteInfirmerie/>
         {selecteur}
         {move || courant.get().map(|id| view! { <FicheEnfant eleve_id=id/> })}
     }

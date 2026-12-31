@@ -7,12 +7,13 @@
 use chrono::NaiveDate;
 use ent_types::assiduite::{
     ApercuMasseDto, AppelV2Dto, AvisDemiJourneeDto, BilanMasseDto, CommunicationFamilleDto,
-    ContactDto, CorrigerLigneBody, CourrierDto, DeposerJustificatifBody, DetailEpisodeDto,
-    EpisodeDto, EpisodeSansReponseDto, EpisodeVueFamilleDto, EpisodeVueProfesseurDto,
-    HistoLigneDto, IncoherenceV2Dto, JustificatifDto, LienJustificatifDto, MotifAsdDto,
-    NatureMotifDto, ParamFamilleDto, PauseRelanceDto, PointerLigneBody, QualifierEpisodeBody,
-    RectificationDto, RegleAsdDto, RequalifierEpisodeBody, SelectionMasseBody, SituationAccueilDto,
-    ValiderAppelBody,
+    ContactDto, CorrigerLigneBody, CourrierAFaireDto, CourrierDto, DeclarerMissionBody,
+    DeposerJustificatifBody, DetailEpisodeDto, EpisodeDto, EpisodeSansReponseDto,
+    EpisodeVueFamilleDto, EpisodeVueProfesseurDto, FeuilleSecoursClasseDto, HistoLigneDto,
+    IncoherenceV2Dto, JustificatifDto, LienJustificatifDto, LigneMaClasseDto, LotFeuilleBody,
+    LotFeuilleDto, MissionDelegueDto, MotifAsdDto, NatureMotifDto, NumeroFauxDto, ParamFamilleDto,
+    PauseRelanceDto, PointerLigneBody, QualifierEpisodeBody, RectificationDto, RegleAsdDto,
+    RequalifierEpisodeBody, SelectionMasseBody, SituationAccueilDto, ValiderAppelBody,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -33,6 +34,8 @@ pub struct FiltreEpisodesApi {
     pub etat: Option<&'static str>,
     pub avec_justificatif: Option<bool>,
     pub limite: Option<u32>,
+    /// CPE référent : `true` pour voir tout l'établissement.
+    pub tous_niveaux: Option<bool>,
 }
 
 impl FiltreEpisodesApi {
@@ -56,6 +59,9 @@ impl FiltreEpisodesApi {
         }
         if let Some(l) = self.limite {
             p.push(format!("limite={l}"));
+        }
+        if let Some(t) = self.tous_niveaux {
+            p.push(format!("tous_niveaux={t}"));
         }
         if p.is_empty() {
             String::new()
@@ -89,6 +95,20 @@ impl ApiClient {
     }
 
     /// `POST /appels/{id}/v2/valider` : « Appel fait ».
+    /// `POST /appels/{id}/v2/lot` : les lignes modifiées et « Appel fait » en une requête.
+    pub async fn envoyer_feuille(
+        &self,
+        appel_id: Uuid,
+        lot: &LotFeuilleBody,
+    ) -> Result<LotFeuilleDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/appels/{appel_id}/v2/lot"),
+            Some(corps(lot)?),
+        )
+        .await
+    }
+
     pub async fn valider_appel_v2(
         &self,
         appel_id: Uuid,
@@ -148,6 +168,12 @@ impl ApiClient {
     // ── Épisodes, qualification, justificatifs ───────────────────────────────────────────────
 
     /// `GET /assiduite/episodes` (vie scolaire : `absences.lire_motif`).
+    /// Classes d'un CPE référent ; vide : la file montre tout l'établissement.
+    pub async fn perimetre_absences(&self) -> Result<Vec<String>, ApiError> {
+        self.appel(Methode::Get, "/assiduite/mon-perimetre", None)
+            .await
+    }
+
     pub async fn episodes(&self, filtre: &FiltreEpisodesApi) -> Result<Vec<EpisodeDto>, ApiError> {
         self.appel(
             Methode::Get,
@@ -194,6 +220,39 @@ impl ApiClient {
     pub async fn qualifier_masse(&self, s: &SelectionMasseBody) -> Result<BilanMasseDto, ApiError> {
         self.appel(Methode::Post, "/assiduite/episodes/masse", Some(corps(s)?))
             .await
+    }
+
+    /// `POST /assiduite/situations/mission` : mission de représentation d'un délégué (AS-168).
+    pub async fn declarer_mission(&self, m: &DeclarerMissionBody) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                "/assiduite/situations/mission",
+                Some(serde_json::to_value(m).map_err(|e| ApiError::Decodage(e.to_string()))?),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `GET /assiduite/eleves/{id}/missions` (AS-250).
+    pub async fn missions_eleve(&self, eleve_id: Uuid) -> Result<Vec<MissionDelegueDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/assiduite/eleves/{eleve_id}/missions"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /assiduite/feuille-secours` (AS-197).
+    pub async fn feuille_secours(&self) -> Result<Vec<FeuilleSecoursClasseDto>, ApiError> {
+        self.appel(Methode::Get, "/assiduite/feuille-secours", None)
+            .await
+    }
+
+    /// `GET /assiduite/ma-classe` : comptes par élève des classes dont on est professeur principal (AS-237).
+    pub async fn ma_classe(&self) -> Result<Vec<LigneMaClasseDto>, ApiError> {
+        self.appel(Methode::Get, "/assiduite/ma-classe", None).await
     }
 
     /// `GET /assiduite/mes-episodes?jour=` : vue du professeur (régularisation seulement, R-AS21).
@@ -355,6 +414,61 @@ impl ApiClient {
     pub async fn parametres_famille(&self) -> Result<ParamFamilleDto, ApiError> {
         self.appel(Methode::Get, "/assiduite/familles/parametres", None)
             .await
+    }
+
+    /// `GET /assiduite/courriers` : courriers à décider ou à poster.
+    pub async fn courriers_a_faire(&self) -> Result<Vec<CourrierAFaireDto>, ApiError> {
+        self.appel(Methode::Get, "/assiduite/courriers", None).await
+    }
+
+    /// `POST /assiduite/courriers` : prépare un courrier (rien ne part).
+    pub async fn preparer_courrier_absence(
+        &self,
+        eleve_id: Uuid,
+        absence_id: Uuid,
+        nature: &str,
+    ) -> Result<CourrierDto, ApiError> {
+        let b =
+            serde_json::json!({ "eleve_id": eleve_id, "absence_id": absence_id, "nature": nature });
+        self.appel(Methode::Post, "/assiduite/courriers", Some(b))
+            .await
+    }
+
+    /// Décide (`valider`) ou note posté (`poster`) un courrier.
+    pub async fn avancer_courrier(&self, id: Uuid, geste: &str) -> Result<CourrierDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/assiduite/courriers/{id}/{geste}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /assiduite/courriers/{id}/abandonner`.
+    pub async fn abandonner_courrier(&self, id: Uuid, code: &str) -> Result<CourrierDto, ApiError> {
+        let b = serde_json::json!({ "code": code });
+        self.appel(
+            Methode::Post,
+            &format!("/assiduite/courriers/{id}/abandonner"),
+            Some(b),
+        )
+        .await
+    }
+
+    /// `GET /assiduite/contacts/numeros-faux`.
+    pub async fn numeros_faux(&self) -> Result<Vec<NumeroFauxDto>, ApiError> {
+        self.appel(Methode::Get, "/assiduite/contacts/numeros-faux", None)
+            .await
+    }
+
+    /// `POST /assiduite/contacts/{id}/numero-faux/cloturer`.
+    pub async fn cloturer_numero_faux(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/assiduite/contacts/{id}/numero-faux/cloturer"),
+            None,
+        )
+        .await
     }
 
     /// `GET /assiduite/relances/sans-reponse` : file « sans réponse » (J+5) et propositions (J+8).

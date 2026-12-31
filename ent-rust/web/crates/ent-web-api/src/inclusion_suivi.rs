@@ -64,6 +64,8 @@ pub struct Accompagnement {
     pub au: Option<NaiveDate>,
     pub temporaire: bool,
     #[serde(default)]
+    pub fin_prevue: Option<NaiveDate>,
+    #[serde(default)]
     pub plages: Vec<PlageAesh>,
     pub minutes_planifiees: i64,
 }
@@ -210,6 +212,23 @@ impl ApiClient {
             Some(json!({ "plages": plages })),
         )
         .await
+    }
+
+    /// Remplacement d'un accompagnant absent : ses plages reprises jusqu'à la date donnée.
+    pub async fn inclusion_remplacer_accompagnant(
+        &self,
+        id: Uuid,
+        agent: Uuid,
+        jusqu_au: NaiveDate,
+    ) -> Result<(), ApiError> {
+        let _: Value = self
+            .appel(
+                Methode::Post,
+                &format!("/inclusion/accompagnements/{id}/remplacement"),
+                Some(json!({ "agent_id": agent, "jusqu_au": jusqu_au })),
+            )
+            .await?;
+        Ok(())
     }
 
     pub async fn inclusion_terminer_accompagnement(

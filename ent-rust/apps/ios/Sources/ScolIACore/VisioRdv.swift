@@ -13,9 +13,8 @@ public enum VisioRdv {
     /// En salle d'attente, on redemande à entrer toutes les 7 secondes tant que l'écran est ouvert.
     public static let relanceAttenteNanosecondes: UInt64 = 7_000_000_000
 
-    /// Aucun écran enseignant n'ouvre encore la salle : « Rejoindre » échouerait à chaque appui. Passer à `true` quand cet écran
-    /// existe et que le créneau dit s'il est en visio.
-    public static let ecranEnseignantLivre = false
+    /// L'enseignant ouvre la salle depuis la page Visio du web : « Rejoindre » est proposé pour un créneau en visio.
+    public static let ecranEnseignantLivre = true
 
     public static let messageAttente = "Vous êtes dans la salle d'attente : l'enseignant va vous admettre."
     public static let messageIndisponible = "La visioconférence n'est pas disponible pour le moment."
@@ -31,7 +30,7 @@ public enum VisioRdv {
 
     /// Le bouton « Rejoindre » est proposé pour mon rendez-vous, de `avant` avant le début à `apres` après la fin.
     public static func rejoignable(_ c: CreneauVu, maintenant: Date, salleOuvrable: Bool = ecranEnseignantLivre) -> Bool {
-        if !salleOuvrable { return false }
+        if !salleOuvrable || !c.enVisio { return false }
         guard Rencontres.annulerPossible(c), let debut = date(c.debut), let fin = date(c.fin) else { return false }
         return maintenant >= debut.addingTimeInterval(-avant) && maintenant < fin.addingTimeInterval(apres)
     }

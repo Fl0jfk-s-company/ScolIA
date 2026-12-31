@@ -107,6 +107,36 @@ pub struct LigneRecapApi {
     pub justifiee: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub struct ReglageEmployeurApi {
+    pub informer_titulaires: bool,
+    pub motif_exclusion: bool,
+    pub heures_distance: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AttestationEmployeurApi {
+    pub id: Uuid,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub texte: String,
+    pub vue: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct HeuresDistanceApi {
+    pub jour: NaiveDate,
+    pub minutes: i32,
+    pub preuve: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SuiviEmployeurApi {
+    pub infos: Vec<crate::InfoEmployeurApi>,
+    pub attestations: Vec<AttestationEmployeurApi>,
+    pub heures: Vec<HeuresDistanceApi>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct RecapEmployeurApi {
     pub id: Uuid,
@@ -359,6 +389,85 @@ impl ApiClient {
             None,
         )
         .await
+    }
+
+    pub async fn cfa_suivi_employeur(&self, contrat: Uuid) -> Result<SuiviEmployeurApi, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/apprentissage/contrats/{contrat}/employeur"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn cfa_exclusion(
+        &self,
+        contrat: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+        motif: &str,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/contrats/{contrat}/exclusions"),
+            Some(serde_json::json!({ "du": du, "au": au, "motif": motif })),
+        )
+        .await
+    }
+
+    pub async fn cfa_heures_distance(
+        &self,
+        contrat: Uuid,
+        jour: NaiveDate,
+        minutes: i32,
+        preuve: &str,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/contrats/{contrat}/heures-distance"),
+            Some(serde_json::json!({ "jour": jour, "minutes": minutes, "preuve": preuve })),
+        )
+        .await
+    }
+
+    pub async fn cfa_attestation_vue(&self, attestation: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/employeur/attestations/{attestation}/vue"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn cfa_reglage_employeur(&self) -> Result<ReglageEmployeurApi, ApiError> {
+        self.appel(Methode::Get, "/apprentissage/employeur/reglage", None)
+            .await
+    }
+
+    pub async fn cfa_reglage_employeur_enregistrer(
+        &self,
+        r: &ReglageEmployeurApi,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            "/apprentissage/employeur/reglage",
+            Some(
+                serde_json::json!({ "informer_titulaires": r.informer_titulaires,
+                "motif_exclusion": r.motif_exclusion, "heures_distance": r.heures_distance }),
+            ),
+        )
+        .await
+    }
+
+    pub async fn cfa_fermeture(&self, du: NaiveDate, au: NaiveDate) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                "/apprentissage/employeur/fermetures",
+                Some(serde_json::json!({ "du": du, "au": au })),
+            )
+            .await?;
+        Ok(())
     }
 
     pub async fn cfa_sans_employeur(&self) -> Result<Vec<SansEmployeurApi>, ApiError> {

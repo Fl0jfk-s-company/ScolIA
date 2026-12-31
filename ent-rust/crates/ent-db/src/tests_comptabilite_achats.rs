@@ -46,6 +46,18 @@ pub(crate) async fn vider_achats(ent: &PgEnt, etab: Uuid) {
         "ent_cg_courriel_recu",
         "ent_cg_reception_expediteur",
         "ent_cg_reception_reglage",
+        "ent_cg_colis", "ent_cg_denree_prix", "ent_cg_denree_produit", "ent_cg_balance_n1", "ent_cg_affectation", "ent_cg_annexe_texte", "ent_cg_inventaire", "ent_cg_arrete", "ent_cg_post_arrete", "ent_cg_livre_inventaire",
+        "ent_cg_demande_contributeur",
+        "ent_cg_collision_levee",
+        "ent_cg_declaration_interet",
+        "ent_cg_suppleant",
+        "ent_cg_iban_attestation",
+        "ent_cg_paiement_reglage",
+        "ent_cg_avis_paiement",
+        "ent_cg_revue_mensuelle",
+        "ent_cg_montant_devise",
+        "ent_cg_regle_analytique",
+        "ent_cg_dossier_procedures",
         "ent_cg_lecture_validee",
         "ent_cg_lecture_controle",
         "ent_cg_lecture_champ",
@@ -504,7 +516,8 @@ async fn cg5_iban_circuit_complet() {
     );
     interdit(ent.cg_proposer_iban_a(c.etab, c.dir, DIR, f.id, &prop(IBAN_A), t(10, 10)).await);
     let p1 = ent.cg_proposer_iban_a(c.etab, c.sec, SEC, f.id, &prop(IBAN_A), t(10, 10)).await.unwrap();
-    assert!(p1.alertes.is_empty());
+    // IBAN_A est aussi celui de personnes du semis : seule la collision avec un salarié ou un payeur est signalée.
+    assert_eq!(p1.alertes, vec!["iban_connu_chez_un_salarie_ou_un_payeur".to_string()]);
     assert_eq!((p1.banque.etat.as_str(), p1.banque.iban_masque.as_str()), ("en_attente", "FR•• •••• •••• 0189"));
     // En base : rien en clair, ni l'IBAN, ni le BIC, ni le titulaire.
     let (iban_s, bic_s, tit_s, empreinte): (String, String, String, String) = sqlx::query_as(
@@ -1721,4 +1734,282 @@ async fn cg5_choix_de_fournisseur_pour_qui_commande() {
     assert!(choix.iter().any(|f| f.id == actif.id && f.raison_sociale == "Assurances Seine"));
     assert!(choix.iter().all(|f| f.id != bloque.id), "un fournisseur bloqué ne se choisit pas");
     interdit(ent.cg_fournisseurs_choix_a(c.etab, Uuid::new_v4(), PROF).await);
+}
+
+/// CG13a : une livraison reçue et non facturée à la clôture est proposée en facture non parvenue, une seule fois.
+#[tokio::test]
+async fn cg13a_facture_non_parvenue_calculee_de_la_reception() {
+    use ent_types::comptabilite::PasserInventaireBody;
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (c, prof) = cadre_commandes(&ent, &cast).await;
+    let f = fournisseur(&ent, &c, "Papeterie du Nord", None).await;
+    let d = demande_validee(
+        &ent,
+        &c,
+        prof,
+        f.id,
+        "Fournitures",
+        vec![ligne("Ramettes", 10, 500, "606400")],
+        1,
+    )
+    .await;
+    let cmd = ent
+        .cg_creer_commande_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &CreerCommandeBody {
+                demande_ids: vec![d],
+                ..Default::default()
+            },
+            t(10, 12),
+        )
+        .await
+        .unwrap();
+    assert!(ent
+        .cg_inventaire_a(c.etab, c.sec, SEC, c.exercice)
+        .await
+        .unwrap()
+        .propositions_fnp
+        .is_empty());
+    let rec = EnregistrerReceptionBody {
+        date_reception: d_(2026, 12, 11),
+        lignes: vec![ReceptionLigneBody {
+            commande_ligne_id: cmd.lignes[0].id,
+            quantite_conforme: 6,
+            quantite_ecart: 0,
+            ecart_nature: None,
+            commentaire: None,
+        }],
+        ..Default::default()
+    };
+    ent.cg_enregistrer_reception_a(c.etab, c.sec, SEC, cmd.commande.id, &rec, t(12, 9))
+        .await
+        .unwrap();
+    let inv = ent
+        .cg_inventaire_a(c.etab, c.sec, SEC, c.exercice)
+        .await
+        .unwrap();
+    let attendu = (cmd.lignes[0].total_ht_centimes + cmd.lignes[0].total_tva_centimes) * 6 / 10;
+    assert_eq!(
+        (
+            inv.propositions_fnp.len(),
+            inv.propositions_fnp[0].montant_centimes
+        ),
+        (1, attendu)
+    );
+    let passer = PasserInventaireBody {
+        nature: "fnp".into(),
+        commande_id: Some(cmd.commande.id),
+        libelle: None,
+        compte_numero: None,
+        contrepartie_numero: None,
+        montant_centimes: None,
+        service_du: None,
+        service_au: None,
+        piece_ref: None,
+    };
+    let mauvaise = PasserInventaireBody { contrepartie_numero: Some("512000".into()), ..passer.clone() };
+    invalide(ent.cg_passer_inventaire_a(c.etab, c.sec, SEC, c.exercice, &mauvaise, t(12, 10)).await);
+    let inv = ent
+        .cg_passer_inventaire_a(c.etab, c.sec, SEC, c.exercice, &passer, t(12, 10))
+        .await
+        .unwrap();
+    assert!(inv.propositions_fnp.is_empty());
+    assert_eq!(
+        (inv.lignes.len(), inv.lignes[0].montant_centimes),
+        (1, attendu)
+    );
+    en_conflit(
+        ent.cg_passer_inventaire_a(c.etab, c.sec, SEC, c.exercice, &passer, t(12, 11))
+            .await,
+    );
+}
+
+/// CG4 : colis reçu puis contrôlé par la réception, commande de denrées à la mercuriale, facture attendue signalée.
+#[tokio::test(flavor = "multi_thread")]
+async fn cg4_colis_denrees_et_facture_attendue() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (c, _prof) = cadre_commandes(&ent, &cast).await;
+    let f = fournisseur(&ent, &c, "Primeurs du Marais", None).await;
+    let produit = ent
+        .cg_creer_denree_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &CreerDenreeBody { fournisseur_id: f.id, libelle: "Pommes".into(), unite: "kg".into(), compte_numero: "606300".into() },
+            t(10, 9),
+        )
+        .await
+        .unwrap();
+    let cmd_body = CommanderDenreesBody { fournisseur_id: f.id, date_livraison: d_(2026, 10, 15), lignes: vec![LigneCommandeDenreeBody { produit_id: produit, quantite: 20 }] };
+    en_conflit(ent.cg_commander_denrees_a(c.etab, c.sec, SEC, &cmd_body, t(10, 10)).await);
+    for (du, pu) in [(d_(2026, 10, 1), 200), (d_(2026, 10, 14), 250), (d_(2026, 10, 20), 300)] {
+        ent.cg_prix_denree_a(c.etab, c.sec, SEC, produit, &PrixDenreeBody { du, pu_ht_centimes: pu, tva_bp: 0 }, t(10, 10)).await.unwrap();
+    }
+    // Le prix en vigueur à la date de livraison.
+    let cmd = ent.cg_commander_denrees_a(c.etab, c.sec, SEC, &cmd_body, t(10, 11)).await.unwrap();
+    assert_eq!(cmd.lignes[0].total_ht_centimes, 5_000);
+
+    let colis = ent
+        .cg_recevoir_colis_a(c.etab, c.sec, SEC, &RecevoirColisBody { description: "Cagette".into(), transporteur: None, commande_id: None }, t(10, 12))
+        .await
+        .unwrap();
+    assert_eq!(colis.colis[0].etat, "a_identifier");
+    let s = ent
+        .cg_traiter_colis_a(c.etab, c.sec, SEC, colis.colis[0].id, &TraiterColisBody { commande_id: Some(cmd.commande.id) }, t(10, 13))
+        .await
+        .unwrap();
+    assert_eq!(s.colis[0].etat, "a_controler");
+    let rec = EnregistrerReceptionBody {
+        date_reception: d_(2026, 10, 15),
+        lignes: vec![ReceptionLigneBody { commande_ligne_id: cmd.lignes[0].id, quantite_conforme: 18, quantite_ecart: 2, ecart_nature: Some("non_conforme".into()), commentaire: None }],
+        ..Default::default()
+    };
+    ent.cg_enregistrer_reception_a(c.etab, c.sec, SEC, cmd.commande.id, &rec, t(12, 9)).await.unwrap();
+    let s = ent.cg_suivi_receptions_a(c.etab, c.sec, SEC, t(12, 10)).await.unwrap();
+    assert!(s.colis.is_empty(), "contrôlé par la réception");
+    assert_eq!((s.a_facturer.len(), s.a_facturer[0].montant_ttc_centimes), (1, 4_500));
+
+    let corps = CreerContratBody {
+        fournisseur_id: f.id,
+        objet: "Maintenance".into(),
+        compte_numero: "616000".into(),
+        tva_bp: Some(0),
+        periodicite: "trimestrielle".into(),
+        montant_echeance_ht_centimes: 100_000,
+        date_debut: d_(2026, 9, 1),
+        date_fin: d_(2027, 8, 31),
+        reconduction_tacite: false,
+        preavis_jours: None,
+    };
+    ent.cg_creer_contrat_a(c.etab, c.sec, SEC, &corps, t(10, 14)).await.unwrap();
+    let s = ent.cg_suivi_receptions_a(c.etab, c.sec, SEC, t(12, 11)).await.unwrap();
+    assert!(s.factures_attendues.iter().any(|x| x.date_echeance == d_(2026, 9, 1)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cg2_enveloppes_disponible_virement_depassement_et_presentation() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (c, prof) = cadre_demandes(&ent, &cast).await;
+    budget_vote(&ent, &c, &[("606400", 100_000)]).await;
+    let poste = |nom: &str, m: i64| PosteEnveloppeBody { poste: nom.into(), montant_centimes: m };
+    let creer = CreerEnveloppeBody {
+        exercice_id: c.exercice,
+        nature: "discipline".into(),
+        libelle: "Histoire-géographie".into(),
+        responsable_user_id: Some(prof),
+        membres: vec![],
+        postes: vec![poste("Manuels", 10_000), poste("Sorties", 2_000)],
+    };
+    interdit(ent.cg_creer_enveloppe_a(c.etab, prof, PROF, &creer, t(10, 9)).await);
+    let e = ent.cg_creer_enveloppe_a(c.etab, c.dir, DIR, &creer, t(10, 9)).await.unwrap();
+    let id = e.enveloppes[0].id;
+    en_conflit(ent.cg_creer_enveloppe_a(c.etab, c.dir, DIR, &creer, t(10, 9)).await);
+    // Le responsable voit la sienne, sans pouvoir en créer.
+    let vu = ent.cg_enveloppes_a(c.etab, prof, PROF, None, t(10, 9)).await.unwrap();
+    assert_eq!((vu.enveloppes.len(), vu.peut_creer, vu.enveloppes[0].disponible_centimes), (1, false, 12_000));
+    assert!(vu.possibles.is_empty());
+
+    // 2 × 50 € HT + TVA 20 % = 120 € : tient tout juste ; une seconde demande ne passe plus.
+    let d1 = ent.cg_creer_demande_a(c.etab, prof, PROF, &demande("Manuels d'histoire", vec![ligne("Manuels", 2, 5_000, "606400")]), t(10, 10)).await.unwrap().demande.id;
+    ent.cg_rattacher_demande_enveloppe_a(c.etab, prof, PROF, id, &RattacherDemandeBody { demande_id: d1 }).await.unwrap();
+    ent.cg_soumettre_demande_a(c.etab, prof, PROF, d1, &SoumettreDemandeBody::default(), t(10, 11)).await.unwrap();
+    let d2 = ent.cg_creer_demande_a(c.etab, prof, PROF, &demande("Atlas", vec![ligne("Atlas", 1, 1_000, "606400")]), t(10, 12)).await.unwrap().demande.id;
+    ent.cg_rattacher_demande_enveloppe_a(c.etab, prof, PROF, id, &RattacherDemandeBody { demande_id: d2 }).await.unwrap();
+    en_conflit(ent.cg_soumettre_demande_a(c.etab, prof, PROF, d2, &SoumettreDemandeBody::default(), t(10, 13)).await);
+
+    // Dépassement : demandé par le responsable, autorisé par la direction, jamais par soi-même.
+    ent.cg_demander_depassement_a(c.etab, prof, PROF, id, &DepassementEnveloppeBody { poste: "Manuels".into(), montant_centimes: 1_200, motif: "Atlas manquant".into() }, t(10, 14)).await.unwrap();
+    let vu = ent.cg_enveloppes_a(c.etab, c.dir, DIR, None, t(10, 14)).await.unwrap();
+    let dep = vu.enveloppes[0].depassements[0].id;
+    assert!(vu.peut_decider);
+    interdit(ent.cg_decider_depassement_a(c.etab, prof, PROF, dep, &DeciderDepassementBody { accorde: true }, t(10, 15)).await);
+    ent.cg_decider_depassement_a(c.etab, c.dir, DIR, dep, &DeciderDepassementBody { accorde: true }, t(10, 15)).await.unwrap();
+    en_conflit(ent.cg_decider_depassement_a(c.etab, c.dir, DIR, dep, &DeciderDepassementBody { accorde: false }, t(10, 15)).await);
+    ent.cg_soumettre_demande_a(c.etab, prof, PROF, d2, &SoumettreDemandeBody::default(), t(10, 16)).await.unwrap();
+
+    // Virement dans son enveloppe : jamais plus que le poste de départ.
+    let virer = |m: i64| VirementEnveloppeBody {
+        source_enveloppe_id: id,
+        source_poste: "Sorties".into(),
+        cible_enveloppe_id: id,
+        cible_poste: "Manuels".into(),
+        montant_centimes: m,
+        motif: "Sortie annulée".into(),
+    };
+    en_conflit(ent.cg_virer_enveloppe_a(c.etab, prof, PROF, &virer(2_001), t(10, 17)).await);
+    ent.cg_virer_enveloppe_a(c.etab, prof, PROF, &virer(2_000), t(10, 17)).await.unwrap();
+    let vu = ent.cg_enveloppes_a(c.etab, prof, PROF, None, t(10, 9)).await.unwrap();
+    let e = &vu.enveloppes[0];
+    assert_eq!((e.credits_centimes, e.engage_centimes, e.disponible_centimes), (13_200, 13_200, 0));
+
+    // L'exercice suivant, ouvert d'avance, ne fait pas disparaître les enveloppes de l'année en cours.
+    sqlx::query(
+        "INSERT INTO ent_cg_exercice (id, etablissement_id, entite_id, du, au, cree_par_user_id) \
+         SELECT gen_random_uuid(), etablissement_id, entite_id, au + 1, (au + INTERVAL '1 year')::date, cree_par_user_id FROM ent_cg_exercice WHERE id = $1",
+    )
+    .bind(c.exercice)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let vu = ent.cg_enveloppes_a(c.etab, prof, PROF, None, t(10, 18)).await.unwrap();
+    assert_eq!((vu.exercice_id, vu.enveloppes.len()), (Some(c.exercice), 1));
+
+    // Scénario sur un brouillon (décision modificative) et document du conseil.
+    let b = ent
+        .cg_creer_budget_a(c.etab, c.dir, DIR, &CreerBudgetBody { exercice_id: c.exercice, libelle: "DM 1".into(), partir_du_realise_precedent: false }, t(11, 9))
+        .await
+        .unwrap();
+    invalide(ent.cg_budget_variation_a(c.etab, c.dir, DIR, b.id, &VariationBudgetBody { charges_bp: 20_000, produits_bp: 0 }, t(11, 10)).await);
+    let v = ent.cg_budget_variation_a(c.etab, c.dir, DIR, b.id, &VariationBudgetBody { charges_bp: 250, produits_bp: 0 }, t(11, 10)).await.unwrap();
+    assert_eq!(v.lignes[0].montant_centimes, 102_500);
+    let f = ent.cg_budget_presentation_a(c.etab, c.dir, DIR, b.id, t(11, 11)).await.unwrap();
+    assert!(crate::droits_remise::base64_decoder(&f.contenu_base64).unwrap().starts_with(b"%PDF"));
+
+    // Exercice clos : plus aucun virement ni dépassement.
+    sqlx::query("UPDATE ent_cg_periode SET etat = 'close', close_le = now(), close_par_user_id = $2 WHERE exercice_id = $1 AND etat <> 'close'")
+        .bind(c.exercice)
+        .bind(c.dir)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_cg_exercice SET etat = 'clos', clos_le = now(), clos_par_user_id = $2 WHERE id = $1").bind(c.exercice).bind(c.dir).execute(ent.pool()).await.unwrap();
+    en_conflit(ent.cg_virer_enveloppe_a(c.etab, prof, PROF, &virer(1), t(11, 12)).await);
+    en_conflit(
+        ent.cg_demander_depassement_a(c.etab, prof, PROF, id, &DepassementEnveloppeBody { poste: "Manuels".into(), montant_centimes: 1, motif: "m".into() }, t(11, 12))
+            .await,
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cg12_compteur_commande_publique_export_et_service_fait() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (c, prof) = cadre_commandes(&ent, &cast).await;
+    // Sans budget voté, la demande serait un dépassement à valider par la direction.
+    budget_vote(&ent, &c, &[("606400", 10_000_000)]).await;
+    // Privé sous contrat : désactivé par défaut, activable par la case.
+    interdit(ent.cg_compteur_commande_a(c.etab, prof, PROF, t(10, 9)).await);
+    assert!(!ent.cg_compteur_commande_a(c.etab, c.sec, SEC, t(10, 9)).await.unwrap().actif);
+    interdit(ent.cg_regler_compteur_commande_a(c.etab, prof, PROF, &ReglerCompteurBody { actif: true }).await);
+    donner(&ent, c.etab, c.compta, &["comptabilite.parametrer"]).await;
+    ent.cg_regler_compteur_commande_a(c.etab, c.compta, COMPTA, &ReglerCompteurBody { actif: true }).await.unwrap();
+
+    let f = fournisseur(&ent, &c, "=Mobilier du Nord", None).await;
+    // 1 000 € HT : sous le seuil des deux devis et très loin des 60 000 € de la commande publique.
+    let d1 = demande_validee(&ent, &c, prof, f.id, "Tables", vec![ligne("Tables", 10, 10_000, "606400")], 1).await;
+    // La demande validée compte avant la commande (pré-engagement).
+    let avant = ent.cg_compteur_commande_a(c.etab, c.sec, SEC, t(10, 12)).await.unwrap();
+    assert_eq!((avant.familles.len(), avant.familles[0].montant_ht_centimes, avant.familles[0].etat.as_str()), (1, 100_000, "ok"));
+    let cmd = ent.cg_creer_commande_a(c.etab, c.sec, SEC, &par_demandes(&[d1]), t(10, 13)).await.unwrap();
+    let apres = ent.cg_compteur_commande_a(c.etab, c.sec, SEC, t(10, 14)).await.unwrap();
+    assert_eq!(apres.familles[0].montant_ht_centimes, 100_000);
+    assert_eq!(apres.familles[0].seuil_ht_centimes, 6_000_000);
+
+    let e = ent.cg_export_engagements_a(c.etab, c.sec, SEC, t(10, 14)).await.unwrap();
+    assert_eq!(e.nb_lignes, 1);
+    assert!(e.contenu.contains("\"'=Mobilier du Nord\"") && e.contenu.contains("1000,00;200,00;1200,00"), "{}", e.contenu);
+    invalide(ent.cg_attestation_service_fait_a(c.etab, c.sec, SEC, cmd.commande.id).await);
 }

@@ -846,6 +846,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if let Some(l) = &b.lignes {
+            if crate::comptabilite_partage::est_partagee(&mut tx, etab, id).await? {
+                return Err(conflit("demande partagée : ajouter ou retirer les lignes une à une, pour garder leurs auteurs"));
+            }
             let lignes = resoudre_lignes(&mut tx, etab, entite, l).await?;
             ecrire_lignes(&mut tx, etab, id, &lignes).await?;
         }
@@ -984,6 +987,7 @@ impl PgEnt {
         if let Some(f) = dto.fournisseur_id {
             fournisseur_actif(&mut tx, etab, f).await?;
         }
+        crate::comptabilite_enveloppes::controler_demande(&mut tx, etab, id).await?;
         let c = controles(&mut tx, etab, entite, &dto, maintenant).await?;
         if c.devis_requis && c.devis_fournis < 2 && derogation.is_none() {
             return Err(conflit("au-delà du seuil, deux devis sont demandés (ou un motif de dérogation)"));
@@ -1046,6 +1050,9 @@ impl PgEnt {
         }
         if crate::individu::meme_individu(&mut tx, etab, demandeur, actor).await? {
             return Err(conflit("personne ne valide sa propre demande (R-CG23)"));
+        }
+        if crate::comptabilite_partage::a_contribue(&mut tx, etab, id, actor).await? {
+            return Err(conflit("vous avez contribué à cette demande partagée : une autre personne la valide (R-CG23)"));
         }
         if etape == "direction" && crate::individu::meme_individu_opt(&mut tx, etab, valide_1, actor).await? {
             return Err(conflit("la direction est une autre personne que le responsable (R-CG23)"));
@@ -1122,6 +1129,9 @@ impl PgEnt {
         }
         if crate::individu::meme_individu(&mut tx, etab, demandeur, actor).await? {
             return Err(conflit("personne ne décide de sa propre demande (R-CG23)"));
+        }
+        if crate::comptabilite_partage::a_contribue(&mut tx, etab, id, actor).await? {
+            return Err(conflit("vous avez contribué à cette demande partagée : une autre personne en décide (R-CG23)"));
         }
         let (nouvel_etat, decision, geste_nom) =
             if renvoyer { ("a_completer", "a_completer", "demande_a_completer") } else { ("refusee", "refuse", "demande_refusee") };
@@ -1205,7 +1215,8 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let sql = format!(
             "SELECT {COLONNES_DEMANDE} {SOURCE_DEMANDE} WHERE d.etablissement_id = $1 AND ($5::text IS NULL OR d.etat = $5) AND ( \
-                ($6 = 'mes' AND d.demandeur_user_id = $2) \
+                ($6 = 'mes' AND (d.demandeur_user_id = $2 OR EXISTS (SELECT 1 FROM ent_cg_demande_contributeur k \
+                    WHERE k.etablissement_id = d.etablissement_id AND k.demande_id = d.id AND k.user_id = $2 AND k.retire_le IS NULL))) \
                 OR ($6 = 'a_valider' AND d.etat = 'soumise' AND d.demandeur_user_id <> $2 AND ((d.etape_attendue = 'responsable' AND $3) \
                     OR (d.etape_attendue = 'direction' AND $4 AND d.valide_1_par_user_id IS DISTINCT FROM $2))) \
                 OR $6 = 'toutes') \
@@ -1236,7 +1247,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let (demandeur, _) = demande_verrouillee_lecture(&mut tx, etab, entite, id).await?;
-        if demandeur != actor && !gere {
+        if demandeur != actor && !gere && !crate::comptabilite_partage::est_contributeur(&mut tx, etab, id, actor).await? {
             return Err(EntDbError::Forbidden);
         }
         let d = detail(&mut tx, etab, entite, id, Utc::now()).await?;
@@ -1245,7 +1256,7 @@ impl PgEnt {
     }
 }
 
-async fn demande_verrouillee(conn: &mut PgConnection, etab: Uuid, entite: Uuid, id: Uuid) -> Result<(Uuid, String), EntDbError> {
+pub(crate) async fn demande_verrouillee(conn: &mut PgConnection, etab: Uuid, entite: Uuid, id: Uuid) -> Result<(Uuid, String), EntDbError> {
     let l: Option<(Uuid, String)> = sqlx::query_as(
         "SELECT demandeur_user_id, etat FROM ent_cg_demande WHERE etablissement_id = $1 AND id = $2 AND entite_id = $3 FOR UPDATE",
     )

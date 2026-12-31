@@ -1,6 +1,7 @@
 //! Transport SMTP async (lettre + rustls).
 
-use lettre::message::{header::ContentType, Attachment, MultiPart, SinglePart};
+use lettre::message::header::{ContentType, HeaderName, HeaderValue};
+use lettre::message::{Attachment, MultiPart, SinglePart};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 
@@ -10,6 +11,7 @@ pub async fn send_smtp(
     cfg: &SmtpConfig,
     mail: &OutgoingMail,
     reply_to: Option<&str>,
+    entetes: &[(String, String)],
 ) -> Result<Option<String>, MailError> {
     let mut builder = Message::builder()
         .from(
@@ -27,6 +29,12 @@ pub async fn send_smtp(
             r.parse()
                 .map_err(|e| MailError::Smtp(format!("Reply-To invalide: {e}")))?,
         );
+    }
+
+    for (nom, valeur) in entetes {
+        let nom = HeaderName::new_from_ascii(nom.clone())
+            .map_err(|_| MailError::Smtp("nom d'en-tête invalide".into()))?;
+        builder = builder.raw_header(HeaderValue::new(nom, valeur.clone()));
     }
 
     let email = if mail.attachments.is_empty() {

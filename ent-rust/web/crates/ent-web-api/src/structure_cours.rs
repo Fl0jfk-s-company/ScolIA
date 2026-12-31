@@ -2,8 +2,9 @@
 
 use chrono::NaiveDate;
 use ent_types::structure_cours::{
-    CoursDetailDto, CoursDto, CoursFermeDto, EtatRepriseDto, FermerCoursDto, PourvoirCoursDto,
-    ServiceCoursDto,
+    AlignementMembreDto, AlignementSaisieDto, CoursDetailDto, CoursDto, CoursFermeDto,
+    EtatRepriseDto, FermerCoursDto, LigneListeDto, LigneRepriseDto, ListeFiltreDto,
+    PourvoirCoursDto, RapportGenerationCoursDto, RapportRepriseDto, ServiceCoursDto,
 };
 use uuid::Uuid;
 
@@ -105,6 +106,77 @@ impl ApiClient {
             Methode::Post,
             &format!("/structure/cours/{id}/fermer"),
             Some(corps(&FermerCoursDto { a_la_date })?),
+        )
+        .await
+    }
+}
+
+impl ApiClient {
+    /// `POST /structure/cours/generer` (STR-56).
+    pub async fn generer_cours(
+        &self,
+        annee_id: Uuid,
+        apercu: bool,
+    ) -> Result<RapportGenerationCoursDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/structure/cours/generer",
+            Some(serde_json::json!({ "annee_id": annee_id, "apercu": apercu })),
+        )
+        .await
+    }
+
+    /// `GET /structure/alignements` (STR-58).
+    pub async fn alignements(&self, annee_id: Uuid) -> Result<Vec<AlignementMembreDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/structure/alignements?annee_id={annee_id}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /structure/alignements`.
+    pub async fn creer_alignement(&self, s: &AlignementSaisieDto) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(Methode::Post, "/structure/alignements", Some(corps(s)?))
+            .await?;
+        Ok(())
+    }
+
+    /// `DELETE /structure/alignements/{id}`.
+    pub async fn supprimer_alignement(&self, id: Uuid) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Delete,
+                &format!("/structure/alignements/{id}"),
+                None,
+            )
+            .await?;
+        Ok(())
+    }
+}
+
+impl ApiClient {
+    /// `POST /structure/listes` (STR-111, STR-112).
+    pub async fn liste_eleves(&self, f: &ListeFiltreDto) -> Result<Vec<LigneListeDto>, ApiError> {
+        self.appel(Methode::Post, "/structure/listes", Some(corps(f)?))
+            .await
+    }
+}
+
+impl ApiClient {
+    /// `POST /structure/reprise-datee` (STR-113).
+    pub async fn reprise_datee(
+        &self,
+        annee_id: Uuid,
+        lignes: &[LigneRepriseDto],
+        apercu: bool,
+    ) -> Result<RapportRepriseDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/structure/reprise-datee",
+            Some(serde_json::json!({ "annee_id": annee_id, "lignes": lignes, "apercu": apercu })),
         )
         .await
     }

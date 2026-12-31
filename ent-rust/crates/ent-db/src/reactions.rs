@@ -67,11 +67,17 @@ pub fn consommateurs_standard() -> Vec<Arc<dyn Consommateur>> {
         Arc::new(crate::edt_reactions::ConsommateurNotificationsEdt),
         Arc::new(crate::edt_notifications::ConsommateurNotificationsEdtT4),
         Arc::new(crate::edt_publication_notifications::ConsommateurNotificationsEdtT5),
+        // Socle 10 T2 : les séances suivent calendrier, grilles et services.
+        Arc::new(crate::edt_regeneration::ConsommateurRegenerationEdt),
         Arc::new(ConsommateurEvaluations),
         Arc::new(crate::voyages_reactions::ConsommateurVoyages),
         Arc::new(crate::voyages_repercussions::ConsommateurRepercussions),
         Arc::new(crate::afaire_service::ConsommateurAfaire),
         Arc::new(crate::documents_coffre::ConsommateurCoffre),
+        // Socle 16 M11 (MSG-288) : les fils d'un élève parti se closent.
+        crate::msg_conservation::consommateur_cloture_sortie(),
+        // Socle 7 D5 : la famille est avertie d'une pièce demandée ou refusée.
+        Arc::new(crate::documents_pieces_familles::ConsommateurPieces),
         // Socle 8 N1 : brique de notifications (bascule progressive par établissement et par nature).
         Arc::new(crate::ntf::consommateur::ConsommateurAvis::nouveau()),
         // Socle 12 AS5 : avis d'absence par demi-journée, démenti, décision modifiée (via le moteur ci-dessus).
@@ -760,6 +766,9 @@ const TYPES_EVALUATIONS: &[&str] = &[
     crate::evaluations_v8::types_v8::RELANCE,
     crate::evaluations_v8::types_v8::RAPPEL_SAISIE,
     crate::evaluations_v8::types_v8::CORRECTION_DECIDEE,
+    crate::evaluations_v4::types_v4::RATTRAPAGE_CONVOQUE,
+    crate::evaluations_v4::types_v4::REMPLACEMENT_CONVOQUE,
+    crate::evaluations_v4b::types_v4b::RATTRAPAGE_INSCRIT,
 ];
 
 /// Destinataires d'un élève relus au traitement : responsables au lien ACTIF avec
@@ -977,6 +986,67 @@ async fn notifier_evaluations(tx: &mut PgConnection, evt: &EvenementDistribue) -
                     "bulletin_publie",
                     &format!("Bulletin {} disponible", de(&prenom)),
                     &format!("Le bulletin « {periode} » {} est disponible dans ses documents.", de(&prenom)),
+                    e.id,
+                )
+                .await?;
+            }
+        }
+        // Convocation à un rattrapage ou à une évaluation de remplacement : élève et familles (jamais la note ni le
+        // motif de l'absence). La charge porte l'identifiant de séance (convocation groupée) ou de la ligne.
+        crate::evaluations_v4::types_v4::RATTRAPAGE_CONVOQUE
+        | crate::evaluations_v4::types_v4::REMPLACEMENT_CONVOQUE
+        | crate::evaluations_v4b::types_v4b::RATTRAPAGE_INSCRIT => {
+            let Some(cle) = e
+                .payload
+                .get("rattrapage_id")
+                .and_then(|v| v.as_str())
+                .and_then(|s| Uuid::parse_str(s).ok())
+            else {
+                return Ok(());
+            };
+            let lignes: Vec<(Uuid, String, String, chrono::NaiveDate, Option<chrono::NaiveTime>, Option<String>)> =
+                sqlx::query_as(
+                    "SELECT r.eleve_id, el.prenom, ev.titre, r.prevu_le, r.heure, r.lieu
+                       FROM eva_rattrapage r
+                       JOIN eva_evaluation ev ON ev.id = r.evaluation_id AND ev.etablissement_id = r.etablissement_id
+                       JOIN ent_eleve el ON el.id = r.eleve_id AND el.etablissement_id = r.etablissement_id
+                      WHERE r.etablissement_id = $1 AND r.evaluation_id = $2 AND (r.seance_id = $3 OR r.id = $3)
+                        AND r.etat = 'convoque'
+                      ORDER BY el.prenom, r.eleve_id",
+                )
+                .bind(etab)
+                .bind(e.aggregate_id)
+                .bind(cle)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(|e| e.to_string())?;
+            // Un avis par destinataire (frères et sœurs regroupés).
+            let mut par_user: Vec<(Uuid, Uuid, Vec<String>)> = Vec::new();
+            for (eleve_id, prenom, titre, jour, heure, lieu) in lignes {
+                let mut corps = format!("{prenom} est convoqué(e) le {}", jour.format("%d/%m/%Y"));
+                if let Some(h) = heure {
+                    corps.push_str(&format!(" à {}", h.format("%H h %M")));
+                }
+                if let Some(l) = lieu {
+                    corps.push_str(&format!(", {l}"));
+                }
+                corps.push_str(&format!(", pour « {titre} »."));
+                for user in destinataires_notes(tx, etab, eleve_id).await? {
+                    match par_user.iter_mut().find(|(u, _, _)| *u == user) {
+                        Some((_, _, c)) => c.push(corps.clone()),
+                        None => par_user.push((user, eleve_id, vec![corps.clone()])),
+                    }
+                }
+            }
+            for (user, eleve_id, corps) in par_user {
+                inserer_notification(
+                    tx,
+                    etab,
+                    user,
+                    eleve_id,
+                    "evaluation_rattrapage",
+                    "Convocation à une évaluation",
+                    &corps.join(" "),
                     e.id,
                 )
                 .await?;

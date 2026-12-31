@@ -493,6 +493,7 @@ fn DossierSante(eleve_id: Uuid) -> impl IntoView {
             <LienBouton href=format!("{}/eleves/{eleve_id}/urgence", navigation::INFIRMERIE) variante=Variante::Secondaire>
                 "Fiche d'urgence"
             </LienBouton>
+            <crate::modules::suivi_protection::LienPreoccupation origine="infirmerie" eleve_id=eleve_id/>
         </EnTetePage>
         <section class="ra-section" aria-labelledby="san-pai">
             <h2 id="san-pai" class="vs-section-titre">"Projet d'accueil individualisé (PAI)"</h2>

@@ -26,7 +26,7 @@ use crate::documents_repo::{journaliser, publier, texte};
 use crate::documents_signature::*;
 use crate::ref_commun::{db, introuvable, invalide, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
-use crate::tenant_tx::TenantTx;
+use crate::tenant_tx::{etablissements_systeme, ContexteSysteme, TenantTx};
 
 pub const EVT_SIGNATURE_DEMANDEE: &str = "documents.signature_demandee";
 pub const EVT_SIGNE: &str = "documents.signe";
@@ -1433,6 +1433,28 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&evts);
         Ok(ids.len())
+    }
+
+    /// Passe de fond : expire les circuits échus de chaque établissement, au jour de l'établissement. Un établissement en
+    /// échec est signalé sans arrêter les autres. Retourne le nombre de circuits expirés.
+    pub async fn expirer_circuits_tous_etablissements(&self) -> Result<usize, EntDbError> {
+        let etabs = etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("signatures_echeances"))
+            .await
+            .map_err(db)?;
+        let mut total = 0;
+        for etab in etabs {
+            let passe = async {
+                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                let jour = jour_etab(&mut tx, etab).await?;
+                tx.commit().await.map_err(db)?;
+                self.expirer_circuits_echus(etab, jour).await
+            };
+            match passe.await {
+                Ok(n) => total += n,
+                Err(e) => tracing::warn!(%etab, erreur = %e, "signatures : expiration des circuits échus"),
+            }
+        }
+        Ok(total)
     }
 
     // ─────────────── Lectures ───────────────

@@ -1,8 +1,9 @@
 //! Tableau « demain » de la vie scolaire (socle 10, lot T4) : ce que l'écran lit de
 //! `GET /edt/demain`.
 
-use chrono::{NaiveDate, NaiveTime};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermanenceDemainDto {
@@ -31,4 +32,93 @@ pub struct TableauDemainDto {
     pub salles_fermees: Vec<serde_json::Value>,
     pub changements: ChangementsDemainDto,
     pub permanences: Vec<PermanenceDemainDto>,
+}
+
+/// « Maintenant » pour un élève : sa séance en cours, « pas de cours », ou « indisponible » sans raison.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "etat", rename_all = "snake_case")]
+pub enum MaintenantDto {
+    EnCours {
+        matiere: String,
+        classe: String,
+        heure_debut: NaiveTime,
+        heure_fin: NaiveTime,
+    },
+    PasDeCours,
+    Indisponible,
+}
+
+/// Présence d'un personnel : disponible ou non, jamais « absent » ni où il est.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PresenceDto {
+    pub present: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EleveSansCoursDto {
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    #[serde(default)]
+    pub classe: Option<String>,
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleveLocalisationDto {
+    pub lecteur_user_id: Uuid,
+    #[serde(default)]
+    pub lecteur_nom: Option<String>,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub lectures: i64,
+    pub indisponibles: i64,
+    pub derniere: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangementAConfirmerDto {
+    pub modification_id: Uuid,
+    pub type_changement: String,
+    pub jour: NaiveDate,
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
+    pub classe: String,
+    pub matiere_libelle: String,
+    #[serde(default)]
+    pub salle: Option<String>,
+    #[serde(default)]
+    pub vu_le: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AffichageHallDto {
+    pub id: Uuid,
+    pub libelle: String,
+    pub cree_le: DateTime<Utc>,
+    #[serde(default)]
+    pub revoque_le: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AffichageCreeDto {
+    pub affichage: AffichageHallDto,
+    pub jeton: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneHallDto {
+    pub classe: String,
+    pub matiere_libelle: String,
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
+    pub etat: String,
+    #[serde(default)]
+    pub salle: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EcranHallDto {
+    pub jour: NaiveDate,
+    pub lignes: Vec<LigneHallDto>,
 }

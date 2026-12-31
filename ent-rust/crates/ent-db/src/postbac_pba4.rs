@@ -7,8 +7,8 @@
 //! * Un colleur n'est jamais en deux lieux, un trinôme n'a jamais deux colles en même temps, un étudiant n'est jamais dans deux
 //!   trinômes en même temps : contraintes d'exclusion en base, doublées ici pour un message clair.
 //! * Aucun calcul ne dépend de l'horloge de la machine : les dates de contrôle sont des paramètres (règle 33).
-//! * Hors lot : transmission de la liste à l'université (échange du socle 9), attestation descriptive (socle 7), lien de la note de
-//!   colle avec une évaluation du socle 21 (la note a ici son propre historique en ajout seul).
+//! * Hors lot : transmission de la liste à l'université (échange du socle 9), attestation descriptive (socle 7). La note de colle alimente
+//!   une évaluation du socle 21 (R-PBA29) : voir `postbac_pba4_eval`.
 
 use crate::internat_nuit::{conflit, db, refus};
 use crate::personnels::agent_du_user_tx;
@@ -235,7 +235,7 @@ pub fn date_limite_inscription(debut_annee: NaiveDate) -> NaiveDate {
 }
 
 impl PgEnt {
-    async fn cpge_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub(crate) async fn cpge_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
         if self.a_action_etablissement(etab, acteur, role, Action::PostbacCpge).await? {
             Ok(())
         } else {
@@ -786,6 +786,7 @@ impl PgEnt {
             }
         }
         let appreciation = vide_en_none(&appreciation);
+        let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let membre: Option<(i32,)> = sqlx::query_as(
             "SELECT 1 FROM ent_cpge_trinome_membre WHERE etablissement_id = $1 AND trinome_id = $2 AND eleve_id = $3 \
@@ -847,6 +848,8 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        // R-PBA29 : la note alimente l'évaluation liée du socle 21, dans la même transaction.
+        Self::cpge_colle_reporter_evaluation_tx(&mut tx, etab, acteur, jour, c.colloscope_id, c.matiere_id, eleve).await?;
         tx.commit().await.map_err(db)?;
         Ok(version)
     }

@@ -128,6 +128,9 @@ pub struct TarifBody {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReductionDto {
+    /// Réduction en montant annuel (F8) ; alors `taux_bps` vaut 0.
+    #[serde(default)]
+    pub montant_centimes: Option<i64>,
     pub id: Uuid,
     pub annee_scolaire: String,
     pub code: String,
@@ -144,6 +147,9 @@ pub struct ReductionDto {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReductionBody {
+    /// Montant annuel réparti sur les mois facturés, à la place d'un taux.
+    #[serde(default)]
+    pub montant_centimes: Option<i64>,
     pub annee_scolaire: String,
     pub code: String,
     pub libelle: String,
@@ -157,6 +163,11 @@ pub struct ReductionBody {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EleveReductionBody {
     pub eleve_id: Uuid,
+    /// Attribution datée (F8) : sans dates, toute l'année.
+    #[serde(default)]
+    pub du: Option<NaiveDate>,
+    #[serde(default)]
+    pub au: Option<NaiveDate>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -209,6 +220,18 @@ pub struct RapportGenerationDto {
     pub montant_centimes: i64,
     /// Élèves non facturables (sans payeur, sans tarif…) avec le motif.
     pub anomalies: Vec<AnomalieGenerationDto>,
+    /// Totaux de l'année (tout ce qui est préparé ou émis) par niveau, régime et nature, face à l'année précédente.
+    #[serde(default)]
+    pub ventilation: Vec<VentilationGenerationDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VentilationGenerationDto {
+    /// `"niveau"`, `"regime"` ou `"nature"`.
+    pub axe: String,
+    pub cle: String,
+    pub montant_centimes: i64,
+    pub montant_precedent_centimes: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -288,6 +311,9 @@ pub struct LigneFactureDto {
     pub total_centimes: i64,
     pub periode_debut: Option<NaiveDate>,
     pub periode_fin: Option<NaiveDate>,
+    /// D'où vient la ligne, en une phrase (F7).
+    #[serde(default)]
+    pub explication: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -344,11 +370,19 @@ pub struct RefusDto {
 }
 
 /// `POST /finances/factures/{id}/avoir` : avoir total (sans `montant_centimes`)
-/// ou partiel (réparti sur les lignes au prorata).
+/// ou partiel (réparti sur les lignes au prorata), ou ligne par ligne (`lignes`, FAC-173).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AvoirBody {
     pub motif: String,
     pub montant_centimes: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lignes: Vec<AvoirLigneBody>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AvoirLigneBody {
+    pub ligne_id: Uuid,
+    pub montant_centimes: i64,
 }
 
 // ---------------------------------------------------------------------------
@@ -532,6 +566,17 @@ pub struct CompteFoyerDto {
     pub factures: Vec<FactureResumeDto>,
     pub echeances: Vec<EcheanceFoyerDto>,
     pub mandats: Vec<MandatResumeDto>,
+    /// Année de cohabitation (F14) : solde lu dans la comptabilité, à la date indiquée ; il n'entre dans aucun calcul.
+    #[serde(default)]
+    pub soldes_comptabilite: Vec<SoldeComptabiliteDto>,
+}
+
+/// Solde d'un payeur « selon la comptabilité au … » (FAC-223). Positif : reste à payer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SoldeComptabiliteDto {
+    pub payeur: String,
+    pub au: NaiveDate,
+    pub montant_centimes: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -689,6 +734,12 @@ pub struct EvenementScolariteDto {
 /// Espace famille : comptes des foyers dont la personne connectée est payeuse.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EspaceFamilleFinancesDto {
+    /// Totaux facturés par enfant et par catégorie, sur les comptes payés (FAC-229).
+    #[serde(default)]
+    pub par_enfant: Vec<TotalEnfantDto>,
+    /// Frais d'un enfant que la personne ne paie pas, quand l'établissement l'ouvre (R-F8).
+    #[serde(default)]
+    pub releve_informatif: Vec<TotalEnfantDto>,
     pub comptes: Vec<CompteFoyerDto>,
     pub paiement_en_ligne: Option<EtatPaiementEnLigneDto>,
 }
@@ -746,4 +797,278 @@ pub struct ProduitsAvanceDto {
     pub lignes: Vec<ProduitsAvanceLigneDto>,
     /// Montants annuels dont l'année scolaire n'est pas datée : à répartir à la main.
     pub annuel_sans_periode_centimes: i64,
+}
+
+// ---------------------------------------------------------------------------
+// Cohabitation avec la comptabilité externe (socle 24, lot F14)
+// ---------------------------------------------------------------------------
+
+/// `POST /finances/cohabitation/exports` : `type` vaut `"faits"` (avec `mois`) ou `"payeurs"`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ExportCohabitationBody {
+    #[serde(rename = "type")]
+    pub type_export: String,
+    /// Mois des faits facturables, au format `AAAA-MM`.
+    #[serde(default)]
+    pub mois: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportCohabitationDto {
+    pub nom_fichier: String,
+    pub contenu_csv: String,
+    pub lignes: i64,
+    /// Lignes apparues et disparues depuis l'export précédent ; vide au premier export.
+    pub ajouts: Vec<String>,
+    pub retraits: Vec<String>,
+    pub premier_export: bool,
+}
+
+/// `POST /finances/cohabitation/factures` : une facture PDF de la comptabilité et qui elle vise. L'élève est retrouvé par
+/// son numéro, sinon par nom, prénom et date de naissance ; le payeur doit être un payeur actuel de l'élève.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct DepotFactureExterneBody {
+    #[serde(default)]
+    pub eleve_numero: String,
+    #[serde(default)]
+    pub eleve_nom: String,
+    #[serde(default)]
+    pub eleve_prenom: String,
+    #[serde(default)]
+    pub eleve_naissance: Option<NaiveDate>,
+    pub payeur_nom: String,
+    #[serde(default)]
+    pub payeur_prenom: String,
+    /// Titre sous lequel la famille la verra (« Facture de septembre »).
+    pub libelle: String,
+    pub nom_fichier: String,
+    pub contenu_base64: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DepotFactureExterneDto {
+    /// `"depose"`, `"deja_depose"` ou `"ecart"`.
+    pub issue: String,
+    /// Explication d'un écart, ou « sans compte : à envoyer par courrier ».
+    pub message: String,
+    /// `false` : le payeur n'a pas de compte, la facture est à lui envoyer.
+    pub a_un_compte: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EcartPayeurDto {
+    pub id: Uuid,
+    pub fichier_nom: String,
+    pub eleve: String,
+    pub payeur_fourni: String,
+    pub motif: String,
+    pub cree_le: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LeverEcartBody {
+    pub resolution: String,
+}
+
+/// `POST /finances/cohabitation/soldes` : CSV `numero;nom;prenom;date_naissance;payeur_nom;payeur_prenom;solde`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ImportSoldesBody {
+    pub au: NaiveDate,
+    pub contenu_csv: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportSoldesDto {
+    pub importes: i64,
+    /// Lignes refusées, avec leur numéro dans le fichier et le motif.
+    pub refus: Vec<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Engagements et échantillon avant émission (socle 24, lot F4)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignataireDto {
+    pub personne_id: Uuid,
+    pub nom: String,
+}
+
+/// Le débiteur du contrat d'un élève pour une année. `clause` : `"solidaire"`, `"non_solidaire"` ou `"a_verifier"`
+/// (contrat jamais lu : aucun recours n'est proposé).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EngagementDto {
+    pub eleve_id: Uuid,
+    pub eleve: String,
+    pub annee_scolaire: String,
+    pub clause: String,
+    pub signataires: Vec<SignataireDto>,
+    pub a_un_document: bool,
+    /// Personnes qui peuvent signer : les responsables de l'élève, et lui-même s'il est majeur.
+    pub candidats: Vec<SignataireDto>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct EnregistrerEngagementBody {
+    pub annee_scolaire: String,
+    pub clause: String,
+    pub signataires: Vec<Uuid>,
+    /// Contrat signé (PDF ou image), obligatoire la première fois qu'on sort de `a_verifier`.
+    #[serde(default)]
+    pub nom_fichier: Option<String>,
+    #[serde(default)]
+    pub contenu_base64: Option<String>,
+}
+
+/// `POST /finances/factures/echantillon` : cinq pièces tirées au hasard d'un lot, à relire avant de l'émettre.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EchantillonDto {
+    pub pieces: Vec<FactureResumeDto>,
+}
+
+// ---------------------------------------------------------------------------
+// Remises d'ordre et seuil d'émission (socle 24, lot F6)
+// ---------------------------------------------------------------------------
+
+/// Une remise d'ordre préparée, pas encore émise. `montant_centimes` est négatif (au bénéfice de la famille).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropositionRemiseDto {
+    pub eleve_id: Uuid,
+    pub eleve: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub montant_centimes: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RefusRemiseBody {
+    pub eleve_id: Uuid,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub motif: String,
+}
+
+/// `POST /finances/remises` : fermeture, stage ou voyage ; une classe ou des élèves désignés.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct RemisePeriodeBody {
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub motif: String,
+    #[serde(default)]
+    pub classe: Option<String>,
+    #[serde(default)]
+    pub eleves: Vec<Uuid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemisePeriodeDto {
+    pub eleves: i64,
+    pub lignes: i64,
+}
+
+/// Sous ce montant, une pièce faite seulement de consommations attend la suivante (0 : aucun seuil).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeuilEmissionDto {
+    pub seuil_centimes: i64,
+    /// Part maximale d'une ligne que les réductions cumulées peuvent retirer, en points de base (F8).
+    #[serde(default = "sans_plafond")]
+    pub plafond_reductions_bps: i32,
+    /// Ouvrir au parent qui ne paie pas le relevé informatif des frais de son enfant mineur (R-F8, F7).
+    #[serde(default)]
+    pub releve_non_payeur: bool,
+}
+
+fn sans_plafond() -> i32 {
+    10_000
+}
+
+// ---------------------------------------------------------------------------
+// Contestations (socle 24, lot F7)
+// ---------------------------------------------------------------------------
+
+/// Question d'une famille sur une pièce, ou sur l'une de ses lignes.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ContestationBody {
+    #[serde(default)]
+    pub ligne_id: Option<Uuid>,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContestationDto {
+    pub id: Uuid,
+    pub facture_id: Uuid,
+    pub numero: String,
+    pub foyer: String,
+    /// Libellé de la ligne visée ; vide quand la question porte sur la pièce.
+    pub ligne: String,
+    pub message: String,
+    /// `ouverte` ou `traitee`.
+    pub statut: String,
+    pub reponse: Option<String>,
+    pub cree_le: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ReponseContestationBody {
+    pub reponse: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TotalEnfantDto {
+    pub eleve: String,
+    pub annee_scolaire: String,
+    pub categorie: String,
+    pub total_centimes: i64,
+}
+
+/// Aide affectée qui dépasse ce qu'elle a pu couvrir (F8) : à reverser à la famille.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExcedentAideDto {
+    pub eleve_id: Uuid,
+    pub eleve: String,
+    pub accorde_centimes: i64,
+    pub deduit_centimes: i64,
+    pub a_reverser_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FactureOrganismeDto {
+    pub facture_id: Uuid,
+    pub numero: String,
+    pub organisme: String,
+    pub total_centimes: i64,
+    pub chorus_pro: bool,
+    /// Dernière étape de dépôt, s'il y en a une.
+    pub canal: Option<String>,
+    pub statut: Option<String>,
+    pub reference: Option<String>,
+    pub le: Option<NaiveDate>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DepotOrganismeBody {
+    pub canal: String,
+    pub statut: String,
+    pub le: NaiveDate,
+    #[serde(default)]
+    pub reference: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// Passage d'une facture en créance perdue (PAY-199).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct CreancePerteBody {
+    pub numero: String,
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreancePerteDto {
+    pub facture_id: Uuid,
+    pub numero: String,
+    pub montant_centimes: i64,
+    pub motif: String,
+    pub decide_le: DateTime<Utc>,
 }

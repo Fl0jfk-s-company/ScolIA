@@ -215,6 +215,7 @@ mod tests {
             }],
             appreciation: None,
             vise: false,
+            peut_viser: false,
         };
         assert_eq!(maitrise_de(&l, "francais"), "atteints");
         assert_eq!(maitrise_de(&l, "arts"), "");

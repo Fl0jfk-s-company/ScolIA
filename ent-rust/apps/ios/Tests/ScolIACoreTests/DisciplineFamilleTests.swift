@@ -20,7 +20,7 @@ final class DisciplineFamilleTests: XCTestCase {
         XCTAssertTrue(Capacites.espace(me: me("parent"), droits: []).contient(.disciplineFamille))
         XCTAssertFalse(Capacites.espace(me: me("eleve", eleve: "el1"), droits: []).contient(.disciplineFamille))
         XCTAssertFalse(Capacites.espace(me: me("prof"), droits: [Droit(action: "cahier.ecrire", portee: "mes_classes")]).contient(.disciplineFamille))
-        XCTAssertEqual(Array(Capacites.espace(me: me("parent"), droits: []).modules.suffix(3)), [.notifications, .signalementHarcelement, .profil])
+        XCTAssertEqual(Array(Capacites.espace(me: me("parent"), droits: []).modules.suffix(4)), [.notifications, .consultationsDossier, .signalementHarcelement, .profil])
     }
 
     func testRubriqueOuverteFermeeOuInconnue() {

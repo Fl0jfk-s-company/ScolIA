@@ -223,3 +223,18 @@ async fn semaine_de_la_cuisine_et_report_au_menu_du_jour_pour_le_midi() {
     assert_eq!(du_jour[0].plat, "Gratin R5s");
     assert!(du_jour[0].publie);
 }
+
+#[tokio::test]
+async fn un_menu_du_jour_publie_alerte_pour_les_assiettes_adaptees() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (etab, role) = (cast.etablissement_id, Role::Direction.as_str());
+    let act = service(&ent, etab).await;
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let poisson = plat(&ent, etab, role, "Poisson du jour", false, true).await;
+    let (menu, _) = ent.menu_brouillon_poser_for_actor(etab, role, act, jour, &[LigneMenuSaisie { option: None, plat_id: poisson }]).await.unwrap();
+    // Publié par un autre compte que la direction : celle-ci reçoit l'alerte.
+    ent.menu_publier_for_actor(etab, role, cast.parent_lea.user_id, menu, None).await.unwrap();
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'restauration_assiettes_adaptees'")
+        .bind(etab).bind(cast.direction.user_id).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(n, 1);
+}

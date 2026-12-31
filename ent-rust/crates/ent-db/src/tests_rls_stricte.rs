@@ -317,7 +317,12 @@ async fn migration_2220_met_a_jour_les_donnees_meme_sous_rls_stricte() {
         return;
     };
     let (proprietaire, strict) = proprietaire_et_strict(&url).await;
-    let sql = include_str!("../../../migrations/2220_mob_mb0_appareils_push.sql");
+    // 2233 après 2220 : 2220 seule réinstallerait l'ancien déclencheur d'empreinte pour les essais voisins.
+    let sql = concat!(
+        include_str!("../../../migrations/2220_mob_mb0_appareils_push.sql"),
+        "\n",
+        include_str!("../../../migrations/2233_mob_mb0_jeton_scelle.sql")
+    );
     let (etab_1, etab_2) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
     let (u1, _) = compte_et_session(&proprietaire, etab_1).await;
     let (u2, _) = compte_et_session(&proprietaire, etab_2).await;

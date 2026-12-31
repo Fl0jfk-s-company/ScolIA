@@ -30,6 +30,7 @@ data class CreneauVu(
     val debut: String,
     val fin: String,
     val etat: String,
+    @SerialName("en_visio") val enVisio: Boolean = false,
 )
 
 /** `GET /famille/rencontres/{id}/enfants/{eleve_id}/creneaux` : un enseignant de la classe et ses créneaux. */

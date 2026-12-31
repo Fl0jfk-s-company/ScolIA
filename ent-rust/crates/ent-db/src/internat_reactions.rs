@@ -31,6 +31,7 @@ pub fn consommateurs_internat() -> Vec<Arc<dyn Consommateur>> {
         Arc::new(Internat),
         Arc::new(AlertesInternat),
         crate::internat_sorties::avis::consommateur_avis_sorties(),
+        crate::internat_sorties::suites::consommateur_suites(),
     ]
 }
 
@@ -49,6 +50,7 @@ const TYPES_ALERTES: &[&str] = &[
     types::INTERNAT_APPEL_EN_RETARD,
     types::INTERNAT_APPEL_CORRIGE,
     types::INTERNAT_SANS_SURVEILLANT,
+    types::INTERNAT_ASTREINTE_MANQUANTE,
 ];
 
 /// Un événement plus ancien que cette limite n'est plus signalé : au premier passage du consommateur, l'historique encore
@@ -98,6 +100,11 @@ fn avis_pour(type_name: &str) -> Option<(&'static str, &'static str, &'static st
             "internat_exercice_a_faire",
             "Exercice de nuit à prévoir",
             "Un exercice d'évacuation de nuit reste à faire dans un bâtiment de l'internat : ouvrez les exercices de sécurité.",
+        )),
+        t if t == types::INTERNAT_ASTREINTE_MANQUANTE => Some((
+            "internat_astreinte_manquante",
+            "Nuit sans astreinte complète",
+            "La chaîne d'astreinte de cette nuit n'a pas deux niveaux : déclarez-la dans l'encadrement de l'internat.",
         )),
         t if t == types::INTERNAT_SANS_SURVEILLANT => Some((
             "internat_sans_surveillant",
@@ -236,6 +243,7 @@ async fn traiter_alertes(tx: &mut PgConnection, evt: &EvenementDistribue) -> Res
         && e.type_name != types::INTERNAT_RETOUR_DEMANDE
         && e.type_name != types::INTERNAT_EXERCICE_A_FAIRE
         && e.type_name != types::INTERNAT_SANS_SURVEILLANT
+        && e.type_name != types::INTERNAT_ASTREINTE_MANQUANTE
         && e.type_name != types::INTERNAT_APPEL_EN_RETARD;
     let minute = e.created_at.timestamp().div_euclid(60);
     let debut_minute = DateTime::<Utc>::from_timestamp(minute * 60, 0).unwrap_or(e.created_at);

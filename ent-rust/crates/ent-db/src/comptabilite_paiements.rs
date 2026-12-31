@@ -643,7 +643,7 @@ impl PgEnt {
             .bind(etab)
             .bind(id)
             .bind(maintenant)
-            .bind(total > seuil)
+            .bind(total > seuil && !crate::comptabilite_avis_revue::reglage(&mut tx, etab, entite).await?.structure_reduite)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
@@ -734,6 +734,7 @@ impl PgEnt {
                 .map_err(db)?;
         }
         geste(&mut tx, etab, actor, "lot_paiement_valide", Some(id), None, maintenant).await?;
+        self.cg_avis_validation_lot(&mut tx, etab, id, seconde).await?;
         let d = detail(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -914,6 +915,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         geste(&mut tx, etab, actor, "lot_paiement_remis", Some(id), None, maintenant).await?;
+        self.cg_avis_paiement_conn(&mut tx, etab, entite, id, maintenant).await?;
         let d = detail(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)

@@ -22,7 +22,7 @@ fn aujourdhui() -> chrono::NaiveDate {
 }
 
 /// Chef (titulaire) = direction, délégué = administratif, membre = CPE ; rédacteur = prof (droit de rédiger seulement).
-async fn preparer(ent: &PgEnt, cast: &LaboCast) -> (Uuid, Uuid, Uuid, Uuid) {
+pub(crate) async fn preparer(ent: &PgEnt, cast: &LaboCast) -> (Uuid, Uuid, Uuid, Uuid) {
     let etab = cast.etablissement_id;
     for u in [cast.direction.user_id, cast.administratif.user_id, cast.cpe.user_id] {
         donner(ent, etab, u, &CELLULE).await;

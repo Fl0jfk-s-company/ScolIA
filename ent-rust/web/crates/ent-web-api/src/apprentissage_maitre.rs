@@ -66,6 +66,16 @@ pub struct SaisieLivretMaitre {
     pub niveau: Option<i16>,
 }
 
+/// Exclusion temporaire ou fermeture du centre, telle qu'elle est portée à l'employeur.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct InfoEmployeurApi {
+    pub nature: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    #[serde(default)]
+    pub motif: Option<String>,
+}
+
 fn chemin(jeton: &str, suite: &str) -> String {
     format!("/apprentissage/maitre/{jeton}{suite}")
 }
@@ -78,6 +88,31 @@ impl ApiClient {
     pub async fn maitre_assiduite(&self, jeton: &str) -> Result<Vec<SemaineMaitreApi>, ApiError> {
         self.appel(Methode::Get, &chemin(jeton, "/assiduite"), None)
             .await
+    }
+
+    pub async fn maitre_informations(
+        &self,
+        jeton: &str,
+    ) -> Result<Vec<InfoEmployeurApi>, ApiError> {
+        self.appel(Methode::Get, &chemin(jeton, "/informations"), None)
+            .await
+    }
+
+    pub async fn maitre_attester(
+        &self,
+        jeton: &str,
+        du: NaiveDate,
+        au: NaiveDate,
+        texte: &str,
+    ) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                &chemin(jeton, "/attestations"),
+                Some(serde_json::json!({ "du": du, "au": au, "texte": texte })),
+            )
+            .await?;
+        Ok(())
     }
 
     pub async fn maitre_visites(&self, jeton: &str) -> Result<Vec<VisiteMaitreApi>, ApiError> {

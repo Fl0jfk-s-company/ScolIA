@@ -103,7 +103,7 @@ async fn fonds(ent: &PgEnt, etab: Uuid, dir: Uuid, n: i32, nature: &str) -> Vec<
 
 fn pret(jeton: &str, code: &str, motif: Option<&str>) -> OuvrirPret {
     OuvrirPret {
-        jeton: jeton.into(),
+        jeton: jeton.into(), personne_id: None,
         code_barres: code.into(),
         derogation_motif: motif.map(str::to_string),
     }
@@ -118,7 +118,7 @@ async fn personne_de_user(ent: &PgEnt, etab: Uuid, user: Uuid) -> Uuid {
         .unwrap()
 }
 
-async fn ouvrir_cdi(ent: &PgEnt, etab: Uuid, dir: Uuid) {
+pub(crate) async fn ouvrir_cdi(ent: &PgEnt, etab: Uuid, dir: Uuid) {
     ent.cdi_parametres_regler_for_actor(
         etab,
         dir,

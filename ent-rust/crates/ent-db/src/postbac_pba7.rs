@@ -502,6 +502,8 @@ impl PgEnt {
             .await
             .map_err(db)?;
         ecrire_fait(&mut tx, etab, contrat, "rupture", date_effet, Some(motif_ecrit), Some(piece), acteur, None, etat).await?;
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        crate::postbac_pba7_suite::ouvrir_accompagnement(self, &mut tx, etab, contrat, c.eleve_id, jour, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(etat.to_string())
     }
@@ -954,6 +956,49 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)
+    }
+}
+
+impl PgEnt {
+    /// PBA-195 : avise une fois les coordinateurs des périodes d'essai qui se terminent bientôt. Passage quotidien.
+    pub(crate) async fn apprentissage_essais_alerter(&self, etab: Uuid, jour: NaiveDate) -> Result<usize, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let contrats: Vec<Contrat> = sqlx::query_as(&format!(
+            "SELECT {COLS} FROM ent_apprentissage_contrat \
+              WHERE etablissement_id = $1 AND etat IN ('depose', 'en_cours') AND debut <= $2 AND debut >= $3 ORDER BY debut, id"
+        ))
+        .bind(etab)
+        .bind(jour)
+        .bind(jour - Duration::days(365))
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut alertes = 0usize;
+        let mut comptes: Option<Vec<Uuid>> = None;
+        for c in contrats {
+            let e = essai_a(&mut tx, etab, &c, jour).await?;
+            let Some(fin) = e.fin_estimee.filter(|_| e.alerte) else { continue };
+            if comptes.is_none() {
+                comptes = Some(
+                    crate::acces_controle::comptes_avec_action(self, &mut tx, etab, jour, Action::ApprentissageContrats)
+                        .await?,
+                );
+            }
+            let corps = format!("La période d'essai d'un apprenti se termine vers le {}.", fin.format("%d/%m/%Y"));
+            let avis = crate::notif_modules::Avis {
+                etablissement_id: etab,
+                kind: "apprentissage.essai_fin_proche",
+                titre: "Fin de période d'essai proche",
+                corps: &corps,
+                eleve_id: Some(c.eleve_id),
+                objet_id: c.id,
+                cle: format!("cfa-essai:{}", c.id),
+            };
+            crate::notif_modules::notifier_comptes(&mut tx, &avis, comptes.as_deref().unwrap_or_default()).await?;
+            alertes += 1;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(alertes)
     }
 }
 

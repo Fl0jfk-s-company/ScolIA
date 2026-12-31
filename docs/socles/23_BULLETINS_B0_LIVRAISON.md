@@ -27,3 +27,9 @@
 
 ## 3. Reste du lot B0
 BD3 (la famille lit la version publiée figée), BD6 (décider réservé à la présidence), BD9 (applis mobiles), et les autres défauts BD7 à BD14.
+
+## 4. BD3 (complément du 2026-12-30)
+La route historique des appréciations et des évaluations de compétences sert à la famille et à l'élève l'état **publié** :
+appréciations tirées du contenu figé du bulletin en vigueur ; compétences remises à leur valeur à la date de
+publication (journal `ent_competence_evaluation_journal`), celles créées depuis étant tues. Les périodes publiées par un
+ancien document sans bulletin restent lues en direct. Une réécriture identique garde sa date de saisie.

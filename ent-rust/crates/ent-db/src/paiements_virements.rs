@@ -976,6 +976,17 @@ impl PgEnt {
         if l.etat != "a_valider" {
             return Err(conflit("seul un lot soumis se valide"));
         }
+        let foyers: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT foyer_id FROM ent_pay_remboursement WHERE etablissement_id = $1 AND lot_id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for foyer in foyers {
+            crate::facturation_service::exiger_pas_son_foyer(&mut tx, etab, actor, role, foyer).await?;
+        }
         let seconde = l.valide_1_par_user_id.is_some();
         let droit = if seconde {
             Action::BudgetVoter

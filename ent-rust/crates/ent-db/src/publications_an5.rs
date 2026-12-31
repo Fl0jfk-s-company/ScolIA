@@ -22,6 +22,7 @@ use crate::upload::UsageFichier;
 
 pub const IMAGES_MAX_PAR_PUBLICATION: i64 = 10;
 const OBJET_IMAGE: &str = "droit_image";
+const OBJET_PRODUCTIONS: &str = "publication_productions";
 
 #[derive(Debug, Clone)]
 pub struct AjoutImage {
@@ -94,7 +95,16 @@ impl PgEnt {
         let usage = self.pub_usage_image(etab, publication).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let liens: Vec<(Uuid, Uuid)> = sqlx::query_as(
-            "SELECT image_id, eleve_id FROM ent_pub_image_eleve WHERE etablissement_id = $1 AND image_id = ANY($2)",
+            "SELECT image_id, eleve_id FROM ent_pub_image_eleve
+              WHERE etablissement_id = $1 AND image_id = ANY($2) AND role = 'visible'",
+        )
+        .bind(etab)
+        .bind(images)
+        .fetch_all(&mut *tx)
+        .await?;
+        let auteurs: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT image_id, eleve_id FROM ent_pub_image_eleve
+              WHERE etablissement_id = $1 AND image_id = ANY($2) AND role = 'auteur'",
         )
         .bind(etab)
         .bind(images)
@@ -132,6 +142,29 @@ impl PgEnt {
             .map(|v| (v.sujet, v.verdict))
             .collect()
         };
+        // R-PB27 : productions d'élèves, accord « publication des productions » de chaque auteur.
+        let mut sujets_auteurs: Vec<Sujet> = auteurs.iter().map(|(_, e)| Sujet::Eleve(*e)).collect();
+        sujets_auteurs.sort_by_key(|s| match s {
+            Sujet::Eleve(i) | Sujet::Personne(i) => *i,
+        });
+        sujets_auteurs.dedup();
+        let verdicts_auteurs: HashMap<Sujet, Verdict> = if sujets_auteurs.is_empty() {
+            HashMap::new()
+        } else {
+            self.accords_verifier(
+                etab,
+                &DemandeVerification {
+                    objet_code: OBJET_PRODUCTIONS.into(),
+                    usage_code: usage.into(),
+                    sujets: sujets_auteurs,
+                    jour: None,
+                },
+            )
+            .await
+            .into_iter()
+            .map(|v| (v.sujet, v.verdict))
+            .collect()
+        };
         Ok(images
             .iter()
             .map(|i| {
@@ -139,6 +172,11 @@ impl PgEnt {
                 let manque_liste = declares.is_empty() && listees.iter().any(|(x,)| x == i);
                 let ok = !manque_liste
                     && declares.iter().all(|e| verdicts.get(&Sujet::Eleve(*e)) == Some(&Verdict::Autorise));
+                let ok = ok
+                    && auteurs
+                        .iter()
+                        .filter(|(x, _)| x == i)
+                        .all(|(_, e)| verdicts_auteurs.get(&Sujet::Eleve(*e)) == Some(&Verdict::Autorise));
                 (*i, ok)
             })
             .collect())
@@ -297,6 +335,75 @@ impl PgEnt {
             texte_alternatif: alt,
             etat: etat_image(false, ok.get(&id) == Some(&true)).into(),
         })
+    }
+
+    /// Élèves **auteurs** de la production montrée par une image de **son** brouillon (R-PB27) : leur accord
+    /// « publication des productions » sera demandé à chaque affichage, en plus du droit à l'image.
+    pub async fn pub_image_declarer_auteurs_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        publication: Uuid,
+        image: Uuid,
+        mut eleves: Vec<Uuid>,
+    ) -> Result<(), EntDbError> {
+        let limite = self.limite_publieur(etab, user, role).await?;
+        eleves.sort();
+        eleves.dedup();
+        if eleves.is_empty() || eleves.len() > 100 {
+            return Err(EntDbError::SaisieInvalide("indiquez les élèves auteurs (100 au plus)"));
+        }
+        if limite.as_ref().is_some_and(|p| eleves.iter().any(|e| !p.contains(e))) {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let b = charger(&mut tx, etab, publication, true).await?;
+        if b.auteur != user {
+            return Err(introuvable());
+        }
+        if !matches!(b.statut.as_str(), "brouillon" | "renvoyee") {
+            return Err(EntDbError::ConflitDossier("les auteurs se déclarent sur un brouillon"));
+        }
+        let existe: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT id FROM ent_pub_image WHERE etablissement_id = $1 AND publication_id = $2 AND id = $3
+                AND supprimee_le IS NULL",
+        )
+        .bind(etab)
+        .bind(publication)
+        .bind(image)
+        .fetch_optional(&mut *tx)
+        .await?;
+        existe.ok_or_else(introuvable)?;
+        let (connus,): (i64,) =
+            sqlx::query_as("SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)")
+                .bind(etab)
+                .bind(&eleves)
+                .fetch_one(&mut *tx)
+                .await?;
+        if connus != eleves.len() as i64 {
+            return Err(introuvable());
+        }
+        sqlx::query("DELETE FROM ent_pub_image_eleve WHERE etablissement_id = $1 AND image_id = $2 AND role = 'auteur'")
+            .bind(etab)
+            .bind(image)
+            .execute(&mut *tx)
+            .await?;
+        for e in &eleves {
+            sqlx::query(
+                "INSERT INTO ent_pub_image_eleve (id, etablissement_id, image_id, eleve_id, role)
+                 VALUES ($1,$2,$3,$4,'auteur')",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(image)
+            .bind(e)
+            .execute(&mut *tx)
+            .await?;
+        }
+        reprendre_validation(&mut tx, etab, publication).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Images d'une publication. Un destinataire ne reçoit que les images visibles ; l'auteur voit aussi les

@@ -3,13 +3,16 @@
 //! Aucune règle métier ici. Les exports destinés aux applications nationales sont des **fichiers de travail non
 //! homologués** : l'écran le dit sur chacun.
 
+use base64::Engine;
 use ent_types::echanges_ecrans::{
-    AnnulationImportDto, EcartImportDto, ExportTraceDto, ImportAgendaBody, LotImportResumeDto,
-    PreControleExportDto, RapportImportAgendaDto, RetourBanqueDto,
+    AnnulationImportDto, DeciderEcartBody, EcartImportDto, ExportTraceDto, ImportAgendaBody,
+    LotImportResumeDto, PreControleExportDto, RapportImportAgendaDto, RetourBanqueDto,
 };
 use ent_types::inscriptions::{ImportBody, LotImportDto, TraiterLigneBody};
+use ent_web_api::ApiError;
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Squelette, TonEtat, Variante,
+    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette,
+    TonEtat, Variante,
 };
 use leptos::prelude::*;
 
@@ -21,6 +24,7 @@ use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::telechargement::enregistrer_telechargement;
 
 pub const COLONNES_CSV: &str = "nom;prenom;date_naissance;sexe;ine;classe;regime;resp1_nom;resp1_prenom;resp1_email;resp1_telephone;resp1_legal";
 
@@ -50,6 +54,8 @@ pub fn libelle_export(type_export: &str) -> &'static str {
         "oneroster" => "Annuaire OneRoster",
         "sds" => "Annuaire Microsoft School Data Sync",
         "apple" => "Annuaire Apple School Manager",
+        "reversibilite" => "Paquet de réversibilité",
+        "dossier" => "Export du dossier d'un élève",
         _ => "Export",
     }
 }
@@ -79,6 +85,7 @@ pub fn PageImportEleves() -> impl IntoView {
             titre="Importer des élèves depuis un tableur".to_string()
             sous_titre="Rien n'est enregistré avant votre validation : vous voyez d'abord ce qui sera créé, ce qui existe déjà et ce qui est rejeté.".to_string()
         />
+        <p><a href=crate::modules::echanges_suivi::ADRESSE_SUIVI_ECHANGES>"Suivi des échanges : alertes, comparaisons, disparus"</a></p>
         <Personnel><ImportCsv/><crate::modules::import_eleves::Depot/></Personnel>
     }
 }
@@ -134,6 +141,7 @@ fn ImportCsv() -> impl IntoView {
             </form>
         </section>
         {move || lot.get().map(|l| view! { <ApercuCsv l=l lot=lot ecriture=ecriture/> })}
+        <Correspondances ecriture=ecriture/>
         <section class="fgc-section" aria-labelledby="imp-histo">
             <h2 id="imp-histo" class="vs-section-titre">"Fichiers déjà déposés"</h2>
             {move || match historique.get() {
@@ -200,7 +208,9 @@ fn ApercuCsv(
                 </ul>
                 {(autres_rejets > 0).then(|| view! { <p>{format!("Et {autres_rejets} autre(s) ligne(s) rejetée(s).")}</p> })}
             })}
+            {(l.nb_existantes > 0 && ouvert).then(|| view! { <Rapprochements lot=id apercu=lot ecriture=ecriture/> })}
             {(l.nb_existantes > 0).then(|| view! { <Ecarts lot=id ecriture=ecriture/> })}
+            {ouvert.then(|| view! { <GardeFou lot=id ecriture=ecriture/> })}
             {ouvert.then(|| view! {
                 <div class="fgc-actions">
                     {a_faire.then(|| view! {
@@ -233,6 +243,91 @@ pub fn libelle_ecart(classe: &str) -> &'static str {
     }
 }
 
+/// X2a : les élèves reconnus par leur seul nom et date de naissance.
+#[component]
+fn Rapprochements(
+    lot: uuid::Uuid,
+    apercu: RwSignal<Option<LotImportDto>>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let liste =
+        LocalResource::new(
+            move || async move { session::client().import_rapprochements(lot).await },
+        );
+    view! {
+        {move || liste.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
+            <h3>"Même élève ?"</h3>
+            <p>"Ces lignes sans INE ont été rapprochées par le nom et la date de naissance. Votre réponse est mémorisée."</p>
+            <ul>
+                {l.into_iter().map(|r| {
+                    let ligne = r.ligne_id;
+                    let repondre = move |meme: bool| Callback::new(move |_| ecriture.lancer(async move {
+                        session::client().rapprocher_ligne_import(ligne, meme).await?;
+                        apercu.set(Some(session::client().lot_import(lot).await?));
+                        Ok("Réponse mémorisée.".to_string())
+                    }));
+                    view! {
+                        <li>
+                            {format!("Ligne {} : {} et la fiche ", r.numero, r.ligne)}
+                            <a href=format!("/web/eleves/{}", r.eleve_id)>{r.eleve.clone()}</a>" "
+                            <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=repondre(true)>"Même élève"</Bouton>
+                            <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=repondre(false)>"Autre élève : créer"</Bouton>
+                        </li>
+                    }
+                }).collect_view()}
+            </ul>
+        })}
+    }
+}
+
+/// X2c : la direction lève, avec un motif, le blocage d'un fichier au volume anormal.
+#[component]
+fn GardeFou(lot: uuid::Uuid, ecriture: Ecriture) -> impl IntoView {
+    let droits = use_droits();
+    let motif = RwSignal::new(String::new());
+    view! {
+        {move || droits.get().gerer_securite.then(|| view! {
+            <details>
+                <summary>"Le garde-fou a bloqué ce fichier ?"</summary>
+                <p>"Un fichier qui changerait ou ferait disparaître plus que le seuil réglé (un sur cinq par défaut) est bloqué. Levez le blocage seulement après avoir vérifié qu'il s'agit du bon fichier (passkey de moins de 15 minutes)."</p>
+                <ChampTexte id="garde-motif" libelle="Motif" valeur=motif/>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                    session::client().lever_garde_fou(lot, &motif.get_untracked()).await?;
+                    Ok("Blocage levé : vous pouvez valider le lot.".to_string())
+                }))>"Lever le blocage"</Bouton>
+            </details>
+        })}
+    }
+}
+
+/// X2a : les réponses mémorisées, et comment les défaire.
+#[component]
+fn Correspondances(ecriture: Ecriture) -> impl IntoView {
+    let liste = LocalResource::new(|| async { session::client().import_correspondances().await });
+    view! {
+        {move || liste.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
+            <section class="fgc-section" aria-labelledby="imp-corr">
+                <h2 id="imp-corr" class="vs-section-titre">"Rapprochements mémorisés"</h2>
+                <ul>
+                    {l.into_iter().map(|c| {
+                        let id = c.id;
+                        view! {
+                            <li>
+                                {format!("{} : {} ({}) ", c.eleve, if c.meme { "même élève confirmé" } else { "à ne pas confondre" }, c.le.format("%d/%m/%Y"))}
+                                <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                    session::client().oublier_correspondance(id).await?;
+                                    liste.refetch();
+                                    Ok("Oublié : la question sera reposée au prochain fichier.".to_string())
+                                }))>"Oublier"</Bouton>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            </section>
+        })}
+    }
+}
+
 /// X2b : ce qui diffère entre le fichier et les fiches des élèves déjà présents. Rien n'est modifié.
 #[component]
 fn Ecarts(lot: uuid::Uuid, ecriture: Ecriture) -> impl IntoView {
@@ -245,13 +340,29 @@ fn Ecarts(lot: uuid::Uuid, ecriture: Ecriture) -> impl IntoView {
             Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucun écart avec les fiches existantes."</p> }.into_any(),
             Some(Ok(l)) => view! {
                 <h3>{format!("{} écart(s) avec les fiches existantes", l.len())}</h3>
-                <p>"Aucune fiche n'est modifiée par le fichier. Corrigez la fiche ou le tableur selon ce qui est juste."</p>
+                <p>"Rien ne change sans votre choix : reprenez la valeur du fichier (la correction d'identité est tracée) ou gardez ScolIA, et la même valeur ne vous sera plus proposée."</p>
                 <ul>
-                    {l.into_iter().map(|e: EcartImportDto| view! {
+                    {l.into_iter().map(|e: EcartImportDto| {
+                        let (eleve_id, champ) = (e.eleve_id, e.champ.clone());
+                        let decider = move |reprendre: bool| {
+                            let champ = champ.clone();
+                            Callback::new(move |_| {
+                                let b = DeciderEcartBody { eleve_id, champ: champ.clone(), reprendre };
+                                ecriture.lancer(async move {
+                                    session::client().decider_import_ecart(lot, &b).await?;
+                                    liste.refetch();
+                                    Ok(if b.reprendre { "Valeur du fichier reprise.".to_string() } else { "ScolIA gardé.".to_string() })
+                                })
+                            })
+                        };
+                        view! {
                         <li>
                             <a href=format!("/web/eleves/{}", e.eleve_id)>{e.eleve}</a>
                             {format!(", {} : fichier « {} », fiche « {} ». {}.", e.champ.replace('_', " "), e.valeur_fichier, e.valeur_scolia, libelle_ecart(&e.classe))}
+                            <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=decider(true)>"Reprendre le fichier"</Bouton>
+                            <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=decider(false)>"Garder ScolIA"</Bouton>
                         </li>
+                        }
                     }).collect_view()}
                 </ul>
                 <div class="fgc-actions">
@@ -573,6 +684,7 @@ fn Exports() -> impl IntoView {
             <p><a href=ent_web_api::lien_export_sds() rel="external">"Télécharger l'annuaire Microsoft School Data Sync v2.1 (ZIP)"</a></p>
             <p><a href=ent_web_api::lien_export_apple() rel="external">"Télécharger les modèles CSV d'Apple School Manager (ZIP)"</a></p>
         </section>
+        <p><a href=crate::modules::echanges_suivi::ADRESSE_SUIVI_ECHANGES>"Effectifs datés, registre des élèves et dossier de transfert"</a></p>
         <Reversibilite/>
         <FluxDeDonnees/>
         <section class="fgc-section" aria-labelledby="exp-registre">
@@ -631,14 +743,57 @@ pub const FLUX: &[(&str, &str, &str)] = &[
 #[component]
 fn Reversibilite() -> impl IntoView {
     let moteur = use_droits_moteur();
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| ()));
+    // Montré une seule fois : le serveur ne le garde pas.
+    let mot_de_passe = RwSignal::new(None::<String>);
     view! {
         {move || moteur.get().a_etablissement("echanges.reversibilite").then(|| view! {
             <section class="fgc-section" aria-labelledby="exp-reversibilite">
                 <h2 id="exp-reversibilite" class="vs-section-titre">"Reprendre vos données (réversibilité)"</h2>
-                <p>"Un fichier ZIP par partie, en format ouvert. Santé, suivi psychologique et social, messagerie, votes, paie, comptes de connexion et fichiers joints n'y sont pas. Les adresses protégées, les interdictions et les mesures de confidentialité non plus : reportez-les à la main dans le nouvel outil avant de l'ouvrir aux familles. Ces fichiers contiennent des données personnelles : gardez-les en lieu sûr."</p>
+                <p>"Un fichier ZIP chiffré par partie, en format ouvert. Santé, suivi psychologique et social, messagerie, votes, paie, comptes de connexion et fichiers joints n'y sont pas. Les adresses protégées, les interdictions et les mesures de confidentialité non plus : reportez-les à la main dans le nouvel outil avant de l'ouvrir aux familles. Ces fichiers contiennent des données personnelles : gardez-les en lieu sûr."</p>
+                <p>"Une connexion par passkey de moins de 15 minutes est demandée. Le mot de passe de l'archive s'affiche une seule fois ; ouvrez-la avec 7-Zip, WinRAR ou Keka."</p>
+                <RetourEcriture ecriture=ecriture/>
+                {move || mot_de_passe.get().map(|m| view! {
+                    <p>"Mot de passe de l'archive, à noter maintenant : " <code>{m}</code></p>
+                })}
                 {ent_types::echanges_ecrans::PARTIES_REVERSIBILITE.iter().map(|(code, libelle)| view! {
-                    <p><a href=ent_web_api::lien_reversibilite(code) rel="external">{format!("Télécharger : {libelle}")}</a></p>
+                    <p><Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        mot_de_passe.set(None);
+                        ecriture.lancer(async move {
+                            let p = session::client().exporter_reversibilite(code).await?;
+                            let octets = base64::engine::general_purpose::STANDARD
+                                .decode(&p.contenu_base64)
+                                .map_err(|e| ApiError::Decodage(e.to_string()))?;
+                            enregistrer_telechargement(&format!("reversibilite-{code}.zip"), "application/zip", &octets)
+                                .map_err(ApiError::Invalide)?;
+                            mot_de_passe.set(Some(p.mot_de_passe));
+                            Ok("Archive téléchargée.".to_string())
+                        })
+                    })>{format!("Télécharger : {libelle}")}</Bouton></p>
                 }).collect_view()}
+            </section>
+        })}
+    }
+}
+
+/// ITP-131 : « à qui mes données ont été transmises », pour les familles et les élèves majeurs.
+#[component]
+pub fn MesTransmissions() -> impl IntoView {
+    let l = LocalResource::new(|| async {
+        session::client()
+            .mes_transmissions()
+            .await
+            .unwrap_or_default()
+    });
+    view! {
+        {move || l.get().filter(|l| !l.is_empty()).map(|l| view! {
+            <section class="securite__bloc" aria-labelledby="mes-transmissions">
+                <h2 id="mes-transmissions" class="securite__titre">"Exports qui contiennent ces données"</h2>
+                <ul>
+                    {l.into_iter().map(|t| view! {
+                        <li>{format!("{} : {}, {}.", t.le.format("%d/%m/%Y"), libelle_export(&t.type_export), t.personne)}</li>
+                    }).collect_view()}
+                </ul>
             </section>
         })}
     }

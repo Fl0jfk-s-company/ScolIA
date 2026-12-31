@@ -352,7 +352,7 @@ pub use cdi::{
     code_barres_depuis_numero, code_barres_saisi_admis, code_barres_valide, isbn13_depuis, issn_depuis, normaliser_texte,
     normaliser_titre, manuel_degrade, refus_transition_statut, Adaptation, DevenirRetrait, DomaineExemplaire, EtatExemplaire,
     ModeAcquisition, NatureNotice, NiveauLecture, RoleAuteur, StatutExemplaire,
-    duree_nature_par_defaut, echeance as echeance_pret, refus_pret, regle_par_defaut, CategorieEmprunteur,
+    duree_nature_par_defaut, echeance as echeance_pret, prochaine_ouverture, refus_pret, regle_par_defaut, CategorieEmprunteur,
 };
 pub use repas_qr::{
     charge_qr_repas, est_qr_repas, geste_self_dans_les_temps, verifier_qr_repas, GESTE_SELF_AVANCE_MINUTES,
@@ -429,7 +429,7 @@ pub use facturation_ogec::{
     plan_exporter_ogec, render_ogec_csv, ExporterOgec, OgecLigneExport,
 };
 pub use ent_pdf::Habillage;
-pub use facturation_pdf::{euros_centimes, render_facture_pdf, render_quittance_pdf, MentionsFacture};
+pub use facturation_pdf::{euros_centimes, render_facture_pdf, render_quittance_pdf, ClientProfessionnel, MentionsFacture};
 pub use facturation_rappel::{
     corps_rappel, plan_candidats_rappel, plan_creer_rappel, sujet_rappel, RappelCanal,
     RappelCandidat, RappelFacture, RappelKind, RAPPEL_J_MOINS,

@@ -399,6 +399,10 @@ impl PgEnt {
                 ));
             }
         }
+        // R-RH49 et R-RH44.
+        crate::paie_rh_garanties::exiger_delegation(&mut tx, etab, Some(actor), "contrats", jour)
+            .await?;
+        crate::paie_rh_garanties::exiger_cumul(&mut tx, etab, interesse, debut).await?;
         let (salarie, du): (Uuid, NaiveDate) = sqlx::query_as(
             "UPDATE ent_rh_contrat SET etat = 'signe', signe_salarie_le = $3, signe_employeur_le = $4, signe_par_user_id = $5 \
               WHERE etablissement_id = $1 AND id = $2 AND etat = 'prepare' RETURNING salarie_id, du",
@@ -992,6 +996,12 @@ impl PgEnt {
             return Err(refus(
                 "fin antidatée de plus d'un mois : à régulariser avec la direction",
             ));
+        }
+        // R-RH43 et R-RH49 : protection et délégation.
+        crate::paie_rh_garanties::exiger_hors_protection(&mut tx, etab, salarie, &s.motif, jour, s.fin_le)
+            .await?;
+        if matches!(s.motif.as_str(), "licenciement" | "rupture_conventionnelle") {
+            crate::paie_rh_garanties::exiger_delegation(&mut tx, etab, None, "ruptures", jour).await?;
         }
         let echeance = s.motif == "echeance_terme";
         // Préavis : une fin à venir est ANNONCÉE, le contrat reste en cours jusqu'à la date de fin.

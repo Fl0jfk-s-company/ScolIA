@@ -43,7 +43,29 @@ pub struct LigneAdmissionOri {
     pub voeux_confirmes_le: Option<NaiveDate>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ModeCampagneOri {
+    pub annee_id: Uuid,
+    /// `reel` ou `doublon`.
+    pub mode: String,
+    pub avis_familles: bool,
+}
+
 impl ApiClient {
+    /// `GET /orientation/mode`.
+    pub async fn ori_mode(&self) -> Result<ModeCampagneOri, ApiError> {
+        self.appel(Methode::Get, "/orientation/mode", None).await
+    }
+
+    /// `POST /orientation/mode` : réel ou doublon (direction).
+    pub async fn ori_mode_maj(&self, mode: &str, avis_familles: bool) -> Result<(), ApiError> {
+        self.param_ordre(
+            "/orientation/mode",
+            serde_json::json!({ "mode": mode, "avis_familles": avis_familles }),
+        )
+        .await
+    }
+
     async fn param_ordre(&self, chemin: &str, corps: serde_json::Value) -> Result<(), ApiError> {
         let _: serde_json::Value = self.appel(Methode::Post, chemin, Some(corps)).await?;
         Ok(())

@@ -6,13 +6,14 @@ import kotlinx.serialization.builtins.ListSerializer
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
+import java.util.Base64
 
 /**
  * Réinscription des familles (inscriptions, socle 3, lots I3 à I5) : le responsable connecté voit le dossier de
  * réinscription de chacun de ses enfants quand la campagne est ouverte, le **confirme** (avec le régime souhaité) ou
- * **annonce le départ** de l'enfant, chaque geste après confirmation. Le serveur décide de tout (autorité parentale,
- * campagne ouverte, état du dossier) ; la préinscription publique, le dépôt de pièces, la banque et le mandat restent
- * sur le web (D-003). Aucune donnée gardée hors ligne (dossier d'élève). Miroir : `Reinscription.swift`.
+ * **annonce le départ** de l'enfant, chaque geste après confirmation, et **dépose les pièces** en les photographiant.
+ * Le serveur décide de tout (autorité parentale, campagne ouverte, état du dossier) ; la préinscription publique, la
+ * banque et le mandat restent sur le web (D-003). Aucune donnée gardée hors ligne (dossier d'élève). Miroir : `Reinscription.swift`.
  */
 object Reinscription {
     val MODULE = Module("REINSCRIPTION", "Réinscription", 181, "valide")
@@ -79,6 +80,37 @@ object Reinscription {
         d.pieces.filter { it.obligatoire && (it.statut == "attendue" || it.statut == "refusee") }
             .map { p -> p.motifRefus?.takeIf { it.isNotBlank() }?.let { "${p.libelle} (refusée : $it)" } ?: p.libelle }
 
+    /** Pages au plus pour une pièce (le serveur les assemble en un seul document). */
+    const val PAGES_MAX = 10
+
+    /** Taille maximale de l'envoi, avant encodage. */
+    const val OCTETS_MAX = 20 * 1024 * 1024
+
+    /** La famille peut déposer un fichier tant que la pièce n'est ni acceptée, ni dispensée, ni reprise. */
+    fun aDeposer(p: PieceADeposer) = p.statut == "attendue" || p.statut == "refusee" || p.statut == "deposee"
+
+    fun etatPiece(p: PieceADeposer): String = when (p.statut) {
+        "attendue" -> "À fournir"
+        "deposee" -> if (p.fichierEtat == "infectee" || p.fichierEtat == "rejetee") "Fichier illisible : envoyez-le à nouveau" else "Envoyée, en attente de vérification"
+        "refusee" -> p.motifRefus?.takeIf { it.isNotBlank() }?.let { "Refusée : $it" } ?: "Refusée : envoyez-la à nouveau"
+        "acceptee", "reprise" -> "Acceptée"
+        "dispensee" -> "Non demandée"
+        else -> "En cours"
+    }
+
+    /** Corps du dépôt ; `null` s'il n'y a aucune page, s'il y en a trop, ou si l'envoi est trop lourd. */
+    fun corpsDepot(pages: List<ByteArray>): DepotFichiers? {
+        if (pages.isEmpty() || pages.size > PAGES_MAX || pages.any { it.isEmpty() } || pages.sumOf { it.size.toLong() } > OCTETS_MAX) return null
+        return DepotFichiers(pages.map { Base64.getEncoder().encodeToString(it) })
+    }
+
+    fun erreurPages(pages: List<ByteArray>): String? = when {
+        pages.isEmpty() -> "Ajoutez au moins une page."
+        pages.size > PAGES_MAX -> "$PAGES_MAX pages au plus."
+        corpsDepot(pages) == null -> "Ces photos sont trop lourdes pour être envoyées ensemble."
+        else -> null
+    }
+
     fun confirmation(d: DossierReinscription, regime: String?): String {
         val r = regime?.let { " en régime « ${libelleRegime(it)} »" } ?: ""
         return "Confirmer la réinscription de ${titre(d)}$r ? L'établissement en sera informé."
@@ -143,6 +175,23 @@ data class PieceReinscription(
     @SerialName("motif_refus") val motifRefus: String? = null,
 )
 
+/** Une pièce demandée pour le dossier, avec l'état de ce qui a été envoyé. */
+@Serializable
+data class PieceADeposer(
+    val code: String = "",
+    val libelle: String = "",
+    val consigne: String? = null,
+    val statut: String = "",
+    @SerialName("fichier_etat") val fichierEtat: String? = null,
+    @SerialName("motif_refus") val motifRefus: String? = null,
+)
+
+@Serializable
+data class DepotFichiers(val fichiers: List<String>)
+
+@Serializable
+data class DepotPieceInscription(val code: String = "", val statut: String = "")
+
 @Serializable
 data class FermetureReinscription(
     @SerialName("motif_public") val motifPublic: String = "",
@@ -195,3 +244,15 @@ suspend fun ApiClient.annoncerDepart(id: String, corps: CorpsDepart, cle: String
 
 suspend fun ApiClient.annulerDepart(id: String, cle: String? = null) =
     postSansReponse("/inscriptions/famille/reinscriptions/${ApiClient.seg(id)}/depart/annuler", cle = cle)
+
+suspend fun ApiClient.piecesReinscription(id: String): List<PieceADeposer> =
+    get("/inscriptions/famille/reinscriptions/${ApiClient.seg(id)}/pieces", ListSerializer(PieceADeposer.serializer()))
+
+/** Envoie les pages d'une pièce (photos ou PDF) ; un nouvel envoi remplace le précédent. */
+suspend fun ApiClient.deposerPieceReinscription(id: String, code: String, corps: DepotFichiers, cle: String? = null): DepotPieceInscription =
+    post(
+        "/inscriptions/famille/reinscriptions/${ApiClient.seg(id)}/pieces/${ApiClient.seg(code)}/fichiers",
+        json.encodeToString(DepotFichiers.serializer(), corps),
+        DepotPieceInscription.serializer(),
+        cle = cle,
+    )

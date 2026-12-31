@@ -49,7 +49,7 @@ async fn lot_remis(ent: &PgEnt, c: &LaboCast, familles: &[&Famille], an: i32) ->
         }
     }
     let lot = ent
-        .preparer_lot(etab, gu, gr, &PreparerLotBody { mois: format!("{an}-03"), serie: None }, jour, maintenant)
+        .preparer_lot(etab, gu, gr, &PreparerLotBody { mois: format!("{an}-03"), serie: None, exclure_foyers: vec![] }, jour, maintenant)
         .await
         .unwrap();
     assert_eq!(lot.lot.nb_lignes as usize, familles.len(), "{:?}", lot.ecartes);

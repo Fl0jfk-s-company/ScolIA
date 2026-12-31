@@ -8,6 +8,7 @@
 mod acces;
 mod envois;
 pub mod modele;
+mod reglages;
 
 use ent_types::documents_coffre::{AccuseDto, FiltreCoffreDto, LigneCoffreDto, NonOuvertDto};
 use ent_types::documents_signature::DemandeLibreServiceDto;
@@ -55,6 +56,7 @@ pub fn PageMesDocuments() -> impl IntoView {
                 let d = droits.get();
                 if d.personnel || d.portail_famille || d.mes_absences {
                     view! {
+                        <crate::modules::pieces_demandees::MesPieces/>
                         <CasiersRecus famille=d.portail_famille eleve={d.mes_absences && !d.portail_famille && !d.personnel}/>
                         <Coffre famille=d.portail_famille demandeur={d.portail_famille || d.mes_absences}/>
                     }.into_any()
@@ -163,6 +165,7 @@ fn Coffre(famille: bool, demandeur: bool) -> impl IntoView {
         </section>
         {move || moteur.get().a("documents.registre.lire").then(|| view! { <Suivi/> })}
         {move || moteur.get().a("documents.emettre").then(|| view! { <envois::Envois/> })}
+        {move || moteur.get().a("documents.modeles.parametrer").then(|| view! { <reglages::ReglagesLibreService/> })}
         <acces::AccesTemporaires/>
     }
 }
@@ -217,7 +220,7 @@ fn Demander(apres: Callback<()>) -> impl IntoView {
                                 let eleve_id = e.eleve_id;
                                 let nom = format!("{} {}", e.prenom, e.nom);
                                 view! {
-                                    <li class="ui-liste__element">
+                                    <li class="ui-liste__element documents__demande">
                                         <span class="ui-liste__principal">{nom.clone()}</span>
                                         {natures.get_value().into_iter().map(|n| {
                                             let code = n.nature_code.clone();

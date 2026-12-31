@@ -166,6 +166,19 @@ pub fn PageEcranHall() -> impl IntoView {
             {move || match flux.get() {
                 Some(Ok(f)) if f.ouvert => view! {
                     <h1>{f.emplacement}</h1>
+                    {f.alerte.map(|a| view! { <p role="alert"><strong>{a}</strong></p> })}
+                    {(!f.cours_annules.is_empty()).then(|| view! {
+                        <section>
+                            <h2>"Cours annulés aujourd'hui"</h2>
+                            <ul>{f.cours_annules.into_iter().map(|c| view! { <li>{c}</li> }).collect_view()}</ul>
+                        </section>
+                    })}
+                    {(!f.menus.is_empty()).then(|| view! {
+                        <section>
+                            <h2>"Au menu aujourd'hui"</h2>
+                            <p>{f.menus.join(" · ")}</p>
+                        </section>
+                    })}
                     {f.publications.into_iter().map(|a| view! {
                         <article>
                             <h2>{a.titre}</h2>
@@ -174,7 +187,10 @@ pub fn PageEcranHall() -> impl IntoView {
                         </article>
                     }).collect_view()}
                 }.into_any(),
-                Some(Ok(_)) => view! { <h1>"Bienvenue"</h1> }.into_any(),
+                Some(Ok(f)) => view! {
+                    <h1>"Bienvenue"</h1>
+                    {f.alerte.map(|a| view! { <p role="alert"><strong>{a}</strong></p> })}
+                }.into_any(),
                 Some(Err(_)) => view! { <p role="status">"Écran non disponible."</p> }.into_any(),
                 None => ().into_any(),
             }}

@@ -1,5 +1,6 @@
 package fr.scolia.mobile.app.ecrans
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -50,7 +51,7 @@ fun EcranSorties(modele: AppModele) {
             sorties.forEach { s ->
                 Ligne(
                     Sorties.titre(s), Sorties.detail(s),
-                    modifier = Modifier.clickable { ouverte = s.sortieId }.testTag("sortie-${s.sortieId}-${s.enfantPrenom}"),
+                    modifier = Modifier.clickable(role = Role.Button) { ouverte = s.sortieId }.testTag("sortie-${s.sortieId}-${s.enfantPrenom}"),
                 )
                 Sorties.complements(s).forEach {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

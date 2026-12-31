@@ -103,6 +103,30 @@ public struct NoticeCdi: Decodable, Equatable, Identifiable, Sendable {
 
 struct ReserverCdiBody: Encodable { let noticeId: String }
 
+public struct RessourceCdi: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let titre: String
+    public let adresse: String
+}
+
+/// Règlement et liens utiles du CDI.
+public struct InfosCdi: Decodable, Equatable, Sendable {
+    public let reglement: String
+    public let ressources: [RessourceCdi]
+}
+
+public struct ReglagePretMobileCdi: Decodable, Equatable, Sendable { public let pretMobile: Bool }
+
+/// Une demande de prêt faite au téléphone, en attente du comptoir ou refusée.
+public struct DemandePretCdi: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let titre: String
+    public let etat: String
+    public let motifRefus: String?
+}
+
+struct DemanderPretCdiBody: Encodable { let codeBarres: String }
+
 public extension Module {
     static let cdi = Module(id: "cdi", titre: "CDI", ordre: 185, symbole: "books.vertical")
 }
@@ -113,6 +137,16 @@ public extension ApiClient {
     func pretsEnfantCdi(_ eleveId: String) async throws -> PretsEnfantCdi { try await get("/cdi/enfants/\(seg(eleveId))/prets") }
 
     func chercherNoticesCdi(_ texte: String) async throws -> [NoticeCdi] { try await get("/cdi/notices?q=\(q(texte))&limite=20") }
+
+    func infosCdi() async throws -> InfosCdi { try await get("/cdi/infos") }
+
+    func reglagePretMobileCdi() async throws -> ReglagePretMobileCdi { try await get("/cdi/pret-mobile") }
+
+    func mesDemandesPretCdi() async throws -> [DemandePretCdi] { try await get("/cdi/moi/demandes-pret") }
+
+    func demanderPretCdi(_ code: String, cle: String? = nil) async throws -> DemandePretCdi {
+        try decoder(try await envoyer("POST", "/cdi/moi/demandes-pret", corps: try Self.encodeur.encode(DemanderPretCdiBody(codeBarres: code)), cle: cle))
+    }
 
     func prolongerPretCdi(_ pretId: String, cle: String? = nil) async throws -> PretCdi {
         try decoder(try await envoyer("POST", "/cdi/moi/prets/\(seg(pretId))/prolongation", corps: Data("{}".utf8), cle: cle))
@@ -174,6 +208,15 @@ public enum Cdi {
         return p.enRetard > 0 ? "\(p.enCours) prêt\(s) en cours, dont \(p.enRetard) en retard" : "\(p.enCours) prêt\(s) en cours"
     }
 
+    public static func libelleDemande(_ d: DemandePretCdi) -> String {
+        switch d.etat {
+        case "en_attente": return "En attente de validation au comptoir"
+        case "refusee": return "Refusée" + (d.motifRefus.map { " : \($0)" } ?? "")
+        default: return d.etat
+        }
+    }
+
+    public static func intentionDemande(_ code: String) -> String { "cdi-demande:\(code)" }
     public static func intentionProlongation(_ pretId: String) -> String { "cdi-prolonge:\(pretId)" }
     public static func intentionReservation(_ noticeId: String) -> String { "cdi-reserve:\(noticeId)" }
     public static func intentionAnnulation(_ reservationId: String) -> String { "cdi-annule:\(reservationId)" }

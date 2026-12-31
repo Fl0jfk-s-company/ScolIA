@@ -63,6 +63,12 @@ pub fn Devenir() -> impl IntoView {
                         ))
                     });
                 })>"Déduire depuis l'affectation et les admissions"</Bouton>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    ecriture.lancer(async move {
+                        let q = session::client().ori_questionnaire_envoyer().await?;
+                        Ok(format!("Questionnaire envoyé à {} ancien(s) consentant(s) ; {} sans envoi (sans adresse ou déjà sollicité).", q.envoyes, q.ignores))
+                    });
+                })>"Envoyer le questionnaire aux anciens consentants"</Bouton>
             </div>
         </section>
         <Declaration ecriture=ecriture/>

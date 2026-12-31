@@ -676,3 +676,55 @@ async fn relance_des_non_rendus_apercu_puis_confirmation_une_par_jour() {
     assert_eq!(encore.deja_relances, r.destinataires);
     assert!(est_interdit(&fx.ent.cdt_relancer(&fx.eleve(&fx.x), t, RelanceBody { eleve_ids: vec![], aux_familles: false, confirmer: true }).await.unwrap_err()));
 }
+
+async fn non_rendus(fx: &Fx, regle: &crate::regles_auto::Regle, j: NaiveDate, eleve: Uuid) -> Option<crate::regles_auto::Valeur> {
+    let mut c = fx.ent.pool().acquire().await.unwrap();
+    let faits = crate::regles_pilotage::faits_du_jour(&mut c, fx.cast.etablissement_id, regle, j, &Default::default()).await.unwrap();
+    let f = faits.into_iter().find(|(id, _)| *id == eleve).expect("élève lu").1;
+    f.0.get(&("cdt.travaux_non_rendus_n_jours".to_string(), Some(14))).cloned()
+}
+
+/// AU3 : le fait « travaux non rendus » des règles lit le dernier constat de chaque travail ; corrigé, il ne compte plus.
+#[tokio::test]
+async fn regle_compte_les_travaux_non_rendus() {
+    use crate::regles_auto::{Condition, Operateur, PeriodeLimite, Population, Regle, Valeur, PLAFOND_JOUR_DEFAUT};
+    let Some(fx) = fixture().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let (t, _) = travail_en_ligne(&fx, true).await;
+    let etab = fx.cast.etablissement_id;
+    let j = jour(&fx).await;
+    let constat = |statut: &'static str, avance: i64| {
+        sqlx::query(
+            "INSERT INTO ent_cdt_statut (id, etablissement_id, travail_id, eleve_id, statut, cree_le)
+             VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(t)
+        .bind(fx.x.id)
+        .bind(statut)
+        .bind(avance as f64)
+    };
+    let regle = Regle {
+        declencheur: "calendrier.jour_ouvre".into(),
+        population: Population::Tous,
+        conditions: vec![Condition {
+            fait: "cdt.travaux_non_rendus_n_jours".into(),
+            operateur: Operateur::SupEgal,
+            valeur: Valeur::Entier(1),
+            fenetre_jours: Some(14),
+        }],
+        au_moins: None,
+        jours_ouvres_seulement: true,
+        effets: vec![],
+        une_fois_par: PeriodeLimite::Semaine,
+        plafond_jour: PLAFOND_JOUR_DEFAUT,
+    };
+    constat("non_rendu", 0).execute(fx.ent.pool()).await.unwrap();
+    assert_eq!(non_rendus(&fx, &regle, j, fx.x.id).await, Some(Valeur::Entier(1)));
+    assert_eq!(non_rendus(&fx, &regle, j, fx.w.id).await, Some(Valeur::Entier(0)));
+    constat("attendu", 1).execute(fx.ent.pool()).await.unwrap();
+    assert_eq!(non_rendus(&fx, &regle, j, fx.x.id).await, Some(Valeur::Entier(0)));
+}

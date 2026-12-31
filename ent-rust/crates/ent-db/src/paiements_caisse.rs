@@ -444,7 +444,33 @@ impl PgEnt {
         let Some((session, fond)) = session else {
             return Err(conflit("Aucune session ouverte sur cette caisse."));
         };
+        if b.recharge_id.is_some() && (b.nature != "encaissement" || b.reglement_id.is_some()) {
+            return Err(invalide("Une recharge s'encaisse seule."));
+        }
         let (signe, montant, reglement) = match b.nature.as_str() {
+            "encaissement" if b.recharge_id.is_some() => {
+                let r: Option<(String, Option<String>, i64, bool)> = sqlx::query_as(
+                    "SELECT m.nature, m.moyen, m.montant_centimes,
+                            EXISTS (SELECT 1 FROM ent_fin_porte_monnaie_mouvement c WHERE c.etablissement_id = m.etablissement_id AND c.contre_passe_id = m.id)
+                       FROM ent_fin_porte_monnaie_mouvement m WHERE m.etablissement_id = $1 AND m.id = $2",
+                )
+                .bind(etab)
+                .bind(b.recharge_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+                let (nature, moyen, montant, annulee) = r.ok_or_else(introuvable)?;
+                if nature != "recharge" || moyen.as_deref() != Some("especes") {
+                    return Err(invalide("Seule une recharge en espèces entre en caisse."));
+                }
+                if annulee {
+                    return Err(conflit("Cette recharge est annulée : elle n'entre pas en caisse."));
+                }
+                if b.montant_centimes.is_some_and(|m| m != montant) {
+                    return Err(invalide("Le montant d'un encaissement est celui de la recharge."));
+                }
+                (1, montant, None)
+            }
             "encaissement" => {
                 let rid = b.reglement_id.ok_or_else(|| invalide("Un encaissement porte sur un règlement."))?;
                 let r: Option<(String, i64, chrono::NaiveDate, Uuid)> = sqlx::query_as(
@@ -503,8 +529,8 @@ impl PgEnt {
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_fin_caisse_mouvement (id, etablissement_id, session_id, nature, montant_centimes,
-                    reglement_id, reference, motif, cree_par)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                    reglement_id, reference, motif, cree_par, recharge_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         )
         .bind(id)
         .bind(etab)
@@ -515,11 +541,12 @@ impl PgEnt {
         .bind(&reference)
         .bind(&motif)
         .bind(actor)
+        .bind(b.recharge_id)
         .execute(&mut *tx)
         .await
         .map_err(|e| {
             if matches!(&e, sqlx::Error::Database(d) if d.is_unique_violation()) {
-                conflit("Ce règlement est déjà entré en caisse.")
+                conflit("Cet encaissement est déjà entré en caisse.")
             } else {
                 db(e)
             }
@@ -552,6 +579,27 @@ impl PgEnt {
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into())
+    }
+
+    /// Recharges de porte-monnaie en espèces pas encore entrées en caisse (les annulées exclues).
+    pub async fn recharges_a_entrer_en_caisse_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<RechargeAEntrerDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        let mut tx = self.fin_tx(etab).await?;
+        let l: Vec<(Uuid, String, i64, chrono::NaiveDate)> = sqlx::query_as(
+            "SELECT m.id, e.prenom || ' ' || e.nom, m.montant_centimes, m.jour FROM ent_fin_porte_monnaie_mouvement m
+               JOIN ent_fin_porte_monnaie p ON p.etablissement_id = m.etablissement_id AND p.id = m.porte_monnaie_id
+               JOIN ent_eleve e ON e.etablissement_id = p.etablissement_id AND e.id = p.eleve_id
+              WHERE m.etablissement_id = $1 AND m.nature = 'recharge' AND m.moyen = 'especes'
+                AND NOT EXISTS (SELECT 1 FROM ent_fin_porte_monnaie_mouvement c WHERE c.etablissement_id = m.etablissement_id AND c.contre_passe_id = m.id)
+                AND NOT EXISTS (SELECT 1 FROM ent_fin_caisse_mouvement c WHERE c.etablissement_id = m.etablissement_id
+                                 AND c.recharge_id = m.id AND c.nature = 'encaissement')
+              ORDER BY m.jour DESC, m.id LIMIT 200",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(l.into_iter().map(|(id, eleve, montant_centimes, jour)| RechargeAEntrerDto { id, eleve, montant_centimes, jour }).collect())
     }
 
     /// Corrige un mouvement par un mouvement opposé motivé, dans la session ouverte qui le porte.

@@ -20,6 +20,7 @@
 
 use crate::discipline_d0::exiger_profil_direction;
 use crate::discipline_d1::{annee_scolaire, journaliser, publier};
+use crate::notif_modules::{notifier_comptes, Avis};
 use crate::discipline_d5::{aujourdhui, refus};
 use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
@@ -129,6 +130,11 @@ pub struct AlerteVue {
     pub regle: String,
     #[sqlx(skip)]
     pub raisons: String,
+    /// Nom et classe, seulement pour qui voit l'élève et n'en est pas un responsable (déport).
+    #[sqlx(skip)]
+    pub eleve_nom: Option<String>,
+    #[sqlx(skip)]
+    pub eleve_classe: Option<String>,
 }
 
 const COLONNES_ALERTE: &str = "id, eleve_id, indicateur, seuil, fenetre_jours, constatee_le, valeur, etat, \
@@ -320,6 +326,37 @@ pub struct RappelFaitsEtablissement {
 // ---------------------------------------------------------------------------------------------------------------
 // Faits comptés par une règle
 // ---------------------------------------------------------------------------------------------------------------
+
+/// Avis aux adultes qui suivent l'élève (DIS-239) : une punition ou un incident de plus. Ni nom ni motif : la liste
+/// « élèves suivis » relit les droits au moment de l'ouverture. L'auteur du fait n'est pas prévenu.
+pub(crate) async fn avertir_suiveurs(tx: &mut TenantTx<'_>, etab: Uuid, eleve: Uuid, fait: Uuid, acteur: Uuid)
+    -> Result<(), EntDbError> {
+    let suiveurs: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT s.user_id FROM ent_dis_eleve_suivi_adulte s
+          WHERE s.etablissement_id = $1 AND s.eleve_id = $2 AND s.arrete_le IS NULL AND s.user_id <> $3
+            AND s.fin >= ent_aujourdhui_etab($1, now())
+            AND EXISTS (SELECT 1 FROM ent_membership m WHERE m.etablissement_id = $1 AND m.user_id = s.user_id
+                         AND m.role NOT IN ('parent', 'eleve') AND m.etat = 'ouvert'
+                         AND (m.date_fin IS NULL OR m.date_fin >= ent_aujourdhui_etab($1, now())))",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(acteur)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)?;
+    let avis = Avis {
+        etablissement_id: etab,
+        kind: "discipline.suivi_fait",
+        titre: "Du nouveau pour un élève que vous suivez",
+        corps: "Ouvrez la liste de vos élèves suivis dans la vie scolaire.",
+        eleve_id: None,
+        objet_id: fait,
+        cle: format!("discipline:suivi:{fait}:{eleve}"),
+    };
+    notifier_comptes(tx, &avis, &suiveurs).await?;
+    Ok(())
+}
 
 /// Les faits d'un indicateur dans la fenêtre `[du, au]` (jour de l'établissement), hors faits déjà comptés par une
 /// alerte de la même règle : `(eleve_id, objet_type, objet_id, fait_le)`.
@@ -635,11 +672,128 @@ impl PgEnt {
                     actor_user_id: None,
                 })
                 .await?;
+                self.avertir_referents_vigilance(&mut tx, etab, id, eleve).await?;
                 creees += 1;
             }
         }
         tx.commit().await.map_err(db)?;
         Ok(creees)
+    }
+
+    /// Avis d'une nouvelle alerte (DIS-238) aux CPE référents de la classe de l'élève qui ont le droit de la lire ; à
+    /// défaut de référent, aux CPE ; à défaut, à tous ceux qui ont ce droit. Le texte ne nomme pas l'élève.
+    async fn avertir_referents_vigilance(&self, tx: &mut TenantTx<'_>, etab: Uuid, alerte: Uuid, eleve: Uuid)
+        -> Result<(), EntDbError> {
+        let lecteurs = self.porteurs_du_droit_conn(tx, etab, Action::DisciplineAlertesLire).await?;
+        let classe: Option<String> = sqlx::query_scalar("SELECT classe FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(db)?;
+        let referents: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT pe.user_id
+               FROM ent_mission m
+               JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'cpe_referent'
+               JOIN ent_agent a ON a.etablissement_id = m.etablissement_id AND a.id = m.agent_id
+               JOIN ent_personne pe ON pe.etablissement_id = a.etablissement_id AND pe.id = a.personne_id
+               JOIN ent_mission_perimetre p ON p.etablissement_id = m.etablissement_id AND p.mission_id = m.id
+               JOIN ent_classe c ON c.etablissement_id = m.etablissement_id
+                    AND ((p.nature = 'classe' AND p.cible_id = c.id) OR (p.nature = 'niveau' AND p.cible_id = c.niveau_id))
+               JOIN ent_annee_scolaire y ON y.etablissement_id = c.etablissement_id AND y.id = c.annee_id
+                    AND y.date_debut <= ent_aujourdhui_etab($1, now()) AND y.date_fin >= ent_aujourdhui_etab($1, now())
+              WHERE m.etablissement_id = $1 AND pe.user_id IS NOT NULL AND m.annule_le IS NULL
+                AND m.du <= ent_aujourdhui_etab($1, now()) AND (m.au IS NULL OR m.au >= ent_aujourdhui_etab($1, now()))
+                AND $2 IN (c.code, c.libelle)",
+        )
+        .bind(etab)
+        .bind(&classe)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(db)?;
+        let mut dest: Vec<Uuid> = lecteurs.iter().copied().filter(|u| referents.contains(u)).collect();
+        if dest.is_empty() {
+            let cpe: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT user_id FROM ent_membership WHERE etablissement_id = $1 AND role = 'cpe' AND etat = 'ouvert'
+                    AND (date_fin IS NULL OR date_fin >= ent_aujourdhui_etab($1, now()))",
+            )
+            .bind(etab)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(db)?;
+            dest = lecteurs.iter().copied().filter(|u| cpe.contains(u)).collect();
+        }
+        if dest.is_empty() {
+            dest = lecteurs;
+        }
+        let corps = match classe.filter(|c| !c.is_empty()) {
+            Some(c) => format!("Un élève de {c} atteint une règle de vigilance. Le détail est dans la vie scolaire."),
+            None => "Un élève atteint une règle de vigilance. Le détail est dans la vie scolaire.".to_string(),
+        };
+        let avis = Avis {
+            etablissement_id: etab,
+            kind: "discipline.vigilance_alerte",
+            titre: "Alerte de vigilance à examiner",
+            corps: &corps,
+            eleve_id: None,
+            objet_id: alerte,
+            cle: format!("discipline:alerte:{alerte}"),
+        };
+        notifier_comptes(tx, &avis, &dest).await?;
+        Ok(())
+    }
+
+    /// Liste nominative des punitions d'une période (DIS-263), en CSV. Droit à part, éteint par défaut ; jamais un
+    /// professeur ; ni les punitions annulées, levées ou purgées, ni celles d'un élève dont le lecteur est responsable ;
+    /// chaque punition sortie est journalisée. Ni motif ni texte.
+    pub async fn discipline_punitions_export_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, du: NaiveDate,
+                                                       au: NaiveDate) -> Result<String, EntDbError> {
+        if role == "prof" {
+            return Err(interdit());
+        }
+        self.d10_exiger(etab, acteur, role, Action::DisciplineExporter).await?;
+        periode(du, au)?;
+        if (au - du).num_days() > 400 {
+            return Err(invalide("période d'export limitée à 400 jours"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lignes: Vec<(Uuid, Uuid, String, NaiveDate, String, String, String, String)> = sqlx::query_as(
+            "SELECT p.id, p.eleve_id, p.numero, ent_aujourdhui_etab($1, p.donnee_le), btrim(concat_ws(' ', e.nom, e.prenom)),
+                    coalesce(e.classe, ''), t.libelle, p.etat
+               FROM ent_dis_punition p
+               JOIN ent_dis_punition_type t ON t.etablissement_id = p.etablissement_id AND t.id = p.type_id
+               JOIN ent_eleve e ON e.etablissement_id = p.etablissement_id AND e.id = p.eleve_id
+              WHERE p.etablissement_id = $1 AND p.etat NOT IN ('annulee', 'levee') AND p.purge_le IS NULL
+                AND ent_aujourdhui_etab($1, p.donnee_le) BETWEEN $2 AND $3
+              ORDER BY 4, 5, p.numero LIMIT 20000",
+        )
+        .bind(etab)
+        .bind(du)
+        .bind(au)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let mut parent: std::collections::HashMap<Uuid, bool> = Default::default();
+        for l in &lignes {
+            if let std::collections::hash_map::Entry::Vacant(place) = parent.entry(l.1) {
+                place.insert(self.est_titulaire_autorise(etab, acteur, l.1).await?);
+            }
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut csv = String::from("\u{feff}numero;date;eleve;classe;punition;etat\r\n");
+        for (id, eleve, numero, jour, nom, classe, libelle, etat) in &lignes {
+            if parent.get(eleve) == Some(&true) {
+                continue;
+            }
+            journaliser(&mut tx, etab, "punition", *id, "export_nominatif", Some(acteur), Origine::Ecran, None).await?;
+            let champs = [numero.clone(), jour.format("%d/%m/%Y").to_string(), nom.clone(), classe.clone(),
+                          libelle.clone(), etat.replace('_', " ")];
+            csv.push_str(&champs.iter().map(|c| crate::assiduite_as9b::cellule_csv(c)).collect::<Vec<_>>().join(";"));
+            csv.push_str("\r\n");
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(csv)
     }
 
     /// Lancement à la main par qui règle la vigilance.
@@ -692,7 +846,35 @@ impl PgEnt {
         .map_err(db)?;
         raisons_alertes(&mut tx, etab, &mut v).await?;
         tx.commit().await.map_err(db)?;
+        self.nommer_alertes(etab, acteur, role, &mut v).await?;
         Ok(v)
+    }
+
+    /// Ajoute le nom et la classe de chaque élève que le lecteur voit ; un responsable de l'élève n'a pas son nom.
+    async fn nommer_alertes(&self, etab: Uuid, acteur: Uuid, role: &str, v: &mut [AlerteVue]) -> Result<(), EntDbError> {
+        for a in v.iter_mut() {
+            match self.exiger_action_eleve(etab, acteur, role, Action::DisciplineAlertesLire, a.eleve_id).await {
+                Ok(()) => {}
+                Err(EntDbError::Forbidden) => continue,
+                Err(e) => return Err(e),
+            }
+            if self.est_titulaire_autorise(etab, acteur, a.eleve_id).await? {
+                continue;
+            }
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let (nom, classe): (String, Option<String>) = sqlx::query_as(
+                "SELECT btrim(concat_ws(' ', nom, prenom)), classe FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(a.eleve_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            tx.commit().await.map_err(db)?;
+            a.eleve_nom = Some(nom);
+            a.eleve_classe = classe.filter(|c| !c.is_empty());
+        }
+        Ok(())
     }
 
     async fn lire_alerte(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool)
@@ -727,6 +909,7 @@ impl PgEnt {
         .map_err(db)?;
         journaliser(&mut tx, etab, "alerte", id, "lecture", Some(acteur), Origine::Ecran, None).await?;
         tx.commit().await.map_err(db)?;
+        self.nommer_alertes(etab, acteur, role, &mut a).await?;
         Ok(AlerteDetail { alerte: a.remove(0), faits })
     }
 

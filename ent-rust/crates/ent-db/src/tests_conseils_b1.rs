@@ -1214,3 +1214,39 @@ async fn droits_et_evenements() {
     );
     // L'isolation entre établissements (RLS forcée sur les 6 tables) est vérifiée par `tests_rls` et la suite en RLS stricte.
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn convocation_et_date_prevue() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir, prof) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.prof.user_id,
+    );
+    let c = cadre(&ent, etab).await;
+    let cree = ent
+        .planifier_conseil_a(etab, dir, DIR, &conseil(&c, 1, t(10, 16, 0), dir), t(1, 8, 0))
+        .await
+        .unwrap();
+    let id = cree.id;
+    ent.calculer_participants_a(etab, dir, DIR, id, t(1, 8, 0))
+        .await
+        .unwrap();
+    assert!(ent.convoquer_conseil_a(etab, prof, PROF, id).await.is_err());
+    let n = ent.convoquer_conseil_a(etab, dir, DIR, id).await.unwrap();
+    assert!(n >= 1, "au moins le président");
+    let avis = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'conseils.convocation' AND corps LIKE '%10/12/2026%'")
+            .bind(etab)
+            .bind(dir)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap()
+    };
+    let apres = avis().await;
+    assert!(apres >= 1);
+    ent.convoquer_conseil_a(etab, dir, DIR, id).await.unwrap();
+    assert_eq!(avis().await, apres, "relancer sans changement n'envoie rien");
+}

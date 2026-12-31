@@ -28,6 +28,7 @@ use crate::noyau::session::{self, use_session};
 pub fn PageSecurite() -> impl IntoView {
     let ctx = use_session();
     let droits = use_droits();
+    let moteur = crate::noyau::coquille::use_droits_moteur();
     let annonce = RwSignal::new(String::new());
     // Le changement de mot de passe ferme les autres sessions : la liste des appareils se recharge.
     let sessions_changees = RwSignal::new(0u32);
@@ -42,6 +43,15 @@ pub fn PageSecurite() -> impl IntoView {
             <super::codes::SectionCodesSecours annonce=annonce/>
             <SectionMotDePasse annonce=annonce sessions_changees=sessions_changees/>
             <SectionAppareils annonce=annonce sessions_changees=sessions_changees/>
+            <crate::modules::telephones::SectionMesTelephones/>
+            {move || moteur.get().peut_gerer_parc_mobile().then(|| view! {
+                <section class="securite__bloc" aria-labelledby="securite-parc-titre">
+                    <h2 id="securite-parc-titre" class="securite__titre">"Parc des téléphones"</h2>
+                    <p>"Téléphones de tout l'établissement, effacement à distance et durées hors ligne."</p>
+                    <p><LienBouton href=navigation::PARC_TELEPHONES variante=Variante::Secondaire>"Gérer les téléphones"</LienBouton></p>
+                </section>
+            })}
+            <crate::modules::echanges_ecrans::MesTransmissions/>
             <crate::modules::connexion_externe::MesComptesExternes etablissement=Signal::derive(move || ctx.securite.get().map(|m| m.etablissement_id))/>
             // Transverse « individu » : tout compte peut déclarer un autre compte et répondre à une demande.
             <section class="securite__bloc" aria-labelledby="securite-comptes-titre">

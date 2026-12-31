@@ -339,6 +339,36 @@ impl PgEnt {
                     "Aucune pièce ne manque.",
                 )
             }
+            "assiduite.expliquer_decompte" => {
+                let du = jour - chrono::Duration::days(30);
+                let l = self
+                    .decompte_eleve_explique_for_actor(etab, acteur, role, cible()?, du, jour)
+                    .await?;
+                let lignes = l
+                    .into_iter()
+                    .filter(|(d, _)| d.compte)
+                    .map(|(_, t)| t)
+                    .collect();
+                vue("Demi-journées comptées (30 jours) :".into(), lignes, "Aucune demi-journée comptée.")
+            }
+            "assiduite.statistiques" => {
+                let du = jour - chrono::Duration::days(30);
+                let s = self.statistiques_assiduite_for_actor(etab, acteur, role, du, jour).await?;
+                let mut classes: Vec<_> = s.classes.iter().filter(|c| c.demi_journees_absence > 0).collect();
+                classes.sort_by(|a, b| b.demi_journees_absence.cmp(&a.demi_journees_absence).then(a.classe.cmp(&b.classe)));
+                let mut lignes: Vec<String> = classes
+                    .iter()
+                    .take(10)
+                    .map(|c| format!("{} : {} demi-journée(s) dont {} non justifiée(s)", c.classe, c.demi_journees_absence, c.dont_non_justifiees))
+                    .collect();
+                if let Some(j) = s.jours.iter().max_by_key(|j| j.matin + j.apres_midi).filter(|j| j.matin + j.apres_midi > 0) {
+                    const NOMS: [&str; 7] = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+                    let nom = NOMS[(j.jour_semaine.clamp(1, 7) - 1) as usize];
+                    let moment = if j.matin >= j.apres_midi { "le matin" } else { "l'après-midi" };
+                    lignes.push(format!("Jour le plus touché : le {nom} ({moment})"));
+                }
+                vue("Absences des 30 derniers jours :".into(), lignes, "Aucune absence comptée.")
+            }
             "assiduite.ce_matin" => {
                 let maintenant = self.maintenant_etablissement(etab).await?;
                 let t = self
@@ -705,6 +735,30 @@ impl PgEnt {
                     "Aucune publication en ligne.",
                 )
             }
+            "annonces.preparer_relance" => {
+                let pubs = self
+                    .pub_mes_publications_for_actor(etab, acteur, role)
+                    .await?;
+                let lignes = pubs
+                    .into_iter()
+                    .filter(|p| {
+                        p.statut == "publiee" && p.auteur_user_id == acteur && p.nb_lues < p.nb_destinataires
+                    })
+                    .map(|p| {
+                        let conseil = if p.nb_relances < 2 {
+                            "relance possible depuis le suivi"
+                        } else {
+                            "deux relances faites : papier, courrier ou appel"
+                        };
+                        format!("{} : {} personne(s) n'ont pas lu, {conseil}", p.titre, p.nb_destinataires - p.nb_lues)
+                    })
+                    .collect();
+                vue(
+                    "Publications à relancer :".into(),
+                    lignes,
+                    "Tout le monde a lu vos publications.",
+                )
+            }
             "annonces.relire" | "bulletins.appreciation_relire" => {
                 let eleves = self.ia_eleves_cites(etab, acteur, role, saisie).await?;
                 let lignes = relire(saisie, eleves);
@@ -841,6 +895,20 @@ impl PgEnt {
                     "Aucune automatisation active.",
                 )
             }
+            "automatisations.regles" => {
+                let p = self.regles_page(etab, acteur, role).await?;
+                let lignes = p
+                    .regles
+                    .into_iter()
+                    .map(|r| {
+                        format!(
+                            "{} ({}) : {} Sur 30 jours, {} tâche(s) créée(s), dont {} faite(s).",
+                            r.titre, r.etat, r.phrase, r.effets_30_jours, r.faites_30_jours
+                        )
+                    })
+                    .collect();
+                vue("Règles de l'établissement :".into(), lignes, "Aucune règle pour le moment.")
+            }
             "orientation.a_relancer" => {
                 let mut l = self
                     .orientation_tableau_pp_for_actor(etab, acteur, role, true)
@@ -932,6 +1000,54 @@ impl PgEnt {
                     })
                     .collect();
                 vue("Impayés par ancienneté :".into(), lignes, "Aucun impayé.")
+            }
+            "finances.questions_familles" => {
+                let l = self.contestations_for_actor(etab, acteur, role).await?;
+                let lignes = l
+                    .into_iter()
+                    .filter(|c| c.statut == "ouverte")
+                    .map(|c| {
+                        format!(
+                            "Pièce {} {}, question du {}",
+                            c.numero,
+                            c.ligne,
+                            jj(c.cree_le.date_naive())
+                        )
+                    })
+                    .collect();
+                vue(
+                    "Questions en attente :".into(),
+                    lignes,
+                    "Aucune question en attente.",
+                )
+            }
+            "finances.brouillons_a_emettre" => {
+                let lignes = self
+                    .resume_brouillons_for_actor(etab, acteur, role)
+                    .await?
+                    .into_iter()
+                    .map(|(piece, n, total, nuls)| {
+                        format!("{piece} : {n}, total {}, dont {nuls} à zéro", euros(total))
+                    })
+                    .collect();
+                vue("Brouillons :".into(), lignes, "Aucun brouillon.")
+            }
+            "finances.depots_organismes" => {
+                let lignes = self
+                    .factures_organismes_for_actor(etab, acteur, role)
+                    .await?
+                    .into_iter()
+                    .filter(|f| f.statut.as_deref().is_none_or(|s| s == "rejete"))
+                    .map(|f| {
+                        format!(
+                            "Facture {} : {}, {}",
+                            f.numero,
+                            euros(f.total_centimes),
+                            if f.statut.is_some() { "rejetée" } else { "à déposer" }
+                        )
+                    })
+                    .collect();
+                vue("À déposer :".into(), lignes, "Rien à déposer.")
             }
             "finances.prescription" => {
                 let l = self
@@ -1138,6 +1254,62 @@ impl PgEnt {
                     lignes,
                     "Aucune séance à proposer.",
                 )
+            }
+            "agenda.mon_agenda" => {
+                let du = self.aujourdhui_etablissement(etab).await?;
+                let sources: Vec<String> = ["evenements", "rendez_vous", "edt", "calendrier", "sorties"]
+                    .map(String::from)
+                    .to_vec();
+                let v = self
+                    .agenda_vue(etab, acteur, role, du, du + chrono::Duration::days(6), &sources, None)
+                    .await?;
+                let lignes = v
+                    .elements
+                    .into_iter()
+                    .map(|x| match x.heure_debut {
+                        Some(h) => format!("{} à {} : {}", jj(x.jour), h.format("%H:%M"), x.titre),
+                        None => format!("{} : {}", jj(x.jour), x.titre),
+                    })
+                    .collect();
+                vue("Votre agenda :".into(), lignes, "Rien de prévu.")
+            }
+            "agenda.ma_soiree" => {
+                let a = Acteur {
+                    etablissement_id: etab,
+                    user_id: acteur,
+                    role,
+                };
+                let lignes = self
+                    .agenda_campagne_planning(&a, None)
+                    .await?
+                    .into_iter()
+                    .map(|x| {
+                        let local = x.debut + chrono::Duration::hours(domain_eleve::horloge::decalage_paris_heures(x.debut));
+                        format!(
+                            "{} : {}{}",
+                            local.format("%d/%m %H:%M"),
+                            x.eleve_nom.unwrap_or_default(),
+                            x.salle.map(|s| format!(" ({s})")).unwrap_or_default()
+                        )
+                    })
+                    .collect();
+                vue("Vos rendez-vous à venir :".into(), lignes, "Aucun rendez-vous à venir.")
+            }
+            "visio.continuite_suivi" => {
+                let maintenant = chrono::Utc::now();
+                let mut lignes = Vec::new();
+                for a in self.continuite_activations_a(etab, role, maintenant).await? {
+                    for l in self.continuite_tableau_a(etab, acteur, role, a.id, maintenant).await? {
+                        lignes.push(format!(
+                            "{} : {} non joints sur {} (depuis le {})",
+                            l.classe,
+                            l.non_joints,
+                            l.effectif,
+                            jj(a.debut)
+                        ));
+                    }
+                }
+                vue("Continuité pédagogique, cette semaine :".into(), lignes, "Aucune continuité en cours.")
             }
             "pilotage.enquetes" => {
                 let l = self.pilotage_campagnes(etab, acteur, role).await?;

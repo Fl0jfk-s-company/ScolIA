@@ -46,7 +46,7 @@ async fn les_accompagnements_du_bulletin_sont_retires_au_professeur() {
     reglage.accompagnements = true;
     let corps = EnregistrerReglagesBulletinBody { reglage, matieres: ecran.matieres.clone() };
     ent.enregistrer_reglages_bulletin_for_actor(etab, dir, "direction", &corps).await.unwrap();
-    let gen = GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None };
+    let gen = GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None, sans_conseil: false };
     let rapport = ent.generer_bulletins_for_actor(etab, dir, "direction", &gen).await.unwrap();
     let id = rapport.bulletins.iter().find(|x| x.eleve_id == eleve).unwrap().id;
 

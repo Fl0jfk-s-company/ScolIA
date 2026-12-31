@@ -17,6 +17,19 @@ public protocol SignataireAppareil: Sendable {
     func signer(_ message: Data, presence: Bool) async -> Data?
     /// Efface la clé (déconnexion, appareil révoqué).
     func effacer()
+    /// Clé publique de la clé **courante** (sans présence du titulaire), créée au besoin : elle signe chaque requête sans
+    /// rien demander à la personne.
+    func cleCourante() -> String?
+    /// Signe avec la clé courante ; `nil` tant qu'elle n'existe pas.
+    func signerCourant(_ message: Data) -> Data?
+    /// L'appareil a-t-il un verrou d'écran (condition de la session longue, R-MO9) ?
+    func verrouConfigure() -> Bool
+}
+
+public extension SignataireAppareil {
+    func cleCourante() -> String? { nil }
+    func signerCourant(_ message: Data) -> Data? { nil }
+    func verrouConfigure() -> Bool { false }
 }
 
 public enum SignatureAppareil {

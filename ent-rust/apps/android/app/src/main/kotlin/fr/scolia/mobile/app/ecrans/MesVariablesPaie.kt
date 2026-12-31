@@ -1,5 +1,6 @@
 package fr.scolia.mobile.app.ecrans
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -178,7 +179,7 @@ private fun MoisVariables(modele: AppModele, periode: MaPeriodePaie) {
             PaieVariables.titre(v),
             "${PaieVariables.phraseQuantite(v.unite, v.quantite)} · ${PaieVariables.libelleSource(v.sourceType)}",
             PaieVariables.libelleEtatVariable(v.etat),
-            modifier = if (contestable) Modifier.clickable(onClickLabel = "Contester cette variable") { contestee = v } else Modifier,
+            modifier = if (contestable) Modifier.clickable(role = Role.Button, onClickLabel = "Contester cette variable") { contestee = v } else Modifier,
         )
     }
 }

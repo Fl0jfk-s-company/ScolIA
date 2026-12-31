@@ -40,6 +40,7 @@ public struct LigneBulletin: Decodable, Equatable, Sendable {
     public var professeur: String? = nil
     public var evolution: Double? = nil
     public var elements: [String]? = nil
+    public var synthese: String? = nil
 }
 
 public struct ProjetBulletin: Decodable, Equatable, Sendable {
@@ -221,8 +222,10 @@ public enum BulletinsScolaires {
     }
 
     public static func travaille(_ l: LigneBulletin) -> String? {
-        guard let e = l.elements, !e.isEmpty else { return nil }
-        return "Travaillé : \(e.joined(separator: " ; "))"
+        var t: [String] = []
+        if let e = l.elements, !e.isEmpty { t.append("Travaillé : \(e.joined(separator: " ; "))") }
+        if let s = l.synthese { t.append("Compétences : \(s)") }
+        return t.isEmpty ? nil : t.joined(separator: "\n")
     }
 
     public static func rubriques(_ r: RubriquesBulletin?) -> [String] {

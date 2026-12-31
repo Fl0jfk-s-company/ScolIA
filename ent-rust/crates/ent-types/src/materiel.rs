@@ -268,3 +268,17 @@ pub struct SortieTraceDto {
     pub manques: Vec<String>,
     pub derogation_motif: Option<String>,
 }
+
+/// « Mon matériel » (RSM-136, R-M6) : ce que j'ai, ou ce que mon enfant a, et pour quand le rendre. Aucun identifiant
+/// d'emprunteur ni état des lieux : le strict utile à l'emprunteur.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MonPretDto {
+    pub id: uuid::Uuid,
+    pub etiquette: String,
+    pub libelle: String,
+    pub debut: chrono::NaiveDate,
+    pub retour_prevu: chrono::NaiveDate,
+    pub en_retard: bool,
+    /// Prénom de l'enfant quand le prêt est le sien (espace famille).
+    pub enfant: Option<String>,
+}

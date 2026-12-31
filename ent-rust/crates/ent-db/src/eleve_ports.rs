@@ -169,6 +169,19 @@ pub async fn creer_eleve_tx(
     .execute(&mut *conn)
     .await
     .map_err(db)?;
+    // Un fichier importé décrit des élèves déjà scolarisés : ce n'est pas une arrivée (les nouveaux
+    // passent par une inscription ou par la création à la main).
+    if matches!(origine.source, SourceEleve::Import) {
+        sqlx::query(
+            "UPDATE ent_eleve_scolarisation SET motif_entree = 'reprise'
+              WHERE etablissement_id = $1 AND eleve_id = $2",
+        )
+        .bind(etab)
+        .bind(eleve_id)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    }
     sqlx::query(
         "INSERT INTO ent_journal_modif (id, etablissement_id, eleve_id, domaine, action, libelle,
                                          payload, visible_famille, actor_user_id, created_at)

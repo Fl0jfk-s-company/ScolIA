@@ -34,6 +34,8 @@ pub struct SignalVigilance {
     pub eleve_id: Uuid,
     /// Codes parmi `frequence_elevee`, `hors_plage`, `aucun_lien_avec_l_eleve`, `fil_ouvert_par_l_adulte`.
     pub signaux: Vec<&'static str>,
+    /// Fils concernés : sert à ouvrir une supervision motivée (jamais à lire).
+    pub fil_ids: Vec<Uuid>,
 }
 
 #[derive(FromRow)]
@@ -44,6 +46,7 @@ struct Couple {
     messages: i64,
     hors_plage: i64,
     role_base: String,
+    fil_ids: Vec<Uuid>,
 }
 
 /// Les signaux d'un couple, purs (testés sans base).
@@ -78,6 +81,27 @@ impl PgEnt {
         role: &str,
         cible: Uuid,
     ) -> Result<(), EntDbError> {
+        self.designer_referent(etab, actor, role, cible, "vigilance").await
+    }
+
+    pub async fn designer_referent_supervision_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        cible: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.designer_referent(etab, actor, role, cible, "supervision").await
+    }
+
+    async fn designer_referent(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        cible: Uuid,
+        nature: &str,
+    ) -> Result<(), EntDbError> {
         if !matches!(Role::parse(role), Some(Role::Admin | Role::Direction)) {
             return Err(EntDbError::Forbidden);
         }
@@ -96,12 +120,13 @@ impl PgEnt {
         }
         sqlx::query(
             "INSERT INTO ent_msg_referent (id, etablissement_id, user_id, nature, designe_par_user_id)
-             VALUES ($1, $2, $3, 'vigilance', $4) ON CONFLICT DO NOTHING",
+             VALUES ($1, $2, $3, $5, $4) ON CONFLICT DO NOTHING",
         )
         .bind(Uuid::new_v4())
         .bind(etab)
         .bind(cible)
         .bind(actor)
+        .bind(nature)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -116,17 +141,39 @@ impl PgEnt {
         role: &str,
         cible: Uuid,
     ) -> Result<(), EntDbError> {
+        self.retirer_referent(etab, actor, role, cible, "vigilance").await
+    }
+
+    pub async fn retirer_referent_supervision_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        cible: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.retirer_referent(etab, actor, role, cible, "supervision").await
+    }
+
+    async fn retirer_referent(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        cible: Uuid,
+        nature: &str,
+    ) -> Result<(), EntDbError> {
         if !matches!(Role::parse(role), Some(Role::Admin | Role::Direction)) {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let retires = sqlx::query(
             "UPDATE ent_msg_referent SET au = now(), retire_par_user_id = $3
-              WHERE etablissement_id = $1 AND user_id = $2 AND nature = 'vigilance' AND au IS NULL",
+              WHERE etablissement_id = $1 AND user_id = $2 AND nature = $4 AND au IS NULL",
         )
         .bind(etab)
         .bind(cible)
         .bind(actor)
+        .bind(nature)
         .execute(&mut *tx)
         .await
         .map_err(db)?
@@ -139,14 +186,15 @@ impl PgEnt {
         Ok(())
     }
 
-    async fn est_referent_vigilance(&self, etab: Uuid, user: Uuid) -> Result<bool, EntDbError> {
+    pub(crate) async fn est_referent_nature(&self, etab: Uuid, user: Uuid, nature: &str) -> Result<bool, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (ok,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_msg_referent WHERE etablissement_id = $1 AND user_id = $2
-                              AND nature = 'vigilance' AND au IS NULL)",
+                              AND nature = $3 AND au IS NULL)",
         )
         .bind(etab)
         .bind(user)
+        .bind(nature)
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
@@ -171,7 +219,7 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<SignalVigilance>, EntDbError> {
         if !Role::parse(role).is_some_and(|r| r.is_staff())
-            || !self.est_referent_vigilance(etab, user).await?
+            || !self.est_referent_nature(etab, user, "vigilance").await?
         {
             return Err(EntDbError::Forbidden);
         }
@@ -194,7 +242,7 @@ impl PgEnt {
                    AND NOT ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1, $2))
                    AND NOT EXISTS (SELECT 1 FROM ent_msg_participant px WHERE px.etablissement_id = f.etablissement_id
                                       AND px.fil_id = f.id AND px.boite_id IS NOT NULL))
-             SELECT p.adulte, p.eleve_id,
+             SELECT p.adulte, p.eleve_id, array_agg(p.fil_id) AS fil_ids,
                     (SELECT count(*) FROM ent_msg_fil f2 WHERE f2.etablissement_id = $1 AND f2.id = ANY(array_agg(p.fil_id))
                         AND f2.created_by_user_id = p.adulte) AS ouverts,
                     (SELECT count(*) FROM ent_msg m WHERE m.etablissement_id = $1 AND m.fil_id = ANY(array_agg(p.fil_id))
@@ -227,6 +275,7 @@ impl PgEnt {
                     adulte_user_id: c.adulte,
                     eleve_id: c.eleve_id,
                     signaux,
+                    fil_ids: c.fil_ids,
                 });
             }
         }

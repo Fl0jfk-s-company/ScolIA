@@ -24,7 +24,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 /// Taille maximale d'un fichier décodé.
 const XML_MAX: usize = 6 * 1024 * 1024;
 
-fn xml(b64: &str, quoi: &str) -> Res<String> {
+fn xml(ent: &ent_db::PgEnt, b64: &str, quoi: &str) -> Res<String> {
     let octets = base64::engine::general_purpose::STANDARD
         .decode(b64.trim())
         .map_err(|_| {
@@ -39,6 +39,7 @@ fn xml(b64: &str, quoi: &str) -> Res<String> {
             format!("{quoi} : fichier trop volumineux (6 Mo au plus)"),
         ));
     }
+    ent.analyser_echange("siecle.xml", &octets).map_err(crate::routes::map_db)?;
     decoder_xml(&octets).map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, format!("{quoi} : {e}")))
 }
 
@@ -58,13 +59,14 @@ pub async fn previsualiser(
         .map_err(crate::inscriptions::map)?;
     // Décodage et analyse hors des fils du serveur : plusieurs mégaoctets de XML.
     let (eleves_b64, responsables_b64) = (b.eleves_xml_b64, b.responsables_xml_b64);
+    let ent = state.ent.clone();
     let lecture = tokio::task::spawn_blocking(move || {
-        let eleves = xml(&eleves_b64, "fichier des élèves")?;
+        let eleves = xml(&ent, &eleves_b64, "fichier des élèves")?;
         let responsables = match responsables_b64
             .as_deref()
             .filter(|r| !r.trim().is_empty())
         {
-            Some(r) => Some(xml(r, "fichier des responsables")?),
+            Some(r) => Some(xml(&ent, r, "fichier des responsables")?),
             None => None,
         };
         lire(&FichiersSiecle {

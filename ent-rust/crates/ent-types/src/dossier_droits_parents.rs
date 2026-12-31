@@ -45,3 +45,30 @@ pub struct ReglerRubriquesBody {
     pub rubriques: Vec<ReglageRubrique>,
     pub motif: String,
 }
+
+/// Un responsable vu par l'élève majeur (ADM-38). Ni motif ni décision de l'établissement.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonParentDto {
+    pub lien_id: Uuid,
+    pub nom: String,
+    pub lien: String,
+    /// Ce responsable paie des factures : cela ne change pas avec ces réglages.
+    pub paie: bool,
+    pub rubriques: Vec<MaRubriqueDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MaRubriqueDto {
+    pub code: String,
+    pub libelle: String,
+    pub ouverte: bool,
+    /// L'élève peut changer ce réglage (une fermeture décidée par l'établissement ne se lève pas ici).
+    pub modifiable: bool,
+}
+
+/// `PUT /dossier/moi/parents/{lien}` : seules les rubriques citées changent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReglerMonParentBody {
+    pub rubriques: Vec<ReglageRubrique>,
+}

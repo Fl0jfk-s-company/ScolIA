@@ -37,6 +37,7 @@ struct EcranFactures: View {
                 ForEach(Array(comptes.enumerated()), id: \.offset) { _, c in
                     Section(c.foyer ?? "") {
                         Text(FacturesFamille.solde(c))
+                        ForEach(Array((c.soldesComptabilite ?? []).enumerated()), id: \.offset) { _, s in Text(FacturesFamille.soldeComptabilite(s)) }
                         ForEach(Array(FacturesFamille.prochaines(c).enumerated()), id: \.offset) { _, e in
                             Ligne(
                                 titre: "\(e.factureNumero ?? "") · \(e.echeance.libelle ?? "")", detail: FacturesFamille.detailEcheance(e),

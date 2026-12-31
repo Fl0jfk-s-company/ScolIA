@@ -9,8 +9,8 @@ import kotlinx.serialization.builtins.ListSerializer
 // `ResultatDemande`), web `modules/edt_demandes/modele.rs` (libellés repris à l'identique). Deux usages : le professeur suit ses
 // demandes, retire celle qui n'est pas décidée et répond à l'échange qu'un collègue lui propose ; l'adjoint (droit
 // `edt.demande_traiter`) accepte ou refuse (motif obligatoire) la file. Le serveur refait tous les contrôles (conflits de salle,
-// de professeur, de classe) à l'acceptation et dit si la modification est appliquée. Le dépôt d'une demande (choix de la séance)
-// et le réglage « salle automatique » restent sur le web. Jamais en cache hors ligne.
+// de professeur, de classe) à l'acceptation et dit si la modification est appliquée. Le professeur dépose depuis un de ses cours
+// d'un jour donné ; le réglage « salle automatique » reste sur le web. Jamais en cache hors ligne.
 
 @Serializable
 data class DemandeEdt(
@@ -51,6 +51,37 @@ data class DecisionDemandeEdtCorps(val accepte: Boolean, val motif: String? = nu
 @Serializable
 data class ReponseEchangeEdtCorps(val accepte: Boolean)
 
+/** Séance réelle d'un jour (`GET /edt/seances-du-jour`) : ce qu'il faut pour la choisir. */
+@Serializable
+data class SeanceEdtJour(
+    val id: String,
+    @SerialName("heure_debut") val heureDebut: String,
+    @SerialName("heure_fin") val heureFin: String,
+    val classe: String = "",
+    @SerialName("classe_id") val classeId: String? = null,
+    @SerialName("matiere_libelle") val matiere: String = "",
+    @SerialName("prof_user_id") val profUserId: String,
+    @SerialName("prof_nom") val profNom: String? = null,
+    val salle: String? = null,
+    val etat: String = "",
+)
+
+/** Salle proposée (`GET /salles`). */
+@Serializable
+data class SalleEdt(val id: String, val libelle: String)
+
+@Serializable
+data class DepotDemandeEdtCorps(
+    val nature: String,
+    @SerialName("seance_id") val seanceId: String,
+    @SerialName("nouveau_jour") val nouveauJour: String? = null,
+    @SerialName("heure_debut") val heureDebut: String? = null,
+    @SerialName("heure_fin") val heureFin: String? = null,
+    @SerialName("lieu_id") val lieuId: String? = null,
+    @SerialName("collegue_seance_id") val collegueSeanceId: String? = null,
+    val raison: String? = null,
+)
+
 object DemandesEdt {
     val MODULE = Module("DEMANDES_EDT", "Demandes d'emploi du temps", 280, "calendrier")
 
@@ -68,7 +99,65 @@ object DemandesEdt {
     const val REPONSE_ENVOYEE = "Votre réponse est enregistrée."
     const val REFUS = "Cette demande n'est plus à traiter ou vous n'avez pas le droit de la traiter."
     const val ECHANGE_A_FAIRE = "Échange accepté : les deux séances restent à déplacer dans l'emploi du temps, sur le web."
-    const val DEPOT_WEB = "Pour déposer une demande (choix de la séance), utilisez l'emploi du temps sur le web."
+    const val PAS_DE_COURS = "Vous n'avez pas de cours ce jour-là."
+    const val PAS_DE_COURS_COLLEGUE = "Choisissez votre cours, puis un jour où un collègue a la classe."
+    val NATURES_DEPOT = listOf("salle", "deplacement", "echange", "rattrapage")
+
+    fun ligneSeance(s: SeanceEdtJour): String =
+        listOfNotNull(
+            "${heureCourte(s.heureDebut)}-${heureCourte(s.heureFin)}",
+            s.matiere.ifBlank { null },
+            s.classe.ifBlank { null },
+            s.profNom,
+            s.salle?.let { "salle $it" },
+        ).joinToString(" · ")
+
+    private val HEURE = Regex("([01]?\\d|2[0-3])[:hH]([0-5]\\d)")
+
+    /** « 8h05 » ou « 08:05 » → « 08:05:00 » ; `null` si ce n'est pas une heure. */
+    fun heureSaisie(t: String): String? {
+        val m = HEURE.matchEntire(t.trim()) ?: return null
+        return "${m.groupValues[1].padStart(2, '0')}:${m.groupValues[2]}:00"
+    }
+
+    /** Ne garde que les champs de la nature choisie ; rend le corps à envoyer ou ce qui manque. */
+    fun formerDepot(
+        nature: String,
+        seanceId: String?,
+        nouveauJour: String,
+        debut: String,
+        fin: String,
+        lieuId: String?,
+        collegueSeanceId: String?,
+        raison: String,
+    ): Pair<DepotDemandeEdtCorps?, String?> {
+        if (seanceId.isNullOrEmpty()) return null to "Choisissez le cours concerné."
+        val base = DepotDemandeEdtCorps(nature, seanceId, raison = raison.trim().take(MOTIF_MAX).ifEmpty { null })
+        return when (nature) {
+            "deplacement", "rattrapage" -> {
+                val a = heureSaisie(debut)
+                val b = heureSaisie(fin)
+                if (nouveauJour.isBlank() || a == null || b == null || b <= a) {
+                    null to "Indiquez le jour, l'heure de début et l'heure de fin."
+                } else {
+                    base.copy(nouveauJour = nouveauJour, heureDebut = a, heureFin = b) to null
+                }
+            }
+            "salle" -> if (lieuId == null) null to "Choisissez la salle." else base.copy(lieuId = lieuId) to null
+            "echange" ->
+                if (collegueSeanceId == null) null to "Choisissez le cours du collègue."
+                else base.copy(collegueSeanceId = collegueSeanceId) to null
+            else -> null to "Choisissez ce que vous demandez."
+        }
+    }
+
+    fun libelleDepot(r: ResultatDemandeEdt): String = when {
+        r.appliquee -> "Demande acceptée tout de suite : l'emploi du temps est à jour."
+        r.conflits.isEmpty() -> "Demande envoyée."
+        else -> "Demande envoyée, à examiner : ${r.conflits.joinToString(" ; ") { libelleConflit(it) }}."
+    }
+
+    fun intentionDepot(c: DepotDemandeEdtCorps) = "edt-demande:depot:${c.hashCode()}"
 
     fun libelleNature(n: String) = when (n) {
         "deplacement" -> "Déplacement d'une séance"
@@ -174,3 +263,17 @@ suspend fun ApiClient.repondreEchangeEdt(id: String, accepte: Boolean, cle: Stri
 
 suspend fun ApiClient.deciderDemandeEdt(id: String, accepte: Boolean, motif: String? = null, cle: String? = null): ResultatDemandeEdt =
     post("/edt/demandes/${ApiClient.seg(id)}/decision", json.encodeToString(DecisionDemandeEdtCorps.serializer(), DecisionDemandeEdtCorps(accepte, motif)), ResultatDemandeEdt.serializer(), cle = cle)
+
+suspend fun ApiClient.seancesEdtDuJour(jour: String, classeId: String? = null, profUserId: String? = null): List<SeanceEdtJour> {
+    val q = buildString {
+        append("/edt/seances-du-jour?jour=").append(ApiClient.seg(jour))
+        classeId?.let { append("&classe_id=").append(ApiClient.seg(it)) }
+        profUserId?.let { append("&prof_user_id=").append(ApiClient.seg(it)) }
+    }
+    return get(q, ListSerializer(SeanceEdtJour.serializer()))
+}
+
+suspend fun ApiClient.sallesEdt(): List<SalleEdt> = get("/salles", ListSerializer(SalleEdt.serializer()))
+
+suspend fun ApiClient.deposerDemandeEdt(corps: DepotDemandeEdtCorps, cle: String? = null): ResultatDemandeEdt =
+    post("/edt/demandes", json.encodeToString(DepotDemandeEdtCorps.serializer(), corps), ResultatDemandeEdt.serializer(), cle = cle)

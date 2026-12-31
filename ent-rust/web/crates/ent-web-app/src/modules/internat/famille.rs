@@ -111,6 +111,7 @@ fn DossierEnfant(eleve: Uuid) -> impl IntoView {
                     {(!interne).then(|| view! {
                         <Alerte niveau=Niveau::Info titre="Votre enfant n'est pas interne : il n'y a pas d'absence ni de sortie d'internat à demander.".to_string()/>
                     })}
+                    {interne.then(|| view! { <Planning eleve=eleve/> })}
                     <Absences eleve=eleve interne=interne titulaires=titulaires/>
                     <Sorties eleve=eleve interne=interne/>
                     <SortiesGroupe eleve=eleve/>
@@ -436,6 +437,36 @@ fn Personnes(eleve: Uuid) -> impl IntoView {
 
 /// Sorties de groupe de l'enfant : la famille ne voit que son enfant, jamais les autres participants. Une réponse
 /// (accord ou refus) se donne tant que le serveur l'attend (`peut_repondre`).
+/// INT-200 : ce qui est prévu pour les soirs à venir (études, activités), sans nom d'un autre élève.
+#[component]
+fn Planning(eleve: Uuid) -> impl IntoView {
+    let planning = LocalResource::new(move || async move {
+        session::client().internat_planning_eleve(eleve).await
+    });
+    view! {
+        <section class="classe-section" aria-label="Planning du soir">
+            <h2>"Études et activités à venir"</h2>
+            {move || match planning.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| planning.refetch())/> }.into_any(),
+                Some(Ok(p)) if p.etudes_et_activites.is_empty() => view! { <p class="texte-attenue">"Rien de prévu pour le moment."</p> }.into_any(),
+                Some(Ok(p)) => view! {
+                    <ul class="ui-liste">
+                        {p.etudes_et_activites.into_iter().map(|t| view! {
+                            <li class="ui-liste__element">
+                                <div class="ui-liste__principal">
+                                    <span class="ui-liste__titre">{t.libelle.clone()}</span>
+                                    <span class="ui-liste__detail">{format!("{} · {}", quand(t.debut), t.lieu.clone().unwrap_or_default())}</span>
+                                </div>
+                            </li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </section>
+    }
+}
+
 #[component]
 fn SortiesGroupe(eleve: Uuid) -> impl IntoView {
     let version = RwSignal::new(0u32);

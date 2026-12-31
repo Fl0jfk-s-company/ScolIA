@@ -19,6 +19,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/regles", get(page).post(creer))
         .route("/regles/gel", post(geler).delete(degeler))
+        .route("/regles/gel/retenus/{action}", axum::routing::post(retenus))
         .route("/regles/bilan", get(bilan))
         .route("/regles/taches/{afaire}/retour", post(retour))
         .route("/regles/controles", get(controles))
@@ -92,6 +93,15 @@ async fn reintegrer(State(s): State<AppState>, se: EntSession, Path((id, eleve))
 
 async fn geler(State(s): State<AppState>, se: EntSession, Json(b): Json<GelReglesBody>) -> Res<StatusCode> {
     s.ent.regles_geler(se.etablissement_id, se.user_id, &se.role, Some(&b)).await.map(|_| FAIT).map_err(map_db)
+}
+
+async fn retenus(State(s): State<AppState>, se: EntSession, Path(action): Path<String>) -> Res<StatusCode> {
+    let liberer = match action.as_str() {
+        "liberer" => true,
+        "abandonner" => false,
+        _ => return Err((StatusCode::NOT_FOUND, "action inconnue".into())),
+    };
+    s.ent.regles_envois_retenus(se.etablissement_id, se.user_id, &se.role, liberer).await.map(|_| FAIT).map_err(map_db)
 }
 
 async fn degeler(State(s): State<AppState>, se: EntSession) -> Res<StatusCode> {

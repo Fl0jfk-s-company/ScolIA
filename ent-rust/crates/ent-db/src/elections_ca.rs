@@ -19,6 +19,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
+use crate::elections_suivi::{journal_election, EvenementScrutin};
 use crate::instances_dem0::{evenement, instance_ouverte};
 use crate::ref_commun::db;
 use crate::sante_s1::{introuvable, refus, texte_ligne};
@@ -237,6 +238,8 @@ pub struct CandidatElection {
     pub personne_id: Uuid,
     pub nom: String,
     pub rang: i16,
+    /// Accord enregistré du candidat ; jamais rendu aux électeurs.
+    pub accord_le: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -300,6 +303,8 @@ pub struct ElectionDetail {
     pub elus: Vec<SiegeElu>,
     pub reclamations: Vec<ReclamationVue>,
     pub recours: Vec<RecoursVue>,
+    /// Incidents, reports et rappels, dans l'ordre.
+    pub journal: Vec<EvenementScrutin>,
     /// Listes à départager quand l'état est `departage_requis`.
     pub a_departager: Vec<Uuid>,
 }
@@ -313,6 +318,8 @@ pub struct MonElection {
     /// Aucun détail des voix sous 10 votants (R-IVD13).
     pub depouillement: Option<Depouillement>,
     pub ma_reclamation: Option<String>,
+    /// Vrai quand une candidature à mon nom attend mon accord.
+    pub accord_attendu: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -323,7 +330,7 @@ pub struct ProcesVerbal {
 // ───────────────────────────── Actions ─────────────────────────────
 
 impl PgEnt {
-    async fn ele_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
+    pub(crate) async fn ele_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
         if self.a_action_etablissement(etab, acteur, role, action).await? {
             Ok(())
         } else {
@@ -1113,6 +1120,7 @@ impl PgEnt {
             saisies: saisies.into_iter().map(|(n,)| n).collect(),
             depouillement: depouillement(&mut tx, etab, id).await?,
             elus: elus(&mut tx, etab, id).await?,
+            journal: journal_election(&mut tx, etab, id).await?,
             reclamations,
             recours,
             a_departager: a_dep,
@@ -1146,7 +1154,23 @@ impl PgEnt {
             let mut election = vue(&mut tx, etab, id).await?;
             let proclamee = election.etat == "proclamee";
             let mut l = listes(&mut tx, etab, id).await?;
+            let (accord_attendu,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM ent_election_candidat c
+                   JOIN ent_election_liste li ON li.etablissement_id = c.etablissement_id AND li.id = c.liste_id
+                   JOIN ent_personne p ON p.etablissement_id = c.etablissement_id AND p.id = c.personne_id
+                   JOIN ent_election e ON e.etablissement_id = c.etablissement_id AND e.id = c.election_id
+                  WHERE c.etablissement_id = $1 AND c.election_id = $2 AND c.accord_le IS NULL AND li.etat IN ('deposee', 'recevable')
+                    AND e.etat IN ('liste_figee', 'candidatures_arretees')
+                    AND (p.user_id = $3 OR p.eleve_id IN (SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $3)))",
+            )
+            .bind(etab)
+            .bind(id)
+            .bind(acteur)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
             l.retain(|x| x.etat == "recevable");
+            l.iter_mut().flat_map(|x| x.candidats.iter_mut()).for_each(|c| c.accord_le = None);
             let dep = if proclamee { depouillement(&mut tx, etab, id).await? } else { None };
             let detail = dep.as_ref().is_some_and(|d| d.votants >= 10);
             if !detail {
@@ -1175,6 +1199,7 @@ impl PgEnt {
                 elus: if proclamee { elus(&mut tx, etab, id).await? } else { Vec::new() },
                 depouillement: if detail { dep } else { None },
                 ma_reclamation: ma.map(|(d,)| d.unwrap_or_else(|| "en attente".into())),
+                accord_attendu,
                 election,
             });
         }
@@ -1196,7 +1221,7 @@ pub(crate) struct Election {
     source_college: Option<String>,
     reference: NaiveDate,
     candidatures_le: NaiveDate,
-    date_scrutin: NaiveDate,
+    pub(crate) date_scrutin: NaiveDate,
     urne: bool,
     correspondance: bool,
     etat: String,
@@ -1540,7 +1565,7 @@ async fn listes(conn: &mut PgConnection, etab: Uuid, election: Uuid) -> Result<V
     .await
     .map_err(db)?;
     let candidats = sqlx::query(
-        "SELECT c.liste_id, c.personne_id, btrim(p.nom || ' ' || COALESCE(p.prenom, '')) AS nom, c.rang FROM ent_election_candidat c
+        "SELECT c.liste_id, c.personne_id, btrim(p.nom || ' ' || COALESCE(p.prenom, '')) AS nom, c.rang, c.accord_le FROM ent_election_candidat c
            JOIN ent_personne p ON p.etablissement_id = c.etablissement_id AND p.id = c.personne_id
           WHERE c.etablissement_id = $1 AND c.election_id = $2 ORDER BY c.rang",
     )
@@ -1563,7 +1588,7 @@ async fn listes(conn: &mut PgConnection, etab: Uuid, election: Uuid) -> Result<V
                 candidats: candidats
                     .iter()
                     .filter(|c| c.get::<Uuid, _>("liste_id") == id)
-                    .map(|c| CandidatElection { personne_id: c.get("personne_id"), nom: c.get("nom"), rang: c.get("rang") })
+                    .map(|c| CandidatElection { personne_id: c.get("personne_id"), nom: c.get("nom"), rang: c.get("rang"), accord_le: c.get("accord_le") })
                     .collect(),
                 voix: if concorde { r.get("voix") } else { None },
             }
@@ -1915,6 +1940,14 @@ fn rediger_pv(d: &ElectionDetail) -> String {
     }
     for s in &d.elus {
         t.push(format!("- {} {} : {} ({})", if s.qualite == "titulaire" { "Titulaire" } else { "Suppléant" }, s.rang, s.nom, s.liste_libelle));
+    }
+    // Au procès-verbal : les incidents, les reports et les candidats remplacés. Les envois et les dépôts restent au journal.
+    for x in &d.journal {
+        match x.nature.as_str() {
+            "incident" => t.push(format!("Incident : {}", x.texte)),
+            "report" | "remplacement" => t.push(x.texte.clone()),
+            _ => {}
+        }
     }
     if let Some(r) = e.recours_jusqu_au {
         t.push(format!("Résultats proclamés le {}. Contestation possible jusqu'au {}.", e.proclamee_le.map_or_else(String::new, jj), jj(r)));

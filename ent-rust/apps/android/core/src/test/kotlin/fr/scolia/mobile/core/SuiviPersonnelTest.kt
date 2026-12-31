@@ -94,4 +94,14 @@ class SuiviPersonnelTest {
         assertTrue(s.recues.first().corps!!.contains("\"danger_immediat\":true"))
         assertTrue(s.recues.any { it.corps?.contains("\"etat\":\"tenu\"") == true })
     }
+
+    @Test
+    fun billet_et_validation_ip_ne_se_proposent_que_quand_cela_a_un_sens() {
+        val r = RdvAgenda("r", "e", null, "2027-01-04T10:00:00Z", "2027-01-04T10:30:00Z", "confirme")
+        assertTrue(SuiviPersonnel.billetPossible(r))
+        assertFalse(SuiviPersonnel.billetPossible(r.copy(etat = "propose")))
+        val d = DossierIp("d", "e", "ip", "ouvert", 1, false)
+        assertEquals(listOf("d"), SuiviPersonnel.aValider(listOf(d, d.copy(id = "v", derniereValidee = true), d.copy(id = "c", etat = "close"), d.copy(id = "z", versions = 0))).map { it.id })
+        assertEquals("brouillon-preoccupation:u1", SuiviPersonnel.cleBrouillon("u1"))
+    }
 }

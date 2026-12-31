@@ -317,6 +317,19 @@ impl PgEnt {
         if !permis {
             return Err(conflit("cette décision n'est pas possible dans l'état actuel de la procédure"));
         }
+        if decision == "efface" {
+            let ouvert_par: Uuid = sqlx::query_scalar(
+                "SELECT ouvert_par FROM ent_pay_surendettement WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if crate::individu::meme_individu(&mut tx, etab, ouvert_par, actor).await? {
+                return Err(conflit("l'effacement d'une dette se décide par une autre personne que celle qui a ouvert la procédure"));
+            }
+        }
         sqlx::query(
             "UPDATE ent_pay_surendettement SET statut = $3, decision_par = $4, decision_le = now(), decision_motif = $5, perte_centimes = $6
               WHERE etablissement_id = $1 AND id = $2",

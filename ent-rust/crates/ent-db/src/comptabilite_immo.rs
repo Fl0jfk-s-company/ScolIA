@@ -64,6 +64,21 @@ pub(crate) fn cumul_amorti(
     ((i128::from(cout) * ecoules * 2 + total) / (total * 2)) as i64
 }
 
+/// Base, durée et départ du calcul : un bien repris amortit sa valeur restante sur sa durée restante, à partir de la reprise.
+pub(crate) fn base_amortissement(
+    cout: i64,
+    duree_mois: Option<i32>,
+    mise_en_service: NaiveDate,
+    cumul_repris: i64,
+    reprise_le: Option<NaiveDate>,
+    duree_restante: Option<i32>,
+) -> (i64, Option<i32>, NaiveDate) {
+    match reprise_le {
+        Some(r) => (cout - cumul_repris, duree_restante, r),
+        None => (cout, duree_mois, mise_en_service),
+    }
+}
+
 /// Dotation d'un exercice `[du, au]` : cumul à la fin de l'exercice moins cumul au début, borné par la date de sortie.
 pub(crate) fn dotation_exercice(
     cout: i64,
@@ -108,7 +123,7 @@ const COLONNES_IMMO: &str = "i.id, i.numero, i.libelle, i.categorie, ci.numero A
      ca.numero AS compte_amortissement, i.mise_en_service, i.cout_centimes, i.mode, \
      i.duree_mois, i.section_id, i.facture_ref, i.bien_id, i.subvention_id, \
      COALESCE((SELECT sum(a.dotation_centimes) FROM ent_cg_amortissement a \
-                WHERE a.etablissement_id = i.etablissement_id AND a.immobilisation_id = i.id AND a.annule_le IS NULL), 0)::BIGINT AS amorti, \
+                WHERE a.etablissement_id = i.etablissement_id AND a.immobilisation_id = i.id AND a.annule_le IS NULL), 0)::BIGINT + i.cumul_repris_centimes AS amorti, \
      i.sortie_le, i.sortie_motif, i.prix_cession_centimes";
 
 const JOINTURES_IMMO: &str = "FROM ent_cg_immobilisation i \
@@ -463,6 +478,14 @@ impl PgEnt {
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let immo = immobilisation_dto(&mut tx, etab, id).await?;
+        let (cumul_repris, reprise_le, duree_restante): (i64, Option<NaiveDate>, Option<i32>) = sqlx::query_as(
+            "SELECT cumul_repris_centimes, reprise_le, duree_restante_mois FROM ent_cg_immobilisation WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let exercices: Vec<(Uuid, NaiveDate, NaiveDate)> = sqlx::query_as(
             "SELECT id, du, au FROM ent_cg_exercice WHERE etablissement_id = $1 AND au >= $2 ORDER BY du",
         )
@@ -480,14 +503,23 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let mut cumul = 0i64;
+        let (base, duree, depart) = base_amortissement(
+            immo.cout_centimes,
+            immo.duree_mois,
+            immo.mise_en_service,
+            cumul_repris,
+            reprise_le,
+            duree_restante,
+        );
+        let mut cumul = cumul_repris;
         let lignes = exercices
             .into_iter()
+            .filter(|(_, _, au)| reprise_le.is_none_or(|r| *au >= r))
             .map(|(ex, du, au)| {
                 let dotation = dotation_exercice(
-                    immo.cout_centimes,
-                    immo.duree_mois,
-                    immo.mise_en_service,
+                    base,
+                    duree,
+                    depart,
                     immo.sortie_le,
                     du,
                     au,
@@ -537,16 +569,17 @@ impl PgEnt {
             _ => return Err(refus("un prix ne se saisit que pour une cession")),
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let r: Option<(NaiveDate, i64, Option<i32>, Option<NaiveDate>)> = sqlx::query_as(
-            "SELECT mise_en_service, cout_centimes, duree_mois, sortie_le FROM ent_cg_immobilisation \
-              WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        let r: Option<(NaiveDate, i64, Option<i32>, Option<NaiveDate>, i64, Option<NaiveDate>, Option<i32>)> = sqlx::query_as(
+            "SELECT mise_en_service, cout_centimes, duree_mois, sortie_le, cumul_repris_centimes, reprise_le, duree_restante_mois \
+               FROM ent_cg_immobilisation WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
         )
         .bind(etab)
         .bind(id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (mise, cout, duree, deja) = r.ok_or_else(|| refus("immobilisation inconnue"))?;
+        let (mise, cout, duree, deja, cumul_repris, reprise_le, duree_restante) =
+            r.ok_or_else(|| refus("immobilisation inconnue"))?;
         if deja.is_some() {
             return Err(conflit("sortie déjà enregistrée"));
         }
@@ -564,8 +597,10 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let (base, duree_calc, depart) =
+            base_amortissement(cout, duree, mise, cumul_repris, reprise_le, duree_restante);
         if proposees.iter().any(|(du, au, d)| {
-            dotation_exercice(cout, duree, mise, Some(b.date_sortie), *du, *au) != *d
+            dotation_exercice(base, duree_calc, depart, Some(b.date_sortie), *du, *au) != *d
         }) {
             return Err(conflit("une dotation déjà proposée dépasse la date de sortie : annulez-la d'abord, puis proposez les dotations de nouveau"));
         }
@@ -641,6 +676,15 @@ impl PgEnt {
             return Err(conflit(
                 "des dotations sont proposées : annulez-les avant de corriger le bien",
             ));
+        }
+        let repris: bool = sqlx::query_scalar("SELECT reprise_le IS NOT NULL FROM ent_cg_immobilisation WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if repris {
+            return Err(conflit("bien repris à la bascule : le sortir puis le reprendre de nouveau"));
         }
         sqlx::query(
             "UPDATE ent_cg_immobilisation SET cout_centimes = $3, mise_en_service = $4, duree_mois = $5, mode = $6 \
@@ -856,8 +900,10 @@ impl PgEnt {
         // Dotations.
         let biens: Vec<(Uuid, String, String, i64, Option<i32>, NaiveDate, Option<NaiveDate>, Option<Uuid>, String, String)> =
             sqlx::query_as(
-                "SELECT i.id, i.numero, i.libelle, i.cout_centimes, i.duree_mois, i.mise_en_service, i.sortie_le, i.section_id, \
-                        ca.numero, i.categorie \
+                "SELECT i.id, i.numero, i.libelle, \
+                        CASE WHEN i.reprise_le IS NULL THEN i.cout_centimes ELSE i.cout_centimes - i.cumul_repris_centimes END, \
+                        CASE WHEN i.reprise_le IS NULL THEN i.duree_mois ELSE i.duree_restante_mois END, \
+                        COALESCE(i.reprise_le, i.mise_en_service), i.sortie_le, i.section_id, ca.numero, i.categorie \
                    FROM ent_cg_immobilisation i \
                    JOIN ent_cg_compte ca ON ca.etablissement_id = i.etablissement_id AND ca.id = i.compte_amortissement_id \
                   WHERE i.etablissement_id = $1 AND i.entite_id = $2 AND i.mode = 'lineaire' AND i.mise_en_service <= $3 \

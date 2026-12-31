@@ -233,6 +233,18 @@ impl PgEnt {
         .filter(|(_, l)| l == "centre")
         .map(|(j, _)| j)
         .collect();
+        // CPB-62 : les jours de fermeture du centre ne figurent pas dans le récapitulatif.
+        let fermes: Vec<NaiveDate> = sqlx::query_scalar(
+            "SELECT j::date FROM unnest($3::date[]) AS j WHERE EXISTS (SELECT 1 FROM ent_apprentissage_info_employeur i \
+              WHERE i.etablissement_id = $1 AND i.contrat_id = $2 AND i.nature = 'fermeture' AND j BETWEEN i.du AND i.au)",
+        )
+        .bind(etab)
+        .bind(contrat)
+        .bind(&centre)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let centre: Vec<NaiveDate> = centre.into_iter().filter(|j| !fermes.contains(j)).collect();
         // Un récapitulatif fige la semaine : elle doit être écoulée, sinon les absences suivantes ne partiraient jamais.
         if centre.iter().max().copied().unwrap_or(au) >= aujourdhui {
             return Err(refus("la semaine n'est pas écoulée"));
@@ -362,6 +374,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        crate::cfa_employeur::informer_titulaires_recap(&mut tx, etab, recap).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }

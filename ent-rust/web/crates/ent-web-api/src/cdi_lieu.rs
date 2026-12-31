@@ -99,6 +99,27 @@ impl ApiClient {
         self.appel(Methode::Post, "/cdi/pertes", corps(n)?).await
     }
 
+    /// `POST /cdi/pertes/{id}/somme`.
+    pub async fn cdi_somme_perte(&self, id: Uuid, d: &SommePerteCdiDto) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cdi/pertes/{id}/somme"),
+            Some(serde_json::json!(d)),
+        )
+        .await
+    }
+
+    /// `GET /cdi/bareme`.
+    pub async fn cdi_bareme(&self) -> Result<BaremeCdiDto, ApiError> {
+        self.appel(Methode::Get, "/cdi/bareme", None).await
+    }
+
+    /// `PUT /cdi/bareme`.
+    pub async fn cdi_regler_bareme(&self, d: &BaremeCdiDto) -> Result<(), ApiError> {
+        self.appel(Methode::Put, "/cdi/bareme", Some(serde_json::json!(d)))
+            .await
+    }
+
     pub async fn cdi_clore_perte(&self, id: Uuid, i: &IssuePerteCdi) -> Result<(), ApiError> {
         self.appel::<()>(Methode::Post, &format!("/cdi/pertes/{id}/issue"), corps(i)?)
             .await

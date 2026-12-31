@@ -33,6 +33,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .route("/discipline/punitions.csv", get(exporter_punitions))
         // Règles de vigilance (DIS-107)
         .route("/discipline/vigilance/regles", get(regles).post(regler))
         .route("/discipline/vigilance/sensibilite", post(sensibilite))
@@ -77,6 +78,27 @@ fn cree<T: Serialize>(r: Result<T, EntDbError>) -> Res<(StatusCode, Json<T>)> {
 
 fn vide(r: Result<(), EntDbError>) -> Res<StatusCode> {
     r.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct PeriodeExport {
+    du: chrono::NaiveDate,
+    au: chrono::NaiveDate,
+}
+
+/// Liste nominative des punitions (DIS-263) : droit à part, journalisée côté service.
+async fn exporter_punitions(State(st): State<AppState>, s: EntSession, Query(q): Query<PeriodeExport>)
+    -> Res<impl axum::response::IntoResponse> {
+    let csv = st.ent.discipline_punitions_export_for_actor(s.etablissement_id, s.user_id, &s.role, q.du, q.au)
+        .await.map_err(map_db)?;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"punitions.csv\""),
+            (axum::http::header::CACHE_CONTROL, "no-store"),
+        ],
+        csv,
+    ))
 }
 
 // ── Règles de vigilance ────────────────────────────────────────────────────────────────────────────────────
@@ -308,6 +330,7 @@ mod tests {
             id, eleve_id: id, indicateur: "punitions".into(), seuil: 3, fenetre_jours: 15, constatee_le: jour,
             valeur: 3, etat: "ouverte".into(), pris_en_charge_par: None, pris_en_charge_le: None, cloture: None,
             close_le: None, regle: "3 punitions en 15 jours".into(), raisons: "3 punitions : 3/11, 7/11, 12/11".into(),
+            eleve_nom: None, eleve_classe: None,
         };
         let detail = AlerteDetail {
             alerte,

@@ -4,6 +4,7 @@
 //! l'écran n'applique aucune règle de structure : il dit d'avance ce que le serveur refuserait et affiche sa réponse.
 
 mod indisponibilites;
+mod lieux;
 pub mod modele;
 
 use ent_types::structure::{BatimentDto, SalleDetailDto, SiteDetailDto};
@@ -60,6 +61,7 @@ enum Fermeture {
     Site(Uuid, String),
     Batiment(Uuid, String),
     Salle(Uuid, String),
+    Lieu(Uuid, String),
 }
 
 impl Fermeture {
@@ -68,6 +70,7 @@ impl Fermeture {
             Fermeture::Site(_, n) => format!("Fermer le site « {n} » ?"),
             Fermeture::Batiment(_, n) => format!("Fermer le bâtiment « {n} » ?"),
             Fermeture::Salle(_, n) => format!("Fermer la salle « {n} » ?"),
+            Fermeture::Lieu(_, n) => format!("Fermer le lieu « {n} » ?"),
         }
     }
 
@@ -75,6 +78,7 @@ impl Fermeture {
         match self {
             Fermeture::Site(..) => "Le site ne peut plus recevoir de salle. Le serveur refuse tant qu'une salle y est ouverte ; un site fermé peut être rouvert.",
             Fermeture::Batiment(..) => "Le bâtiment ne peut plus recevoir de salle.",
+            Fermeture::Lieu(..) => "Le lieu ne peut plus être choisi. Le serveur refuse tant qu'un créneau d'emploi du temps s'y tient.",
             Fermeture::Salle(..) => "La salle ne peut plus être utilisée. Le serveur refuse tant qu'un créneau d'emploi du temps l'occupe. Une salle fermée ne se rouvre pas et son code reste réservé.",
         }
     }
@@ -128,6 +132,7 @@ fn Contenu() -> impl IntoView {
             }.into_any(),
         }}
         {move || salles.get().and_then(Result::ok).map(|l| view! { <indisponibilites::SectionIndisponibilites salles=l commun=commun salle=salle_choisie/> })}
+        <lieux::SectionLieux version=version commun=commun/>
         {move || commun.gerer.get().then(|| view! { <SectionImport commun=commun/> })}
         <BoiteFermeture commun=commun/>
     }
@@ -162,6 +167,10 @@ fn BoiteFermeture(commun: Commun) -> impl IntoView {
                 Fermeture::Salle(id, n) => {
                     client.structure_fermer_salle(id, jour).await?;
                     Ok(format!("Salle « {n} » fermée."))
+                }
+                Fermeture::Lieu(id, n) => {
+                    client.structure_fermer_lieu(id, jour).await?;
+                    Ok(format!("Lieu « {n} » fermé."))
                 }
             }
         });

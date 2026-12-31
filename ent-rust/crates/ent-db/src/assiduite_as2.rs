@@ -657,7 +657,7 @@ impl PgEnt {
         let rows: Vec<(Uuid, String, Option<i32>, Option<String>, Option<Uuid>, i32, Option<String>, bool)> =
             sqlx::query_as(
                 "SELECT l.eleve_id, l.etat, l.minutes_retard, l.lieu_code, l.situation_id, l.version,
-                        COALESCE(CASE WHEN s.origine_ref_type = 'socle_demande_sortie' THEN 'sortie_autorisee'
+                        COALESCE(CASE WHEN s.origine_ref_type IN ('socle_demande_sortie', 'socle_suivi_sortie') THEN 'sortie_autorisee'
                                       WHEN s.origine_ref_type = 'socle_alternance' AND s.nature = 'pfmp' THEN 'entreprise'
                                       WHEN s.origine_ref_type = 'socle_alternance' THEN 'conge'
                                       ELSE s.nature END,
@@ -2113,6 +2113,84 @@ impl PgEnt {
             .await?;
         self.rafraichir_appels_ouverts_eleve(etablissement_id, a.eleve_id, jour).await?;
         Ok(s)
+    }
+
+    /// Mission de représentation d'un délégué (AS-168) : vie scolaire et direction (`assiduite.suivre`). Pré-remplit
+    /// l'appel en « instance » : ce n'est jamais une absence et rien n'en sort au bulletin (RA-19).
+    pub async fn declarer_mission_for_actor(
+        &self,
+        etablissement_id: Uuid,
+        acteur: Uuid,
+        role: &str,
+        m: ent_types::assiduite::DeclarerMissionBody,
+    ) -> Result<SituationAsd, EntDbError> {
+        self.exiger_action_etab(etablissement_id, acteur, role, Action::AssiduiteSuivre).await?;
+        self.exiger_eleve_existe(etablissement_id, m.eleve_id).await?;
+        let aujourdhui = self.aujourdhui_etablissement(etablissement_id).await?;
+        if m.jour < aujourdhui - chrono::Duration::days(7) || m.jour > aujourdhui + chrono::Duration::days(90) {
+            return Err(EntDbError::SaisieInvalide("jour de la mission hors fenêtre"));
+        }
+        if let (Some(d), Some(f)) = (m.heure_debut, m.heure_fin) {
+            if f <= d {
+                return Err(EntDbError::SaisieInvalide("heures de la mission incohérentes"));
+            }
+        }
+        let instance = m.instance.as_deref().map(str::trim).filter(|t| !t.is_empty());
+        if instance.is_some_and(|t| t.chars().count() > 120) {
+            return Err(EntDbError::SaisieInvalide("nom de l'instance trop long"));
+        }
+        let s = self
+            .creer_situation(etablissement_id, acteur, m.eleve_id, "mission", m.jour, m.heure_debut, m.heure_fin, None,
+                             "vie_scolaire", None, None, "assiduite.situation_declaree")
+            .await?;
+        if let Some(t) = instance {
+            let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+            sqlx::query(
+                "INSERT INTO ent_asd_situation_texte (situation_id, etablissement_id, auteur_user_id, texte)
+                 VALUES ($1,$2,$3,$4)",
+            )
+            .bind(s.id)
+            .bind(etablissement_id)
+            .bind(acteur)
+            .bind(t)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            tx.commit().await?;
+        }
+        self.rafraichir_appels_ouverts_eleve(etablissement_id, m.eleve_id, m.jour).await?;
+        Ok(s)
+    }
+
+    /// Missions d'un élève, des 30 derniers jours à venir (AS-250) : mêmes lecteurs que ses absences, sans détail.
+    pub async fn missions_eleve_for_actor(
+        &self,
+        etablissement_id: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<Vec<ent_types::assiduite::MissionDelegueDto>, EntDbError> {
+        self.exiger_eleve_existe(etablissement_id, eleve_id).await?;
+        if !self.actor_can_read_absences(etablissement_id, acteur, role, eleve_id).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let depuis = self.aujourdhui_etablissement(etablissement_id).await? - chrono::Duration::days(30);
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+        let l: Vec<(NaiveDate, Option<NaiveTime>, Option<NaiveTime>)> = sqlx::query_as(
+            "SELECT debut_jour, debut_heure, fin_heure FROM ent_asd_situation
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND nature = 'mission' AND etat <> 'annulee' AND debut_jour >= $3
+              ORDER BY debut_jour, debut_heure",
+        )
+        .bind(etablissement_id)
+        .bind(eleve_id)
+        .bind(depuis)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await?;
+        Ok(l.into_iter()
+            .map(|(jour, heure_debut, heure_fin)| ent_types::assiduite::MissionDelegueDto { jour, heure_debut, heure_fin })
+            .collect())
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -1,5 +1,22 @@
 package fr.scolia.mobile.app.ecrans
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import fr.scolia.mobile.core.CaptureBody
+import fr.scolia.mobile.core.billetSortie
+import fr.scolia.mobile.core.dossiersProtection
+import fr.scolia.mobile.core.joindreCapture
+import fr.scolia.mobile.core.validerIp
+import fr.scolia.mobile.core.versionsIp
+import java.io.File
+import java.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -113,7 +130,8 @@ private fun OngletSignaler(modele: AppModele) {
     var cercle by remember { mutableStateOf("protection") }
     var origine by remember { mutableStateOf("direct") }
     var danger by remember { mutableStateOf(false) }
-    var texte by remember { mutableStateOf("") }
+    var texte by remember { mutableStateOf(modele.brouillonPreoccupation()) }
+    var envoyee by remember { mutableStateOf<String?>(null) }
     var tente by remember { mutableStateOf(false) }
     var envoi by remember { mutableStateOf(false) }
     var erreur by remember { mutableStateOf<String?>(null) }
@@ -127,6 +145,7 @@ private fun OngletSignaler(modele: AppModele) {
             Text(r, Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
         }
     }
+    envoyee?.let { CapturePreoccupation(modele, it) }
     MessageErreur(erreur)
     Text("Élève concerné", style = MaterialTheme.typography.titleMedium)
     val choisi = eleve
@@ -163,7 +182,7 @@ private fun OngletSignaler(modele: AppModele) {
     }
     val e = SuiviPersonnel.erreurSignalement(eleve != null, texte)
     OutlinedTextField(
-        texte, { texte = it }, label = { Text("Ce que j'ai vu ou entendu") },
+        texte, { texte = it; modele.garderBrouillonPreoccupation(it) }, label = { Text("Ce que j'ai vu ou entendu") },
         isError = tente && e != null, supportingText = { if (tente && e != null) Text(e) },
         minLines = 4, modifier = Modifier.fillMaxWidth().testTag("suivi-texte"),
     )
@@ -177,7 +196,8 @@ private fun OngletSignaler(modele: AppModele) {
                 portee.launch {
                     erreur = null
                     try {
-                        modele.cles.executer(SuiviPersonnel.intention(corps)) { k -> client.signalerPreoccupation(corps, k) }
+                        envoyee = modele.cles.executer(SuiviPersonnel.intention(corps)) { k -> client.signalerPreoccupation(corps, k) }.id
+                        modele.garderBrouillonPreoccupation("")
                         resultat = "C'est transmis. Seuls les destinataires choisis le liront."
                         texte = ""; danger = false; eleve = null; trouves = emptyList(); tente = false
                     } catch (x: CancellationException) { throw x } catch (x: Exception) { gererErreur(modele, x) { erreur = it } } finally { envoi = false }
@@ -202,6 +222,8 @@ private fun OngletTraiter(modele: AppModele) {
         }
     }
     MessageErreur(erreur)
+
+    ValidationsIp(modele, version) { id -> agir { modele.cles.executer("suivi-ip-validation:$id:$version") { k -> client.validerIp(id, k) } } }
 
     Titre("Préoccupations")
     Chargeur("preoccupations-$version", modele::sessionPerdue, {
@@ -300,6 +322,7 @@ private fun OngletAgenda(modele: AppModele) {
     var version by remember { mutableIntStateOf(0) }
     var erreur by remember { mutableStateOf<String?>(null) }
     val portee = rememberCoroutineScope()
+    var billets by remember { mutableStateOf(emptySet<String>()) }
     MessageErreur(erreur)
     Titre("Mes rendez-vous")
     Chargeur("agenda-$version", modele::sessionPerdue, {
@@ -310,6 +333,17 @@ private fun OngletAgenda(modele: AppModele) {
             Column(Modifier.testTag("rdv-${r.id}"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 NomEleve(client, r.eleveId)
                 Text(SuiviPersonnel.libelleRdv(r))
+                if (SuiviPersonnel.billetPossible(r)) {
+                    if (r.id in billets) {
+                        Text("Billet émis : l'appel affiche « sortie autorisée ».", Modifier.testTag("rdv-billet-emis-${r.id}"))
+                    } else {
+                        OutlinedButton(onClick = {
+                            portee.launch {
+                                try { erreur = null; modele.cles.executer("suivi-rdv-billet:${r.id}") { k -> client.billetSortie(r.id, k) }; billets = billets + r.id } catch (x: CancellationException) { throw x } catch (x: Exception) { gererErreur(modele, x) { erreur = it } }
+                            }
+                        }, Modifier.heightIn(min = 48.dp).testTag("rdv-billet-${r.id}")) { Text("Billet de sortie") }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SuiviPersonnel.etatsPossibles(r).forEach { (etat, libelle) ->
                         OutlinedButton(onClick = {
@@ -323,6 +357,82 @@ private fun OngletAgenda(modele: AppModele) {
             HorizontalDivider()
         }
     }
+}
+
+/** Validation d'une information préoccupante par le décideur de la cellule : lecture puis geste, sans copie sur l'appareil. */
+@Composable
+private fun ValidationsIp(modele: AppModele, version: Int, valider: (String) -> Unit) {
+    val client = modele.client!!
+    val droit by produceState(false) {
+        value = runCatching { client.mesDroits().any { it.action == SuiviPersonnel.DROIT_VALIDER_IP } }.getOrDefault(false)
+    }
+    if (!droit) return
+    var ouvert by remember { mutableStateOf<String?>(null) }
+    Titre("Informations préoccupantes à valider")
+    Chargeur("ip-a-valider-$version", modele::sessionPerdue, {
+        Lecture(SuiviPersonnel.aValider(runCatching { client.dossiersProtection() }.getOrDefault(emptyList())), false, System.currentTimeMillis())
+    }) { dossiers, _ ->
+        if (dossiers.isEmpty()) Text("Rien à valider.", Modifier.testTag("suivi-ip-vide"))
+        dossiers.forEach { d ->
+            Column(Modifier.testTag("ip-${d.id}"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                NomEleve(client, d.eleveId)
+                Text(SuiviPersonnel.libelleNatureIp(d.nature))
+                if (ouvert == d.id) {
+                    Chargeur("ip-version-${d.id}-$version", modele::sessionPerdue, { Lecture(client.versionsIp(d.id), false, System.currentTimeMillis()) }) { versions, _ ->
+                        versions.lastOrNull()?.let { Text(it.texte, Modifier.testTag("ip-texte-${d.id}")) }
+                    }
+                    Text(SuiviPersonnel.MESSAGE_VALIDATION_PASSKEY, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = { valider(d.id) }, Modifier.heightIn(min = 48.dp).testTag("ip-valider-${d.id}")) { Text("Valider cette version") }
+                } else {
+                    OutlinedButton(onClick = { ouvert = d.id }, Modifier.heightIn(min = 48.dp).testTag("ip-lire-${d.id}")) { Text("Lire") }
+                }
+            }
+            HorizontalDivider()
+        }
+    }
+}
+
+/** Photo jointe au signalement qui vient de partir (R-SOC34) : prise dans l'appli, jamais dans la galerie, effacée aussitôt lue. */
+@Composable
+private fun CapturePreoccupation(modele: AppModele, preoccupationId: String) {
+    val contexte = LocalContext.current
+    val portee = rememberCoroutineScope()
+    val client = modele.client!!
+    var message by remember(preoccupationId) { mutableStateOf<String?>(null) }
+    var envoi by remember { mutableStateOf(false) }
+    val cible = remember { File(File(contexte.cacheDir, "factures").apply { mkdirs() }, "preoccupation.jpg") }
+    val prise = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        if (!ok) {
+            cible.delete()
+        } else {
+            envoi = true
+            portee.launch {
+                try {
+                    val octets = withContext(Dispatchers.IO) { try { preparerImage(cible) } finally { cible.delete() } }
+                    if (octets == null) {
+                        message = "Image illisible."
+                    } else {
+                        val corps = CaptureBody("capture.jpg", Base64.getEncoder().encodeToString(octets))
+                        modele.cles.executer("suivi-capture:$preoccupationId:${octets.contentHashCode()}") { k -> client.joindreCapture(preoccupationId, corps, k) }
+                        message = "Photo jointe."
+                    }
+                } catch (x: CancellationException) { throw x } catch (x: Exception) { gererErreur(modele, x) { message = it } } finally { envoi = false }
+            }
+        }
+    }
+    fun photographier() = prise.launch(FileProvider.getUriForFile(contexte, "${contexte.packageName}.fichiers", cible))
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { accordee ->
+        if (accordee) photographier() else message = "L'accès à l'appareil photo est refusé."
+    }
+    OutlinedButton(
+        enabled = !envoi,
+        onClick = {
+            if (ContextCompat.checkSelfPermission(contexte, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) photographier()
+            else permission.launch(Manifest.permission.CAMERA)
+        },
+        modifier = Modifier.heightIn(min = 48.dp).testTag("suivi-capture"),
+    ) { Text("Joindre une photo") }
+    message?.let { Text(it, Modifier.testTag("suivi-capture-message")) }
 }
 
 /** Écran du module (registre). */

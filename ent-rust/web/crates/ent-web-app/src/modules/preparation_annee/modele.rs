@@ -221,6 +221,7 @@ mod tests {
     #[test]
     fn une_annee_cloturee_ne_se_prepare_plus_et_la_prochaine_vient_en_tete() {
         let a = |n: u128, statut: &str, an: i32| AnneeStatutDto {
+            reouverte_jusqu_au: None,
             id: Uuid::from_u128(n),
             libelle: format!("{an}"),
             date_debut: chrono::NaiveDate::from_ymd_opt(an, 9, 1).unwrap(),

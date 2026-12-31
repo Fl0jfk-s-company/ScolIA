@@ -16,6 +16,9 @@ pub struct AnneeStatutDto {
     pub date_fin: NaiveDate,
     pub courante: bool,
     pub statut: String,
+    /// Année clôturée rouverte temporairement (STR-20) jusqu'à cet instant.
+    #[serde(default)]
+    pub reouverte_jusqu_au: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -319,4 +322,65 @@ pub struct PersonnelDto {
     pub email: String,
     pub role: String,
     pub label: String,
+}
+
+/// STR-16 : ouverture d'année programmée (`programmee` ou `echec`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OuvertureProgrammeeDto {
+    pub id: Uuid,
+    pub annee_id: Uuid,
+    pub etat: String,
+    #[serde(default)]
+    pub prevue_le: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default)]
+    pub motif_echec: Option<String>,
+}
+
+/// STR-95 : possibilité (ou résultat) de l'annulation d'une ouverture d'année.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnnulationOuvertureDto {
+    pub annee_id: Uuid,
+    pub possible: bool,
+    #[serde(default)]
+    pub motif_refus: Option<String>,
+    #[serde(default)]
+    pub annee_retablie_id: Option<Uuid>,
+    pub eleves_retablis: i64,
+}
+
+/// STR-20 : réouverture temporaire.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReouvertureDto {
+    pub annee_id: Uuid,
+    pub jusqu_au: chrono::DateTime<chrono::Utc>,
+}
+
+/// STR-96 : information de rentrée publiée (vue gestion).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RentreeInformationDto {
+    pub id: Uuid,
+    pub annee_id: Uuid,
+    #[serde(default)]
+    pub niveau_id: Option<Uuid>,
+    #[serde(default)]
+    pub niveau_libelle: Option<String>,
+    pub date_rentree: NaiveDate,
+    #[serde(default)]
+    pub heure: Option<chrono::NaiveTime>,
+    #[serde(default)]
+    pub message: Option<String>,
+    pub publiee_le: chrono::DateTime<chrono::Utc>,
+}
+
+/// STR-96 : information de rentrée vue par la famille ou l'élève.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RentreeFamilleDto {
+    pub eleve_id: Uuid,
+    pub eleve_prenom: String,
+    pub annee_libelle: String,
+    pub date_rentree: NaiveDate,
+    #[serde(default)]
+    pub heure: Option<chrono::NaiveTime>,
+    #[serde(default)]
+    pub message: Option<String>,
 }

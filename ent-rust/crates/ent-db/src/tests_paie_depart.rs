@@ -25,7 +25,7 @@ async fn valider_legales(ent: &PgEnt) {
           AND (code LIKE 'licenciement\\_%' OR code IN \
          ('cdd_taux_precarite', 'cp_precarite_dans_assiette', 'retraite_depart_mois', 'indemnite_rupture_exoneration_max', \
           'cp_taux_dixieme', 'cp_jours_droit_annuel', 'cp_diviseur_jour_ouvrable', 'majoration_hs', 'majoration_hc', \
-          'plafond_hc_legal', 'annualisation_heures_annuelles', 'heures_temps_plein_mensuelles'))",
+          'plafond_hc_legal', 'annualisation_heures_annuelles', 'heures_temps_plein_mensuelles', 'contribution_rupture_taux'))",
     )
     .fetch_all(ent.pool_verif())
     .await
