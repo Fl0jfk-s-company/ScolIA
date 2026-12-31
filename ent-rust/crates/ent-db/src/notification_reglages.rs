@@ -40,6 +40,20 @@ pub fn jamais_retardee(kind: &str) -> bool {
             kind,
             "absence_constatee"
                 | "accueil_sortie"
+                | "absence_personnel.remplacement"
+                | "accueil.alerte"
+                | "accueil.danger"
+                | "accueil.ppms_familles"
+                | "agenda.visiteur_arrive"
+                | "assiduite.alerte_urgente"
+                | "discipline.appel_vie_scolaire"
+                | "ecole_appel_retard"
+                | "edt.changement_non_accuse"
+                | "securite.alerte_acces"
+                | "sorties.parti_sans_autorisation"
+                | "sorties.retour_manquant"
+                | "suivi.alerte_dossier"
+                | "visio_rappel_rdv"
                 | "accueil_visiteur"
                 | "acces.secours"
                 | "acces.visite"
@@ -574,11 +588,61 @@ mod tests {
             "transport_non_monte",
             "restauration_assiettes_adaptees",
             "sante.urgence_classe",
+            "absence_personnel.remplacement",
+            "accueil.alerte",
+            "accueil.danger",
+            "accueil.ppms_familles",
+            "agenda.visiteur_arrive",
+            "assiduite.alerte_urgente",
+            "discipline.appel_vie_scolaire",
+            "ecole_appel_retard",
+            "edt.changement_non_accuse",
+            "securite.alerte_acces",
+            "sorties.parti_sans_autorisation",
+            "sorties.retour_manquant",
+            "suivi.alerte_dossier",
+            "visio_rappel_rdv",
         ] {
             assert!(jamais_retardee(k), "{k}");
         }
         for k in ["absence_justifiee", "copie_corrigee", "campagne", "formulaire"] {
             assert!(!jamais_retardee(k), "{k}");
         }
+    }
+
+    /// Une nature dont le nom annonce une urgence est soit jamais retardée, soit écartée ici avec sa raison.
+    #[test]
+    fn aucune_nature_urgente_n_est_oubliee() {
+        // Bilan de seuils de vigilance, lu à tête reposée.
+        const PEUVENT_ATTENDRE: &[&str] = &["discipline.vigilance_alerte"];
+        let mut dossiers = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+        let mut oubliees = std::collections::BTreeSet::new();
+        while let Some(d) = dossiers.pop() {
+            for e in std::fs::read_dir(d).unwrap() {
+                let chemin = e.unwrap().path();
+                let nom = chemin.file_name().unwrap().to_string_lossy().into_owned();
+                if chemin.is_dir() {
+                    dossiers.push(chemin);
+                    continue;
+                }
+                if !nom.ends_with(".rs") || nom.starts_with("tests") {
+                    continue;
+                }
+                let source = std::fs::read_to_string(&chemin).unwrap();
+                for ligne in source.lines().filter(|l| l.contains("kind") || l.contains("KIND")) {
+                    // Les textes entre guillemets sont les morceaux de rang impair.
+                    for texte in ligne.split('"').skip(1).step_by(2) {
+                        let nature = texte.split([':', '{']).next().unwrap_or("");
+                        let annonce = ["alerte", "urgence", "urgent", "grave", "manquant"].iter().any(|m| nature.contains(m));
+                        let forme = nature.contains(['.', '_'])
+                            && nature.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '_');
+                        if annonce && forme && !jamais_retardee(nature) && !PEUVENT_ATTENDRE.contains(&nature) {
+                            oubliees.insert(format!("{nature} ({nom})"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(oubliees.is_empty(), "à ajouter à jamais_retardee ou à motiver : {oubliees:?}");
     }
 }
