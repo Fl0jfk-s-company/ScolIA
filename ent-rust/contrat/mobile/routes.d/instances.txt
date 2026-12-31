@@ -19,3 +19,5 @@ POST /representants/fils/{id}/reponses
 GET /vote-seance/mes-votes
 POST /vote-seance/scrutins/{id}/voix
 POST /elections-ca/{id}/accord
+GET /mes-instances/scrutins
+POST /mes-instances/scrutins/{id}/candidature

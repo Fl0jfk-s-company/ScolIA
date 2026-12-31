@@ -6,7 +6,7 @@ use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_db::examens_ex5::{ApplicationVue, DecisionVue, NouvelleDecision, Recours};
+use ent_db::examens_ex5::{ApplicationVue, DecisionVue, MesureNonUtilisee, NouvelleDecision, Recours, Reconduction};
 use ent_db::EntDbError;
 use serde::Serialize;
 use uuid::Uuid;
@@ -24,6 +24,8 @@ pub fn routes() -> Router<AppState> {
         .route("/examens/amenagements/decisions/{id}/recours", post(recours))
         .route("/examens/epreuves/{id}/mesures/application", post(appliquer))
         .route("/examens/epreuves/{id}/mesures", get(appliquees))
+        .route("/examens/epreuves/{id}/mesures/non-utilisation", post(non_utilisee))
+        .route("/examens/amenagements/decisions/{id}/reconduction", post(reconduire))
         .route("/examens/sessions/{id}/mesures-bilan", get(bilan))
         .route("/examens/campagnes-amenagement", get(campagnes).post(campagne_ouvrir))
         .route("/examens/campagnes-amenagement/{id}/eleves", get(campagne_eleves).post(campagne_ajouter))
@@ -65,6 +67,14 @@ async fn decisions(State(st): State<AppState>, s: EntSession, Path(id): Path<Uui
 async fn recours(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(r): Json<Recours>) -> Res<StatusCode> {
     st.ent.examens_decision_recours_for_actor(s.etablissement_id, s.user_id, &s.role, id, r).await
         .map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn non_utilisee(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(n): Json<MesureNonUtilisee>) -> Res<StatusCode> {
+    st.ent.examens_mesure_non_utilisee_for_actor(s.etablissement_id, s.user_id, &s.role, id, n).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn reconduire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(r): Json<Reconduction>) -> Res<(StatusCode, Json<Cree>)> {
+    st.ent.examens_decision_reconduire_for_actor(s.etablissement_id, s.user_id, &s.role, id, r).await.map(|id| (StatusCode::CREATED, Json(Cree { id }))).map_err(map_db)
 }
 
 async fn appliquer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Nombre>> {

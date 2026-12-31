@@ -18,6 +18,7 @@ mod accords_famille;
 mod accords_guichet;
 mod accords_reglages;
 mod stages;
+pub use stages::NoteStageProposeeDto;
 mod stages_allocation;
 mod stages_attestation;
 mod stages_college;
@@ -343,9 +344,9 @@ pub use orientation_param::{
     ChampFicheOri, DateCalendrierOri, LigneAdmissionOri, ModeCampagneOri, ParametresOri,
 };
 pub use orientation_parcoursup::{
-    AvancementFichesOri, AvisOri, DelegationFicheOri, DemandeCorrectionOri, FicheOri, FigeageOri,
-    LectureFicheOri, LigneFicheOri, LotAvisOri, SourceFicheOri, ValeurAvisOri, ValeurFicheOri,
-    VoeuPsupOri,
+    AvancementFichesOri, AvisOri, AvisSuggereOri, DelegationFicheOri, DemandeCorrectionOri,
+    FicheOri, FigeageOri, LectureFicheOri, LigneFicheOri, LotAvisOri, SourceFicheOri,
+    ValeurAvisOri, ValeurFicheOri, VoeuPsupOri,
 };
 pub use orientation_suivi::{ActionSuiviOri, ReorientationOri, SuiviOri};
 pub use personnels_invitation::SaisieAcceptation;
@@ -597,8 +598,9 @@ pub use examens_centre::{
     ReceptionSujetsDto, RemiseCopiesDto, SessionExamenDto, SuiviCentreDto, TableauBordExamensDto,
 };
 pub use examens_certifs_ceremonie::{
-    CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,
-    MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto, PassageDto,
+    CeremonieDto, CertificationRefDto, InvitationParLienDto, LienCeremonieDto, LigneListeDto,
+    ListeImprimableDto, MonInvitationDto, MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto,
+    PassageDto,
 };
 pub use examens_conformite::{
     CandidatExterne, LectureAmenagement, LigneRegistreExamens, RapportPurge,
@@ -771,7 +773,7 @@ pub use bourses::{
     DossierBourseFamille, DossierIncomplet, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage,
     FondsBourse, FondsCommission, LigneBaremeBourse, MembreCommission, PieceBourse,
     PilotageBourses, PrimeBourse, PrimeFamille, QuotientBourse, RecoursBourse,
-    ReglageMontantsBourse,
+    ReglageMontantsBourse, StageAideDto,
 };
 pub use discipline_d2::quotidien as discipline_quotidien;
 pub use discipline_d2::TypePunitionSaisie;
@@ -879,15 +881,17 @@ pub use finances_comptes::{
 pub use inscriptions::ClientPreinscription;
 pub use instances::{
     libelle_etat_scrutin, libelle_fondement, libelle_qualite, AnneeCouranteApi, CandidatApi,
-    CollegeInstance, CompositionApi, DelegueApi, EtatCollege, InstanceApi, LigneCampagne,
-    LigneComposition, MandatApi, PersonneChoixApi, PvScrutinApi, RegleInstance, ResultatApi,
-    SaisieApi, ScrutinApi, ScrutinDetailApi, SiegeInstance, TypeInstance,
+    CollegeInstance, CompositionApi, DelegationsApi, DelegueApi, EtatCollege, InstanceApi,
+    LigneCampagne, LigneComposition, LigneTableauInstanceApi, MandatApi, MonScrutinApi,
+    PersonneChoixApi, PvScrutinApi, RegleInstance, ResultatApi, SaisieApi, ScrutinApi,
+    ScrutinDetailApi, SiegeInstance, TypeInstance,
 };
 pub use instances_l28::{
-    Bulletin, CandidatListe, DelaiActe, Deliberation, Depouillement, Electeur, ElectionCa,
-    ElectionDetail, Elu, EvenementScrutin, LienSeance, ListeElection, MaterielVote, MembreSeance,
-    MonElection, PieceSeance, PointSeance, ProcesVerbal, Reclamation, Recours, Seance,
-    SeanceDetail, VoteSeance,
+    Bulletin, Canal, CandidatListe, DelaiActe, Deliberation, Depouillement, Electeur, ElectionCa,
+    ElectionDetail, Elu, EngagementPropose, EspaceClasse, EtapeElection, EvenementScrutin,
+    LienSeance, ListeElection, MaterielVote, MembreSeance, MessageClasse, MessageListe,
+    MonElection, PieceSeance, PointSeance, ProcesVerbal, Reclamation, Recours, Referent, Referents,
+    ReglageInstances, Seance, SeanceDetail, VoteSeance,
 };
 pub use invitations::adresse_export_invitation;
 pub use partenariats::adresse_export_partenariat;

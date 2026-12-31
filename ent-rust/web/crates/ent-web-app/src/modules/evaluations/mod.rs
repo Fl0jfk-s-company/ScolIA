@@ -190,6 +190,24 @@ fn AccueilEleve() -> impl IntoView {
     }
 }
 
+/// Notes certificatives proposées à partir des stages : à saisir soi-même dans ses évaluations.
+#[component]
+fn NotesDeStage() -> impl IntoView {
+    let notes = LocalResource::new(|| async { session::client().stages_notes_proposees().await });
+    view! {
+        {move || match notes.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <details>
+                    <summary>{format!("Notes de stage proposées ({})", l.len())}</summary>
+                    <p class="texte-attenue">"Proposées par les référents : reportez celles que vous retenez dans vos évaluations."</p>
+                    <ul>{l.into_iter().map(|n| view! { <li>{format!("{} · {} : {}/20", n.eleve, n.organisme, n.note)}</li> }).collect_view()}</ul>
+                </details>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
 #[component]
 fn AccueilPersonnel() -> impl IntoView {
     let periodes = LocalResource::new(|| async { session::client().periodes_notes().await });
@@ -212,6 +230,7 @@ fn AccueilPersonnel() -> impl IntoView {
             " "
             <LienBouton href="/web/evaluations/bilans-cycle" variante=Variante::Secondaire>"Bilans de fin de cycle"</LienBouton>
         </p>
+        <NotesDeStage/>
         {move || match periodes.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement des périodes…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| periodes.refetch())/> }.into_any(),

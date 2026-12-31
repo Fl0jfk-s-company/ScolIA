@@ -96,10 +96,20 @@ pub struct ValeurAvisOri {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SourceFicheOri {
+    pub id: Uuid,
     pub periode: String,
     pub matiere: Option<String>,
     pub texte: String,
     pub alertes: Vec<String>,
+    pub choix: Option<String>,
+    pub texte_vu: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AvisSuggereOri {
+    pub texte_conseil: String,
+    pub conseil_du: String,
+    pub valeur_id: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -279,6 +289,32 @@ impl ApiClient {
         self.appel(
             Methode::Get,
             &format!("/orientation/parcoursup/eleves/{eleve}/fiche/sources"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn psup_fiche_source_choisir(
+        &self,
+        eleve: Uuid,
+        appreciation: Uuid,
+        choix: Option<&str>,
+    ) -> Result<(), ApiError> {
+        self.psup_ordre(
+            &format!("/orientation/parcoursup/eleves/{eleve}/fiche/sources/{appreciation}"),
+            serde_json::json!({ "choix": choix }),
+        )
+        .await
+    }
+
+    /// L'avis du dernier conseil de classe et la valeur qu'il suggère pour l'avis du chef.
+    pub async fn psup_avis_suggestion(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Option<AvisSuggereOri>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/orientation/parcoursup/eleves/{eleve}/avis-suggestion"),
             None,
         )
         .await

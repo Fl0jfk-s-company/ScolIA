@@ -129,10 +129,14 @@ impl ApiClient {
     }
 
     /// `POST /orientation/affectation/campagne`.
-    pub async fn ori_aff_ouvrir(&self, nb_voeux_max: Option<i16>) -> Result<(), ApiError> {
+    pub async fn ori_aff_ouvrir(
+        &self,
+        nb_voeux_max: Option<i16>,
+        prevenir: bool,
+    ) -> Result<(), ApiError> {
         self.ori5_ordre(
             "/orientation/affectation/campagne",
-            serde_json::json!({ "nb_voeux_max": nb_voeux_max }),
+            serde_json::json!({ "nb_voeux_max": nb_voeux_max, "prevenir": prevenir }),
         )
         .await
     }
