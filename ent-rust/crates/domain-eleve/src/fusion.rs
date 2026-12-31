@@ -308,6 +308,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_exa_campagne_eleve", &["id"]),
     r("ent_exa_candidat", &["id"], "candidat à une épreuve d'examen : jamais déplacé automatiquement (la fiche conservée et la fiche absorbée peuvent porter le même candidat), la direction revoit après une fusion"),
     r("ent_exa_ceremonie_invite", &["id"], "invité à une cérémonie de remise de diplômes (socle 38, EX15) : accord et opposition tracés pour la personne concernée, jamais déplacés automatiquement ; la direction revoit après une fusion"),
+    r("ent_exa_ceremonie_lien", &["id"], "lien nominatif envoyé pour répondre à une cérémonie (socle 38, EX15) : reste sur la fiche invitée, la direction le renvoie après une fusion"),
     r("ent_exa_ceremonie_opposition", &["id"], "opposition d'un diplômé à la publication de son nom (socle 38, EX15) : décision personnelle, reste sur la fiche concernée"),
     r("ent_exa_certification_passage", &["id"], "passage d'un élève à une certification (socle 38, EX14) : jamais déplacé automatiquement, la direction revoit après une fusion"),
     r("ent_exa_epreuve_public", &["id"], "cible individuelle du public d'une épreuve : jamais déplacée automatiquement, la direction revoit après une fusion"),
@@ -439,6 +440,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_ori_fait_psy", &["id"], "fait d'entretien partagé par la psychologue (date seule) : jamais déplacé automatiquement, la direction revoit après une fusion"),
     r("ent_ori_fiche_avenir", &["id"], "fiche Avenir préparée d'un élève (une par année) : jamais déplacée automatiquement, la direction revoit après une fusion"),
     r("ent_ori_fiche_delegation", &["id"], "délégation de la rédaction de la fiche Avenir pour une année : propre à la fiche élève, jamais déplacée"),
+    r("ent_ori_fiche_source_choix", &["etablissement_id", "eleve_id", "annee_id", "appreciation_id"], "appréciation reprise ou écartée pour la fiche Avenir (socle 37, OR11) : propre à la fiche, à rechoisir après une fusion"),
     r("ent_ori_participation", &["id"], "participation d'un élève à une activité d'orientation (présence pointée) : jamais déplacée automatiquement, la direction revoit après une fusion"),
     r("ent_ori_psup_voeu", &["id"], "vœu Parcoursup déclaré par l'élève : jamais déplacé automatiquement, la direction revoit après une fusion"),
     r("ent_ori_rencontre", &["id"], "rencontre obligatoire d'orientation (une par élève et par campagne) : jamais déplacée automatiquement, la direction revoit après une fusion"),
@@ -614,6 +616,7 @@ pub fn domaine_fusion(table: &str) -> &'static str {
     const REGLES: &[(&str, &str)] = &[
         ("ent_dossier_proposition", "Démarches à faire"),
         ("ent_plan_classe", "Scolarité"),
+        ("ent_referent_eleve", "Scolarité"),
         ("ent_annee_ouverture", "Scolarité"),
         ("ent_eleve_assurance", "Scolarité"),
         ("ent_repf_", "Scolarité"),

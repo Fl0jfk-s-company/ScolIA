@@ -2,7 +2,7 @@
 //!
 //! La RLS est posée par chaque migration (`ent_rls_poser`) ; ce lot la **vérifie** pour l'ensemble des tables d'examens, avec
 //! un rôle applicatif non propriétaire, sans BYPASSRLS, en mode strict (même mécanique que `tests_rls_lots`) :
-//! - la liste des tables est **lue dans les migrations 2760 à 2778, 8351, 8353 et 8355** et comparée à celle de la base : une table d'examens
+//! - la liste des tables est **lue dans les migrations 2760 à 2778, 8001, 8002, 8351, 8353 et 8355** et comparée à celle de la base : une table d'examens
 //!   ajoutée sans RLS (ou créée hors de ces migrations) fait échouer le test ; les tables connues sont nommées (`TABLES_ATTENDUES`) ;
 //! - pour chaque table : RLS activée et forcée, politique `ent_rls_etablissement`, lecture sous un établissement inconnu ou sans
 //!   contexte : 0 ligne, sous le propriétaire : exactement ses lignes ;
@@ -40,6 +40,7 @@ const TABLES_ATTENDUES: &[&str] = &[
     "ent_exa_centre_surveillant",
     "ent_exa_ceremonie",
     "ent_exa_ceremonie_invite",
+    "ent_exa_ceremonie_lien",
     "ent_exa_ceremonie_opposition",
     "ent_exa_certification_attestation",
     "ent_exa_certification_passage",
@@ -62,6 +63,7 @@ const TABLES_ATTENDUES: &[&str] = &[
     "ent_exa_inscription_option",
     "ent_exa_inscription_signature",
     "ent_exa_mesure_application",
+    "ent_exa_mesure_non_utilisee",
     "ent_exa_mesure_ref",
     "ent_exa_oral_jury",
     "ent_exa_oral_jury_membre",
@@ -84,14 +86,14 @@ const TABLES_ATTENDUES: &[&str] = &[
     "ent_exa_voisin_separe",
 ];
 
-/// Tables `ent_exa_*` créées par les migrations 2760 à 2778, 8351, 8353 et 8355.
+/// Tables `ent_exa_*` créées par les migrations 2760 à 2778, 8001, 8002, 8351, 8353 et 8355.
 fn tables_des_migrations() -> BTreeSet<String> {
     let dossier = format!("{}/../../migrations", env!("CARGO_MANIFEST_DIR"));
     let mut tables = BTreeSet::new();
     for entree in std::fs::read_dir(dossier).expect("dossier des migrations").flatten() {
         let nom = entree.file_name().to_string_lossy().into_owned();
         let numero: u32 = nom.split('_').next().and_then(|n| n.parse().ok()).unwrap_or(0);
-        if !(2760..=2778).contains(&numero) && ![8351, 8353, 8355].contains(&numero) {
+        if !(2760..=2778).contains(&numero) && ![8001, 8002, 8351, 8353, 8355].contains(&numero) {
             continue;
         }
         let sql = std::fs::read_to_string(entree.path()).expect("migration");
@@ -112,7 +114,7 @@ async fn ex18_toutes_les_tables_d_examens_sont_isolees() {
     };
     let des_migrations = tables_des_migrations();
     let absentes: Vec<&str> = TABLES_ATTENDUES.iter().copied().filter(|t| !des_migrations.contains(*t)).collect();
-    assert!(absentes.is_empty(), "tables d'examens attendues, absentes des migrations 2760 à 2778, 8351, 8353 et 8355 : {absentes:?}");
+    assert!(absentes.is_empty(), "tables d'examens attendues, absentes des migrations 2760 à 2778, 8001, 8002, 8351, 8353 et 8355 : {absentes:?}");
     // Les tables de la base, sans RLS ou non listées, sont détectées dans les deux sens.
     let en_base: Vec<(String,)> = sqlx::query_as(
         "SELECT relname::text FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' \
@@ -122,7 +124,7 @@ async fn ex18_toutes_les_tables_d_examens_sont_isolees() {
     .await
     .unwrap();
     let en_base: BTreeSet<String> = en_base.into_iter().map(|(t,)| t).collect();
-    assert_eq!(en_base, des_migrations, "tables ent_exa_* de la base contre celles des migrations 2760 à 2778, 8351, 8353 et 8355");
+    assert_eq!(en_base, des_migrations, "tables ent_exa_* de la base contre celles des migrations 2760 à 2778, 8001, 8002, 8351, 8353 et 8355");
     let tables: Vec<&str> = des_migrations.iter().map(String::as_str).collect();
     verifier_tables(&tables).await;
 }
