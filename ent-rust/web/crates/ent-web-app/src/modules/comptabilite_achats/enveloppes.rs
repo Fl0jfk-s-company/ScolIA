@@ -435,7 +435,10 @@ mod tests {
         assert!(composer_repartition(Uuid::nil(), "", "", "heures").is_err());
         let c = composer_credits(
             Uuid::nil(),
-            &[("Français".into(), "334,00".into()), ("EPS".into(), "".into())],
+            &[
+                ("Français".into(), "334,00".into()),
+                ("EPS".into(), "".into()),
+            ],
         )
         .unwrap();
         assert_eq!(c.lignes.len(), 1);

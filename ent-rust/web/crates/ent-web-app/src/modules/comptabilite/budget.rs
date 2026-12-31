@@ -560,7 +560,10 @@ mod tests {
     fn composition_d_une_proposition() {
         let p = composer_proposition("", "2026-09", "13", "").unwrap();
         assert_eq!(p.masse_mois, NaiveDate::from_ymd_opt(2026, 9, 1));
-        assert_eq!((p.mensualites, p.charges_patronales_pour_cent), (Some(13), None));
+        assert_eq!(
+            (p.mensualites, p.charges_patronales_pour_cent),
+            (Some(13), None)
+        );
         assert!(composer_proposition("", "", "12", "42").is_err());
         assert!(composer_proposition("", "09/2026", "", "").is_err());
     }

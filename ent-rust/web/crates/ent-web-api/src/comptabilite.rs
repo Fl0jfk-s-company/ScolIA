@@ -563,23 +563,54 @@ impl ApiClient {
     }
 
     /// `POST /comptabilite/budgets/{id}/proposition`.
-    pub async fn cg_budget_proposition(&self, id: Uuid, b: &PropositionBudgetBody) -> Result<PropositionBudgetDto, ApiError> {
-        self.appel(Methode::Post, &format!("/comptabilite/budgets/{id}/proposition"), Some(corps(b)?)).await
+    pub async fn cg_budget_proposition(
+        &self,
+        id: Uuid,
+        b: &PropositionBudgetBody,
+    ) -> Result<PropositionBudgetDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/budgets/{id}/proposition"),
+            Some(corps(b)?),
+        )
+        .await
     }
 
     /// `POST /comptabilite/budgets/{id}/lignes-en-lot`.
-    pub async fn cg_budget_lignes_lot(&self, id: Uuid, b: &LignesBudgetLotBody) -> Result<BudgetDetailDto, ApiError> {
-        self.appel(Methode::Post, &format!("/comptabilite/budgets/{id}/lignes-en-lot"), Some(corps(b)?)).await
+    pub async fn cg_budget_lignes_lot(
+        &self,
+        id: Uuid,
+        b: &LignesBudgetLotBody,
+    ) -> Result<BudgetDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/budgets/{id}/lignes-en-lot"),
+            Some(corps(b)?),
+        )
+        .await
     }
 
     /// `POST /comptabilite/enveloppes/repartition`.
-    pub async fn cg_repartition_credits(&self, b: &RepartitionCreditsBody) -> Result<RepartitionCreditsDto, ApiError> {
-        self.appel(Methode::Post, "/comptabilite/enveloppes/repartition", Some(corps(b)?)).await
+    pub async fn cg_repartition_credits(
+        &self,
+        b: &RepartitionCreditsBody,
+    ) -> Result<RepartitionCreditsDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/enveloppes/repartition",
+            Some(corps(b)?),
+        )
+        .await
     }
 
     /// `POST /comptabilite/enveloppes/repartition/creer`.
     pub async fn cg_creer_credits(&self, b: &CreerCreditsBody) -> Result<EnveloppesDto, ApiError> {
-        self.appel(Methode::Post, "/comptabilite/enveloppes/repartition/creer", Some(corps(b)?)).await
+        self.appel(
+            Methode::Post,
+            "/comptabilite/enveloppes/repartition/creer",
+            Some(corps(b)?),
+        )
+        .await
     }
 
     /// `GET /comptabilite/budgets/{id}`.
