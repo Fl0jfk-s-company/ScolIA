@@ -939,6 +939,7 @@ pub mod pilotage_pi3;
 pub mod pilotage_pi4;
 pub mod pilotage_pi4b;
 pub mod pilotage_pi5;
+pub mod pilotage_audit;
 pub mod pilotage_pi6;
 pub mod pilotage_pi7;
 pub mod pilotage_pi10;

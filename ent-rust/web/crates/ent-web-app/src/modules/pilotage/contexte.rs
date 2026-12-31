@@ -1,8 +1,8 @@
 //! Sous les valeurs d'un indicateur : les commentaires de contexte de la période (grève, épidémie…), l'export CSV et le journal des exports.
 //! Droits et masquage sont ceux du serveur ; l'écran ne fait que proposer ce que le droit du lecteur permet.
 
-use ent_types::pilotage::CommenterBody;
-use ent_web_ui::{Bouton, Case, Squelette, Variante, ZoneTexte};
+use ent_types::pilotage::{CommenterBody, SignalementSaisie};
+use ent_web_ui::{Bouton, Case, Selection, Squelette, Variante, ZoneTexte};
 use leptos::prelude::*;
 use uuid::Uuid;
 
@@ -28,6 +28,15 @@ pub fn Contexte(code: String, periode: Uuid) -> impl IntoView {
             Ok(None)
         }
     });
+    let destinataires = LocalResource::new(move || async move {
+        if moteur.get().a_etablissement("pilotage.exporter") {
+            session::client().pil_destinataires().await
+        } else {
+            Ok(Vec::new())
+        }
+    });
+    let destinataire = RwSignal::new(String::new());
+    let inquietude = RwSignal::new(String::new());
     let texte = RwSignal::new(String::new());
     let pour_indicateur = RwSignal::new(true);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
@@ -38,7 +47,8 @@ pub fn Contexte(code: String, periode: Uuid) -> impl IntoView {
     let exporter = Callback::new(move |_| {
         ecriture.lancer(async move {
             let c = code.get_value();
-            let octets = session::client().pil_export(&c, periode).await?;
+            let pour = Uuid::parse_str(&destinataire.get_untracked()).ok();
+            let octets = session::client().pil_export(&c, periode, pour).await?;
             enregistrer_telechargement(&format!("pilotage-{c}.csv"), "text/csv", &octets)
                 .map_err(ent_web_api::ApiError::Invalide)?;
             Ok("Fichier exporté. L'export est inscrit au journal.".to_string())
@@ -56,9 +66,29 @@ pub fn Contexte(code: String, periode: Uuid) -> impl IntoView {
             Ok("Commentaire ajouté.".to_string())
         });
     });
+    let signaler = Callback::new(move |_| {
+        let b = SignalementSaisie {
+            indicateur_code: code.get_value(),
+            motif: inquietude.get_untracked(),
+        };
+        ecriture.lancer(async move {
+            session::client().pil_signaler(&b).await?;
+            inquietude.set(String::new());
+            Ok("Signalement envoyé à la personne qui règle le pilotage.".to_string())
+        });
+    });
     view! {
         <RetourEcriture ecriture=ecriture/>
+        {move || match destinataires.get() {
+            Some(Ok(l)) if !l.is_empty() => {
+                let mut options = vec![(String::new(), "Usage interne".to_string())];
+                options.extend(l.into_iter().map(|d| (d.id.to_string(), format!("{} ({})", d.libelle, d.base_legale))));
+                Some(view! { <Selection id="pil-destinataire" libelle="Destinataire du fichier" valeur=destinataire options=options/> })
+            }
+            _ => None,
+        }}
         {move || moteur.get().a_etablissement("pilotage.exporter").then(|| view! {
+            <p class="champ-aide">"L'export demande une connexion par passkey de moins de 15 minutes."</p>
             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=exporter>"Exporter en CSV"</Bouton>
         })}
         <h3>"Contexte de la période"</h3>
@@ -94,12 +124,20 @@ pub fn Contexte(code: String, periode: Uuid) -> impl IntoView {
             <Case id="pil-commentaire-indicateur" libelle="Seulement pour cet indicateur" coche=pour_indicateur/>
             <Bouton en_cours=ecriture.en_cours on_click=publier>"Ajouter"</Bouton>
         })}
+        <details>
+            <summary>"Un chiffre permet-il de reconnaître quelqu'un ?"</summary>
+            <ZoneTexte id="pil-signalement" libelle="Ce qui vous inquiète" aide="Sans écrire le nom de la personne." valeur=inquietude/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=signaler>"Signaler"</Bouton>
+        </details>
         {move || match exports.get() {
             Some(Ok(Some(l))) if !l.is_empty() => Some(view! {
                 <details>
                     <summary>"Journal des exports"</summary>
                     <ul>
-                        {l.into_iter().map(|e| view! { <li>{format!("{} : {} ({}, {})", e.date, e.auteur, e.indicateur_code, e.periode)}</li> }).collect_view()}
+                        {l.into_iter().map(|e| view! { <li>{{
+                            let pour = e.destinataire.map_or_else(String::new, |d| format!(", pour {d}"));
+                            format!("{} : {} ({}, {}{pour})", e.date, e.auteur, e.indicateur_code, e.periode)
+                        }}</li> }).collect_view()}
                     </ul>
                 </details>
             }),

@@ -229,6 +229,30 @@ fn Section(
     }
 }
 
+/// Contrôle d'écart avec la campagne précédente : signalé à partir de 10 %.
+fn ecart_avec_precedent(valeur: Option<&str>, precedent: Option<&str>) -> Option<String> {
+    let lire = |t: &str| {
+        t.trim()
+            .trim_end_matches('%')
+            .trim()
+            .replace(',', ".")
+            .parse::<f64>()
+            .ok()
+    };
+    let avant = precedent?;
+    let (v, a) = (lire(valeur?)?, lire(avant)?);
+    let fort = if a == 0.0 {
+        v != 0.0
+    } else {
+        ((v - a) / a).abs() >= 0.10
+    };
+    Some(if fort {
+        format!("À vérifier : la fois précédente, {avant}.")
+    } else {
+        format!("La fois précédente : {avant}.")
+    })
+}
+
 #[component]
 pub fn Enquetes(periode: Uuid) -> impl IntoView {
     let moteur = use_droits_moteur();
@@ -330,8 +354,10 @@ pub fn Enquetes(periode: Uuid) -> impl IntoView {
                             let code = c.modele.clone();
                             let libelle = c.libelle.clone();
                             let suite = c.transmise_le.map(|d| format!(", transmise le {} par {}", d.format("%d/%m/%Y"), c.canal.clone().unwrap_or_default())).unwrap_or_default();
+                            let reference = c.date_reference.map(|d| format!("Chiffres au {} ; depuis : {} arrivée(s), {} départ(s).", d.format("%d/%m/%Y"), c.entres_apres, c.sortis_apres));
                             view! { <li>
                                 <span>{format!("{} v{}, échéance {}, {}{suite}", c.libelle, c.version, c.echeance.format("%d/%m/%Y"), libelle_etat(&c.etat))}</span>
+                                {reference.map(|t| view! { <p class="champ-aide">{t}</p> })}
                                 {(droit("pilotage.enquetes.preparer") || droit("pilotage.enquetes.valider")).then(|| view! {
                                     <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| choisie.set(Some((id, libelle.clone()))))>"Ouvrir les rubriques"</Bouton>
                                 })}
@@ -361,9 +387,11 @@ pub fn Enquetes(periode: Uuid) -> impl IntoView {
                         <ul class="voy-liste voy-liste--simple">
                             {l.into_iter().map(|x| {
                                 let id = x.id;
+                                let valeur = x.valeur.clone();
                                 view! { <li>
                                     <p><strong>{x.rubrique}</strong>" : "{x.valeur.unwrap_or_else(|| "à remplir".into())}{if x.source == "calcul" { " (calculé)" } else { " (saisi)" }}</p>
                                     {x.explication.map(|t| view! { <p class="champ-aide">{t}</p> })}
+                                    {ecart_avec_precedent(valeur.as_deref(), x.precedent.as_deref()).map(|t| view! { <p class="champ-aide">{t}</p> })}
                                     {prepare.then(|| view! { <Bouton variante=Variante::Discret on_click=Callback::new(move |_| saisir(Some(id)))>"Appliquer la saisie à cette rubrique"</Bouton> })}
                                 </li> }
                             }).collect_view()}

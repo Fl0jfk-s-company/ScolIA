@@ -479,11 +479,13 @@ async fn delegations(State(st): State<AppState>, s: EntSession, Path(id): Path<U
 struct PoserDelegations {
     objets: Vec<String>,
     votee_le: NaiveDate,
+    #[serde(default)]
+    libres: bool,
 }
 
 async fn poser_delegations(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<PoserDelegations>) -> Res<StatusCode> {
     let (e, u, r) = acteur!(s);
-    fait(st.ent.instance_delegations_poser_for_actor(e, u, r, id, &c.objets, c.votee_le).await)
+    fait(st.ent.instance_delegations_poser_for_actor(e, u, r, id, &c.objets, c.votee_le, c.libres).await)
 }
 
 #[derive(Debug, Deserialize)]

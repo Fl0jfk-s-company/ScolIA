@@ -100,8 +100,8 @@ async fn election_des_parents_puis_seance_et_deliberation() {
         .unwrap()
         .id;
     let hier = domain_eleve::horloge::jour_paris() - Duration::days(1);
-    assert!(ent.instance_delegations_poser_for_actor(etab, dir, "direction", ca, &["budget".into()], hier).await.is_err());
-    assert!(ent.instance_delegations_poser_for_actor(etab, dir, "direction", cp, &["sortie".into()], hier).await.is_err(), "seul le CA délègue");
+    assert!(ent.instance_delegations_poser_for_actor(etab, dir, "direction", ca, &["budget".into()], hier, false).await.is_err());
+    assert!(ent.instance_delegations_poser_for_actor(etab, dir, "direction", cp, &["sortie".into()], hier, false).await.is_err(), "seul le CA délègue");
     let seance_cp = ent
         .seance_creer_for_actor(etab, dir, "direction", CreerSeance { instance_id: cp, date_seance: jour + Duration::days(30), heure: chrono::NaiveTime::from_hms_opt(18, 0, 0).unwrap(), lieu: None, urgence: false, motif_urgence: None, sans_quorum_de: None })
         .await
@@ -109,9 +109,13 @@ async fn election_des_parents_puis_seance_et_deliberation() {
         .id;
     let point = || AjouterPoint { intitule: "Sortie au musée".into(), nature: "vote".into(), objet_type: Some("sortie".into()), objet_id: None, projet_texte: None };
     assert!(ent.seance_point_ajouter_for_actor(etab, dir, "direction", seance_cp, point()).await.is_err(), "non délégué");
-    ent.instance_delegations_poser_for_actor(etab, dir, "direction", ca, &["sortie".into()], hier).await.unwrap();
+    ent.instance_delegations_poser_for_actor(etab, dir, "direction", ca, &["sortie".into()], hier, false).await.unwrap();
     assert_eq!(ent.instance_delegations_for_actor(etab, dir, "direction", ca).await.unwrap().objets, vec!["sortie".to_string()]);
     ent.seance_point_ajouter_for_actor(etab, dir, "direction", seance_cp, point()).await.unwrap();
+    let tarif = || AjouterPoint { objet_type: Some("tarif".into()), ..point() };
+    assert!(ent.seance_point_ajouter_for_actor(etab, dir, "direction", seance_cp, tarif()).await.is_err(), "les tarifs ne se délèguent pas");
+    ent.instance_delegations_poser_for_actor(etab, dir, "direction", ca, &[], hier, true).await.unwrap();
+    ent.seance_point_ajouter_for_actor(etab, dir, "direction", seance_cp, tarif()).await.unwrap();
     ent.seance_agenda_for_actor(etab, dir, "direction", seance_cp).await.unwrap();
     assert!(ent.seance_agenda_for_actor(etab, dir, "direction", seance_cp).await.is_err(), "déjà à l'agenda");
     let tableau = ent.instances_tableau_for_actor(etab, dir, "direction", annee).await.unwrap();

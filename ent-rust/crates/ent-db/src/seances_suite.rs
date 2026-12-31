@@ -15,17 +15,21 @@ use crate::seances_instances::comptes_des_membres;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 
-/// Objets que le CA peut déléguer : le budget, le compte financier, le règlement intérieur et le projet d'établissement
-/// restent au conseil.
-pub const OBJETS_DELEGABLES: [&str; 10] = [
-    "sortie", "tarif", "bareme", "dbm", "convention", "contrat", "structure", "politique_documentaire", "projet_cvl", "libre",
-];
+/// Objets que le CA d'un établissement public peut déléguer à sa commission permanente.
+/// Source : code de l'éducation, article R421-22 (version en vigueur au 27/02/2026, Légifrance, section
+/// LEGISCTA000018377410) : seules les attributions des 6°, 7°, 8°, 9°, 10° et 12° de l'article R421-20 se délèguent.
+/// Restent au conseil les 1° à 5° (autonomie pédagogique et organisation, projet d'établissement, rapport annuel,
+/// budget, compte financier et tarifs, règlement intérieur), le 11° (son propre règlement) et l'article R421-21.
+/// D'où : ni budget, ni décision modificative, ni compte financier, ni tarifs et barèmes, ni structures.
+pub const OBJETS_DELEGABLES: [&str; 5] = ["sortie", "convention", "contrat", "projet_cvl", "libre"];
 
 /// Un conseil d'administration se réunit au moins trois fois dans l'année (R421-25).
 const REUNIONS_CA_MINIMUM: i64 = 3;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Delegations {
+    /// Vrai quand l'établissement a éteint le contrôle (privé sous contrat).
+    pub libres: bool,
     pub objets: Vec<String>,
     pub votee_le: Option<NaiveDate>,
 }
@@ -59,6 +63,18 @@ pub(crate) async fn exiger_delegation(conn: &mut PgConnection, etab: Uuid, insta
     if code.as_deref() != Some("commission_permanente") {
         return Ok(());
     }
+    let (libres,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM ent_instance i JOIN ref_instance_type t ON t.id = i.type_id
+           WHERE i.etablissement_id = $1 AND t.code = 'ca' AND i.annee_id = $2 AND i.delegations_libres)",
+    )
+    .bind(etab)
+    .bind(annee)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    if libres {
+        return Ok(());
+    }
     let (ok,): (bool,) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM ent_instance_delegation d
             JOIN ent_instance i ON i.etablissement_id = d.etablissement_id AND i.id = d.instance_id
@@ -89,7 +105,13 @@ impl PgEnt {
                 .fetch_all(&mut *tx)
                 .await
                 .map_err(db)?;
-        Ok(Delegations { votee_le: lignes.first().map(|l| l.1), objets: lignes.into_iter().map(|l| l.0).collect() })
+        let libres: Option<(bool,)> = sqlx::query_as("SELECT delegations_libres FROM ent_instance WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(instance_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        Ok(Delegations { libres: libres.is_some_and(|l| l.0), votee_le: lignes.first().map(|l| l.1), objets: lignes.into_iter().map(|l| l.0).collect() })
     }
 
     /// Remplace la liste des objets délégués, telle que le CA l'a votée (liste vide : plus aucune délégation).
@@ -101,6 +123,7 @@ impl PgEnt {
         instance_id: Uuid,
         objets: &[String],
         votee_le: NaiveDate,
+        libres: bool,
     ) -> Result<(), EntDbError> {
         self.sea_exiger(etab, acteur, role, Action::InstancesGerer).await?;
         if objets.iter().any(|o| !OBJETS_DELEGABLES.contains(&o.as_str())) {
@@ -113,6 +136,13 @@ impl PgEnt {
         if code_instance(&mut tx, etab, instance_id).await?.0.as_deref() != Some("ca") {
             return Err(refus(RefusMetier::Invalide, "seul un conseil d'administration délègue"));
         }
+        sqlx::query("UPDATE ent_instance SET delegations_libres = $3 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(instance_id)
+            .bind(libres)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         sqlx::query("DELETE FROM ent_instance_delegation WHERE etablissement_id = $1 AND instance_id = $2")
             .bind(etab)
             .bind(instance_id)

@@ -490,6 +490,10 @@ impl PgEnt {
                         tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : file de recalcul de pilotage en échec");
                     }
                 }
+                // Socle 47, lot PI6 : rappel des réponses d'enquête à 15 et 3 jours de l'échéance.
+                if let Err(e) = self.pilotage_enquetes_rappels_systeme(etab, j).await {
+                    tracing::warn!(etablissement = %etab, erreur = %e, "rappels d'enquêtes non envoyés");
+                }
                 // Socle 47, lot PI8 : les vigies sont confrontées au mois en cours chaque jour, sans attendre qu'on ouvre l'écran.
                 match self.pilotage_vigies_passage_systeme(etab, j).await {
                     Ok(n) => b.pilotage_alertes += n,

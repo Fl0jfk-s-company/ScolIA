@@ -173,6 +173,8 @@ pub struct ExportTraceDto {
     pub periode: String,
     pub auteur: String,
     pub date: String,
+    #[serde(default)]
+    pub destinataire: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -352,6 +354,12 @@ pub struct CampagneDto {
     pub version: i32,
     pub transmise_le: Option<NaiveDate>,
     pub canal: Option<String>,
+    #[serde(default)]
+    pub date_reference: Option<NaiveDate>,
+    #[serde(default)]
+    pub entres_apres: i64,
+    #[serde(default)]
+    pub sortis_apres: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -362,6 +370,8 @@ pub struct LigneEnqueteDto {
     /// « calcul » (non modifiable) ou « saisie ».
     pub source: String,
     pub explication: Option<String>,
+    #[serde(default)]
+    pub precedent: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -424,4 +434,45 @@ pub struct PublierBody {
     pub presentation: String,
     pub codes: Vec<String>,
     pub confirme: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DestinataireDto {
+    pub id: Uuid,
+    pub libelle: String,
+    pub base_legale: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DestinataireSaisie {
+    pub libelle: String,
+    pub base_legale: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SignalementDto {
+    pub id: Uuid,
+    pub indicateur_code: String,
+    pub motif: String,
+    pub date: String,
+    pub reponse: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SignalementSaisie {
+    pub indicateur_code: String,
+    pub motif: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ReponseSignalement {
+    pub reponse: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ConsultationDto {
+    pub auteur: String,
+    pub intention: String,
+    pub refusee: bool,
+    pub date: String,
 }

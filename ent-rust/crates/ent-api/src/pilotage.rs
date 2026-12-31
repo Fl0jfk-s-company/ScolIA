@@ -47,6 +47,11 @@ pub fn routes() -> Router<AppState> {
         .route("/pilotage/commentaires", get(commentaires).post(commenter))
         .route("/pilotage/commentaires/{id}", axum::routing::delete(retirer_commentaire))
         .route("/pilotage/export", get(exporter))
+        .route("/pilotage/destinataires", get(destinataires).post(destinataire_ajouter))
+        .route("/pilotage/destinataires/{id}", axum::routing::delete(destinataire_retirer))
+        .route("/pilotage/signalements", get(signalements).post(signaler))
+        .route("/pilotage/signalements/{id}", put(signalement_traiter))
+        .route("/pilotage/consultations", get(consultations))
         .route("/pilotage/vigies", get(vigies).put(regler_vigie))
         .route("/pilotage/rapports", get(rapports).post(creer_rapport))
         .route("/pilotage/rapports/{id}", get(rapport).put(suite_rapport))
@@ -228,6 +233,8 @@ async fn recalculer(
 struct FiltreValeurs {
     code: String,
     periode_id: Uuid,
+    #[serde(default)]
+    destinataire_id: Option<Uuid>,
 }
 
 async fn valeurs(
@@ -517,8 +524,52 @@ async fn retirer_commentaire(State(st): State<AppState>, s: EntSession, Path(id)
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn destinataires(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<DestinataireDto>>> {
+    let l = st.ent.pilotage_destinataires(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(l.into_iter().map(|d| DestinataireDto { id: d.id, libelle: d.libelle, base_legale: d.base_legale }).collect()))
+}
+
+async fn destinataire_ajouter(State(st): State<AppState>, s: EntSession, Json(b): Json<DestinataireSaisie>) -> Res<StatusCode> {
+    st.ent.pilotage_destinataire_ajouter(s.etablissement_id, s.user_id, &s.role, &b.libelle, &b.base_legale).await.map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn destinataire_retirer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.pilotage_destinataire_retirer(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn signalements(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<SignalementDto>>> {
+    let l = st.ent.pilotage_signalements(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|x| SignalementDto { id: x.id, indicateur_code: x.indicateur_code, motif: x.motif, date: date_heure_fr(x.signale_le), reponse: x.reponse })
+            .collect(),
+    ))
+}
+
+async fn signaler(State(st): State<AppState>, s: EntSession, Json(b): Json<SignalementSaisie>) -> Res<StatusCode> {
+    st.ent.pilotage_signaler(s.etablissement_id, s.user_id, &s.role, &b.indicateur_code, &b.motif).await.map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn signalement_traiter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<ReponseSignalement>) -> Res<StatusCode> {
+    st.ent.pilotage_signalement_traiter(s.etablissement_id, s.user_id, &s.role, id, &b.reponse).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn consultations(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ConsultationDto>>> {
+    let l = st.ent.pilotage_consultations(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|c| ConsultationDto { auteur: c.auteur, intention: c.intention, refusee: c.refusee, date: date_heure_fr(c.cree_le) })
+            .collect(),
+    ))
+}
+
 async fn exporter(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreValeurs>) -> Res<impl axum::response::IntoResponse> {
-    let csv = st.ent.pilotage_exporter(s.etablissement_id, s.user_id, &s.role, &f.code, f.periode_id).await.map_err(map_db)?;
+    st.ent.exiger_passkey_recente(s.etablissement_id, s.user_id, s.session_id).await.map_err(map_db)?;
+    let csv = st.ent.pilotage_exporter(s.etablissement_id, s.user_id, &s.role, &f.code, f.periode_id, f.destinataire_id).await.map_err(map_db)?;
     Ok((
         [
             (axum::http::header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
@@ -538,6 +589,7 @@ async fn exports(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<Expo
                 periode: format!("{} au {}", e.debut.format("%d/%m/%Y"), e.fin.format("%d/%m/%Y")),
                 auteur: e.auteur,
                 date: date_heure_fr(e.cree_le),
+                destinataire: e.destinataire,
             })
             .collect(),
     ))
@@ -772,6 +824,9 @@ async fn campagnes(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<Ca
                 version: c.version,
                 transmise_le: c.transmise_le,
                 canal: c.canal,
+                date_reference: c.date_reference,
+                entres_apres: c.entres_apres,
+                sortis_apres: c.sortis_apres,
             })
             .collect(),
     ))
@@ -789,7 +844,7 @@ async fn lignes_campagne(State(st): State<AppState>, s: EntSession, Path(id): Pa
     let l = st.ent.pilotage_campagne_lignes(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
     Ok(Json(
         l.into_iter()
-            .map(|x| LigneEnqueteDto { id: x.id, rubrique: x.rubrique, valeur: x.valeur, source: x.source, explication: x.explication })
+            .map(|x| LigneEnqueteDto { id: x.id, rubrique: x.rubrique, valeur: x.valeur, source: x.source, explication: x.explication, precedent: x.precedent })
             .collect(),
     ))
 }

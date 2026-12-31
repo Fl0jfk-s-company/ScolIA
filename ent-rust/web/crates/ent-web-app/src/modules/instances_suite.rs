@@ -13,16 +13,11 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
-/// Les objets que le conseil peut déléguer (le budget et le règlement intérieur ne le sont pas).
-const DELEGABLES: [(&str, &str); 10] = [
+/// Les objets que le conseil d'un établissement public peut déléguer (code de l'éducation, R421-22).
+const DELEGABLES: [(&str, &str); 5] = [
     ("sortie", "Sorties et voyages"),
-    ("tarif", "Tarifs"),
-    ("bareme", "Barèmes"),
-    ("dbm", "Décisions budgétaires modificatives"),
     ("convention", "Conventions"),
-    ("contrat", "Contrats"),
-    ("structure", "Structures"),
-    ("politique_documentaire", "Politique documentaire"),
+    ("contrat", "Contrats et marchés"),
     ("projet_cvl", "Projets du CVL"),
     ("libre", "Autres questions"),
 ];
@@ -76,6 +71,7 @@ pub fn DelegationsCa(instance: Uuid) -> impl IntoView {
                         .map(|(code, nom)| (*code, *nom, RwSignal::new(d.objets.iter().any(|o| o == code))))
                         .collect();
                     let jour = RwSignal::new(d.votee_le.map(|j| j.to_string()).unwrap_or_default());
+                    let libres = RwSignal::new(d.libres);
                     let erreur = RwSignal::new(None::<String>);
                     let valeurs = cases.clone();
                     let soumettre = move |ev: leptos::ev::SubmitEvent| {
@@ -85,12 +81,13 @@ pub fn DelegationsCa(instance: Uuid) -> impl IntoView {
                         };
                         erreur.set(None);
                         let objets: Vec<&str> = valeurs.iter().filter(|c| c.2.get_untracked()).map(|c| c.0).collect();
-                        poster(ecr, format!("/instances/{instance}/delegations"), json!({ "objets": objets, "votee_le": date }), "Délégations enregistrées.");
+                        poster(ecr, format!("/instances/{instance}/delegations"), json!({ "objets": objets, "votee_le": date, "libres": libres.get_untracked() }), "Délégations enregistrées.");
                     };
                     view! {
                         <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
                             <p>"La commission permanente ne vote que sur les objets cochés."</p>
                             {cases.into_iter().map(|(code, nom, coche)| view! { <Case id=format!("deleg-{code}") libelle=nom coche=coche/> }).collect_view()}
+                            <Case id="deleg-libres" libelle="Ne pas appliquer cette règle (privé sous contrat, statuts différents)" coche=libres/>
                             <ChampTexte id="deleg-date" libelle="Votées par le conseil le" valeur=jour aide="AAAA-MM-JJ" requis=true/>
                             {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
                             <div class="fgc-actions"><Bouton soumettre=true variante=Variante::Secondaire en_cours=ecr.en_cours>"Enregistrer"</Bouton></div>

@@ -200,6 +200,8 @@ pub struct MonScrutinApi {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct DelegationsApi {
+    #[serde(default)]
+    pub libres: bool,
     pub objets: Vec<String>,
     pub votee_le: Option<NaiveDate>,
 }
