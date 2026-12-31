@@ -516,9 +516,12 @@ async fn fo2_modeles_types_et_sensibilite() {
     };
     let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
     vider_fo23(&ent, etab).await;
-    // Cinq modèles prêts.
+    // Six modèles prêts.
     let modeles = ent.frm_modeles(etab, dir, DIR).await.unwrap();
-    assert_eq!(modeles.len(), 5);
+    assert_eq!(modeles.len(), 6);
+    // Le sondage de climat scolaire naît anonyme.
+    let climat = ent.frm_creer_depuis_modele(etab, dir, DIR, "climat_scolaire", None).await.unwrap();
+    assert_eq!((climat.confidentialite.as_str(), climat.unite.as_str()), ("anonyme", "eleve_lui_meme"));
     let coupon = ent
         .frm_creer_depuis_modele(
             etab,

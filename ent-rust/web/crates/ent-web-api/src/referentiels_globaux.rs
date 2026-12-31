@@ -35,6 +35,23 @@ fn encoder(v: &str) -> String {
         .collect()
 }
 
+impl crate::ClientPreinscription {
+    /// Propositions d'adresse pendant la préinscription (accès par le lien vérifié).
+    pub async fn adresses(&self, q: &str, code_postal: &str) -> Result<Vec<AdresseRef>, ApiError> {
+        let cp = if code_postal.is_empty() {
+            String::new()
+        } else {
+            format!("&code_postal={}", encoder(code_postal))
+        };
+        self.appel(
+            Methode::Get,
+            &format!("/preinscription/adresses?q={}{cp}", encoder(q)),
+            None,
+        )
+        .await
+    }
+}
+
 impl ApiClient {
     pub async fn referentiel_adresses(
         &self,

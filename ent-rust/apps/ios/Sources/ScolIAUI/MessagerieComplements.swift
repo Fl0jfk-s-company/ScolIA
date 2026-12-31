@@ -62,6 +62,50 @@ struct SectionCharte: View {
     }
 }
 
+/// Envoi limité par la direction : son message, et la demande de réexamen (une fois par 30 jours).
+struct SectionRestriction: View {
+    let modele: AppModele
+    @State private var restriction: MaRestriction?
+    @State private var demande = ""
+    @State private var erreur: String?
+
+    var body: some View {
+        Group {
+            if let r = restriction {
+                Section("Vos envois sont limités") {
+                    Text(r.information)
+                    if let reponse = r.derniereReponse { Text("Réponse à votre demande : \(reponse)") }
+                    if r.demandeEnAttente { Text("Votre demande de réexamen est en cours.") }
+                    if r.peutDemander {
+                        TextField("Votre demande de réexamen", text: $demande, axis: .vertical)
+                        if let e = erreur { MessageErreur(texte: e) }
+                        Button("Demander un réexamen") {
+                            Task { @MainActor in
+                                erreur = nil
+                                do {
+                                    try await modele.client!.demanderReexamen(demande.trimmingCharacters(in: .whitespacesAndNewlines))
+                                    demande = ""
+                                    await charger()
+                                } catch ErreurApi.nonAuthentifie {
+                                    modele.sessionPerdue()
+                                } catch {
+                                    erreur = error.localizedDescription
+                                }
+                            }
+                        }
+                        .disabled(demande.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
+        }
+        .task { await charger() }
+    }
+
+    @MainActor private func charger() async {
+        restriction = (try? await modele.client?.maRestriction()) ?? nil
+    }
+}
+
 /// Mot de la famille à l'établissement (MSG-121), avec confirmation avant l'envoi.
 struct EcranMotFamille: View {
     let modele: AppModele

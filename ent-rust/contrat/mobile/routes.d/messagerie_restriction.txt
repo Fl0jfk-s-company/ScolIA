@@ -1,0 +1,3 @@
+# Restriction de messagerie : la lire et demander son réexamen (socle 16, M10).
+GET /messagerie/protection/ma-restriction
+POST /messagerie/protection/ma-restriction/reexamen

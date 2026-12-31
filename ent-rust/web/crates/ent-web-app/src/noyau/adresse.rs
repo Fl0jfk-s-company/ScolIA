@@ -24,6 +24,9 @@ pub fn SuggestionAdresse(
     #[prop(optional)] code: Option<RwSignal<String>>,
     #[prop(optional)] commune: Option<RwSignal<String>>,
     #[prop(optional)] cog: Option<RwSignal<(String, String)>>,
+    /// Famille en préinscription : les propositions passent par son lien, pas par une session.
+    #[prop(optional)]
+    preinscription: Option<RwSignal<ent_web_api::ClientPreinscription>>,
 ) -> impl IntoView {
     // Dernière valeur posée par un clic, ou déjà enregistrée : elle n'est pas recherchée.
     let choisie = RwSignal::new(voie.get_untracked());
@@ -35,10 +38,15 @@ pub fn SuggestionAdresse(
             if ignorer {
                 return Vec::new();
             }
-            session::client()
-                .referentiel_adresses(q.trim(), cp.trim())
-                .await
-                .unwrap_or_default()
+            match preinscription {
+                Some(c) => c.get_untracked().adresses(q.trim(), cp.trim()).await,
+                None => {
+                    session::client()
+                        .referentiel_adresses(q.trim(), cp.trim())
+                        .await
+                }
+            }
+            .unwrap_or_default()
         }
     });
     view! {
