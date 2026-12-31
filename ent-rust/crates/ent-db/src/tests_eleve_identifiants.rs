@@ -575,7 +575,7 @@ async fn numero_d_eleve_attribue_unique_immuable() {
         }
     };
     let (na, nb) = (num(a.id).await, num(b.id).await);
-    let annee = chrono::Utc::now().format("%Y").to_string();
+    let annee = crate::finances::aujourd_hui().format("%Y").to_string();
     for n in [&na, &nb] {
         assert!(n.starts_with(&format!("{annee}-")) && n.len() == annee.len() + 6, "{n}");
     }

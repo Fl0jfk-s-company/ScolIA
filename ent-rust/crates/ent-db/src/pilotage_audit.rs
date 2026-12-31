@@ -76,12 +76,16 @@ impl PgEnt {
     pub async fn pilotage_destinataire_retirer(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
         self.pia_exiger(etab, acteur, role, Action::PilotageParametrer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query("UPDATE pil_destinataire SET retire_le = now() WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL")
+        let n = sqlx::query("UPDATE pil_destinataire SET retire_le = now() WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL")
             .bind(etab)
             .bind(id)
             .execute(&mut *tx)
             .await
-            .map_err(db)?;
+            .map_err(db)?
+            .rows_affected();
+        if n == 0 {
+            return Err(EntDbError::Domain(domain_eleve::DomainError::NotFound));
+        }
         tx.commit().await.map_err(db)
     }
 

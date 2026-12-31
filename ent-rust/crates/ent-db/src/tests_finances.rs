@@ -2997,7 +2997,7 @@ async fn f9_un_mois_clos_ne_recoit_plus_d_ecriture() {
         .fetch_one(ent.pool_verif())
         .await
         .unwrap();
-    assert!(emise.date_naive() >= courant, "datée du jour, pas dans le mois clos");
+    assert!(crate::finances::date_paris(emise) >= courant, "datée du jour, pas dans le mois clos");
 
     // La compta ne rouvre pas ; la direction rouvre avec un motif.
     assert!(ent.rouvrir_periode_for_actor(etab, cpt, role_cpt, precedent, "erreur de saisie").await.is_err());
