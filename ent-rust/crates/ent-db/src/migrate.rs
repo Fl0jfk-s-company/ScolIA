@@ -727,6 +727,25 @@ const REJEUX_GROUPES: &[&[&str]] = &[
         "6871_acc_trace_duree_par_etablissement",
         "6872_acc_trace_purge_horloge_base",
     ],
+    // 281, 283, 285 et 286 posent les gardes élève strictes que 293 remplace pour laisser la fusion repointer `eleve_id` :
+    // rejouées une à une, une fusion ou une défusion voisine était refusée (« identifiant : ... immuables », course entre
+    // `defusion_refusee_si_une_ligne_deplacee_a_change` et `m4_le_rejeu_de_la_migration_...`). Toute la plage, pour garder
+    // l'ordre des reprises.
+    &[
+        "281_eleve_identifiants",
+        "282_eleve_numero",
+        "283_eleve_scolarisation",
+        "284_eleve_inscription",
+        "285_eleve_capacite_majorite",
+        "286_eleve_options",
+        "287_eleve_param_champ",
+        "288_eleve_proposition",
+        "289_eleve_proposition_garde",
+        "290_eleve_recherche",
+        "291_eleve_doublon",
+        "292_eleve_fusion",
+        "293_eleve_fusion_gardes",
+    ],
 ];
 
 /// Rejeu d'un groupe de fichiers dans une seule transaction ; un échec toléré (liste fermée de [`rejeu_tolere`]) est
