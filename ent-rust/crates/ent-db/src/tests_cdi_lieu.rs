@@ -228,3 +228,54 @@ async fn perte_constat_issue_et_deliement() {
     let close = liste.iter().find(|x| x.id == p.id).unwrap();
     assert_eq!((close.issue.as_deref(), close.emprunteur.as_deref()), (Some("retrouve"), None));
 }
+
+/// BIB7 : le barème part à l'ordre du jour d'une séance, une seule fois, par qui règle le CDI et tient les instances.
+#[tokio::test]
+async fn bareme_inscrit_a_une_seance() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, dir, parent) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
+    ouvrir_module(&ent, etab, dir).await;
+    let annee = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_annee_scolaire (id, etablissement_id, libelle, date_debut, date_fin) VALUES ($1, $2, $3, DATE '2026-09-01', DATE '2027-08-31')")
+        .bind(annee)
+        .bind(etab)
+        .bind(format!("BIB7-{annee}"))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let instance = ent
+        .instance_creer_for_actor(etab, dir, "direction", crate::instances_dem0::CreerInstance {
+            type_code: None,
+            libelle: Some("Commission CDI".into()),
+            annee_id: annee,
+            du: NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(),
+            au: None,
+        })
+        .await
+        .unwrap();
+    let seance = ent
+        .seance_creer_for_actor(etab, dir, "direction", crate::seances_instances::CreerSeance {
+            instance_id: instance.id,
+            date_seance: jour_libre(),
+            heure: h(17),
+            lieu: None,
+            urgence: false,
+            motif_urgence: None,
+            sans_quorum_de: None,
+        })
+        .await
+        .unwrap();
+    let id = seance.id;
+    assert!(matches!(ent.cdi_bareme_inscrire_seance_for_actor(etab, parent, "parent", id).await, Err(EntDbError::Forbidden)));
+    ent.cdi_bareme_inscrire_seance_for_actor(etab, dir, "direction", id).await.unwrap();
+    assert!(est_refus(&ent.cdi_bareme_inscrire_seance_for_actor(etab, dir, "direction", id).await, RefusMetier::Conflit));
+    let texte: String = sqlx::query_scalar("SELECT projet_texte FROM ent_seance_point WHERE etablissement_id = $1 AND seance_id = $2")
+        .bind(etab)
+        .bind(id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(texte.contains("15,00 €") && texte.contains("50 %"), "{texte}");
+}

@@ -104,6 +104,7 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/pertes/{id}/somme", post(somme_perte))
         .route("/cdi/export-unimarc", get(exporter_unimarc))
         .route("/cdi/bareme", get(bareme).put(regler_bareme))
+        .route("/cdi/bareme/seances/{id}", post(inscrire_bareme))
         .route("/cdi/manuels", get(manuels_reference))
         .route("/cdi/manuels/titres", post(ajouter_titre_manuel))
         .route("/cdi/manuels/titres/{id}/retrait", post(retirer_titre_manuel))
@@ -258,6 +259,10 @@ async fn bareme(State(st): State<AppState>, s: EntSession) -> Res<Json<BaremeCdi
 
 async fn regler_bareme(State(st): State<AppState>, s: EntSession, Json(d): Json<BaremeCdiDto>) -> Res<StatusCode> {
     st.ent.cdi_bareme_regler_for_actor(s.etablissement_id, s.user_id, &s.role, d).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn inscrire_bareme(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cdi_bareme_inscrire_seance_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
 }
 
 async fn exporter_unimarc(State(st): State<AppState>, s: EntSession) -> Res<Json<ExportUnimarcDto>> {

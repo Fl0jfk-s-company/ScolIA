@@ -120,6 +120,16 @@ impl ApiClient {
             .await
     }
 
+    /// Porte le barème en vigueur à l'ordre du jour d'une séance.
+    pub async fn cdi_inscrire_bareme(&self, seance: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/cdi/bareme/seances/{seance}"),
+            None,
+        )
+        .await
+    }
+
     pub async fn cdi_clore_perte(&self, id: Uuid, i: &IssuePerteCdi) -> Result<(), ApiError> {
         self.appel::<()>(Methode::Post, &format!("/cdi/pertes/{id}/issue"), corps(i)?)
             .await

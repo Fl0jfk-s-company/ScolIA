@@ -605,6 +605,57 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
+    /// Socle 45, BIB7 : porte le barème en vigueur à l'ordre du jour d'une séance, comme point d'information. Il faut
+    /// pouvoir régler le barème ET tenir les instances. Le point de la séance fait la trace : le barème réglé ensuite
+    /// ne le réécrit pas. Une seule inscription par séance.
+    pub async fn cdi_bareme_inscrire_seance_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        seance_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        const INTITULE: &str = "Barème des pertes et dégradations du CDI";
+        self.pret_exiger(etab, acteur, role, Action::CdiParametrer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let b = bareme_tx(&mut tx, etab).await?;
+        let deja: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_seance_point WHERE etablissement_id = $1 AND seance_id = $2 AND intitule = $3)",
+        )
+        .bind(etab)
+        .bind(seance_id)
+        .bind(INTITULE)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        if deja {
+            return Err(conflit("le barème est déjà à l'ordre du jour de cette séance"));
+        }
+        let forfait = b.forfait_perte_centimes;
+        let texte = format!(
+            "Perte : prix d'achat de l'exemplaire, ou forfait de {},{:02} € s'il est inconnu. Dégradation : {} % de ce montant.",
+            forfait / 100,
+            forfait % 100,
+            b.degradation_pourcent
+        );
+        self.seance_point_ajouter_for_actor(
+            etab,
+            acteur,
+            role,
+            seance_id,
+            crate::seances_instances::AjouterPoint {
+                intitule: INTITULE.into(),
+                nature: "information".into(),
+                objet_type: None,
+                objet_id: None,
+                projet_texte: Some(texte),
+            },
+        )
+        .await
+    }
+
     /// Ajuste la somme et la référence comptable d'un constat encore ouvert.
     pub async fn cdi_perte_somme_for_actor(
         &self,
