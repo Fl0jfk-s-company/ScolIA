@@ -831,6 +831,34 @@ impl PgEnt {
         if !suit {
             return Err(refus("cet élève ne suit pas ce cours dans cette période"));
         }
+        // Après l'arrêt, le statut change la moyenne figée : même garde que les autres gestes (la direction seule),
+        // sous verrou pour qu'un arrêt concurrent ne passe pas entre la lecture et l'écriture.
+        let sql_etat = "SELECT x.classe_id, x.etat FROM ent_periode p
+              CROSS JOIN LATERAL eva_periode_eleve_jour($1, $4, greatest(p.date_debut, least(p.date_fin, $3))) x
+              WHERE p.etablissement_id = $1 AND p.id = $2 AND x.periode_id = p.id";
+        let mut cellule: Option<(Uuid, String)> = sqlx::query_as(sql_etat)
+            .bind(etab)
+            .bind(body.periode_id)
+            .bind(jour)
+            .bind(eleve)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        if let Some((classe, _)) = cellule {
+            crate::evaluations_v8::verrouiller_correction_tx(&mut tx, etab, body.periode_id, classe).await?;
+            cellule = sqlx::query_as(sql_etat)
+                .bind(etab)
+                .bind(body.periode_id)
+                .bind(jour)
+                .bind(eleve)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+        }
+        let arretee = cellule.filter(|(_, etat)| etat != "ouverte");
+        if arretee.is_some() && !a_la_direction {
+            return Err(refus("période arrêtée : la direction décide"));
+        }
         let actuel: Option<String> = sqlx::query_scalar(
             "SELECT statut FROM eva_moyenne_statut
               WHERE etablissement_id = $1 AND eleve_id = $2 AND periode_id = $3 AND cours_id = $4 FOR UPDATE",
@@ -879,6 +907,17 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             }
+        }
+        if let Some((classe, _)) = arretee {
+            crate::evaluations_v8::reprendre_apres_ecriture_tx(
+                &mut tx,
+                etab,
+                body.periode_id,
+                classe,
+                acteur,
+                "statut de moyenne modifié après l'arrêt",
+            )
+            .await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(())
