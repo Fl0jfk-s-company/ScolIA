@@ -143,6 +143,8 @@ pub struct APrevenir {
     pub id: Uuid,
     pub libelle: String,
     pub eleve: Option<String>,
+    #[serde(default)]
+    pub eleve_id: Option<Uuid>,
     pub destinataire: String,
     pub echeance: DateTime<Utc>,
     pub en_retard: bool,

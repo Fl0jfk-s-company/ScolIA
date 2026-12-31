@@ -140,6 +140,10 @@ fn EcranFeuille(
             .collect()
     })));
 
+    provide_context(APrevenirEleves(
+        crate::modules::notifications::vie_scolaire::eleves_a_prevenir(),
+    ));
+
     let recherche = RwSignal::new(String::new());
     let filtre = RwSignal::new(None::<Choix>);
     let annonce = RwSignal::new(String::new());
@@ -896,6 +900,9 @@ fn message_correction(e: &ApiError) -> String {
 #[derive(Clone, Copy)]
 struct Amenages(Signal<std::collections::HashMap<Uuid, String>>);
 
+#[derive(Clone, Copy)]
+struct APrevenirEleves(Signal<std::collections::HashSet<Uuid>>);
+
 #[component]
 fn LigneEleve(
     index: usize,
@@ -1024,6 +1031,9 @@ fn LigneEleve(
                     <Avatar nom=nom.clone()/>
                     <span class="appel-eleve__nom">{nom.clone()}</span>
                     {badge}
+                    {use_context::<APrevenirEleves>().map(|a| view! {
+                        <crate::modules::notifications::vie_scolaire::PastilleAPrevenir eleves=a.0 eleve_id=id_eleve/>
+                    })}
                     {use_context::<Amenages>().map(|a| view! {
                         {move || a.0.with(|m| m.get(&id_eleve).cloned()).map(|l| view! {
                             <details class="appel-eleve__amenagements">

@@ -352,6 +352,7 @@ mod tests_contrat_mobile {
             avis_id: Uuid::from_u128(2),
             libelle: "Absence".into(),
             eleve: Some("Lina Durand".into()),
+            eleve_id: Some(Uuid::from_u128(4)),
             destinataire: "Camille Durand".into(),
             personne_id: Some(Uuid::from_u128(3)),
             echeance: le,
