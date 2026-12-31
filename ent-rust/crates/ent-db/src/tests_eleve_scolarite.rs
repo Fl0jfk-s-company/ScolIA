@@ -19,6 +19,25 @@ async fn labo() -> Option<(PgEnt, LaboCast)> {
     Some((ent, cast))
 }
 
+/// La tâche quotidienne traite les élèves de toute la base : deux essais qui l'appellent ne tournent pas ensemble, sinon
+/// l'un traite le cache que l'autre vient de périmer et le second bilan reste à zéro. Le verrou de rejeu partagé écarte
+/// aussi les rejeux de migrations d'un essai voisin (reprises sur tous les établissements). Tenus jusqu'à la fin de l'essai.
+struct SeulSurLaTache(#[allow(dead_code)] sqlx::PgConnection, #[allow(dead_code)] crate::migrate::GardeRejeu);
+
+async fn seul_sur_la_tache(ent: &PgEnt) -> SeulSurLaTache {
+    let mut c = ent.pool_verif().acquire().await.expect("connexion").detach();
+    // `pg_try_advisory_lock` en boucle : un verrou bloquant dépasserait le délai d'attente des requêtes. La connexion
+    // détachée le libère en se fermant, même après une panique.
+    for _ in 0..3000 {
+        let pris: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock(2711)").fetch_one(&mut c).await.expect("verrou");
+        if pris {
+            return SeulSurLaTache(c, crate::migrate::garde_rejeu_partagee(ent.pool_verif()).await);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    panic!("verrou de la tâche quotidienne non obtenu après 10 minutes");
+}
+
 fn aujourdhui() -> NaiveDate {
     domain_eleve::horloge::jour_paris()
 }
@@ -124,6 +143,7 @@ async fn piece(ent: &PgEnt, etab: Uuid, eleve: Uuid) -> Uuid {
 #[tokio::test]
 async fn statut_derive_base_et_logique_pure_concordent() {
     let Some((ent, cast)) = labo().await else { return };
+    let _seul = seul_sur_la_tache(&ent).await;
     let (etab, admin) = (cast.etablissement_id, cast.administratif.user_id);
     let e = eleve(&ent, etab).await;
     let entree = aujourdhui() - Duration::days(30);
@@ -389,6 +409,7 @@ async fn deces_ferme_la_scolarisation_sans_detail_et_interdit_le_retour() {
 #[tokio::test]
 async fn sortie_future_puis_tache_quotidienne() {
     let Some((ent, cast)) = labo().await else { return };
+    let _seul = seul_sur_la_tache(&ent).await;
     let (etab, admin) = (cast.etablissement_id, cast.administratif.user_id);
     let e = eleve_le(&ent, etab, Some(aujourdhui() - Duration::days(20)), None, None).await;
     let r = ent
@@ -950,6 +971,7 @@ async fn mobilite_et_modalites() {
 #[tokio::test]
 async fn majorite_evenements_uniques_sans_date() {
     let Some((ent, cast)) = labo().await else { return };
+    let _seul = seul_sur_la_tache(&ent).await;
     let etab = cast.etablissement_id;
     let jour = ent.jour_etablissement(etab).await.unwrap();
     let dix_huit = |d: NaiveDate| NaiveDate::from_ymd_opt(d.year() - 18, d.month(), d.day().min(28)).unwrap();
