@@ -720,9 +720,9 @@ impl PgEnt {
                         .map_err(db)?;
                     tx.commit().await.map_err(db)?;
                 }
-                Err(_) => {
+                Err(e) => {
                     echecs += 1;
-                    tracing::warn!(%etab, code = %code, "pilotage : recalcul de la file en échec");
+                    tracing::warn!(%etab, code = %code, erreur = %e, "pilotage : recalcul de la file en échec");
                 }
             }
         }

@@ -34,7 +34,7 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::telechargement::enregistrer_telechargement;
-use crate::noyau::temps::{aujourdhui, date_heure_paris, date_longue};
+use crate::noyau::temps::{aujourdhui, date_complete, date_heure_paris, date_longue};
 use modele::{
     annulable, dua_depuis_choix, instant_programme, libelle_echec, libelle_nature, libelle_statut,
     lignes_par_eleve, motif_annulation, nom_fichier, phrase_controle, phrase_lot, programmable,
@@ -803,10 +803,10 @@ fn EleveArchive(e: EleveArchiveDto) -> impl IntoView {
     let titre = modele::nom_complet(&e.prenom, &e.nom);
     let naissance = e
         .date_naissance
-        .map(|d| format!("né(e) le {}", date_longue(d)));
+        .map(|d| format!("né(e) le {}", date_complete(d)));
     let sortie = e
         .date_sortie
-        .map(|d| format!("parti(e) le {}", date_longue(d)));
+        .map(|d| format!("parti(e) le {}", date_complete(d)));
     let identite = [naissance, sortie]
         .into_iter()
         .flatten()
