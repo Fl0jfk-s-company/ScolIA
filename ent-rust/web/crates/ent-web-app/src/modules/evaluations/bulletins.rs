@@ -87,6 +87,7 @@ fn Bulletins(classe: Uuid, periode: Uuid) -> impl IntoView {
         conseils.refetch();
     }));
     let sans_conseil = RwSignal::new(false);
+    let confirme = RwSignal::new(false);
     let motif = RwSignal::new(String::new());
     let confirmer = RwSignal::new(false);
     let export: RwSignal<Option<ExportLivretDto>> = RwSignal::new(None);
@@ -96,6 +97,7 @@ fn Bulletins(classe: Uuid, periode: Uuid) -> impl IntoView {
             classe_id: classe,
             periode_id: periode,
             motif: option_code(&motif.get_untracked()),
+            sans_conseil: confirme.get_untracked(),
         };
         ecriture.lancer(async move {
             let r = session::client().generer_bulletins(&body).await?;
@@ -158,6 +160,7 @@ fn Bulletins(classe: Uuid, periode: Uuid) -> impl IntoView {
             })}
             <div class="eva-formulaire">
                 <ChampTexte id="bul-motif" libelle="Motif d'une nouvelle version" valeur=motif aide="Obligatoire à partir de la version 2."/>
+                <label><input type="checkbox" on:change=move |ev| confirme.set(event_target_checked(&ev))/>" Générer même si le conseil n'est pas encore tenu"</label>
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=generer>"Générer les bulletins"</Bouton>
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| confirmer.set(true))>"Publier aux familles"</Bouton>
                 <Show when=move || ecriture.en_cours.get()>

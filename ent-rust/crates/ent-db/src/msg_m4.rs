@@ -641,6 +641,7 @@ impl PgEnt {
         if lu {
             return Err(conflit("ce message a déjà été lu : envoyez un nouveau message"));
         }
+        self.refuser_si_restreint(etab, user, Some(fil_id), false).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         refuser_si_fil_gele(&mut tx, etab, fil_id).await?;
         sqlx::query(

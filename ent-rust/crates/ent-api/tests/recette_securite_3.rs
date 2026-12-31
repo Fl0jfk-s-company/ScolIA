@@ -46,6 +46,9 @@ const INTERDITS_GLOBAUX: &[&str] = &["storage_key", "password_hash", "argon2"];
 /// On ne les éprouve pas pour le cloisonnement (elles n'ouvrent pas de données
 /// d'un établissement par identifiant).
 const PUBLIQUES: &[(&str, &str)] = &[
+    // Désabonnement en un clic (RFC 8058) : le jeton de l'e-mail fait foi, débit limité.
+    ("GET", "/notifications/desabonnement/{etablissement_id}/{jeton}"),
+    ("POST", "/notifications/desabonnement/{etablissement_id}/{jeton}"),
     // Socle 39, lot ST1 (c) : lien personnel de signature d'une convention de stage (le jeton tient lieu d'identité,
     // l'établissement vient de l'adresse, débit limité par IP).
     ("GET", "/signature-stage/{jeton}"),
@@ -91,6 +94,9 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/orientation/lien/{id}/consulter"),
     ("POST", "/orientation/lien/{id}/code"),
     ("POST", "/orientation/lien/{id}/fiche"),
+    ("POST", "/orientation/lien-externe/{id}/consulter"),
+    ("POST", "/orientation/lien-externe/{id}/intervenant"),
+    ("POST", "/orientation/lien-externe/{id}/devenir"),
     // Rendez-vous d'inscription et portes ouvertes (socle 3) : pages publiques sans compte, établissement tiré de
     // l'adresse ; le jeton du lien secret (empreinte seule en base, expirant) fait foi sur les routes `lien` ; débit limité.
     ("GET", "/rdv-inscription/directions"),

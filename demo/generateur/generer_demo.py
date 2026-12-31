@@ -347,8 +347,11 @@ def main():
         k = 3 if niv == "1re" else 2
         for e in [x for x in eleves if x["niveau"] == niv]:
             blocs = R.sample(range(3), k)
-            for b in blocs:
-                opts = [c for c, l, bb in SPE[niv] if bb == b]; c = R.choice(opts)
+            choix = [R.choice([c for c, l, bb in SPE[niv] if bb == b]) for b in blocs]
+            # « X-S2 » est le 2e groupe de « X-S » : jamais les deux pour un même élève. Remplacement sans
+            # tirage (LLCE, même bloc) pour ne pas décaler le reste du jeu.
+            choix = ["AN-S" if c.endswith("-S2") and c[:-1] in choix else c for c in choix]
+            for c in choix:
                 spe_insc.append([uid("spe", e["id"], c), e["id"], niv, c])
     S.ecrire("13_eleves_specialites", ["id", "eleve_id", "niveau", "groupe_code"], spe_insc, "Choix de spécialités (1 par bloc ; 3 en première, 2 en terminale).")
     spe_par_eleve = {}
@@ -469,6 +472,13 @@ def main():
                 creer_abs(e, d, s0, s1, motif, just)
             elif R.random() < 0.012:
                 retards.append([uid("ret", e["id"], d.isoformat()), e["id"], d.isoformat(), CRENEAUX[R.choice([0, 0, 0, 4])][1], R.choice([3, 5, 8, 10, 15]), R.choice(["transport", "", "reveil", ""]), R.choice(["justifie", "non_justifie"])])
+    # L'histoire de la démo demande 14 absences non justifiées pour Tom quel que soit le jour joué : on complète sans
+    # tirage (le reste du jeu ne bouge pas), en remontant depuis la semaine précédente.
+    tom = next(e for e in eleves if "absenteisme" in e["tags"])
+    prises = {a[2] for a in absences if a[1] == tom["id"]}
+    manque = 14 - sum(1 for a in absences if a[1] == tom["id"] and a[6] == "non_justifiee")
+    for d in sorted((x for x in jours_passes if x < JOUR - timedelta(5) and x.isoformat() not in prises), reverse=True)[:max(0, manque)]:
+        creer_abs(tom, d, 0, 3, "", "non_justifiee")
     S.ecrire("19_absences", ["id", "eleve_id", "date", "debut", "fin", "motif", "statut_justification", "source"], absences, "Absences (demi-journées ou créneaux). Tom Garnier dépasse le seuil de signalement.")
     S.ecrire("20_retards", ["id", "eleve_id", "date", "heure", "minutes", "motif", "statut"], retards)
 

@@ -189,6 +189,7 @@ pub fn router() -> Router<AppState> {
         .route("/auth/me", get(me))
         .route("/auth/sessions", get(list_sessions_appareils))
         .route("/auth/sessions/{id}", delete(revoquer_session_appareil))
+        .route("/auth/poste-partage", post(passer_en_poste_partage))
         .route(
             "/etablissement/securite",
             get(get_politique_securite).put(put_politique_securite),
@@ -286,6 +287,7 @@ pub fn router() -> Router<AppState> {
         .route("/eleves/{id}/scolarite/options", post(changer_options_eleve))
         .route("/eleves/{id}/scolarite/regime", post(changer_regime_eleve))
         .route("/eleves/{id}/scolarite/site", post(changer_site_eleve))
+        .route("/eleves/{id}/scolarite/situations", get(situations_scolarite_eleve))
         .route("/eleves/{id}/capacites", post(declarer_capacite_eleve))
         .route("/eleves/{id}/capacites/{capacite_id}/lever", post(lever_capacite_eleve))
         .route("/eleves/{id}/mobilites", post(ouvrir_mobilite_eleve))
@@ -793,6 +795,10 @@ pub fn router() -> Router<AppState> {
         .route("/eleves/{id}/repas/droits", get(droits_repas_eleve))
         .route("/ecoles", get(list_ecoles_e0).post(poser_ecole_e0))
         .route("/ecoles/classes/{classe}/cahier-journal/{jour}", get(lire_cahier_journal_e2).put(ecrire_cahier_journal_e2))
+        .route("/ecoles/classes/{classe}/cahier-journal-pdf", get(cahier_journal_pdf_e2))
+        .route("/ecoles/classes/{classe}/niveaux-eleves", get(lire_niveaux_eleves_e4).put(poser_niveaux_eleves_e4))
+        .route("/ecoles/{site}/rythmes", post(poser_rythme_ecole_e1))
+        .route("/ecoles/famille/appels/{eleve}", get(appels_famille_e1))
         .route("/ecoles/cahier-journal/{id}/viser", post(viser_cahier_journal_e2))
         .route("/ecoles/cahier-journal/{id}/rouvrir", post(rouvrir_cahier_journal_e2))
         .route("/ecoles/famille/livret/{eleve}", get(livret_famille_e3))
@@ -889,8 +895,11 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::materiel_rentree::routes());
     let r = r.merge(crate::materiel_resa::routes());
     let r = r.merge(crate::messagerie_m3::routes());
+    let r = r.merge(crate::messagerie_complements::routes());
+    let r = r.merge(crate::messagerie_suite_a::routes());
     let r = r.merge(crate::messagerie_m2_m4::routes());
     let r = r.merge(crate::messagerie_classes::routes());
+    let r = r.merge(crate::messagerie_protection::routes());
     let r = r.merge(crate::messagerie_collegues::routes(
         up.limite_corps_base64(ent_db::upload::UsageFichier::PieceMessage),
     ));
@@ -963,6 +972,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::assiduite::routes());
     let r = r.merge(crate::assiduite_familles::routes());
     let r = r.merge(crate::sortie_autorisations::routes());
+    let r = r.merge(crate::sorties_suivi::routes());
     // Socle 13, lot D1 : brique discipline (incidents à plusieurs personnes, file, retour au déclarant).
     let r = r.merge(crate::discipline::routes());
     // Socle 13, lot D2 : punitions, retenues, exclusions ponctuelles de cours, confiscations, contestations.
@@ -985,6 +995,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::assiduite_verification::routes());
     let r = r.merge(crate::assiduite_tableau::routes());
     let r = r.merge(crate::portail::routes());
+    let r = r.merge(crate::mobile_baux::routes());
     let r = r.merge(crate::mise_en_service::routes());
     let r = r.merge(crate::support_aide::routes());
     let r = r.merge(crate::activation_lettre::routes());
@@ -1050,6 +1061,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::suivi_so6::routes());
     let r = r.merge(crate::suivi_so7::routes());
     let r = r.merge(crate::suivi_so9::routes());
+    let r = r.merge(crate::suivi_compl::routes());
     let r = r.merge(crate::suivi_so11::routes());
     let r = r.merge(crate::examens_ex14::routes());
     let r = r.merge(crate::examens_ex15::routes());
@@ -1064,6 +1076,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::orientation_or7::routes());
     let r = r.merge(crate::orientation_or8::routes());
     let r = r.merge(crate::orientation_or9::routes());
+    let r = r.merge(crate::orientation_externes::routes());
     let r = r.merge(crate::orientation_or10::routes());
     let r = r.merge(crate::orientation_fiches::routes());
     let r = r.merge(crate::lsl::routes());
@@ -1088,10 +1101,12 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::publications_an1a::routes());
     let r = r.merge(crate::publications_an2a::routes());
     let r = r.merge(crate::publications_an3::routes());
+    let r = r.merge(crate::publications_an4::routes());
     let r = r.merge(crate::publications_an2b::routes());
     let r = r.merge(crate::publications_an8::routes());
     let r = r.merge(crate::publications_an5::routes());
     let r = r.merge(crate::publications_an7::routes());
+    let r = r.merge(crate::publications_jour::routes());
     // Socle 18, lots FO0–FO1 : accords, autorisations et consentements (`accords_s18.rs`).
     let r = r.merge(crate::accords_s18::routes());
     // Socle 30 (assistant IA) : état, réglages, coupe-circuit, fournisseur, lancement d'une tâche (`ia.rs`).
@@ -1131,6 +1146,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::comptabilite_regie::routes());
     let r = r.merge(crate::comptabilite_notes_frais::routes());
     let r = r.merge(crate::comptabilite_recurrences::routes());
+    let r = r.merge(crate::comptabilite_complements::routes());
     // Socle 49 (paie et personnel) : routes `/rh/*` (`paie_rh.rs`).
     let r = r.merge(crate::paie_rh::routes());
     let r = r.merge(crate::comptabilite_pieces::routes());
@@ -1175,6 +1191,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::competences_c2::routes());
     let r = r.merge(crate::competences_c7::routes());
     let r = r.merge(crate::competences_c3::routes());
+    let r = r.merge(crate::competences_classe::routes());
     let r = r.merge(crate::competences_c3b::routes());
     let r = r.merge(crate::competences_c3c::routes());
     let r = r.merge(crate::bourses_b0::routes());
@@ -1251,6 +1268,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paiements_pilotage::routes());
     // Procédures de surendettement (socle 25, lot P13 : `paiements_surendettement.rs`).
     let r = r.merge(crate::paiements_surendettement::routes());
+    let r = r.merge(crate::paiements_recours::routes());
     // Établissement public : régie, transmission à l'agent comptable, organismes payeurs (socle 25, lot P14 : `paiements_public.rs`).
     let r = r.merge(crate::paiements_public::routes());
     // Caisses (socle 25, lot P1a : `paiements_caisse.rs`).
@@ -1270,6 +1288,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paiements_recouvrement::routes());
     // Plans d'apurement, dossiers de recouvrement, tableau des impayés (socle 25, lots P6b et P6c : `paiements_plans.rs`).
     let r = r.merge(crate::paiements_plans::routes());
+    let r = r.merge(crate::paiements_demandes::routes());
     // IBAN de remboursement saisi et lots de virements sortants (socle 25, lot P7b : `paiements_virements.rs`).
     let r = r.merge(crate::paiements_virements::routes());
     // Stages (socle 39, lot ST1 (a) : `stages.rs`).
@@ -1299,6 +1318,7 @@ pub fn router() -> Router<AppState> {
     // Socle 7 : libre-service, annulation, réémission, signatures et parapheur.
     let r = r.merge(crate::documents_signatures::routes());
     let r = r.merge(crate::documents_lots::routes());
+    let r = r.merge(crate::documents_pieces::routes());
     let r = r.merge(crate::documents_acces::routes());
     let r = r.merge(crate::mentions::routes());
     let r = r.merge(crate::comptes_invitations::routes());
@@ -1342,6 +1362,7 @@ pub fn router() -> Router<AppState> {
     // Socle 49 (paie), RH19c : écritures comptables en brouillard : `paie_rh19c.rs`.
     let r = r.merge(crate::paie_rh19c::routes());
     let r = r.merge(crate::paie_virements::routes());
+    let r = r.merge(crate::paie_complements::routes());
     #[cfg(feature = "labo")]
     let r = r
         .route("/labo/bootstrap", post(labo_bootstrap))
@@ -2464,6 +2485,7 @@ fn appel_dto(appel: &Appel, lignes: &[AppelLigne]) -> AppelDto {
         creneau_id: appel.creneau_id,
         matiere_libelle: appel.matiere_libelle.clone(),
         cours_a_venir: None,
+        consignes: Vec::new(),
         lignes: lignes
             .iter()
             .map(|l| AppelLigneDto {
@@ -2496,6 +2518,7 @@ async fn enrich_appel(
         l.eleve_label = labels.get(&l.eleve_id).cloned();
         l.libelle_court = situes.get(&l.eleve_id).cloned();
     }
+    dto.consignes = state.ent.consignes_appel(etablissement_id, dto.id).await.map_err(map_db)?;
     if !dto.est_clos() {
         dto.cours_a_venir =
             state.ent.cours_a_venir_appel(etablissement_id, dto.id).await.map_err(map_db)?;
@@ -4641,6 +4664,53 @@ fn capacite_dto(c: &ent_db::scolarite::CapaciteEleve) -> ent_types::scolarite::C
         saisi_le: c.saisi_le,
         levee_le: c.levee_le,
     }
+}
+
+/// E4 — `GET /eleves/{id}/scolarite/situations` : ce qui est en cours (capacité, mobilité,
+/// modalités, options), pour les gestes de la fiche.
+async fn situations_scolarite_eleve(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ent_types::scolarite::SituationsScolariteDto>, (StatusCode, String)> {
+    session.require_staff()?;
+    let r = state
+        .ent
+        .situations_scolarite(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(ent_types::scolarite::SituationsScolariteDto {
+        annee_id: r.annee_id,
+        capacites: r.capacites.map(|v| v.iter().map(capacite_dto).collect()),
+        mobilites: r.mobilites.map(|v| {
+            v.iter()
+                .map(|m| ent_types::scolarite::MobiliteDto {
+                    id: m.id,
+                    eleve_id: m.eleve_id,
+                    type_: m.type_.clone(),
+                    du: m.du,
+                    au: m.au,
+                    retour_prevu: m.retour_prevu,
+                })
+                .collect()
+        }),
+        modalites: r.modalites.map(|v| {
+            v.iter()
+                .map(|m| ent_types::scolarite::ModaliteDto {
+                    id: m.id,
+                    eleve_id: m.eleve_id,
+                    code: m.code.clone(),
+                    du: m.du,
+                    au: m.au,
+                })
+                .collect()
+        }),
+        options: r
+            .options
+            .into_iter()
+            .map(|o| ent_types::scolarite::OptionEleveDto { id: o.id, libelle: o.libelle, inscrit: o.inscrit })
+            .collect(),
+    }))
 }
 
 /// ELV-13 ★ — `POST /eleves/{id}/capacites`.
@@ -7663,6 +7733,7 @@ async fn export_lsl(
     session: EntSession,
     Query(q): Query<ExportLslQuery>,
 ) -> Result<Response, (StatusCode, String)> {
+    let classe_tracee = Some(q.classe.clone());
     let perimetre = format!("classe {}, période {}", q.classe, q.periode_id);
     let csv = state
         .ent
@@ -7681,7 +7752,13 @@ async fn export_lsl(
     tracer_acces(&state, &session, "export", "lsl", "Export LSL").await?;
     state
         .ent
-        .exports_inscrire_a(session.etablissement_id, session.user_id, "lsl", &perimetre, None)
+        .exports_tracer_a(
+            session.etablissement_id,
+            session.user_id,
+            "lsl",
+            &perimetre,
+            ent_db::echanges_securite::PersonnesExport::Eleves(classe_tracee),
+        )
         .await
         .map_err(map_db)?;
     Response::builder()
@@ -7700,6 +7777,7 @@ async fn export_lsun(
     session: EntSession,
     Query(q): Query<ExportLslQuery>,
 ) -> Result<Response, (StatusCode, String)> {
+    let classe_tracee = Some(q.classe.clone());
     let perimetre = format!("classe {}, période {}", q.classe, q.periode_id);
     let csv = state
         .ent
@@ -7718,7 +7796,13 @@ async fn export_lsun(
     tracer_acces(&state, &session, "export", "lsun", "Export LSUN").await?;
     state
         .ent
-        .exports_inscrire_a(session.etablissement_id, session.user_id, "lsun", &perimetre, None)
+        .exports_tracer_a(
+            session.etablissement_id,
+            session.user_id,
+            "lsun",
+            &perimetre,
+            ent_db::echanges_securite::PersonnesExport::Eleves(classe_tracee),
+        )
         .await
         .map_err(map_db)?;
     Response::builder()
@@ -7859,7 +7943,11 @@ async fn export_onde(
     session: EntSession,
     Query(q): Query<ExportOndeQuery>,
 ) -> Result<Response, (StatusCode, String)> {
-    let perimetre = q.classe.clone().map_or_else(|| "établissement".to_string(), |c| format!("classe {c}"));
+    let classe_tracee = q.classe.clone();
+    let perimetre = q
+        .classe
+        .clone()
+        .map_or_else(|| "établissement".to_string(), |c| format!("classe {c}"));
     let csv = state
         .ent
         .exporter_onde_csv_for_actor(
@@ -7876,7 +7964,13 @@ async fn export_onde(
     tracer_acces(&state, &session, "export", "onde", "Export ONDE").await?;
     state
         .ent
-        .exports_inscrire_a(session.etablissement_id, session.user_id, "onde", &perimetre, None)
+        .exports_tracer_a(
+            session.etablissement_id,
+            session.user_id,
+            "onde",
+            &perimetre,
+            ent_db::echanges_securite::PersonnesExport::Eleves(classe_tracee),
+        )
         .await
         .map_err(map_db)?;
     Response::builder()
@@ -7895,6 +7989,7 @@ async fn export_notanet(
     session: EntSession,
     Query(q): Query<ExportLslQuery>,
 ) -> Result<Response, (StatusCode, String)> {
+    let classe_tracee = Some(q.classe.clone());
     let classe = q.classe.clone();
     let periode_id = q.periode_id;
     let perimetre = format!("classe {}, période {}", q.classe, q.periode_id);
@@ -7927,7 +8022,13 @@ async fn export_notanet(
     .await?;
     state
         .ent
-        .exports_inscrire_a(session.etablissement_id, session.user_id, "notanet", &perimetre, None)
+        .exports_tracer_a(
+            session.etablissement_id,
+            session.user_id,
+            "notanet",
+            &perimetre,
+            ent_db::echanges_securite::PersonnesExport::Eleves(classe_tracee),
+        )
         .await
         .map_err(map_db)?;
     Response::builder()
@@ -7955,6 +8056,7 @@ async fn export_parcoursup(
     session: EntSession,
     Query(q): Query<ExportParcoursupQuery>,
 ) -> Result<Response, (StatusCode, String)> {
+    let classe_tracee = Some(q.classe.clone());
     let perimetre = format!("classe {}, année {}", q.classe, q.annee_scolaire);
     let csv = state
         .ent
@@ -7973,7 +8075,13 @@ async fn export_parcoursup(
     tracer_acces(&state, &session, "export", "parcoursup", "Export Parcoursup").await?;
     state
         .ent
-        .exports_inscrire_a(session.etablissement_id, session.user_id, "parcoursup", &perimetre, None)
+        .exports_tracer_a(
+            session.etablissement_id,
+            session.user_id,
+            "parcoursup",
+            &perimetre,
+            ent_db::echanges_securite::PersonnesExport::Eleves(classe_tracee),
+        )
         .await
         .map_err(map_db)?;
     Response::builder()
@@ -12865,12 +12973,20 @@ async fn pdf_facture(
         )
         .await
         .map_err(map_db)?;
+    // Pièce émise : le document conservé, toujours le même (R-F16). La pièce vient d'être autorisée ci-dessus.
+    if facture.emise_at.is_some() {
+        let bytes = state
+            .ent
+            .pdf_facture_original(&facture, &lignes)
+            .await
+            .map_err(map_db)?;
+        return pdf_response(bytes, &format!("facture-{}.pdf", facture.numero));
+    }
     let habillage = state
         .ent
         .habillage_finances(session.etablissement_id)
         .await
         .map_err(map_db)?;
-    // La pièce vient d'être autorisée ci-dessus : les mentions ne sont lues qu'ensuite.
     let mentions = state
         .ent
         .mentions_facture(session.etablissement_id, facture.id)
@@ -14494,6 +14610,23 @@ pub struct SessionAppareilDto {
 
 /// Appareils connectés de la personne, **dans cet établissement** seulement
 /// (D-013 : aucune visibilité entre établissements).
+/// MB12 : « cet appareil est partagé » : la session courante devient courte.
+async fn passer_en_poste_partage(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .ent
+        .limiter_session_partagee(
+            session.etablissement_id,
+            session.user_id,
+            session.session_id,
+        )
+        .await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "indisponible".into()))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn list_sessions_appareils(
     State(state): State<AppState>,
     session: EntSession,
@@ -14883,6 +15016,95 @@ async fn absences_ecole_e1(
     Ok(Json(state.ent.ecole_absences_compter(session.etablissement_id, &session.role, id, jour).await.map_err(map_db)?))
 }
 
+#[derive(Debug, Deserialize)]
+struct DuAuEcoleQuery {
+    du: NaiveDate,
+    au: NaiveDate,
+}
+
+async fn lire_niveaux_eleves_e4(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(classe): Path<Uuid>,
+) -> Result<Json<Vec<ent_db::NiveauEleve>>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_niveaux_eleves_lire_for_actor(session.etablissement_id, &session.role, session.user_id, classe)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct NiveauEleveSaisi {
+    eleve_id: Uuid,
+    niveau_id: Uuid,
+}
+
+#[derive(Debug, Deserialize)]
+struct NiveauxElevesBody {
+    niveaux: Vec<NiveauEleveSaisi>,
+}
+
+async fn poser_niveaux_eleves_e4(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(classe): Path<Uuid>,
+    Json(b): Json<NiveauxElevesBody>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let niveaux: Vec<(Uuid, Uuid)> = b.niveaux.iter().map(|n| (n.eleve_id, n.niveau_id)).collect();
+    state
+        .ent
+        .ecole_niveaux_eleves_poser_for_actor(session.etablissement_id, &session.role, session.user_id, classe, &niveaux)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn poser_rythme_ecole_e1(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(site): Path<Uuid>,
+    Json(b): Json<ent_db::RythmeSaisi>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .ent
+        .ecole_rythme_poser_for_actor(session.etablissement_id, &session.role, session.user_id, site, b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn appels_famille_e1(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(eleve): Path<Uuid>,
+    Query(q): Query<DuAuEcoleQuery>,
+) -> Result<Json<Vec<ent_db::AppelFamille>>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_appels_famille_for_actor(session.etablissement_id, session.user_id, &session.role, eleve, q.du, q.au)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn cahier_journal_pdf_e2(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(classe): Path<Uuid>,
+    Query(q): Query<DuAuEcoleQuery>,
+) -> Result<Response, (StatusCode, String)> {
+    let pdf = state
+        .ent
+        .ecole_cahier_journal_pdf_for_actor(session.etablissement_id, &session.role, session.user_id, classe, q.du, q.au)
+        .await
+        .map_err(map_db)?;
+    attachment_response(pdf, "cahier-journal.pdf", "application/pdf")
+}
+
 // ── Socle 50, lot E50-2 : cahier journal ─────────────────────────────────────────────────────────────────────
 
 async fn lire_cahier_journal_e2(
@@ -14928,7 +15150,7 @@ async fn rouvrir_cahier_journal_e2(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ent_db::PageCahierJournal>, (StatusCode, String)> {
-    Ok(Json(state.ent.ecole_cahier_journal_rouvrir_for_actor(session.etablissement_id, &session.role, id).await.map_err(map_db)?))
+    Ok(Json(state.ent.ecole_cahier_journal_rouvrir_for_actor(session.etablissement_id, &session.role, session.user_id, id).await.map_err(map_db)?))
 }
 
 // ── Socle 50, lot E50-3 : livret scolaire du premier degré ───────────────────────────────────────────────────
@@ -15055,7 +15277,7 @@ async fn rouvrir_livret_e3(
     Path((annee, eleve, periode)): Path<(Uuid, Uuid, String)>,
 ) -> Result<Json<ent_db::LivretPeriode>, (StatusCode, String)> {
     Ok(Json(
-        state.ent.ecole_livret_rouvrir_for_actor(session.etablissement_id, &session.role, annee, eleve, &periode).await.map_err(map_db)?,
+        state.ent.ecole_livret_rouvrir_for_actor(session.etablissement_id, &session.role, session.user_id, annee, eleve, &periode).await.map_err(map_db)?,
     ))
 }
 
@@ -15158,6 +15380,10 @@ struct ConventionCommuneBody {
     libelle: String,
     avec_naissance: bool,
     avec_regime: bool,
+    #[serde(default)]
+    avec_cantine: bool,
+    #[serde(default)]
+    avec_periscolaire: bool,
     actif: bool,
 }
 
@@ -15178,6 +15404,8 @@ async fn poser_convention_commune_e6(
                     libelle: b.libelle,
                     avec_naissance: b.avec_naissance,
                     avec_regime: b.avec_regime,
+                    avec_cantine: b.avec_cantine,
+                    avec_periscolaire: b.avec_periscolaire,
                     actif: b.actif,
                 },
             )

@@ -28,6 +28,18 @@ interface SignataireAppareil {
 
     /** Efface la clé (déconnexion, appareil révoqué). */
     fun effacer()
+
+    /**
+     * Clé publique de la clé **courante** (sans présence du titulaire), créée au besoin : elle signe chaque requête sans
+     * rien demander à la personne. `null` : l'appareil n'en fournit pas.
+     */
+    fun cleCourante(): String? = null
+
+    /** Signe avec la clé courante ; `null` tant qu'elle n'existe pas. */
+    fun signerCourant(message: ByteArray): ByteArray? = null
+
+    /** L'appareil a-t-il un verrou d'écran (condition de la session longue, R-MO9) ? */
+    fun verrouConfigure(): Boolean = false
 }
 
 object SignatureAppareil {

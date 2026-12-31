@@ -85,6 +85,39 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
         .await
         .unwrap();
 
+    // STG-232 : un message aux tuteurs de la période ; le même ne repart pas aussitôt, une autre personne ne l'envoie pas.
+    let periode: Uuid = sqlx::query_scalar(
+        "SELECT periode_id FROM ent_stage WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(stage)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let dir = Acteur {
+        etablissement_id: etab,
+        user_id: cast.direction.user_id,
+        role: "direction",
+    };
+    let r = ent
+        .stages_message_tuteurs_for_actor(&dir, periode, "Accueil du 12", "Merci de votre accueil.")
+        .await
+        .unwrap();
+    assert_eq!((r.envoyes, r.non_envoyes), (1, 0));
+    assert!(ent
+        .mailer()
+        .dry_run_corps()
+        .iter()
+        .any(|(_, _, t)| t.contains("Merci de votre accueil.")));
+    assert!(ent
+        .stages_message_tuteurs_for_actor(&dir, periode, "Accueil du 12", "Merci de votre accueil.")
+        .await
+        .is_err());
+    assert!(ent
+        .stages_message_tuteurs_for_actor(&parent, periode, "Accueil", "Bonjour")
+        .await
+        .is_err());
+
     // Le professeur n'est rien pour ce dossier tant qu'il n'en est pas le référent.
     assert!(matches!(
         ent.suivi_stage_for_actor(&prof, stage).await,

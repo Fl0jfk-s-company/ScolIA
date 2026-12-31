@@ -5,8 +5,8 @@
 pub mod modele;
 
 use ent_web_api::{
-    ConsigneSaisie, EntreeConsigne, OppositionSaisie, PaiDetail, SerieChef, SignatureSaisie,
-    VersionPai, VersionSaisie,
+    ApiError, ConsigneSaisie, EntreeConsigne, OppositionSaisie, PaiDetail, SerieChef,
+    SignatureSaisie, VersionPai, VersionSaisie,
 };
 use ent_web_ui::{
     AccesRefuse, Badge, Bouton, Case, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection,
@@ -53,6 +53,7 @@ fn Contenu() -> impl IntoView {
         <RetourEcriture ecriture=ecriture/>
         <AChef ecriture=ecriture version=version/>
         <Registre eleve=eleve version=version/>
+        <RentreeEtReleve/>
         <section aria-labelledby="pai-eleve">
             <h3 id="pai-eleve" class="vs-section-titre">"Le PAI d'un élève"</h3>
             <RechercheEleve id="pai-recherche" libelle="Élève" on_choisir=Callback::new(move |(i, n)| eleve.set(Some((i, n))))/>
@@ -119,6 +120,7 @@ fn Registre(eleve: RwSignal<Option<(Uuid, String)>>, version: RwSignal<u32>) -> 
             <h3 id="pai-registre" class="vs-section-titre">"Registre"</h3>
             {move || match liste.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement du registre…"/> }.into_any(),
+                Some(Err(ApiError::Interdit(_))) => view! { <p class="texte-attenue">"Le registre est tenu par l'infirmerie. Les PAI à signer apparaissent sur cette page."</p> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun PAI" message="Cherchez un élève pour ouvrir son PAI."/> }.into_any(),
                 Some(Ok(l)) => view! {
@@ -134,6 +136,86 @@ fn Registre(eleve: RwSignal<Option<(Uuid, String)>>, version: RwSignal<u32>) -> 
                                     <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| eleve.set(Some(choisi.clone())))>"Ouvrir"</Bouton>
                                 </li>
                             }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </section>
+    }
+}
+
+// ── Tableau de rentrée et relevé ──────────────────────────────────────────────────────────────
+
+fn a_faire(l: &ent_web_api::LigneRentree) -> Vec<&'static str> {
+    [
+        (l.a_rediger, "à rédiger"),
+        (l.a_signer, "à signer"),
+        (l.majeur_a_signer, "élève majeur à faire signer"),
+        (l.ordonnance_attendue, "ordonnance attendue"),
+        (l.a_renouveler, "à renouveler"),
+        (l.reconduction_a_revoir, "reconduction à revoir"),
+        (!l.trousse_presente, "pas de trousse"),
+    ]
+    .into_iter()
+    .filter_map(|(oui, t)| oui.then_some(t))
+    .collect()
+}
+
+/// Deux vues utiles à la rentrée, chargées à la demande (chaque lecture est tracée par le serveur).
+#[component]
+fn RentreeEtReleve() -> impl IntoView {
+    let vue = RwSignal::new(None::<&'static str>);
+    let rentree = LocalResource::new(move || {
+        let v = vue.get();
+        async move {
+            match v {
+                Some("rentree") => Some(session::client().pai_rentree().await),
+                _ => None,
+            }
+        }
+    });
+    let releve = LocalResource::new(move || {
+        let v = vue.get();
+        async move {
+            match v {
+                Some("releve") => Some(session::client().pai_releve().await),
+                _ => None,
+            }
+        }
+    });
+    view! {
+        <section class="pile" aria-labelledby="pai-rentree">
+            <h3 id="pai-rentree" class="vs-section-titre">"Rentrée et relevé"</h3>
+            <div class="rangee">
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| vue.set(Some("rentree")))>"Tableau de rentrée"</Bouton>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| vue.set(Some("releve")))>"Relevé par élève"</Bouton>
+            </div>
+            {move || match rentree.get().flatten().filter(|_| vue.get() == Some("rentree")) {
+                None => ().into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| rentree.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Rien à préparer" message="Aucun PAI en cours."/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="voy-liste voy-liste--simple">
+                        {l.into_iter().map(|x| {
+                            let reste = a_faire(&x);
+                            let texte = if reste.is_empty() { "prêt".to_string() } else { reste.join(", ") };
+                            view! {
+                                <li class="voy-ligne"><span>{format!("{} {} · {} : {texte}", x.prenom, x.nom, x.classe.unwrap_or_default())}</span></li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+            {move || match releve.get().flatten().filter(|_| vue.get() == Some("releve")) {
+                None => ().into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| releve.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Relevé vide" message="Aucun PAI en cours."/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="voy-liste voy-liste--simple">
+                        {l.into_iter().map(|x| view! {
+                            <li class="voy-ligne"><span>{format!("{} {} · {} : {} consigne(s) publiée(s), {}, {} adulte(s) formé(s)",
+                                x.prenom, x.nom, x.classe.unwrap_or_default(), x.consignes_publiees,
+                                if x.trousse_presente { "trousse présente" } else { "pas de trousse" }, x.adultes_formes)}</span></li>
                         }).collect_view()}
                     </ul>
                 }.into_any(),

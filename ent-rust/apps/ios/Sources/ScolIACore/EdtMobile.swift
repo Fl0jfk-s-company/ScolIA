@@ -19,6 +19,8 @@ public struct SeanceSemaine: Decodable, Equatable, Sendable {
     public let statut: String
     public let deplaceVers: String?
     public let deplaceDepuis: String?
+    /// Absence longue du professeur : remplacement en recherche ou remplaçant, jamais le motif.
+    public var remplacementEtat: String? = nil
 }
 
 public struct JourFerme: Decodable, Equatable, Sendable {
@@ -125,6 +127,11 @@ public enum EdtMobile {
 
     /// Ce qui a changé, ou `nil`. `changements` : ceux de l'élève, seule source d'un changement de salle.
     public static func changement(_ s: SeanceSemaine, moi: String, changements: [ChangementEdt] = []) -> String? {
+        let l = [changementDeStatut(s, moi: moi, changements: changements), s.remplacementEtat].compactMap { $0 }
+        return l.isEmpty ? nil : l.joined(separator: " · ")
+    }
+
+    private static func changementDeStatut(_ s: SeanceSemaine, moi: String, changements: [ChangementEdt]) -> String? {
         switch s.statut {
         case "annulee": return "Annulé"
         case "deplacee": return "Déplacé" + (s.deplaceVers.map { " au \(AgendaMobile.titreJour($0))" } ?? "")

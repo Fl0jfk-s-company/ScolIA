@@ -12,7 +12,9 @@
 use std::net::SocketAddr;
 
 use chrono::{Duration, NaiveDate};
-use ent_types::assiduite::{CorrigerLigneBody, DeposerJustificatifBody, PointerLigneBody};
+use ent_types::assiduite::{
+    CorrigerLigneBody, DeposerJustificatifBody, LotFeuilleBody, PointerLigneBody,
+};
 use ent_types::vie_scolaire::DeclarerAbsenceBody;
 use ent_web_api::{ApiClient, ApiError, FiltreEpisodesApi};
 use ent_web_app::composants_metier::declaration::{
@@ -142,6 +144,68 @@ async fn pages_assiduite_rendues_par_le_serveur() {
             "{chemin} : aucun style en ligne (CSP)"
         );
     }
+}
+
+/// La feuille du web part en une requête : une ligne refusée empêche la validation, un lot propre valide l'appel.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn as14a_feuille_envoyee_en_une_requete() {
+    let Some(base) = demarrer().await else { return };
+    let l = labo::bootstrap(&base).await.expect("labo");
+    let harry = l.eleve("Harry").expect("Harry").id;
+    let jour = jour_neuf(7);
+    let prof = personnel(&base, &l, "prof").await;
+    let c = prof
+        .mes_creneaux(jour)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|c| c.classe == "4B")
+        .expect("séance 4B");
+    let ouvert = prof.ouvrir_appel(c.id, jour).await.expect("ouvrir");
+    let ligne = |eleve_id: Uuid, etat: &str| PointerLigneBody {
+        eleve_id,
+        etat: etat.into(),
+        minutes: None,
+        lieu_code: None,
+    };
+
+    let refuse = prof
+        .envoyer_feuille(
+            ouvert.id,
+            &LotFeuilleBody {
+                lignes: vec![ligne(harry, "absent"), ligne(Uuid::new_v4(), "absent")],
+                confirme_non_pointes: false,
+            },
+        )
+        .await
+        .expect("réponse");
+    assert!(!refuse.valide && refuse.echecs.len() == 1, "{refuse:?}");
+    assert_eq!(prof.appel_v2(ouvert.id).await.unwrap().etat, "en_cours");
+
+    let fait = prof
+        .envoyer_feuille(
+            ouvert.id,
+            &LotFeuilleBody {
+                lignes: vec![ligne(harry, "absent")],
+                confirme_non_pointes: false,
+            },
+        )
+        .await
+        .expect("réponse");
+    assert!(fait.valide && fait.echecs.is_empty(), "{fait:?}");
+    assert_ne!(prof.appel_v2(ouvert.id).await.unwrap().etat, "en_cours");
+
+    let parent = parent_de(&base, &l, "Harry").await;
+    let interdit = parent
+        .envoyer_feuille(
+            ouvert.id,
+            &LotFeuilleBody {
+                lignes: vec![ligne(harry, "present")],
+                confirme_non_pointes: false,
+            },
+        )
+        .await;
+    assert!(interdit.is_err(), "une famille ne pointe pas");
 }
 
 /// AS14a : appel v2 du professeur — pointage, validation, récapitulatif, corrections et leurs gardes.

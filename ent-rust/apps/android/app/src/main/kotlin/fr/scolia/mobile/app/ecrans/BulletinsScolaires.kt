@@ -1,5 +1,6 @@
 package fr.scolia.mobile.app.ecrans
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -76,6 +77,7 @@ fun EcranBulletins(modele: AppModele, eleveId: String? = null) {
 @Composable
 private fun ListeBulletins(modele: AppModele, eleveId: String, prenom: String?, ouvrir: (String) -> Unit) {
     val client = modele.client!!
+    SectionAppelEcoleFamille(modele, eleveId)
     Chargeur("bulletins-$eleveId", modele::sessionPerdue, {
         Lecture(BulletinsScolaires.ordonner(client.bulletinsEleve(eleveId)), false, System.currentTimeMillis())
     }) { bulletins, _ ->
@@ -83,7 +85,7 @@ private fun ListeBulletins(modele: AppModele, eleveId: String, prenom: String?, 
         bulletins.forEach { b ->
             Ligne(
                 BulletinsScolaires.titre(b), BulletinsScolaires.detail(b),
-                modifier = Modifier.clickable { ouvrir(b.id) }.testTag("bulletin-${b.id}"),
+                modifier = Modifier.clickable(role = Role.Button) { ouvrir(b.id) }.testTag("bulletin-${b.id}"),
             )
             HorizontalDivider()
         }

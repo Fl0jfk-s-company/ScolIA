@@ -186,6 +186,7 @@ fn ReformulationRapide() -> impl IntoView {
         }
         let b = DemandeTacheIaBody {
             texte: texte.get().trim().to_string(),
+            intention: None,
         };
         reponse.set(None);
         ecriture.lancer(async move {

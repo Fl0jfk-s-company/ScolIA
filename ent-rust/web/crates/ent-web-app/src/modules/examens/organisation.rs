@@ -16,6 +16,7 @@ use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
 use super::commun::GardeExamens;
+use super::cours_touches::CoursTouches;
 use super::gestes::{AmenagementsEpreuve, IncidentsEpreuve};
 use super::organisation_modele::{
     est_pret, libelle_role, options_role, phrase_place, places_de_salle, remplissage,
@@ -68,6 +69,7 @@ fn Contenu() -> impl IntoView {
                         OptionSegment::new("sujets", "Sujets"),
                         OptionSegment::new("copies", "Copies"),
                         OptionSegment::new("errata", "Errata"),
+                        OptionSegment::new("cours", "Cours touchés"),
                     ]/>
                 {move || match section.get().as_str() {
                     "placement" => view! { <Placement epreuve=id/> }.into_any(),
@@ -78,6 +80,7 @@ fn Contenu() -> impl IntoView {
                     "copies" => view! { <CopiesEpreuve epreuve=id/> }.into_any(),
                     "controle" => view! { <Controle epreuve=id/> }.into_any(),
                     "errata" => view! { <Errata epreuve=id/> }.into_any(),
+                    "cours" => view! { <CoursTouches epreuve=id/> }.into_any(),
                     _ => view! { <Salles epreuve=id/> }.into_any(),
                 }}
             }.into_any(),
@@ -460,8 +463,44 @@ fn Surveillances(epreuve: Uuid) -> impl IntoView {
             }}
             {move || moteur.get().a("examens.session_gerer").then(|| view! {
                 <Proposition epreuve=epreuve agents=agents ecriture=ecriture/>
+                <BilanHeures epreuve=epreuve agents=agents version=version/>
             })}
         </section>
+    }
+}
+
+/// Heures de surveillance par personne sur la session (EXA-158).
+#[component]
+fn BilanHeures(
+    epreuve: Uuid,
+    agents: LocalResource<Result<Vec<AgentResumeDto>, ApiError>>,
+    version: RwSignal<u32>,
+) -> impl IntoView {
+    let bilan = LocalResource::new(move || {
+        let _ = version.get();
+        async move {
+            session_web::client()
+                .examens_surveillances_bilan(epreuve)
+                .await
+        }
+    });
+    view! {
+        <h3 class="vs-section-titre">"Heures de la session par personne"</h3>
+        {move || match bilan.get() {
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| bilan.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucune surveillance affectée."</p> }.into_any(),
+            Some(Ok(l)) => {
+                let noms = agents.get().and_then(Result::ok).map(personnes).unwrap_or_default();
+                view! {
+                    <ul class="exa-public">
+                        {l.into_iter().map(|h| view! {
+                            <li>{format!("{} · {} h {:02} ({} surveillance(s))", nom_de(&noms, Some(h.user_id)), h.minutes / 60, h.minutes % 60, h.surveillances)}</li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any()
+            }
+            None => view! { <Squelette lignes=2 libelle="Chargement du bilan…"/> }.into_any(),
+        }}
     }
 }
 

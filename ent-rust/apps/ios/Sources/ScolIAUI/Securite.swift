@@ -254,7 +254,7 @@ public final class SignataireSecureEnclave: SignataireAppareil, @unchecked Senda
 
     public func creerCle() throws -> String {
         guard SecureEnclave.isAvailable else { throw ErreurApi.format }
-        effacer()
+        SecItemDelete(requete as CFDictionary)
         var err: Unmanaged<CFError>?
         guard let acces = SecAccessControlCreateWithFlags(
             nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, [.privateKeyUsage, .userPresence], &err
@@ -277,6 +277,48 @@ public final class SignataireSecureEnclave: SignataireAppareil, @unchecked Senda
         }.value
     }
 
-    public func effacer() { SecItemDelete(requete as CFDictionary) }
+    public func effacer() {
+        SecItemDelete(requete as CFDictionary)
+        SecItemDelete(requeteCourante as CFDictionary)
+    }
+
+    // MB4 : clé courante de la Secure Enclave, sans présence à l'usage (elle signe chaque requête).
+    private var requeteCourante: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: "cle-courante"]
+    }
+
+    private func courante() -> SecureEnclave.P256.Signing.PrivateKey? {
+        var q = requeteCourante
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var res: AnyObject?
+        guard SecItemCopyMatching(q as CFDictionary, &res) == errSecSuccess, let d = res as? Data else { return nil }
+        return try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: d)
+    }
+
+    public func cleCourante() -> String? {
+        if let k = courante() { return Self.b64url(k.publicKey.x963Representation) }
+        var err: Unmanaged<CFError>?
+        guard SecureEnclave.isAvailable,
+              let acces = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+                                                          [.privateKeyUsage], &err),
+              let privee = try? SecureEnclave.P256.Signing.PrivateKey(accessControl: acces) else { return nil }
+        SecItemDelete(requeteCourante as CFDictionary)
+        var q = requeteCourante
+        q[kSecValueData as String] = privee.dataRepresentation
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { return nil }
+        return Self.b64url(privee.publicKey.x963Representation)
+    }
+
+    public func signerCourant(_ message: Data) -> Data? {
+        courante().flatMap { try? $0.signature(for: message).derRepresentation }
+    }
+
+    public func verrouConfigure() -> Bool {
+        LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
+    }
 }
 #endif

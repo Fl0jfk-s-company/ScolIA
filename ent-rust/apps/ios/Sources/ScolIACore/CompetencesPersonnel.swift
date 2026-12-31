@@ -134,6 +134,25 @@ public struct PositionnerBody: Encodable, Equatable, Sendable {
     public let statut: String
     public let niveau: String?
     public let motif: String?
+
+    public init(eleveId: String, elementId: String, date: String?, statut: String, niveau: String?, motif: String?) {
+        self.eleveId = eleveId; self.elementId = elementId; self.date = date
+        self.statut = statut; self.niveau = niveau; self.motif = motif
+    }
+}
+
+/// `GET /competences/cours` : les cours sur lesquels on saisit (saisie rapide, CMP-120).
+public struct CoursCompetences: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let libelle: String
+    public let cibleCode: String
+}
+
+public struct EleveCours: Decodable, Equatable, Identifiable, Sendable {
+    public let eleveId: String
+    public let nom: String
+    public let prenom: String
+    public var id: String { eleveId }
 }
 
 struct AnnulerPositionnementBody: Encodable { let motif: String }
@@ -145,6 +164,8 @@ public struct SaisiePositionnement: Equatable, Sendable {
 }
 
 public extension ApiClient {
+    func competencesCours() async throws -> [CoursCompetences] { try await get("/competences/cours") }
+    func competencesCoursEleves(_ coursId: String) async throws -> [EleveCours] { try await get("/competences/cours/\(seg(coursId))/eleves") }
     func competencesNational() async throws -> ReferentielNational { try await get("/competences/national") }
     func competencesReferentiels() async throws -> [ReferentielCompetence] { try await get("/competences/referentiels") }
     func competencesVersion(_ versionId: String) async throws -> VersionDetail { try await get("/competences/versions/\(seg(versionId))") }

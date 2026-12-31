@@ -1,5 +1,7 @@
 package fr.scolia.mobile.app.ecrans
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,6 +16,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import fr.scolia.mobile.core.TerrainVoyage
+import fr.scolia.mobile.core.declarerTerrain
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -99,7 +105,10 @@ fun AppelsEtapeVoyage(modele: AppModele) {
             onClick = { ouverte = if (ouverte == id) null else id },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("appel-voyage-$id"),
         ) { Text(if (ouverte == id) "Fermer l'appel : $titre" else "Faire l'appel : $titre") }
-        if (ouverte == id) AppelEtape(modele, id)
+        if (ouverte == id) {
+            AppelEtape(modele, id)
+            SignalerTerrain(modele, id)
+        }
     }
     HorizontalDivider()
 }
@@ -216,7 +225,7 @@ private fun AppelEtape(modele: AppModele, sortieId: String) {
             f.participants.forEach { p ->
                 val ici = p.participantId in presents
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { if (ici) presents.remove(p.participantId) else presents.add(p.participantId) },
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = ici, role = Role.Checkbox) { if (ici) presents.remove(p.participantId) else presents.add(p.participantId) },
                 ) {
                     Checkbox(checked = ici, onCheckedChange = null)
                     Column {
@@ -262,3 +271,57 @@ private fun AppelEtape(modele: AppModele, sortieId: String) {
         )
     }
 }
+
+/** VOY-186 : retard, incident ou point de situation depuis le terrain (en ligne ; la sortie doit être en cours). */
+@Composable
+private fun SignalerTerrain(modele: AppModele, sortieId: String) {
+    val portee = rememberCoroutineScope()
+    var type by remember { mutableStateOf<String?>(null) }
+    var texte by remember { mutableStateOf("") }
+    var heure by remember { mutableStateOf("") }
+    var envoi by remember { mutableStateOf(false) }
+    var retour by remember { mutableStateOf<String?>(null) }
+    Text("Signaler à l'établissement", style = MaterialTheme.typography.titleSmall)
+    TerrainVoyage.TYPES.forEach { (code, libelle) ->
+        FilterChip(
+            selected = type == code, onClick = { type = code }, label = { Text(libelle) },
+            modifier = Modifier.heightIn(min = 48.dp).testTag("terrain-$code"),
+        )
+    }
+    val choisi = type
+    if (choisi != null) {
+        OutlinedTextField(texte, { texte = it.take(2000) }, label = { Text("Ce qui se passe") }, modifier = Modifier.fillMaxWidth().testTag("terrain-texte"))
+        if (choisi == "retard_retour") {
+            OutlinedTextField(heure, { heure = it.take(5) }, label = { Text("Nouvelle heure de retour (19:30)") }, modifier = Modifier.fillMaxWidth().testTag("terrain-heure"))
+        }
+        val saisie = TerrainVoyage.saisie(choisi, texte, heure, java.time.LocalDate.now(java.time.ZoneId.of("Europe/Paris")))
+        Button(
+            enabled = saisie != null && !envoi,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("terrain-envoyer"),
+            onClick = {
+                val corps = saisie ?: return@Button
+                envoi = true
+                portee.launch {
+                    try {
+                        modele.cles.executer("terrain:$sortieId:${corps.type}:${corps.texte}") { k -> modele.client!!.declarerTerrain(sortieId, corps, k) }
+                        retour = "Transmis à l'établissement."
+                        type = null
+                        texte = ""
+                        heure = ""
+                    } catch (e: ErreurApi.NonAuthentifie) {
+                        modele.sessionPerdue()
+                    } catch (e: ErreurApi.AppliTropAncienne) {
+                        MiseAJour.exiger(e.message)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        retour = e.message
+                    }
+                    envoi = false
+                }
+            },
+        ) { Text("Envoyer") }
+    }
+    retour?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+}
+

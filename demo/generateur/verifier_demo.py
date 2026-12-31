@@ -24,6 +24,8 @@ chk(max(cp.values()) == 1, "EDT : aucun professeur en double"); chk(max(cs.value
 # élève en groupe de spé : pas de conflit avec cours de sa classe
 spe = collections.defaultdict(list)
 for s in lire("13_eleves_specialites"): spe[s["eleve_id"]].append(s["groupe_code"])
+dbl_spe = sum(1 for l in spe.values() if any(c.endswith("-S2") and c[:-1] in l for c in l))
+chk(dbl_spe == 0, "spécialités : un seul groupe par spécialité et par élève (%d élèves dans deux)" % dbl_spe)
 grp_slots = collections.defaultdict(set)
 for x in edt:
     if x["groupe"]: niv, code = x["groupe"].split("|"); grp_slots[(niv, code)].add((x["jour"], x["creneau"]))
@@ -92,7 +94,7 @@ chk(all(jp[k] == v for k, v in sb.items()), "paie : journal PA (641) = somme des
 # persona hooks
 h = json.load(open(os.path.join(d, "00_hooks_demo.json"), encoding="utf-8")); chk(len(h["personas_eleves"]) >= 14, "personas présents")
 ab = collections.Counter(a["eleve_id"] for a in lire("19_absences") if a["statut_justification"] == "non_justifiee")
-tom = h["personas_eleves"]["tom"]["eleve_id"]; chk(ab[tom] >= 5, "Tom Garnier : >=5 absences non justifiées (%d)" % ab[tom])
+tom = h["personas_eleves"]["tom"]["eleve_id"]; chk(ab[tom] >= 14, "Tom Garnier : >=14 absences non justifiées (%d)" % ab[tom])
 # ---------------- nouveaux modules (si présents : jeux antérieurs au 2026-12-19 sans ces fichiers restent valides) ----------------
 from datetime import datetime, timedelta, date as _date
 def existe(n): return os.path.exists(os.path.join(d, n + ".csv"))

@@ -121,6 +121,21 @@ async fn situation_tx(
             break;
         }
     }
+    // BUL-112/113 : la date **prévue** du conseil de la classe, quand la période n'en porte pas.
+    if let (None, Some(classe)) = (s.date_conseil, s.classe_id) {
+        let fuseau = crate::structure_etab::structure::fuseau(&mut *tx, etab).await?;
+        s.date_conseil = sqlx::query_scalar(
+            "SELECT min((debut AT TIME ZONE $4)::date) FROM cns_conseil
+              WHERE etablissement_id = $1 AND classe_id = $2 AND periode_id = $3 AND etat <> 'annule'",
+        )
+        .bind(etab)
+        .bind(classe)
+        .bind(periode)
+        .bind(&fuseau)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(db)?;
+    }
     Ok(s)
 }
 
@@ -252,6 +267,21 @@ impl PgEnt {
         jour: NaiveDate,
     ) -> Result<ReleveV7Dto, EntDbError> {
         self.eva_v7_acces_famille(etab, acteur, role, eleve).await?;
+        self.eva_v7_releve_contenu(etab, acteur, role, eleve, periode, jour)
+            .await
+    }
+
+    /// Contenu d'un relevé (publié seulement), **sans contrôle d'accès** : l'appelant a vérifié le droit (famille ci-dessus,
+    /// secrétariat pour les relevés en lot). La consultation est journalisée au nom de `acteur`.
+    pub(crate) async fn eva_v7_releve_contenu(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Uuid,
+        periode: Uuid,
+        jour: NaiveDate,
+    ) -> Result<ReleveV7Dto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let s = situation_tx(&mut tx, etab, eleve, periode, jour).await?;
         let reglage = regles_tx(&mut tx, etab, s.annee_id).await?;

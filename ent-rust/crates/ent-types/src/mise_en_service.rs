@@ -386,6 +386,19 @@ pub struct ReglageMiseEnService {
     /// Une invitation sans suite se ferme après ce nombre de jours (S-569) ; 0 : jamais.
     #[serde(default = "invitations_jours_defaut")]
     pub invitations_jours: i16,
+    /// Jours après l'invitation avant la première, puis la seconde relance.
+    #[serde(default = "relance_premiere_defaut")]
+    pub relance_premiere_jours: i16,
+    #[serde(default = "relance_seconde_defaut")]
+    pub relance_seconde_jours: i16,
+}
+
+const fn relance_premiere_defaut() -> i16 {
+    3
+}
+
+const fn relance_seconde_defaut() -> i16 {
+    10
 }
 
 const fn invitations_jours_defaut() -> i16 {
@@ -408,6 +421,8 @@ impl Default for ReglageMiseEnService {
             seuil_personnels: 80,
             relances_auto: true,
             invitations_jours: invitations_jours_defaut(),
+            relance_premiere_jours: relance_premiere_defaut(),
+            relance_seconde_jours: relance_seconde_defaut(),
         }
     }
 }
@@ -886,6 +901,10 @@ pub struct SuiviActivation {
     /// Nombre de jours avant fermeture ; 0 : jamais.
     #[serde(default)]
     pub invitations_jours: i16,
+    #[serde(default = "relance_premiere_defaut")]
+    pub relance_premiere_jours: i16,
+    #[serde(default = "relance_seconde_defaut")]
+    pub relance_seconde_jours: i16,
 }
 
 /// Message envoyé aux familles, et rappel : ce que la direction relit avant d'ouvrir (MSE-221). Le lien suit le dernier mot.

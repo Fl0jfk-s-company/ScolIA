@@ -52,7 +52,8 @@ private sealed interface GesteReinscription {
 
 /**
  * Réinscription (inscriptions, socle 3) : le responsable confirme la réinscription de chaque enfant (régime au choix) ou
- * annonce son départ, chaque geste après confirmation. Les pièces, la banque et le mandat se font sur le web.
+ * annonce son départ, chaque geste après confirmation. Les pièces se photographient ici ([PiecesDossier]) ;
+ * la banque et le mandat se font sur le web.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,11 +85,7 @@ fun EcranReinscription(modele: AppModele) {
                     Reinscription.echeance(d)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     d.fermeture?.motifPublic?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     d.decisionMotif?.takeIf { it.isNotBlank() }?.let { Text("Motif : $it", style = MaterialTheme.typography.bodySmall) }
-                    val pieces = Reinscription.piecesAttendues(d)
-                    if (pieces.isNotEmpty()) {
-                        Text("Pièces à déposer sur le site de l'établissement :", style = MaterialTheme.typography.bodySmall)
-                        pieces.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
-                    }
+                    PiecesDossier(modele, d.id)
                     if (Reinscription.peutConfirmer(d)) {
                         Button(onClick = { geste = GesteReinscription.Confirmer(d); erreur = null }, modifier = Modifier.heightIn(min = 48.dp).testTag("reinscription-confirmer-${d.id}")) { Text("Confirmer la réinscription") }
                     }

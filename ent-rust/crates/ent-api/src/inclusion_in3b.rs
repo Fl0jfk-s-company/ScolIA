@@ -51,8 +51,19 @@ async fn accuser(State(st): State<AppState>, s: EntSession, Json(a): Json<Accuse
     json(st.ent.inclusion_mesures_accuser_for_actor(s.etablissement_id, s.user_id, &s.role, a).await)
 }
 
-async fn mes_eleves_amenages(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<EleveAmenage>>> {
-    json(st.ent.inclusion_mes_eleves_amenages_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+#[derive(serde::Deserialize)]
+struct Parmi {
+    /// Identifiants séparés par des virgules (élèves d'une feuille d'appel).
+    eleves: Option<String>,
+}
+
+async fn mes_eleves_amenages(
+    State(st): State<AppState>,
+    s: EntSession,
+    axum::extract::Query(q): axum::extract::Query<Parmi>,
+) -> Res<Json<Vec<EleveAmenage>>> {
+    let parmi: Option<Vec<Uuid>> = q.eleves.map(|l| l.split(',').filter_map(|x| Uuid::parse_str(x).ok()).take(300).collect());
+    json(st.ent.inclusion_amenages_parmi_for_actor(s.etablissement_id, s.user_id, &s.role, parmi.as_deref()).await)
 }
 
 async fn non_lues(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<VersionSansLecture>>> {

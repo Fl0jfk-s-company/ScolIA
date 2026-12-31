@@ -84,6 +84,23 @@ pub struct DossierAnonyme {
     pub decide: bool,
 }
 
+/// Ligne du procès-verbal anonyme.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct LignePv {
+    pub numero_anonyme: String,
+    pub nature_code: String,
+    pub montant_demande_centimes: i64,
+    pub montant_accorde_centimes: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct FactureAImputer {
+    pub facture_id: Uuid,
+    pub numero: String,
+    pub foyer: String,
+    pub restant_centimes: i64,
+}
+
 /// Une décision à appliquer (identité révélée au seul gestionnaire).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct AAppliquer {
@@ -93,6 +110,8 @@ pub struct AAppliquer {
     pub eleve_nom: String,
     pub nature_code: String,
     pub montant_accorde_centimes: i64,
+    /// Factures sur lesquelles la remise peut s'imputer.
+    pub factures: Vec<FactureAImputer>,
 }
 
 /// Une aide vue par la famille.
@@ -221,9 +240,13 @@ impl PgEnt {
         let l = sqlx::query_as::<_, UrgenceARatifier>(
             "SELECT c.id AS decision_id, d.numero_anonyme, c.nature_code, c.montant_accorde_centimes \
                FROM ent_fs_decision c JOIN ent_fs_demande d ON d.etablissement_id = c.etablissement_id AND d.id = c.demande_id \
-              WHERE c.etablissement_id = $1 AND c.urgence AND c.ratifiee_le IS NULL ORDER BY d.numero_anonyme LIMIT 100",
+              WHERE c.etablissement_id = $1 AND c.urgence AND c.ratifiee_le IS NULL \
+                AND NOT EXISTS (SELECT 1 FROM ent_fs_retrait r WHERE r.etablissement_id = d.etablissement_id AND r.demande_id = d.id \
+                    AND r.membre_user_id = ANY (public.ent_individu_comptes($1, $2))) \
+              ORDER BY d.numero_anonyme LIMIT 100",
         )
         .bind(etab)
+        .bind(acteur)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -618,6 +641,101 @@ impl PgEnt {
         Self::fs_membre(conn, etab, acteur, "commission").await
     }
 
+    /// Retrait d'un commissaire pour lien avec la famille (SOC-318, CSOC-15) : le dossier disparaît de sa vue et il ne le décide ni
+    /// ne le ratifie plus. Définitif.
+    pub async fn so6_retirer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        demande: Uuid,
+    ) -> Result<(), EntDbError> {
+        let mut tx = self
+            .psy_ouvrir(etab, acteur, role, Action::SuiviFondsDecider)
+            .await?;
+        if !Self::fs_commissaire(&mut tx, etab, acteur).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let inscrit: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_fs_commission_demande WHERE etablissement_id = $1 AND demande_id = $2)",
+        )
+        .bind(etab)
+        .bind(demande)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !inscrit {
+            return Err(introuvable());
+        }
+        sqlx::query(
+            "INSERT INTO ent_fs_retrait (id, etablissement_id, demande_id, membre_user_id) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(demande)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(erreur_ecriture)?;
+        Self::suivi_tracer(&mut tx, etab, acteur, role, "commission", "retrait_declare", Some(demande), None).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// Le commissaire s'est-il retiré de ce dossier ?
+    async fn fs_retire(
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        demande: Uuid,
+    ) -> Result<bool, EntDbError> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_fs_retrait WHERE etablissement_id = $1 AND demande_id = $2 \
+                 AND membre_user_id = ANY (public.ent_individu_comptes($1, $3)))",
+        )
+        .bind(etab)
+        .bind(demande)
+        .bind(acteur)
+        .fetch_one(conn)
+        .await
+        .map_err(db)
+    }
+
+    /// Procès-verbal anonyme d'une séance (SOC-319) : numéro, nature, montant accordé. Aucune identité.
+    pub async fn so6_proces_verbal(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        commission: Uuid,
+    ) -> Result<Vec<LignePv>, EntDbError> {
+        let mut tx = self
+            .psy_ouvrir(etab, acteur, role, Action::SuiviFondsGerer)
+            .await?;
+        let l: Vec<(String, String, i64, i64)> = sqlx::query_as(
+            "SELECT d.numero_anonyme, c.nature_code, d.montant_demande_centimes, c.montant_accorde_centimes \
+               FROM ent_fs_commission_demande cd \
+               JOIN ent_fs_demande d ON d.etablissement_id = cd.etablissement_id AND d.id = cd.demande_id \
+               JOIN ent_fs_decision c ON c.etablissement_id = d.etablissement_id AND c.demande_id = d.id \
+              WHERE cd.etablissement_id = $1 AND cd.commission_id = $2 ORDER BY d.numero_anonyme",
+        )
+        .bind(etab)
+        .bind(commission)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Self::suivi_tracer(&mut tx, etab, acteur, role, "direction", "pv_exporte", Some(commission), None).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into_iter()
+            .map(|(numero_anonyme, nature_code, montant_demande_centimes, montant_accorde_centimes)| LignePv {
+                numero_anonyme,
+                nature_code,
+                montant_demande_centimes,
+                montant_accorde_centimes,
+            })
+            .collect())
+    }
+
     /// Les dossiers anonymes d'une séance (SOC-196) : **aucune identité** (R-SOC21).
     pub async fn so6_commission_dossiers(
         &self,
@@ -638,10 +756,14 @@ impl PgEnt {
                FROM ent_fs_commission_demande cd \
                JOIN ent_fs_demande d ON d.etablissement_id = cd.etablissement_id AND d.id = cd.demande_id \
                JOIN ent_fs_instruction i ON i.etablissement_id = d.etablissement_id AND i.demande_id = d.id \
-              WHERE cd.etablissement_id = $1 AND cd.commission_id = $2 ORDER BY d.numero_anonyme",
+              WHERE cd.etablissement_id = $1 AND cd.commission_id = $2 \
+                AND NOT EXISTS (SELECT 1 FROM ent_fs_retrait r WHERE r.etablissement_id = d.etablissement_id AND r.demande_id = d.id \
+                    AND r.membre_user_id = ANY (public.ent_individu_comptes($1, $3))) \
+              ORDER BY d.numero_anonyme",
         )
         .bind(etab)
         .bind(commission)
+        .bind(acteur)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -715,6 +837,9 @@ impl PgEnt {
         if !inscrit {
             return Err(introuvable());
         }
+        if Self::fs_retire(&mut tx, etab, acteur, demande).await? {
+            return Err(EntDbError::Forbidden);
+        }
         Self::fs_credit_ok(&mut tx, etab, demande, nature, montant_centimes).await?;
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_fs_decision (id, etablissement_id, demande_id, commission_id, urgence, montant_accorde_centimes, nature_code, decide_par) VALUES ($1,$2,$3,$4,false,$5,$6,$7)")
@@ -766,6 +891,9 @@ impl PgEnt {
         if !instruite {
             return Err(conflit("le dossier doit être instruit"));
         }
+        if Self::fs_retire(&mut tx, etab, acteur, demande).await? {
+            return Err(EntDbError::Forbidden);
+        }
         Self::fs_credit_ok(&mut tx, etab, demande, nature, montant_centimes).await?;
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_fs_decision (id, etablissement_id, demande_id, commission_id, urgence, montant_accorde_centimes, nature_code, decide_par) VALUES ($1,$2,$3,NULL,true,$4,$5,$6)")
@@ -815,6 +943,19 @@ impl PgEnt {
         .flatten();
         if meme == Some(true) {
             return Err(conflit("la ratification revient à une autre personne que celle qui a décidé"));
+        }
+        let demande: Option<Uuid> = sqlx::query_scalar(
+            "SELECT demande_id FROM ent_fs_decision WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(decision)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        if let Some(demande) = demande {
+            if Self::fs_retire(&mut tx, etab, acteur, demande).await? {
+                return Err(EntDbError::Forbidden);
+            }
         }
         let r = sqlx::query("UPDATE ent_fs_decision SET ratifiee_le = now() WHERE etablissement_id = $1 AND id = $2 AND urgence AND ratifiee_le IS NULL")
             .bind(etab).bind(decision)
@@ -871,24 +1012,87 @@ impl PgEnt {
             None,
         )
         .await?;
+        let mut sortie = Vec::with_capacity(l.len());
+        for (decision_id, numero_anonyme, eleve_id, eleve_nom, nature_code, montant_accorde_centimes) in l {
+            let factures = Self::so6_factures(&mut tx, etab, decision_id).await?;
+            sortie.push(AAppliquer {
+                decision_id,
+                numero_anonyme,
+                eleve_id,
+                eleve_nom,
+                nature_code,
+                montant_accorde_centimes,
+                factures,
+            });
+        }
         tx.commit().await.map_err(db)?;
+        Ok(sortie)
+    }
+
+    /// Factures émises portant l'élève et encore créditables. Si la demande vient d'un responsable de l'élève, seuls ses foyers sont
+    /// proposés (CSOC-16 : l'aide va au foyer demandeur, l'autre foyer n'en sait rien). Déposée par le service social ou par
+    /// l'élève, elle peut aller à chacun de ses foyers.
+    async fn so6_factures(
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        decision: Uuid,
+    ) -> Result<Vec<FactureAImputer>, EntDbError> {
+        let (eleve, demandeur): (Uuid, Uuid) = sqlx::query_as(
+            "SELECT d.eleve_id, d.deposee_par FROM ent_fs_decision c JOIN ent_fs_demande d \
+                 ON d.etablissement_id = c.etablissement_id AND d.id = c.demande_id \
+              WHERE c.etablissement_id = $1 AND c.id = $2",
+        )
+        .bind(etab)
+        .bind(decision)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        let liens: Vec<Option<Uuid>> = sqlx::query_scalar(
+            "SELECT foyer_id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(demandeur)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        let foyers: Option<Vec<Uuid>> = if liens.is_empty() {
+            None
+        } else {
+            let mut f = crate::finances_ajustements::foyers_payeurs(conn, etab, demandeur).await?;
+            f.extend(liens.into_iter().flatten());
+            Some(f)
+        };
+        let l: Vec<(Uuid, String, String, i64)> = sqlx::query_as(
+            "SELECT f.id, f.numero, COALESCE(y.libelle, 'Foyer sans nom'), \
+                    (f.total_centimes - COALESCE((SELECT -SUM(a.total_centimes) FROM ent_fac_facture a \
+                        WHERE a.etablissement_id = f.etablissement_id AND a.facture_origine_id = f.id AND a.type_piece = 'avoir'), 0))::bigint \
+               FROM ent_fac_facture f LEFT JOIN ent_foyer y ON y.id = f.foyer_id \
+              WHERE f.etablissement_id = $1 AND f.type_piece = 'facture' AND f.statut <> 'brouillon' \
+                AND ($3::uuid[] IS NULL OR f.foyer_id = ANY($3)) \
+                AND EXISTS (SELECT 1 FROM ent_fac_ligne li WHERE li.etablissement_id = $1 AND li.facture_id = f.id AND li.eleve_id = $2) \
+              ORDER BY f.created_at DESC LIMIT 12",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(&foyers)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
         Ok(l.into_iter()
-            .map(
-                |(decision_id, numero_anonyme, eleve_id, eleve_nom, nature_code, montant_accorde_centimes)| {
-                    AAppliquer {
-                        decision_id,
-                        numero_anonyme,
-                        eleve_id,
-                        eleve_nom,
-                        nature_code,
-                        montant_accorde_centimes,
-                    }
-                },
-            )
+            .filter(|(.., restant)| *restant > 0)
+            .map(|(facture_id, numero, foyer, restant_centimes)| FactureAImputer {
+                facture_id,
+                numero,
+                foyer,
+                restant_centimes,
+            })
             .collect())
     }
 
-    /// Enregistre l'application d'une décision (une seule fois). La remise sur facture (socle 24) se rattache par `facture_ref`.
+    /// Enregistre l'application d'une décision (une seule fois). Avec `facture_ref`, un avoir en brouillon, au libellé neutre
+    /// (R-SOC22), est préparé sur cette facture : la facturation reste à émettre par une personne.
     pub async fn so6_appliquer(
         &self,
         etab: Uuid,
@@ -916,6 +1120,38 @@ impl PgEnt {
         .map_err(erreur_ecriture)?;
         if r.rows_affected() == 0 {
             return Err(introuvable());
+        }
+        if let Some(facture) = facture_ref {
+            let montant: i64 = sqlx::query_scalar(
+                "SELECT montant_centimes FROM ent_fs_application WHERE etablissement_id = $1 AND decision_id = $2",
+            )
+            .bind(etab)
+            .bind(decision)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            let possible = Self::so6_factures(&mut tx, etab, decision)
+                .await?
+                .into_iter()
+                .any(|f| f.facture_id == facture && f.restant_centimes >= montant);
+            if !possible {
+                return Err(conflit(
+                    "cette facture ne peut pas recevoir l'aide : autre foyer, autre élève ou reste à créditer insuffisant",
+                ));
+            }
+            // L'avoir valide sa propre transaction : en cas de refus, l'application est annulée avec `tx`.
+            self.creer_avoir_for_actor(
+                etab,
+                acteur,
+                role,
+                facture,
+                &ent_types::finances::AvoirBody {
+                    motif: "Participation exceptionnelle".into(),
+                    montant_centimes: Some(montant),
+                    lignes: Vec::new(),
+                },
+            )
+            .await?;
         }
         Self::suivi_tracer(
             &mut tx,

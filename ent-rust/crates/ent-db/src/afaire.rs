@@ -289,6 +289,38 @@ pub const NATURES: &[NatureDeclaree] = &[
         public_famille: true,
         ..BASE
     },
+    // Moteur de formulaires et d'accords (socle 18) : le portail famille ne lisait que l'ancien module (29/P3).
+    NatureDeclaree {
+        code: "frm.repondre",
+        socle: 18,
+        objet_type: "frm_eleve",
+        gabarit: "Formulaire à remplir — {prenom}",
+        variables: &[Var::Prenom],
+        destinataires: "les répondants calculés par le formulaire (titulaires, ou l'élève)",
+        cardinalite: Cardinalite::ParAutorite,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(72),
+        action: Some(ActionDeclaree::Lien { libelle: "Répondre", lien: "/web/frm/a-repondre" }),
+        file_repli: FILE_JUSTIFICATIFS,
+        public_famille: true,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "accord.decider",
+        socle: 18,
+        objet_type: "accord_eleve",
+        gabarit: "Autorisation à donner ou refuser — {prenom}",
+        variables: &[Var::Prenom],
+        destinataires: "titulaires de l'autorité parentale sollicitables, ou l'élève majeur",
+        cardinalite: Cardinalite::ParAutorite,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        action: Some(ActionDeclaree::Lien { libelle: "Répondre", lien: "/web/autorisations" }),
+        file_repli: FILE_JUSTIFICATIFS,
+        public_famille: true,
+        ..BASE
+    },
     NatureDeclaree {
         code: "rdv.reserver",
         socle: 19,
@@ -301,6 +333,38 @@ pub const NATURES: &[NatureDeclaree] = &[
         priorite: PrioriteAfaire::AFaire,
         montee_due_heures: None,
         action: Some(ActionDeclaree::Lien { libelle: "Choisir un créneau", lien: "/web/rencontres" }),
+        file_repli: FILE_JUSTIFICATIFS,
+        public_famille: true,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "pub.attente",
+        socle: 17,
+        objet_type: "campagne_eleve",
+        gabarit: "Réponse attendue — {prenom}",
+        variables: &[Var::Prenom],
+        destinataires: "destinataires sollicitables de la campagne pour cet enfant (un seul suffit)",
+        cardinalite: Cardinalite::ParAutorite,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(72),
+        action: Some(ActionDeclaree::Lien { libelle: "Voir ce qui est attendu", lien: "/web/informations" }),
+        file_repli: FILE_JUSTIFICATIFS,
+        public_famille: true,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "evt.repondre",
+        socle: 17,
+        objet_type: "invitation_evenement",
+        gabarit: "Invitation à un événement : réponse attendue",
+        variables: &[],
+        destinataires: "la personne invitée",
+        cardinalite: Cardinalite::ParResponsable,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(72),
+        action: Some(ActionDeclaree::Lien { libelle: "Répondre", lien: "/web/mes-invitations-evenements" }),
         file_repli: FILE_JUSTIFICATIFS,
         public_famille: true,
         ..BASE
@@ -348,7 +412,7 @@ pub const NATURES: &[NatureDeclaree] = &[
         echeance_jours: Some(2),
         priorite: PrioriteAfaire::AFaire,
         montee_due_heures: Some(24),
-        action: Some(ActionDeclaree::Lien { libelle: "Examiner", lien: "/web/absences" }),
+        action: Some(ActionDeclaree::Lien { libelle: "Examiner", lien: "/web/assiduite?vue=justificatifs" }),
         file_repli: FILE_JUSTIFICATIFS,
         ..BASE
     },
@@ -452,6 +516,19 @@ pub const NATURES: &[NatureDeclaree] = &[
         action: Some(ActionDeclaree::Lien { libelle: "Examiner", lien: "/web/a-faire" }),
         file_repli: FILE_DECISIONS,
         // Produite par une règle (socle 31) à partir d'un fait : pas de source à rapprocher.
+        derivee: false,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "agenda.suite_reunion",
+        socle: 19,
+        objet_type: "suite_reunion",
+        gabarit: "Suite de réunion : {libelle}",
+        variables: &[Var::Libelle],
+        destinataires: "la personne désignée responsable de la suite",
+        action: Some(ActionDeclaree::Lien { libelle: "Voir la réunion", lien: "/web/reunions" }),
+        file_repli: FILE_ADMIN,
+        // Ouverte à l'ajout de la suite, close quand elle est cochée faite : pas de source à rapprocher.
         derivee: false,
         ..BASE
     },

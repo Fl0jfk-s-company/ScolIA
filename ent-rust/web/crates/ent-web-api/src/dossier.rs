@@ -10,7 +10,10 @@ use ent_types::dossier::{
     ReglageResponsableInterditBody, ReglageResponsableInterditDto, ReponseLienBody, ResponsableDto,
     SuspensionBody,
 };
-use ent_types::dossier_droits_parents::{ReglerRubriquesBody, RubriquesLienDto};
+use ent_types::dossier_deces::{DecesPersonneBody, DecesPersonneDto};
+use ent_types::dossier_droits_parents::{
+    MonParentDto, ReglerMonParentBody, ReglerRubriquesBody, RubriquesLienDto,
+};
 use ent_types::scolarite::ScolariteDto;
 use uuid::Uuid;
 
@@ -75,6 +78,50 @@ impl ApiClient {
             Some(corps(reglage)?),
         )
         .await
+    }
+
+    /// `POST /dossier/personnes/{id}/deces`.
+    pub async fn declarer_deces_personne(
+        &self,
+        personne_id: Uuid,
+        demande: &DecesPersonneBody,
+    ) -> Result<DecesPersonneDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/dossier/personnes/{personne_id}/deces"),
+            Some(corps(demande)?),
+        )
+        .await
+    }
+
+    /// `GET /dossier/moi/parents` : élève majeur, ce que chaque parent voit.
+    pub async fn mes_parents(&self) -> Result<Vec<MonParentDto>, ApiError> {
+        self.appel(Methode::Get, "/dossier/moi/parents", None).await
+    }
+
+    /// `PUT /dossier/moi/parents/{lien}`.
+    pub async fn regler_mon_parent(
+        &self,
+        lien_id: Uuid,
+        demande: &ReglerMonParentBody,
+    ) -> Result<Vec<MonParentDto>, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/dossier/moi/parents/{lien_id}"),
+            Some(corps(demande)?),
+        )
+        .await
+    }
+
+    /// `PUT /dossier/liens/{id}` : nature, autorité, garde, dates et droits d'un lien.
+    pub async fn modifier_lien(&self, lien_id: Uuid, demande: &LienBody) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Put,
+            &format!("/dossier/liens/{lien_id}"),
+            Some(corps(demande)?),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// `GET /dossier/liens/{id}/rubriques` : ce que ce responsable voit de l'espace famille.

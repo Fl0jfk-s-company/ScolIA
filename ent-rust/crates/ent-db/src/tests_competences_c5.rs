@@ -77,6 +77,10 @@ async fn la_saisie_en_liste_est_atomique_et_suit_la_portee() {
         .await
         .unwrap();
     assert_eq!(faites.len(), 2);
+    // CMP-182 : le document existe pour une attestation obtenue, pas pour un « dispensé ».
+    let (nom, pdf) = ent.competences_attestation_document_for_actor(etab, prof, "prof", faites[0].id).await.unwrap();
+    assert!(nom.ends_with(".pdf") && pdf.starts_with(b"%PDF"));
+    assert!(ent.competences_attestation_document_for_actor(etab, prof, "prof", faites[1].id).await.is_err());
     assert_eq!(faites[0].version, 1);
     assert_eq!(faites[0].origine, "saisie");
     assert!(faites[0].valable_au.is_none(), "l'ASSN n'a pas de durée de validité");

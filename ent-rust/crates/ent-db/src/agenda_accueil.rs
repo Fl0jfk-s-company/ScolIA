@@ -61,6 +61,8 @@ impl PgEnt {
         let mut elements: Vec<AttenduAccueil> = Vec::new();
 
         type Rdv = (
+            uuid::Uuid,
+            Option<NaiveTime>,
             NaiveTime,
             NaiveTime,
             bool,
@@ -72,7 +74,7 @@ impl PgEnt {
             Option<String>,
         );
         let rows: Vec<Rdv> = sqlx::query_as(&format!(
-            "SELECT (r.debut AT TIME ZONE {tz})::time, (r.fin AT TIME ZONE {tz})::time, r.restreint, r.nature, r.statut,
+            "SELECT r.id, (r.arrivee_le AT TIME ZONE {tz})::time, (r.debut AT TIME ZONE {tz})::time, (r.fin AT TIME ZONE {tz})::time, r.restreint, r.nature, r.statut,
                     COALESCE(s.libelle, r.lieu_texte), h.display_name,
                     NULLIF(concat_ws(' ', e.prenom, e.nom), ''),
                     (SELECT string_agg(coalesce(u.display_name, '(sans nom)'), '|' ORDER BY u.display_name)
@@ -93,7 +95,7 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        for (hd, hf, restreint, nature, statut, lieu, hote, eleve, attendus) in rows {
+        for (rdv_id, arrivee, hd, hf, restreint, nature, statut, lieu, hote, eleve, attendus) in rows {
             // Sans responsable attendu (élève ou collègue seuls), l'accueil n'a personne à recevoir.
             let Some(attendus) = attendus else { continue };
             let libelle = if restreint {
@@ -110,11 +112,15 @@ impl PgEnt {
                 heure_fin: Some(hf),
                 libelle,
                 lieu,
-                hote_nom: hote,
+                // Un rendez-vous restreint ne nomme pas son hôte : il suffirait à révéler le motif
+                // (PsyEN, assistante sociale), conception 19 §AG9.
+                hote_nom: hote.filter(|_| !restreint),
                 attendus: attendus.split('|').map(str::to_string).collect(),
                 nb_familles: 0,
                 confidentiel: restreint,
                 annule: statut == "annule",
+                rdv_id: Some(rdv_id),
+                arrivee,
             });
         }
 
@@ -171,6 +177,8 @@ impl PgEnt {
                 nb_familles: familles,
                 confidentiel,
                 annule: statut == "annule",
+                rdv_id: None,
+                arrivee: None,
             });
         }
         tx.commit().await.map_err(db)?;
@@ -180,6 +188,72 @@ impl PgEnt {
                 .then_with(|| x.libelle.cmp(&y.libelle))
         });
         Ok(JourAccueil { jour, elements })
+    }
+}
+
+impl PgEnt {
+    /// AGD-336 : la personne attendue est là. L'hôte est prévenu dans l'application ; noter deux fois ne renvoie rien.
+    pub async fn agenda_accueil_arrivee(&self, a: &Acteur<'_>, rdv: uuid::Uuid) -> Result<(), EntDbError> {
+        self.exiger_action_etab(a.etablissement_id, a.user_id, a.role, Action::AccueilVisiteurs)
+            .await?;
+        let etab = a.etablissement_id;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let ligne: Option<(uuid::Uuid, bool, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+            "UPDATE ent_agenda_rdv SET arrivee_le = now()
+              WHERE etablissement_id = $1 AND id = $2 AND arrivee_le IS NULL AND statut = 'confirme'
+                AND modalite = 'sur_place' AND ent_aujourdhui_etab($1, debut) = ent_aujourdhui_etab($1, now())
+          RETURNING hote_user_id, restreint, debut",
+        )
+        .bind(etab)
+        .bind(rdv)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let Some((hote, restreint, debut)) = ligne else {
+            let deja: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_agenda_rdv WHERE etablissement_id = $1 AND id = $2 AND arrivee_le IS NOT NULL)",
+            )
+            .bind(etab)
+            .bind(rdv)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            return if deja {
+                Ok(())
+            } else {
+                Err(EntDbError::SaisieInvalide("Ce rendez-vous n'attend personne aujourd'hui."))
+            };
+        };
+        let heure: String = sqlx::query_scalar(&format!("SELECT to_char($2 AT TIME ZONE {}, 'HH24:MI')", tz_sql("$1")))
+            .bind(etab)
+            .bind(debut)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        let qui = if restreint { "Une personne attendue" } else { "La personne attendue" };
+        crate::notifications::notifier_personne(
+            &mut tx,
+            crate::notifications::EnvoiAPlanifier {
+                etablissement_id: etab,
+                user_id: hote,
+                kind: "agenda.visiteur_arrive",
+                titre: "Votre rendez-vous est arrivé",
+                corps: &format!("{qui} à {heure} est à l'accueil."),
+                eleve_id: None,
+                notification_id: None,
+                source_type: "evenement",
+                source_id: rdv,
+                cle_dedup: format!("rdv:{rdv}:arrivee"),
+                droit_requis: None,
+                regroupable: false,
+                canaux_voulus: &["push"],
+            },
+            uuid::Uuid::new_v4(),
+            chrono::Utc::now(),
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
     }
 }
 

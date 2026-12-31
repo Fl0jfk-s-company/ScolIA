@@ -105,7 +105,17 @@ pub(crate) async fn dossiers_a_part(
                     SELECT 1 FROM ent_eleve_lien l WHERE l.etablissement_id = e.etablissement_id AND l.eleve_id = e.id
                        AND (l.personne_id = a.personne_id OR EXISTS (
                             SELECT 1 FROM ent_foyer_membre m WHERE m.etablissement_id = l.etablissement_id
-                               AND m.foyer_id = l.foyer_id AND m.personne_id = a.personne_id AND m.au IS NULL))))",
+                               AND m.foyer_id = l.foyer_id AND m.personne_id = a.personne_id AND m.au IS NULL)))
+                 OR EXISTS (SELECT 1 FROM ent_eleve_residence r
+                              JOIN ent_foyer_membre m ON m.etablissement_id = r.etablissement_id AND m.foyer_id = r.foyer_id
+                             WHERE r.etablissement_id = e.etablissement_id AND r.eleve_id = e.id AND r.au IS NULL
+                               AND m.personne_id = a.personne_id AND m.au IS NULL)
+                 OR EXISTS (SELECT 1 FROM ent_personne pe
+                              JOIN ent_foyer_membre me ON me.etablissement_id = pe.etablissement_id AND me.personne_id = pe.id
+                               AND me.au IS NULL
+                              JOIN ent_foyer_membre m ON m.etablissement_id = me.etablissement_id AND m.foyer_id = me.foyer_id
+                             WHERE pe.etablissement_id = e.etablissement_id AND pe.eleve_id = e.id
+                               AND m.personne_id = a.personne_id AND m.au IS NULL))",
         )
         .bind(etab)
         .bind(ids)

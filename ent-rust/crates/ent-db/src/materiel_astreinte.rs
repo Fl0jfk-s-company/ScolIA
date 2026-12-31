@@ -26,6 +26,13 @@ pub struct Reglages {
     pub heure_debut: NaiveTime,
     pub heure_fin: NaiveTime,
     pub numeros_utiles: Option<String>,
+    /// RSM-133 : rappeler un prêt de matériel en retard à l'emprunteur (et à sa famille pour un élève).
+    #[serde(default = "oui")]
+    pub rappels_retard: bool,
+}
+
+fn oui() -> bool {
+    true
 }
 
 impl Default for Reglages {
@@ -37,13 +44,14 @@ impl Default for Reglages {
             heure_debut: NaiveTime::from_hms_opt(7, 30, 0).unwrap_or_default(),
             heure_fin: NaiveTime::from_hms_opt(18, 0, 0).unwrap_or_default(),
             numeros_utiles: None,
+            rappels_retard: true,
         }
     }
 }
 
-async fn reglages_de(c: &mut PgConnection, etab: Uuid) -> Result<Reglages, EntDbError> {
+pub(crate) async fn reglages_de(c: &mut PgConnection, etab: Uuid) -> Result<Reglages, EntDbError> {
     Ok(sqlx::query_as::<_, Reglages>(
-        "SELECT astreinte, relais_minutes, sms_astreinte, heure_debut, heure_fin, numeros_utiles
+        "SELECT astreinte, relais_minutes, sms_astreinte, heure_debut, heure_fin, numeros_utiles, rappels_retard
            FROM ent_materiel_reglage WHERE etablissement_id = $1",
     )
     .bind(etab)
@@ -435,10 +443,10 @@ impl PgEnt {
             return Err(interdit());
         }
         sqlx::query(
-            "INSERT INTO ent_materiel_reglage (etablissement_id, astreinte, relais_minutes, sms_astreinte, heure_debut, heure_fin, numeros_utiles)
-             VALUES ($1,$2,$3,$4,$5,$6,$7)
+            "INSERT INTO ent_materiel_reglage (etablissement_id, astreinte, relais_minutes, sms_astreinte, heure_debut, heure_fin, numeros_utiles, rappels_retard)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
              ON CONFLICT (etablissement_id) DO UPDATE SET astreinte = $2, relais_minutes = $3, sms_astreinte = $4,
-                heure_debut = $5, heure_fin = $6, numeros_utiles = $7, modifie_le = now()",
+                heure_debut = $5, heure_fin = $6, numeros_utiles = $7, rappels_retard = $8, modifie_le = now()",
         )
         .bind(a.etablissement_id)
         .bind(s.astreinte)
@@ -447,6 +455,7 @@ impl PgEnt {
         .bind(s.heure_debut)
         .bind(s.heure_fin)
         .bind(&numeros)
+        .bind(s.rappels_retard)
         .execute(&mut *t)
         .await
         .map_err(db)?;

@@ -2,15 +2,17 @@
 //! nom du service, les notes internes et le transfert ; pour la direction, la création des boîtes et leurs membres.
 //! Lire la conversation passe par la page de conversation ordinaire ; le serveur juge l'appartenance à la boîte.
 
+use super::complements::ResumeDeBoite;
 use ent_types::messagerie_boites::{BoiteServiceDto, LigneFileBoiteDto};
 use ent_web_ui::{
-    Badge, Bouton, EnTetePage, EtatVide, LienBouton, Selection, Squelette, TonEtat, Variante,
-    ZoneTexte,
+    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Selection, Squelette, TonEtat,
+    Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::boite_reglages::{DelaisBoiteVue, ReglagesBoite};
 use super::modele_boites::{destinations, gestes, libelle_statut, CATALOGUE, STATUTS};
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -65,7 +67,12 @@ pub fn PageBoitesService() -> impl IntoView {
                                     .collect::<Vec<_>>()}/>
                         </div>
                         {move || Uuid::parse_str(&choisie.get()).ok().map(|id| view! {
+                            <DelaisBoiteVue boite=id/>
+                            <ResumeDeBoite boite=id/>
                             <File boite=id statut=statut toutes=liste.get_value() ecriture=ecriture version=version/>
+                            {move || liste.with_value(|l| l.iter().find(|b| b.id == id).cloned())
+                                .filter(|_| gere.get())
+                                .map(|b| view! { <ReglagesBoite boite=b/> })}
                             {move || gere.get().then(|| view! { <Membres boite=id/> })}
                         })}
                     })}
@@ -215,6 +222,31 @@ fn Traitement(
             Ok("Conversation transférée.".to_string())
         });
     };
+    let echeance = RwSignal::new(String::new());
+    let etiquette = RwSignal::new(String::new());
+    let classer = move |_| {
+        let jour = echeance.get_untracked().parse::<chrono::NaiveDate>().ok();
+        let code = etiquette.get_untracked().trim().to_string();
+        if jour.is_none() && code.is_empty() {
+            ecriture
+                .erreur
+                .set(Some("Indiquez une date ou une étiquette.".into()));
+            return;
+        }
+        ecriture.lancer(async move {
+            if let Some(j) = jour {
+                session::client()
+                    .echeance_fil_boite(boite, fil, Some(j))
+                    .await?;
+            }
+            if !code.is_empty() {
+                session::client()
+                    .etiqueter_fil_boite(boite, fil, &code)
+                    .await?;
+            }
+            Ok("Enregistré.".to_string())
+        });
+    };
     let cibles = destinations(
         toutes.iter().map(|b| (b.id, b.libelle.as_str(), b.actif)),
         boite,
@@ -242,6 +274,11 @@ fn Traitement(
             <ZoneTexte id=format!("boite-note-{fil}") libelle="Note interne (jamais vue par la famille)" valeur=note/>
             <div class="dis-actions">
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(noter)>"Ajouter la note"</Bouton>
+            </div>
+            <ChampTexte id=format!("boite-ech-{fil}") libelle="À traiter avant le" valeur=echeance genre="date"/>
+            <ChampTexte id=format!("boite-eti-{fil}") libelle="Code de l'étiquette à poser" valeur=etiquette/>
+            <div class="dis-actions">
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(classer)>"Enregistrer l'échéance et l'étiquette"</Bouton>
             </div>
             <Selection id=format!("boite-vers-{fil}") libelle="Transférer à" valeur=vers options=cibles/>
             <div class="dis-actions">

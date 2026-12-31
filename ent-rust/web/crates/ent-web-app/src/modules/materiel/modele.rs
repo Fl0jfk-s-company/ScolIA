@@ -4,8 +4,8 @@
 use ent_types::materiel::EmprunteurDto;
 use ent_types::materiel::{
     BienDto, BienSaisieDto, ErreurImportDto, ImportRapportDto, InterventionDto,
-    InterventionSaisieDto, ParcCategorieDto, PretDto, ReservationDto, ReservationSaisieDto,
-    SortieBienDto, SortieSaisieDto, SortieTraceDto, TableauDto,
+    InterventionSaisieDto, MonPretDto, ParcCategorieDto, PretDto, ReservationDto,
+    ReservationSaisieDto, SortieBienDto, SortieSaisieDto, SortieTraceDto, TableauDto,
 };
 
 pub const CATEGORIES: [(&str, &str); 8] = [
@@ -325,6 +325,40 @@ pub fn composer_pret(
         return Err("Indiquez la date de retour prévue.".into());
     }
     Ok((bien, genre, id, retour.trim().to_string()))
+}
+
+/// Prêt à une classe : bien, classe, agent responsable (jamais un élève), retour.
+pub fn composer_pret_classe(
+    bien: &str,
+    classe: &str,
+    responsable: Option<(String, uuid::Uuid)>,
+    retour: &str,
+) -> Result<(uuid::Uuid, uuid::Uuid, uuid::Uuid, String), String> {
+    let (bien, genre, responsable, retour) = composer_pret(bien, responsable, retour)?;
+    let classe = uuid::Uuid::parse_str(classe).map_err(|_| "Choisissez la classe.".to_string())?;
+    if genre == "eleve" {
+        return Err(
+            "Le responsable d'un prêt à une classe est un adulte de l'établissement.".into(),
+        );
+    }
+    Ok((bien, classe, responsable, retour))
+}
+
+/// Une ligne de « Mon matériel ».
+pub fn ligne_mon_pret(p: &MonPretDto) -> String {
+    let mut s = format!(
+        "{} · {} · à rendre le {}",
+        p.libelle,
+        p.etiquette,
+        jour(p.retour_prevu)
+    );
+    if let Some(e) = &p.enfant {
+        s = format!("{e} : {s}");
+    }
+    if p.en_retard {
+        s.push_str(" · EN RETARD");
+    }
+    s
 }
 
 /// Une ligne du parc d'une catégorie.

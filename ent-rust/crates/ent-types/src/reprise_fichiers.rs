@@ -773,3 +773,61 @@ pub struct ComparaisonAbsences {
     pub total: i64,
     pub ecarts: Vec<EcartAbsence>,
 }
+
+// ───────────────────────── Modèles de tableurs (MSE-166) ─────────────────────────
+
+/// Titre de colonne du modèle : le premier titre reconnu, avec majuscule, pour que la proposition de colonnes le retrouve.
+pub fn titre_modele(c: &Champ) -> String {
+    let t = c.synonymes.first().copied().unwrap_or(c.code);
+    let mut lettres = t.chars();
+    match lettres.next() {
+        Some(p) => p.to_uppercase().chain(lettres).collect(),
+        None => String::new(),
+    }
+}
+
+fn cellule_modele(v: &str) -> String {
+    if v.contains([';', '"', '\n', '\r']) {
+        format!("\"{}\"", v.replace('"', "\"\""))
+    } else {
+        v.to_string()
+    }
+}
+
+/// Le tableur à remplir : la ligne de titres seule (aucune donnée d'exemple qui pourrait être reprise par erreur).
+pub fn modele_csv(d: &Domaine) -> String {
+    let titres: Vec<String> = d
+        .champs
+        .iter()
+        .map(|c| cellule_modele(&titre_modele(c)))
+        .collect();
+    format!("{}\n", titres.join(";"))
+}
+
+/// Le dictionnaire du modèle : ce que veut dire chaque colonne, si elle est obligatoire et sous quelle forme l'écrire.
+pub fn dictionnaire_csv(d: &Domaine) -> String {
+    let mut s = String::from("Colonne;Signification;Obligatoire;Forme;Autres titres reconnus\n");
+    for c in d.champs {
+        let forme = match c.genre {
+            Genre::Texte => "Texte",
+            Genre::Date => "Date jj/mm/aaaa",
+            Genre::Nombre => "Nombre (12,5)",
+        };
+        let autres = c
+            .synonymes
+            .iter()
+            .skip(1)
+            .copied()
+            .collect::<Vec<_>>()
+            .join(", ");
+        s.push_str(&format!(
+            "{};{};{};{};{}\n",
+            cellule_modele(&titre_modele(c)),
+            cellule_modele(c.libelle),
+            if c.obligatoire { "oui" } else { "non" },
+            forme,
+            cellule_modele(&autres),
+        ));
+    }
+    s
+}

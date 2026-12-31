@@ -13,8 +13,8 @@ use std::collections::HashSet;
 use chrono::{Duration, NaiveDate};
 use ent_types::absences_personnels::{ImpactTableauDto, PropositionDto, TableauJourDto};
 use ent_web_ui::{
-    Alerte, Badge, Bouton, Case, ChampTexte, Dialogue, EtatVide, Niveau, OptionSegment, Segmente,
-    Squelette, Statistique, Taille, TonEtat, Variante,
+    Alerte, Badge, Bouton, Case, ChampTexte, Dialogue, EtatVide, LienBouton, Niveau, OptionSegment,
+    Segmente, Squelette, Statistique, Taille, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -82,6 +82,9 @@ fn Contenu() -> impl IntoView {
         }
     });
     view! {
+        <p class="absp-barre">
+            <LienBouton href="/web/personnel/presences" variante=Variante::Secondaire>"Calendrier et présences"</LienBouton>
+        </p>
         <div class="absp-barre">
             <Segmente
                 nom="absp-jour"

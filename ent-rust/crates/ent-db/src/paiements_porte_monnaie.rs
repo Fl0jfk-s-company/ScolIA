@@ -560,7 +560,7 @@ impl PgEnt {
             tx.commit().await.map_err(db)?;
             return Ok(false);
         };
-        let (_foyer, seuil, plancher, _) = verrouiller(&mut tx, etab, pm).await?;
+        let (foyer, seuil, plancher, _) = verrouiller(&mut tx, etab, pm).await?;
         let deja: Option<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM ent_fin_porte_monnaie_mouvement WHERE etablissement_id = $1 AND passage_id = $2 AND nature = 'debit'",
         )
@@ -588,6 +588,20 @@ impl PgEnt {
         )
         .await?;
         alerter(&mut tx, etab, pm, Some(eleve), apres, seuil, plancher, None).await?;
+        // PAY-208 : la famille est prévenue au moment où le solde **franchit** le seuil, pas à chaque repas suivant. Jamais un refus.
+        let etat = etat_solde(apres, seuil, plancher);
+        if etat != EtatSolde::Ok && etat != etat_solde(apres + tarif, seuil, plancher) {
+            crate::finances::notifier_payeurs(
+                &mut tx,
+                etab,
+                foyer,
+                id,
+                "fin.porte_monnaie_solde_bas",
+                "Porte-monnaie de cantine : solde bas",
+                &format!("Il reste {} sur le porte-monnaie de cantine. Pensez à le recharger ; le repas n'est jamais refusé.", crate::finances::euros(apres)),
+            )
+            .await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(true)
     }

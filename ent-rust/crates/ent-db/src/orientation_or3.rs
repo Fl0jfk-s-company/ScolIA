@@ -304,6 +304,7 @@ impl PgEnt {
         }
         sqlx::query("UPDATE ent_ori_entretien SET suites_publiees = true, version = version + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2 AND NOT suites_publiees")
             .bind(etab).bind(id).execute(&mut *tx).await.map_err(erreur_garde)?;
+        crate::orientation_avis::prevenir_famille(&mut tx, etab, eleve, "orientation.suites", "Un compte rendu d'orientation est disponible", "Ouvrez ScolIA pour le lire.", id, format!("orientation.suites:{id}")).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -451,6 +452,7 @@ impl PgEnt {
         sqlx::query("UPDATE ent_ori_rencontre SET etat = 'proposee', prevue_le = $3, responsable_user_id = $4, motif = NULL, version = version + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).bind(p.prevue_le).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;
         ori_evenement(&mut tx, etab, types::RENCONTRE_PROPOSEE, id, acteur).await?;
+        crate::orientation_avis::prevenir_famille(&mut tx, etab, eleve, "orientation.rencontre", "Une rencontre d'orientation vous est proposée", "Ouvrez ScolIA pour répondre.", id, format!("orientation.rencontre:{id}:{}", p.prevue_le)).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }

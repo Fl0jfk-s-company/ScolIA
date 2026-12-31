@@ -76,6 +76,19 @@ pub struct AbonnementCreeApi {
     pub chemin: String,
 }
 
+/// Ce qu'un professeur demande sur une de ses séances.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct DepotDemandeApi {
+    pub nature: String,
+    pub seance_id: Uuid,
+    pub nouveau_jour: Option<NaiveDate>,
+    pub heure_debut: Option<NaiveTime>,
+    pub heure_fin: Option<NaiveTime>,
+    pub lieu_id: Option<Uuid>,
+    pub collegue_seance_id: Option<Uuid>,
+    pub raison: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 struct Reglage {
     salle_auto: bool,
@@ -85,6 +98,16 @@ impl ApiClient {
     /// `GET /edt/demandes` : mes demandes et les échanges qu'un collègue me propose.
     pub async fn edt_mes_demandes(&self) -> Result<Vec<DemandeApi>, ApiError> {
         self.appel(Methode::Get, "/edt/demandes", None).await
+    }
+
+    /// `POST /edt/demandes` : déposer une demande (une salle libre peut être acceptée à l'instant).
+    pub async fn edt_deposer_demande(
+        &self,
+        d: &DepotDemandeApi,
+    ) -> Result<ResultatDemandeApi, ApiError> {
+        let corps = serde_json::to_value(d).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, "/edt/demandes", Some(corps))
+            .await
     }
 
     /// `GET /edt/demandes/file?etat=` : la file de l'adjoint (par défaut les demandes en attente de sa décision).

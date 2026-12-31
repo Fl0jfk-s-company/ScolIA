@@ -381,7 +381,7 @@ impl PgEnt {
         fil: Uuid,
     ) -> Result<Option<bool>, EntDbError> {
         let ligne: Option<(bool, bool)> = sqlx::query_as(
-            "SELECT f.nature = 'boite',
+            "SELECT f.nature = 'boite' OR f.sensibilite = 'C3',
                     EXISTS (SELECT 1 FROM ent_msg_fil_lisible($1, $3) l WHERE l.fil_id = f.id)
                FROM ent_msg_fil f WHERE f.etablissement_id = $1 AND f.id = $2",
         )
@@ -410,7 +410,7 @@ impl PgEnt {
         let lignes: Vec<(Uuid, bool)> = sqlx::query_as(
             "SELECT f.id, EXISTS (SELECT 1 FROM ent_msg_fil_lisible($1, $3) l WHERE l.fil_id = f.id)
                FROM ent_msg_fil f
-              WHERE f.etablissement_id = $1 AND f.id = ANY($2) AND f.nature = 'boite'",
+              WHERE f.etablissement_id = $1 AND f.id = ANY($2) AND (f.nature = 'boite' OR f.sensibilite = 'C3')",
         )
         .bind(etab)
         .bind(fils)
@@ -988,6 +988,23 @@ impl PgEnt {
         corps: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<OuvertureBoite, EntDbError> {
+        self.ouvrir_fil_boite_b(etab, user, role, boite, eleve, sujet, corps, maintenant, false).await
+    }
+
+    /// `discret` (MSG-128) : le fil est marqué, l'événement ne porte pas l'élève.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn ouvrir_fil_boite_b(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        boite: Uuid,
+        eleve: Uuid,
+        sujet: &str,
+        corps: &str,
+        maintenant: DateTime<Utc>,
+        discret: bool,
+    ) -> Result<OuvertureBoite, EntDbError> {
         let b = self.charger_boite(etab, boite).await?;
         if !b.actif {
             return Err(EntDbError::Forbidden);
@@ -1007,6 +1024,7 @@ impl PgEnt {
             Decision::Permis(_) => {}
             Decision::Refuse(_) => return Err(EntDbError::Forbidden),
         }
+        self.refuser_si_restreint(etab, user, None, true).await?;
         let (mut fil, msg) = domain_eleve::plan_ouvrir_fil(domain_eleve::OuvrirFil {
             etablissement_id: etab,
             eleve_id: eleve,
@@ -1035,6 +1053,13 @@ impl PgEnt {
             .bind(parsed.as_str())
             .execute(&mut *tx)
             .await?;
+            if discret {
+                sqlx::query("UPDATE ent_msg_fil SET discret = true WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(fil.id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
             sqlx::query(
                 "INSERT INTO ent_msg_participant
                     (id, etablissement_id, fil_id, boite_id, cote, qualite, raison)
@@ -1081,7 +1106,7 @@ impl PgEnt {
             etab,
             types::MESSAGERIE_FIL_OUVERT,
             fil.id,
-            if b.sensibilite == "C3" { None } else { Some(eleve) },
+            if b.sensibilite == "C3" || discret { None } else { Some(eleve) },
             user,
             json!({ "message_id": msg.id, "nature": "boite", "boite_id": boite, "sensibilite": b.sensibilite,
                     "urgence": urgence }),
@@ -1109,6 +1134,10 @@ impl PgEnt {
         sauf: Uuid,
         maintenant: DateTime<Utc>,
     ) {
+        // R-M52 : silence de crise.
+        if self.messagerie_en_crise(etab).await.unwrap_or(false) {
+            return;
+        }
         let r: Result<(), EntDbError> = async {
             let destinataires: Vec<(Uuid,)> = if vers_astreinte {
                 let a: Vec<(Uuid,)> = sqlx::query_as(
@@ -1410,7 +1439,7 @@ impl PgEnt {
                              JOIN ent_membership mb ON mb.user_id = m.auteur_user_id AND mb.etablissement_id = m.etablissement_id
                             WHERE m.etablissement_id = f.etablissement_id AND m.fil_id = f.id
                               AND mb.role NOT IN ('parent', 'eleve') AND m.canal_entrant IS NULL
-                              AND m.retire_le IS NULL)
+                              AND m.type <> 'systeme' AND m.retire_le IS NULL)
                FROM ent_msg_fil f WHERE f.etablissement_id = $1 AND f.id = $2",
         )
         .bind(etab)

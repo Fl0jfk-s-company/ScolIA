@@ -33,6 +33,8 @@ const TYPES: &[&str] = &[
     types::INSCRIPTION_DESISTEMENT,
     types::ADMISSION_ETAPE_CHANGEE,
     types::ELEVE_ABSENCE_JUSTIFIED,
+    types::ELEVE_ABSENCE_REFUSED,
+    types::ELEVE_ABSENCE_ANNULEE_PRESENT,
     // F2 : le dossier (socle 4) redéfinit les payeurs → répartition datée de la facturation.
     types::FOYER_PAYEUR_DEFINI,
 ];
@@ -172,6 +174,17 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
             finances::facturer_absence_prolongee(tx, etab, absence, None, causalite)
                 .await
                 .map_err(err)?;
+        }
+        types::ELEVE_ABSENCE_REFUSED | types::ELEVE_ABSENCE_ANNULEE_PRESENT => {
+            let emise =
+                crate::finances_remises::corriger_remise_tx(tx, etab, e.aggregate_id, causalite)
+                    .await
+                    .map_err(err)?;
+            if let Some((eleve, debut)) = emise {
+                crate::finances_remises::prevenir_remise_emise(tx, etab, eleve, debut)
+                    .await
+                    .map_err(err)?;
+            }
         }
         _ => {}
     }

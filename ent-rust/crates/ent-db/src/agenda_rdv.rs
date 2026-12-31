@@ -477,6 +477,7 @@ async fn participants_actifs(
 }
 
 mod campagne;
+mod campagne_public;
 
 impl PgEnt {
     async fn rdv_relation(
@@ -675,6 +676,12 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if pris {
+                return Err(EntDbError::ConflitDossier(
+                    "l'hôte a déjà un rendez-vous confirmé sur ce créneau",
+                ));
+            }
+            // Suivi social (socle 36, SOC-221) : un entretien réservé occupe l'agenda, sans dire avec qui ni pourquoi.
+            if !self.so9_occupation(e, hote, c.debut, c.fin).await?.is_empty() {
                 return Err(EntDbError::ConflitDossier(
                     "l'hôte a déjà un rendez-vous confirmé sur ce créneau",
                 ));
@@ -1776,6 +1783,86 @@ impl PgEnt {
     }
 
     // ───── R-AG13 : liens rompus, élève parti ───────────────────────────────────────────────
+
+    /// AG4 : rappel des rendez-vous confirmés à venir, au délai de l'établissement (`rendezvous.rappel_heures`, 0 : aucun).
+    /// Une fois par date : un rendez-vous reporté est rappelé de nouveau. Le texte ne nomme ni motif ni hôte.
+    pub async fn agenda_rappels_rdv(
+        &self,
+        maintenant: DateTime<Utc>,
+        etablissement: Option<Uuid>,
+    ) -> Result<usize, EntDbError> {
+        let etabs = match etablissement {
+            Some(e) => vec![e],
+            None => crate::tenant_tx::etablissements_systeme(
+                self.pool(),
+                crate::tenant_tx::ContexteSysteme::JobPlanifie("rappels_rdv"),
+            )
+            .await
+            .map_err(db)?,
+        };
+        let mut total = 0;
+        for e in etabs {
+            // Un établissement en erreur n'empêche pas les autres.
+            match self.agenda_rappels_rdv_etab(maintenant, e).await {
+                Ok(n) => total += n,
+                Err(err) if etablissement.is_some() => return Err(err),
+                Err(err) => tracing::warn!(etab = %e, erreur = %err, "rappels des rendez-vous"),
+            }
+        }
+        Ok(total)
+    }
+
+    async fn agenda_rappels_rdv_etab(&self, maintenant: DateTime<Utc>, e: Uuid) -> Result<usize, EntDbError> {
+        let mut total = 0;
+        let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
+        let heures = crate::structure_etab::structure::entier(&mut tx, e, "rendezvous.rappel_heures").await?;
+        if heures <= 0 {
+            return Ok(0);
+        }
+        let ids: Vec<(Uuid,)> = sqlx::query_as(
+            "SELECT r.id FROM ent_agenda_rdv r
+              WHERE r.etablissement_id = $1 AND r.statut = 'confirme' AND r.debut > $2 AND r.debut <= $2 + make_interval(hours => $3::int)
+                AND NOT EXISTS (SELECT 1 FROM ent_agenda_rdv_fait f
+                                 WHERE f.etablissement_id = r.etablissement_id AND f.rdv_id = r.id AND f.fait = 'rappel'
+                                   AND f.le >= r.debut - make_interval(hours => $3::int))
+              ORDER BY r.debut LIMIT 500
+              FOR UPDATE OF r SKIP LOCKED",
+        )
+        .bind(e)
+        .bind(maintenant)
+        .bind(heures as i32)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for (id,) in &ids {
+            let l = charger(&mut tx, e, *id, false).await?;
+            let Some(debut) = l.debut else { continue };
+            let corps = format!("Vous avez un rendez-vous le {}.", quand_txt(&mut tx, e, debut).await?);
+            let evt = Uuid::new_v4();
+            let mut destinataires = vec![(l.hote_user_id, false)];
+            for (user, role, informe) in participants_actifs(&mut tx, e, *id).await? {
+                if !informe && user != l.hote_user_id {
+                    destinataires.push((user, role != "collegue"));
+                }
+            }
+            for (user, famille) in destinataires {
+                aviser(&mut tx, e, &l, evt, user, famille, "rdv_rappel", "Rappel de rendez-vous", &corps, &["push"]).await?;
+            }
+            sqlx::query(
+                "INSERT INTO ent_agenda_rdv_fait (id, etablissement_id, rdv_id, fait, le) VALUES ($1,$2,$3,'rappel',$4)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(e)
+            .bind(id)
+            .bind(maintenant)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            total += 1;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(total)
+    }
 
     /// Rendez-vous futurs dont plus aucun responsable (ni l'élève) n'est joignable : fin de lien, perte d'autorité,
     /// interdiction posée, élève effacé. Chaque participant qui n'est plus valide est retiré ; si plus personne du

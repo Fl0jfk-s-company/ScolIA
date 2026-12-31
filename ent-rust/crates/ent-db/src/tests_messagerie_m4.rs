@@ -235,6 +235,7 @@ async fn m4_cm45_message_du_soir_differe_au_lendemain_7h_et_jamais_en_pleine_nui
     activer_plage_calme(&ent, etab).await;
     let (dir, cpe) = (cast.direction.user_id, cast.cpe.user_id);
     let fil = fil_famille(&ent, &cast).await;
+    crate::tests_messagerie_m0a::membre(&ent, etab, dir, fil).await;
     // Jeudi 14 janvier 2027 (futur : la visibilité se juge à l instant réel), 22 h à Paris (21 h UTC).
     let soir = Utc.with_ymd_and_hms(2027, 1, 14, 21, 0, 0).unwrap();
     let env = ent

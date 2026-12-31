@@ -183,6 +183,47 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /inscriptions/campagnes/{id}/affectes` : lire ou importer la liste des élèves affectés.
+    pub async fn inscription_importer_affectes(
+        &self,
+        campagne: Uuid,
+        b: &crate::ImportAffectesBody,
+    ) -> Result<crate::ImportAffectesDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/campagnes/{campagne}/affectes"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `GET /inscriptions/dossiers/{id}/frais` : frais et acompte déjà facturés au titre du dossier.
+    pub async fn inscription_frais(
+        &self,
+        dossier: Uuid,
+    ) -> Result<Vec<crate::FraisInscriptionDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/inscriptions/dossiers/{dossier}/frais"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /inscriptions/dossiers/{id}/frais`.
+    pub async fn inscription_facturer_frais(
+        &self,
+        dossier: Uuid,
+        b: &crate::FraisInscriptionBody,
+    ) -> Result<Vec<crate::FraisInscriptionDto>, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/dossiers/{dossier}/frais"),
+            corps(b)?,
+        )
+        .await
+    }
+
     /// `POST /inscriptions/dossiers/{id}/conditions/{code}/remplir`.
     pub async fn inscription_remplir_condition(
         &self,

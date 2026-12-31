@@ -17,12 +17,16 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     // `data:` fabriquée sur place par `courriers/serie.rs::pdf`.
     "pdf(g)",
     "pdf(&d.pdf_base64)",
-    "lien_archive_mes_bulletins()",            // préfixe du relais
+    "lien_archive_mes_bulletins()", // préfixe du relais
+    "lien_telechargement(&r.contenu_csv, \"text/csv\")", // `data:` fabriquée par `finances_grilles/modele.rs`
+    "lien_telechargement(modele::MODELE_MANIFESTE, \"text/csv\")", // `data:` fabriquée par `finances_grilles/modele.rs`
     "adresse",                    // `data:` CSV fabriqué par `espace_elu.rs::adresse_csv`
     "lien",                       // `data:` (FEC, grilles, virement) ou `lien_pdf_mon_bulletin`
     "href",                       // `data:` (exports de la facturation)
     "export",                     // `lien_export_coffre`
     "ics",                        // littéral `/web/api/agenda/…` (contrôle 2)
+    "modele_tableur", // `data:` CSV fabriqué par `reprise_fichiers/modele.rs::adresse_csv`
+    "dictionnaire",   // `data:` CSV fabriqué par `reprise_fichiers/modele.rs::adresse_csv`
     "ADRESSE_EXPORT_BOURSES_CSV", // `/web/api/assiduite/export/…`
     "adresse_export_employeur(id, d, f)", // test de `ent-web-api`
     "adresse_export_signalement(id, \"pdf\")", // test de `ent-web-api`
@@ -35,6 +39,19 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     "ent_web_api::lien_preuve_diffusion(id)", // test de `ent-web-api`
     "chemin_fichier(dossier_id, &p.code)", // pièces d'inscription (contrôle 2)
     "move || adresse_export_autorite(&organisateur.get())", // test de `ent-web-api`
+    "lien_justificatif_crous(id)", // préfixe du relais (`ent-web-api::postbac_crous`)
+    "lien_campagne_entreprises(c)", // préfixe du relais (`ent-web-api::apprentissage_qualite`)
+    "lien_remerciement_taxe(id)", // préfixe du relais (`ent-web-api::apprentissage_qualite`)
+    "ent_web_api::lien_export_attentes(id)", // préfixe du relais (`ent-web-api::publications_attentes`)
+    "fichier", // `data:` CSV fabriqué par `adresse_donnees_csv` (heures_structure/listes.rs)
+    // `data:` fabriquées par `cdi/modele.rs::adresse_fichier` (test de `modele`).
+    "ticket",
+    "avis_de_somme_data",
+    "export_pertes_csv(&l)",
+    "bilan_data",
+    "registre_data",
+    // `data:` fabriquée par `materiel/suivi.rs::export_immobilises` (test du module).
+    "immobilises_data",
 ];
 
 /// Une adresse écrite sur place sous `/web/api`, ou un contenu `data:`, se vérifie d'elle-même.

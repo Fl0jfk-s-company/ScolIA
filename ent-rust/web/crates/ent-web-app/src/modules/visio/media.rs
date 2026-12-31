@@ -21,6 +21,8 @@ mod navigateur {
         pub fn micro(actif: bool) -> Result<(), JsValue>;
         #[wasm_bindgen(catch, js_namespace = ["window", "entVisio"], js_name = camera)]
         pub fn camera(actif: bool) -> Result<(), JsValue>;
+        #[wasm_bindgen(catch, js_namespace = ["window", "entVisio"], js_name = partage)]
+        pub fn partage(actif: bool) -> Result<(), JsValue>;
         #[wasm_bindgen(catch, js_namespace = ["window", "entVisio"], js_name = ecouter)]
         pub fn ecouter() -> Result<(), JsValue>;
         #[wasm_bindgen(catch, js_namespace = ["window", "entVisio"], js_name = lire)]
@@ -79,6 +81,14 @@ pub fn micro(actif: bool) {
 pub fn camera(actif: bool) {
     #[cfg(target_arch = "wasm32")]
     let _ = navigateur::camera(actif);
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = actif;
+}
+
+/// Montrer son écran : le navigateur demande quoi montrer, le serveur média vérifie le droit.
+pub fn partage(actif: bool) {
+    #[cfg(target_arch = "wasm32")]
+    let _ = navigateur::partage(actif);
     #[cfg(not(target_arch = "wasm32"))]
     let _ = actif;
 }

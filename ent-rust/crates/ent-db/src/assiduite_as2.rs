@@ -106,6 +106,8 @@ pub struct AppelV2 {
     pub recapitulatif: RecapAppel,
     /// « à 15 h 35 » quand le cours n'a pas commencé : la validation demande alors une confirmation.
     pub cours_a_venir: Option<String>,
+    /// Consignes de protection (13/D9) entre deux élèves de cette feuille, sans motif ni rôle.
+    pub consignes: Vec<String>,
 }
 
 /// Ouverture de l'appel d'une activité sans séance (permanence, étude, CDI…).
@@ -655,7 +657,7 @@ impl PgEnt {
         let rows: Vec<(Uuid, String, Option<i32>, Option<String>, Option<Uuid>, i32, Option<String>, bool)> =
             sqlx::query_as(
                 "SELECT l.eleve_id, l.etat, l.minutes_retard, l.lieu_code, l.situation_id, l.version,
-                        COALESCE(CASE WHEN s.origine_ref_type = 'socle_demande_sortie' THEN 'sortie_autorisee'
+                        COALESCE(CASE WHEN s.origine_ref_type IN ('socle_demande_sortie', 'socle_suivi_sortie') THEN 'sortie_autorisee'
                                       WHEN s.origine_ref_type = 'socle_alternance' AND s.nature = 'pfmp' THEN 'entreprise'
                                       WHEN s.origine_ref_type = 'socle_alternance' THEN 'conge'
                                       ELSE s.nature END,
@@ -701,6 +703,7 @@ impl PgEnt {
             })
             .collect();
         let recapitulatif = recapituler(&lignes);
+        let consignes = self.consignes_de_la_feuille(etablissement_id, appel_id, &meta.type_activite).await?;
         let cours_a_venir = match (meta.etat.as_str(), meta.heure_debut) {
             ("en_cours", Some(debut)) => self.cours_a_venir(etablissement_id, meta.jour, debut).await?,
             _ => None,
@@ -720,7 +723,56 @@ impl PgEnt {
             delegue_a: meta.delegue_a,
             lignes,
             recapitulatif,
+            consignes,
         })
+    }
+
+    /// Consignes de protection d'un appel, pour les applis. L'appelant a déjà contrôlé l'accès à l'appel.
+    pub async fn consignes_appel(&self, etablissement_id: Uuid, appel_id: Uuid) -> Result<Vec<String>, EntDbError> {
+        let meta = self.meta_appel(etablissement_id, appel_id).await?;
+        self.consignes_de_la_feuille(etablissement_id, appel_id, &meta.type_activite).await
+    }
+
+    /// Éloignements en cours entre deux élèves **présents tous les deux sur la feuille** (la consigne porte sur le
+    /// placement). Portées physiques de la séance seulement : la chambre, le transport et le numérique ne regardent pas
+    /// l'adulte qui fait l'appel.
+    async fn consignes_de_la_feuille(
+        &self,
+        etablissement_id: Uuid,
+        appel_id: Uuid,
+        type_activite: &str,
+    ) -> Result<Vec<String>, EntDbError> {
+        let cantine = type_activite.starts_with("demi_pension") || type_activite == "cantine";
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let rows: Vec<(String, String, String, String, String)> = sqlx::query_as(
+            "SELECT DISTINCT a.prenom, a.nom, b.prenom, b.nom, e.portee FROM ent_dis_eloignement e
+               JOIN ent_appel_ligne la ON la.etablissement_id = e.etablissement_id AND la.appel_id = $2
+                AND la.eleve_id = e.eleve_a_id
+               JOIN ent_appel_ligne lb ON lb.etablissement_id = e.etablissement_id AND lb.appel_id = $2
+                AND lb.eleve_id = e.eleve_b_id
+               JOIN ent_eleve a ON a.etablissement_id = e.etablissement_id AND a.id = e.eleve_a_id
+               JOIN ent_eleve b ON b.etablissement_id = e.etablissement_id AND b.id = e.eleve_b_id
+              WHERE e.etablissement_id = $1 AND e.leve_le IS NULL
+                AND e.debut <= ent_aujourdhui_etab($1) AND (e.fin IS NULL OR e.fin >= ent_aujourdhui_etab($1))
+                AND (e.portee IN ('classe', 'groupe', 'tout') OR ($3 AND e.portee = 'cantine'))
+              ORDER BY a.nom, a.prenom, b.nom, b.prenom",
+        )
+        .bind(etablissement_id)
+        .bind(appel_id)
+        .bind(cantine)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await?;
+        Ok(rows
+            .into_iter()
+            .map(|(pa, na, pb, nb, portee)| {
+                let lib = ent_discipline::PorteeEloignement::parse(&portee)
+                    .map(|p| p.libelle().to_lowercase())
+                    .unwrap_or_default();
+                ent_discipline::harcelement::texte_consigne(&format!("{pa} {na}"), &format!("{pb} {nb}"), &lib)
+            })
+            .collect())
     }
 
     /// Libellés courts (« en sortie », « en stage »…) des élèves d'un appel, jamais un motif : pour les
@@ -2061,6 +2113,84 @@ impl PgEnt {
             .await?;
         self.rafraichir_appels_ouverts_eleve(etablissement_id, a.eleve_id, jour).await?;
         Ok(s)
+    }
+
+    /// Mission de représentation d'un délégué (AS-168) : vie scolaire et direction (`assiduite.suivre`). Pré-remplit
+    /// l'appel en « instance » : ce n'est jamais une absence et rien n'en sort au bulletin (RA-19).
+    pub async fn declarer_mission_for_actor(
+        &self,
+        etablissement_id: Uuid,
+        acteur: Uuid,
+        role: &str,
+        m: ent_types::assiduite::DeclarerMissionBody,
+    ) -> Result<SituationAsd, EntDbError> {
+        self.exiger_action_etab(etablissement_id, acteur, role, Action::AssiduiteSuivre).await?;
+        self.exiger_eleve_existe(etablissement_id, m.eleve_id).await?;
+        let aujourdhui = self.aujourdhui_etablissement(etablissement_id).await?;
+        if m.jour < aujourdhui - chrono::Duration::days(7) || m.jour > aujourdhui + chrono::Duration::days(90) {
+            return Err(EntDbError::SaisieInvalide("jour de la mission hors fenêtre"));
+        }
+        if let (Some(d), Some(f)) = (m.heure_debut, m.heure_fin) {
+            if f <= d {
+                return Err(EntDbError::SaisieInvalide("heures de la mission incohérentes"));
+            }
+        }
+        let instance = m.instance.as_deref().map(str::trim).filter(|t| !t.is_empty());
+        if instance.is_some_and(|t| t.chars().count() > 120) {
+            return Err(EntDbError::SaisieInvalide("nom de l'instance trop long"));
+        }
+        let s = self
+            .creer_situation(etablissement_id, acteur, m.eleve_id, "mission", m.jour, m.heure_debut, m.heure_fin, None,
+                             "vie_scolaire", None, None, "assiduite.situation_declaree")
+            .await?;
+        if let Some(t) = instance {
+            let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+            sqlx::query(
+                "INSERT INTO ent_asd_situation_texte (situation_id, etablissement_id, auteur_user_id, texte)
+                 VALUES ($1,$2,$3,$4)",
+            )
+            .bind(s.id)
+            .bind(etablissement_id)
+            .bind(acteur)
+            .bind(t)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            tx.commit().await?;
+        }
+        self.rafraichir_appels_ouverts_eleve(etablissement_id, m.eleve_id, m.jour).await?;
+        Ok(s)
+    }
+
+    /// Missions d'un élève, des 30 derniers jours à venir (AS-250) : mêmes lecteurs que ses absences, sans détail.
+    pub async fn missions_eleve_for_actor(
+        &self,
+        etablissement_id: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<Vec<ent_types::assiduite::MissionDelegueDto>, EntDbError> {
+        self.exiger_eleve_existe(etablissement_id, eleve_id).await?;
+        if !self.actor_can_read_absences(etablissement_id, acteur, role, eleve_id).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let depuis = self.aujourdhui_etablissement(etablissement_id).await? - chrono::Duration::days(30);
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+        let l: Vec<(NaiveDate, Option<NaiveTime>, Option<NaiveTime>)> = sqlx::query_as(
+            "SELECT debut_jour, debut_heure, fin_heure FROM ent_asd_situation
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND nature = 'mission' AND etat <> 'annulee' AND debut_jour >= $3
+              ORDER BY debut_jour, debut_heure",
+        )
+        .bind(etablissement_id)
+        .bind(eleve_id)
+        .bind(depuis)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await?;
+        Ok(l.into_iter()
+            .map(|(jour, heure_debut, heure_fin)| ent_types::assiduite::MissionDelegueDto { jour, heure_debut, heure_fin })
+            .collect())
     }
 
     #[allow(clippy::too_many_arguments)]

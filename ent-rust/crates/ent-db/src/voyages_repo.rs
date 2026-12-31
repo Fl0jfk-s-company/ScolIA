@@ -2595,6 +2595,22 @@ impl PgEnt {
             .fetch_optional(&mut *t)
             .await
             .map_err(db)?;
+            // Éloignement de la vie scolaire (13/D9) : pas deux élèves à séparer sur la même sortie.
+            if !matches!(&existant, Some((_, etat)) if !matches!(etat.as_str(), "desiste" | "retire")) {
+                let inscrits: Vec<Uuid> = sqlx::query_scalar(
+                    "SELECT eleve_id FROM ent_sortie_participant
+                      WHERE etablissement_id = $1 AND sortie_id = $2 AND etat NOT IN ('desiste', 'retire')",
+                )
+                .bind(a.etablissement_id)
+                .bind(id)
+                .fetch_all(&mut *t)
+                .await
+                .map_err(db)?;
+                if crate::eloignements::eloignes_parmi(&mut t, a.etablissement_id, e, &inscrits, "sortie").await? > 0 {
+                    res.refuses.push(e);
+                    continue;
+                }
+            }
             match existant {
                 Some((_, etat)) if !matches!(etat.as_str(), "desiste" | "retire") => {
                     res.deja.push(e)

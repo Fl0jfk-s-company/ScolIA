@@ -56,6 +56,9 @@ pub struct MouvementBody {
     pub montant_centimes: Option<i64>,
     #[serde(default)]
     pub reglement_id: Option<Uuid>,
+    /// Encaissement d'une recharge de porte-monnaie en espèces (à la place d'un règlement).
+    #[serde(default)]
+    pub recharge_id: Option<Uuid>,
     #[serde(default)]
     pub reference: Option<String>,
     #[serde(default)]
@@ -168,4 +171,13 @@ pub struct RemiseDto {
     pub total_centimes: i64,
     pub cree_le: DateTime<Utc>,
     pub reglement_ids: Vec<Uuid>,
+}
+
+/// Recharge de porte-monnaie en espèces pas encore entrée en caisse.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RechargeAEntrerDto {
+    pub id: Uuid,
+    pub eleve: String,
+    pub montant_centimes: i64,
+    pub jour: chrono::NaiveDate,
 }

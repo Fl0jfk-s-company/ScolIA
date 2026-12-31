@@ -94,6 +94,34 @@ pub struct ValeurAvisOri {
     pub exige_relecture: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SourceFicheOri {
+    pub periode: String,
+    pub matiere: Option<String>,
+    pub texte: String,
+    pub alertes: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DelegationFicheOri {
+    pub id: Uuid,
+    pub delegue: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LectureFicheOri {
+    pub lecteur: String,
+    pub dernier_le: DateTime<Utc>,
+    pub nombre: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DemandeCorrectionOri {
+    pub id: Uuid,
+    pub texte: String,
+    pub reponse: Option<String>,
+}
+
 impl ApiClient {
     async fn psup_ordre(&self, chemin: &str, corps: serde_json::Value) -> Result<(), ApiError> {
         let _: serde_json::Value = self.appel(Methode::Post, chemin, Some(corps)).await?;
@@ -106,6 +134,24 @@ impl ApiClient {
             Methode::Get,
             &format!("/orientation/parcoursup/voeux?eleve_id={eleve}"),
             None,
+        )
+        .await
+    }
+
+    /// `POST /orientation/parcoursup/voeux` : l'élève déclare un vœu, toujours facultatif.
+    pub async fn psup_voeu_declarer(
+        &self,
+        type_formation: &str,
+        formation: &str,
+        etablissement: Option<&str>,
+    ) -> Result<(), ApiError> {
+        self.psup_ordre(
+            "/orientation/parcoursup/voeux",
+            serde_json::json!({
+                "type_formation": type_formation,
+                "formation_libelle": formation,
+                "etablissement_libelle": etablissement,
+            }),
         )
         .await
     }
@@ -224,6 +270,78 @@ impl ApiClient {
             Methode::Post,
             "/orientation/parcoursup/avis/lot-validation",
             Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// Appréciations validées proposées à la reprise, avec leur origine.
+    pub async fn psup_fiche_sources(&self, eleve: Uuid) -> Result<Vec<SourceFicheOri>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/orientation/parcoursup/eleves/{eleve}/fiche/sources"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn psup_delegations(&self, eleve: Uuid) -> Result<Vec<DelegationFicheOri>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/orientation/parcoursup/eleves/{eleve}/fiche/delegations"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn psup_deleguer(&self, eleve: Uuid, delegue: Uuid) -> Result<(), ApiError> {
+        self.psup_ordre(
+            &format!("/orientation/parcoursup/eleves/{eleve}/fiche/delegations"),
+            serde_json::json!({ "delegue_user_id": delegue }),
+        )
+        .await
+    }
+
+    pub async fn psup_delegation_retirer(&self, id: Uuid) -> Result<(), ApiError> {
+        self.psup_ordre(
+            &format!("/orientation/parcoursup/delegations/{id}/retrait"),
+            serde_json::json!({}),
+        )
+        .await
+    }
+
+    pub async fn psup_lectures(&self, eleve: Uuid) -> Result<Vec<LectureFicheOri>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/orientation/parcoursup/eleves/{eleve}/fiche/lectures"),
+            None,
+        )
+        .await
+    }
+
+    /// Demandes de correction : l'élève sans `eleve`, le rédacteur avec.
+    pub async fn psup_corrections(
+        &self,
+        eleve: Option<Uuid>,
+    ) -> Result<Vec<DemandeCorrectionOri>, ApiError> {
+        let chemin = match eleve {
+            Some(e) => format!("/orientation/parcoursup/fiche/demandes?eleve_id={e}"),
+            None => "/orientation/parcoursup/fiche/demandes".to_string(),
+        };
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    pub async fn psup_correction_demander(&self, texte: &str) -> Result<(), ApiError> {
+        self.psup_ordre(
+            "/orientation/parcoursup/fiche/demandes",
+            serde_json::json!({ "texte": texte }),
+        )
+        .await
+    }
+
+    pub async fn psup_correction_repondre(&self, id: Uuid, reponse: &str) -> Result<(), ApiError> {
+        self.psup_ordre(
+            &format!("/orientation/parcoursup/fiche/demandes/{id}/reponse"),
+            serde_json::json!({ "reponse": reponse }),
         )
         .await
     }

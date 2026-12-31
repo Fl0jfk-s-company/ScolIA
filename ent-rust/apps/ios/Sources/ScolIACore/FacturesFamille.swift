@@ -37,6 +37,16 @@ public struct MandatFamille: Decodable, Equatable, Sendable {
     public let titulaire: String?
 }
 
+/// Année de cohabitation : solde lu dans la comptabilité, à la date indiquée.
+public struct SoldeComptabilite: Decodable, Equatable, Sendable {
+    public let payeur: String?
+    public let au: String?
+    public let montantCentimes: Int64?
+    public init(payeur: String? = nil, au: String? = nil, montantCentimes: Int64? = 0) {
+        self.payeur = payeur; self.au = au; self.montantCentimes = montantCentimes
+    }
+}
+
 public struct CompteFamille: Decodable, Equatable, Sendable {
     public let foyer: String?
     public let soldeCentimes: Int64?
@@ -44,9 +54,11 @@ public struct CompteFamille: Decodable, Equatable, Sendable {
     public let factures: [FactureFamille]?
     public let echeances: [EcheanceFamille]?
     public let mandats: [MandatFamille]?
-    public init(foyer: String? = nil, soldeCentimes: Int64? = 0, creditCentimes: Int64? = 0, factures: [FactureFamille]? = [], echeances: [EcheanceFamille]? = [], mandats: [MandatFamille]? = []) {
+    public let soldesComptabilite: [SoldeComptabilite]?
+    public init(foyer: String? = nil, soldeCentimes: Int64? = 0, creditCentimes: Int64? = 0, factures: [FactureFamille]? = [], echeances: [EcheanceFamille]? = [], mandats: [MandatFamille]? = [], soldesComptabilite: [SoldeComptabilite]? = []) {
         self.foyer = foyer; self.soldeCentimes = soldeCentimes; self.creditCentimes = creditCentimes
         self.factures = factures; self.echeances = echeances; self.mandats = mandats
+        self.soldesComptabilite = soldesComptabilite
     }
 }
 
@@ -122,6 +134,12 @@ public enum FacturesFamille {
     /// Prochaines échéances non payées, par date, 5 au plus.
     public static func prochaines(_ c: CompteFamille) -> [EcheanceFamille] {
         Array((c.echeances ?? []).filter { $0.echeance.etat != "payee" }.sorted { ($0.echeance.dateEcheance ?? "") < ($1.echeance.dateEcheance ?? "") }.prefix(5))
+    }
+
+    public static func soldeComptabilite(_ s: SoldeComptabilite) -> String {
+        let m = s.montantCentimes ?? 0
+        let etat = m == 0 ? "à jour" : (m > 0 ? "reste à payer \(euros(m))" : "trop-perçu \(euros(-m))")
+        return "Selon la comptabilité au \(date(s.au)), \(s.payeur ?? "") : \(etat)."
     }
 
     public static func solde(_ c: CompteFamille) -> String {

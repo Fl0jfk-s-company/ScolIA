@@ -5,7 +5,7 @@
 //! appel les droits, le lien et l'état. Aucune route sans session ; réponses jamais gardées en cache.
 
 use axum::body::Body;
-use axum::extract::{Path, State};
+use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -15,14 +15,18 @@ use ent_db::documents_signature::{HorodatageAucun, Ordre, RoleSignataire};
 use ent_db::documents_signature_repo::{
     DemandeCircuit, LigneASigner, PieceCircuit, SignataireDemande, VueCircuit,
 };
-use ent_db::documents_signature_signer::{ContexteSignature, SignatureFaite};
+use ent_db::documents_signature_signer::{
+    ConstatGuichet, ContexteSignature, DecisionPapier, SignatureFaite,
+};
 use ent_db::Acteur;
 use ent_types::documents_signature::{
-    AgentSignataireDto, BilanRelanceDto, CircuitDto, CircuitLanceDto, DefiCodeDto,
-    DefiPasskeyDocumentDto, DemandeLibreServiceDto, DocumentDemandeDto, EnfantLibreServiceDto,
+    AgentSignataireDto, BilanRelanceDto, CircuitDto, CircuitLanceDto, ConstatFaitDto,
+    ConstatGuichetDto, ControlerPapierDto, DefiCodeDto, DefiPasskeyDocumentDto,
+    DemandeLibreServiceDto, DeposerPapierDto, DocumentDemandeDto, EnfantLibreServiceDto,
     LancerCircuitDto, LigneASignerDto, MotifSignatureDto, NatureLibreServiceDto,
-    OffreLibreServiceDto, ReglageLibreServiceDto, RelanceDto, SignataireDto, SignatureFaiteDto,
-    SignerCodeDto, SignerPasskeyDto, VerificationSignaturesDto,
+    OffreLibreServiceDto, ProlongerCircuitDto, ReglageLibreServiceDto, RelanceDto,
+    RemplacerSignataireDto, SignataireDto, SignatureFaiteDto, SignerCodeDto, SignerPasskeyDto,
+    VerificationSignaturesDto,
 };
 use uuid::Uuid;
 
@@ -70,6 +74,172 @@ pub fn routes() -> Router<AppState> {
             post(signer_code),
         )
         .route("/signatures/passkey", post(signer_passkey))
+        .route("/signatures/circuits/{id}/prolongation", post(prolonger))
+        .route("/signatures/signataires/{id}/remplacement", post(remplacer))
+        .route(
+            "/signatures/signataires/{id}/guichet/code",
+            post(code_guichet),
+        )
+        .route("/signatures/signataires/{id}/guichet", post(constater))
+        .route(
+            "/signatures/signataires/{id}/papier",
+            get(lire_papier)
+                .post(deposer_papier)
+                .layer(DefaultBodyLimit::max(PAPIER_CORPS_MAX)),
+        )
+        .route(
+            "/signatures/signataires/{id}/papier/controle",
+            post(controler_papier),
+        )
+}
+
+/// 15 Mio de scan en base64.
+const PAPIER_CORPS_MAX: usize = 21 * 1024 * 1024;
+
+async fn prolonger(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ProlongerCircuitDto>,
+) -> Res<StatusCode> {
+    s.ent
+        .prolonger_circuit_for_actor(&acteur(&se), id, b.echeance)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remplacer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RemplacerSignataireDto>,
+) -> Res<StatusCode> {
+    s.ent
+        .remplacer_signataire_for_actor(
+            &acteur(&se),
+            id,
+            SignataireDemande::agent(RoleSignataire::Etablissement, b.agent_id),
+            &b.motif,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn code_guichet(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Response> {
+    let d = s
+        .ent
+        .demander_code_guichet_document_for_actor(&acteur(&se), id)
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(DefiCodeDto {
+        defi_id: d.defi_id,
+        canal_masque: d.canal_masque,
+        intention: d.intention,
+    }))
+}
+
+fn fait(f: SignatureFaite) -> ConstatFaitDto {
+    ConstatFaitDto {
+        circuit_complet: f.circuit_complet,
+        avertissement: f.avertissement,
+    }
+}
+
+async fn constater(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ConstatGuichetDto>,
+) -> Res<Response> {
+    let m = MoteurDocuments::depuis_env();
+    let ctx = ContexteSignature {
+        moteur: m.moteur(),
+        horodatage: &HorodatageAucun,
+    };
+    let confirmation = match (b.defi_id, b.code) {
+        (Some(d), Some(c)) if !c.trim().is_empty() => Some((d, c.trim().to_string())),
+        _ => None,
+    };
+    let f = s
+        .ent
+        .constater_guichet_for_actor(
+            &acteur(&se),
+            &ctx,
+            ConstatGuichet {
+                signataire_id: id,
+                identite_vue: b.identite_vue,
+                trace: None,
+                confirmation,
+            },
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(fait(f)))
+}
+
+async fn deposer_papier(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DeposerPapierDto>,
+) -> Res<StatusCode> {
+    let octets = base64::Engine::decode(
+        &base64::engine::general_purpose::STANDARD,
+        b.fichier_base64.trim(),
+    )
+    .map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "fichier illisible (base64 attendu)".to_string(),
+        )
+    })?;
+    s.ent
+        .deposer_papier_for_actor(&acteur(&se), id, &octets)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn lire_papier(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Response> {
+    let octets = s
+        .ent
+        .lire_papier_for_actor(&acteur(&se), id)
+        .await
+        .map_err(map_db)?;
+    Ok(pdf(octets, "inline; filename=\"papier-signe.pdf\""))
+}
+
+async fn controler_papier(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ControlerPapierDto>,
+) -> Res<StatusCode> {
+    let m = MoteurDocuments::depuis_env();
+    let ctx = ContexteSignature {
+        moteur: m.moteur(),
+        horodatage: &HorodatageAucun,
+    };
+    let decision = if b.valider {
+        DecisionPapier::Valider
+    } else {
+        DecisionPapier::Refuser(b.motif.unwrap_or_default())
+    };
+    s.ent
+        .controler_papier_for_actor(&acteur(&se), &ctx, id, decision)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 fn acteur(se: &EntSession) -> Acteur<'_> {
@@ -328,6 +498,7 @@ fn circuit_dto(c: VueCircuit) -> CircuitDto {
                 requis: s.requis,
                 niveau_obtenu: s.niveau_obtenu,
                 methode: s.methode,
+                modes: s.modes,
             })
             .collect(),
     }

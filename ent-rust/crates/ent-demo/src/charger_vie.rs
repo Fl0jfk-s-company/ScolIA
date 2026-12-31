@@ -400,6 +400,7 @@ async fn instruire_absences(
                     nature_code: None,
                     avec_justificatif: None,
                     source: None,
+                    tous_niveaux: None,
                     limite: Some(500),
                 },
             )
@@ -1130,8 +1131,7 @@ pub async fn charger_cloture_t1(v: &mut Vie<'_>) -> Result<(usize, usize), Erreu
                 &GenererBulletinsBody {
                     classe_id: classe,
                     periode_id: t1.id,
-                    motif: Some("Génération du jeu de démonstration".into()),
-                },
+                    motif: Some("Génération du jeu de démonstration".into()), sans_conseil: false },
             )
             .await
             .map_err(etape("génération des bulletins"))?;

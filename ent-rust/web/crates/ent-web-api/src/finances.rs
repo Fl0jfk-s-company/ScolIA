@@ -45,11 +45,17 @@ impl ApiClient {
     }
 
     /// `POST /finances/reductions/{id}/eleves` : accorde une réduction `personnel` ou `autre` à un élève.
-    pub async fn accorder_reduction(&self, id: Uuid, eleve_id: Uuid) -> Result<(), ApiError> {
+    pub async fn accorder_reduction(
+        &self,
+        id: Uuid,
+        eleve_id: Uuid,
+        du: Option<chrono::NaiveDate>,
+        au: Option<chrono::NaiveDate>,
+    ) -> Result<(), ApiError> {
         self.appel::<()>(
             Methode::Post,
             &format!("/finances/reductions/{id}/eleves"),
-            Some(corps(&EleveReductionBody { eleve_id })?),
+            Some(corps(&EleveReductionBody { eleve_id, du, au })?),
         )
         .await
     }
@@ -446,5 +452,235 @@ impl ApiClient {
     /// Espace famille : comptes des foyers dont la personne est payeuse.
     pub async fn finances_famille(&self) -> Result<EspaceFamilleFinancesDto, ApiError> {
         self.appel(Methode::Get, "/finances/famille", None).await
+    }
+
+    // -- Cohabitation avec la comptabilité externe (F14) ----------------------
+
+    pub async fn exporter_cohabitation(
+        &self,
+        b: &ExportCohabitationBody,
+    ) -> Result<ExportCohabitationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/cohabitation/exports",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn deposer_facture_externe(
+        &self,
+        b: &DepotFactureExterneBody,
+    ) -> Result<DepotFactureExterneDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/cohabitation/factures",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn ecarts_payeur(&self) -> Result<Vec<EcartPayeurDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/cohabitation/ecarts", None)
+            .await
+    }
+
+    pub async fn lever_ecart_payeur(&self, id: Uuid, resolution: &str) -> Result<(), ApiError> {
+        let b = LeverEcartBody {
+            resolution: resolution.to_string(),
+        };
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/finances/cohabitation/ecarts/{id}/lever"),
+            Some(corps(&b)?),
+        )
+        .await
+    }
+
+    pub async fn importer_soldes_externes(
+        &self,
+        b: &ImportSoldesBody,
+    ) -> Result<ImportSoldesDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/cohabitation/soldes",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    // -- Engagements et échantillon avant émission (F4) -----------------------
+
+    pub async fn echantillon_emission(
+        &self,
+        factures: Vec<Uuid>,
+    ) -> Result<EchantillonDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/factures/echantillon",
+            Some(corps(&EmissionBody { factures })?),
+        )
+        .await
+    }
+
+    pub async fn engagements_a_verifier(
+        &self,
+        annee: &str,
+    ) -> Result<Vec<EngagementDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/engagements?annee={annee}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn engagement(&self, eleve: Uuid, annee: &str) -> Result<EngagementDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/eleves/{eleve}/engagement?annee={annee}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn enregistrer_engagement(
+        &self,
+        eleve: Uuid,
+        b: &EnregistrerEngagementBody,
+    ) -> Result<EngagementDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/finances/eleves/{eleve}/engagement"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    // -- Remises d'ordre et seuil d'émission (F6) -----------------------------
+
+    pub async fn remises_proposees(&self) -> Result<Vec<PropositionRemiseDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/remises", None).await
+    }
+
+    pub async fn remise_periode(
+        &self,
+        b: &RemisePeriodeBody,
+    ) -> Result<RemisePeriodeDto, ApiError> {
+        self.appel(Methode::Post, "/finances/remises", Some(corps(b)?))
+            .await
+    }
+
+    pub async fn refuser_remise(&self, b: &RefusRemiseBody) -> Result<(), ApiError> {
+        self.appel::<()>(Methode::Post, "/finances/remises/refus", Some(corps(b)?))
+            .await
+    }
+
+    pub async fn seuil_emission(&self) -> Result<SeuilEmissionDto, ApiError> {
+        self.appel(Methode::Get, "/finances/seuil-emission", None)
+            .await
+    }
+
+    pub async fn modifier_seuil_emission(
+        &self,
+        b: &SeuilEmissionDto,
+    ) -> Result<SeuilEmissionDto, ApiError> {
+        self.appel(Methode::Put, "/finances/seuil-emission", Some(corps(b)?))
+            .await
+    }
+
+    // -- Détail famille et contestations (F7) ----------------------------------
+
+    pub async fn facture_famille(&self, id: Uuid) -> Result<FactureDetailDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/famille/factures/{id}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn contester(&self, facture: Uuid, b: &ContestationBody) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/finances/famille/factures/{facture}/contestation"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn mes_contestations(&self) -> Result<Vec<ContestationDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/famille/contestations", None)
+            .await
+    }
+
+    pub async fn contestations(&self) -> Result<Vec<ContestationDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/contestations", None)
+            .await
+    }
+
+    pub async fn repondre_contestation(
+        &self,
+        id: Uuid,
+        b: &ReponseContestationBody,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/finances/contestations/{id}/reponse"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn retirer_reduction(
+        &self,
+        reduction: Uuid,
+        eleve: Uuid,
+        au: Option<chrono::NaiveDate>,
+    ) -> Result<(), ApiError> {
+        let suite = au.map(|a| format!("?au={a}")).unwrap_or_default();
+        self.appel::<()>(
+            Methode::Delete,
+            &format!("/finances/reductions/{reduction}/eleves/{eleve}{suite}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn aides_excedents(&self, annee: &str) -> Result<Vec<ExcedentAideDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/aides/excedents?annee={annee}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn factures_organismes(&self) -> Result<Vec<FactureOrganismeDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/organismes/factures", None)
+            .await
+    }
+
+    pub async fn noter_depot_organisme(
+        &self,
+        facture: Uuid,
+        b: &DepotOrganismeBody,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/finances/organismes/factures/{facture}/depot"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn creances_perte(&self) -> Result<Vec<CreancePerteDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/creances-perte", None)
+            .await
+    }
+
+    pub async fn passer_en_perte(&self, b: &CreancePerteBody) -> Result<(), ApiError> {
+        self.appel::<()>(Methode::Post, "/finances/creances-perte", Some(corps(b)?))
+            .await
     }
 }

@@ -1247,7 +1247,7 @@ async fn ag1_vue_agenda_rendez_vous_visibles_de_leurs_seules_parties() {
             role,
             NouvelleRencontre {
                 titre: "AG1".into(),
-                classe_id: c4b,
+                classe_id: c4b, en_visio: false
             },
         )
         .await

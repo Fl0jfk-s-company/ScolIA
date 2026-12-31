@@ -11,9 +11,16 @@ use ent_auth::Action;
 use ent_types::echanges_ecrans::PARTIES_REVERSIBILITE;
 use uuid::Uuid;
 
+use crate::echanges_securite::PersonnesExport;
 use crate::internat_nuit::{db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
+
+/// Archive chiffrée et son mot de passe, à ne montrer qu'une fois.
+pub struct PaquetChiffre {
+    pub octets: Vec<u8>,
+    pub mot_de_passe: String,
+}
 
 /// Code de la partie (voir `PARTIES_REVERSIBILITE`) et ses tables.
 const PARTIES: [(&str, &[&str]); 6] = [
@@ -112,17 +119,20 @@ pub fn colonne_secrete(nom: &str, type_sql: &str) -> bool {
 }
 
 impl PgEnt {
-    /// Une partie en archive ZIP : un fichier JSON Lines par table, un manifeste et un mode d'emploi.
+    /// Une partie en archive ZIP **chiffrée** (AES-256) : un fichier JSON Lines par table, un manifeste et un mode
+    /// d'emploi. Geste ★ : passkey récente. Le mot de passe est tiré au sort, rendu une fois et jamais conservé.
     pub async fn reversibilite_zip_for_actor(
         &self,
         etab: Uuid,
         actor: Uuid,
         role: &str,
         partie: &str,
+        session: Uuid,
         maintenant: DateTime<Utc>,
-    ) -> Result<Vec<u8>, EntDbError> {
+    ) -> Result<PaquetChiffre, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::EchangesReversibilite)
             .await?;
+        self.exiger_passkey_recente(etab, actor, session).await?;
         let inconnue = crate::vie_scolaire::introuvable;
         let (_, tables) = PARTIES
             .iter()
@@ -176,6 +186,22 @@ impl PgEnt {
             }
             fichiers.push((format!("{table}.jsonl"), contenu.into_bytes()));
         }
+        // De qui ce paquet porte des données (trace par personne, ITP-56).
+        let requete = match partie {
+            "responsables" => "SELECT 'personne', id FROM ent_personne WHERE etablissement_id = $1",
+            "structure" => "SELECT 'agent', id FROM ent_agent WHERE etablissement_id = $1",
+            _ => "SELECT 'eleve', id FROM ent_eleve WHERE etablissement_id = $1",
+        };
+        let qui: Vec<(String, Uuid)> = sqlx::query_as(requete)
+            .bind(etab)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        let nature = match partie {
+            "responsables" => "personne",
+            "structure" => "agent",
+            _ => "eleve",
+        };
         tx.commit().await.map_err(db)?;
         let manifeste = serde_json::json!({
             "format": "scolia.reversibilite.etablissement",
@@ -200,12 +226,37 @@ impl PgEnt {
                 .as_bytes()
                 .to_vec(),
         ));
-        let octets = ent_object::zip::ecrire(&fichiers)
+        // 100 bits tirés au sort, en groupes lisibles.
+        let alea = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        let mot_de_passe = [
+            &alea[..6],
+            &alea[6..12],
+            &alea[20..26],
+            &alea[32..38],
+            &alea[38..44],
+        ]
+        .join("-");
+        let sels: Vec<[u8; 16]> = fichiers
+            .iter()
+            .map(|_| *Uuid::new_v4().as_bytes())
+            .collect();
+        let octets = ent_object::zip::ecrire_chiffre(&fichiers, &mot_de_passe, &sels)
             .ok_or_else(|| refus("paquet trop volumineux pour un fichier"))?;
         let trace = format!("Paquet de réversibilité : {libelle}");
         self.tracer_consultation(etab, actor, role, None, "reversibilite", &trace, false)
             .await?;
-        Ok(octets)
+        self.exports_tracer_a(
+            etab,
+            actor,
+            "reversibilite",
+            libelle,
+            PersonnesExport::Liste(qui.into_iter().map(|q| (nature, q.1)).collect()),
+        )
+        .await?;
+        Ok(PaquetChiffre {
+            octets,
+            mot_de_passe,
+        })
     }
 }
 

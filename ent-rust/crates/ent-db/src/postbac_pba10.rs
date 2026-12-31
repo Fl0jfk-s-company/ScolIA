@@ -249,6 +249,9 @@ fn texte(v: &str, max: usize, msg: &'static str) -> Result<String, EntDbError> {
     Ok(t.to_string())
 }
 
+/// Délai d'annonce d'une échéance de dérogation à la direction (jours).
+const ALERTE_DEROGATION_JOURS: i64 = 30;
+
 impl PgEnt {
     async fn derogations_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
         if self.a_action_etablissement(etab, acteur, role, Action::ApprentissageDerogations).await? {
@@ -373,6 +376,46 @@ impl PgEnt {
         Ok(l.into_iter()
             .map(|(id, lieu_libelle, echeance)| DerogationEcheance { id, lieu_libelle, echeance, jours_restants: (echeance - jour).num_days() })
             .collect())
+    }
+
+    /// PBA-228 : avise la direction (une fois à 30 jours, une fois à l'échéance) des dérogations qui expirent. Passage quotidien.
+    pub(crate) async fn derogations_alerter(&self, etab: Uuid, jour: NaiveDate) -> Result<usize, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<(Uuid, String, NaiveDate)> = sqlx::query_as(
+            "SELECT id, lieu_libelle, echeance FROM ent_derogation_travaux \
+              WHERE etablissement_id = $1 AND retiree_le IS NULL AND echeance <= $2 AND echeance >= $3 ORDER BY echeance, id",
+        )
+        .bind(etab)
+        .bind(jour + Duration::days(ALERTE_DEROGATION_JOURS))
+        .bind(jour - Duration::days(ALERTE_DEROGATION_JOURS))
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        if l.is_empty() {
+            return Ok(0);
+        }
+        let comptes =
+            crate::acces_controle::comptes_avec_action(self, &mut tx, etab, jour, Action::ApprentissageDerogations).await?;
+        for (id, lieu, echeance) in &l {
+            let (titre, palier) = if *echeance <= jour {
+                ("Dérogation pour travaux réglementés échue", "echue")
+            } else {
+                ("Dérogation pour travaux réglementés bientôt échue", "proche")
+            };
+            let corps = format!("Lieu : {lieu}. Échéance : {}.", echeance.format("%d/%m/%Y"));
+            let avis = crate::notif_modules::Avis {
+                etablissement_id: etab,
+                kind: "apprentissage.derogation_echeance",
+                titre,
+                corps: &corps,
+                eleve_id: None,
+                objet_id: *id,
+                cle: format!("derogation:{id}:{palier}"),
+            };
+            crate::notif_modules::notifier_comptes(&mut tx, &avis, &comptes).await?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(l.len())
     }
 
     /// PBA-229 : enregistre l'avis d'aptitude d'un jeune pour une dérogation (date et validité seulement, R-PBA26). Un nouvel avis

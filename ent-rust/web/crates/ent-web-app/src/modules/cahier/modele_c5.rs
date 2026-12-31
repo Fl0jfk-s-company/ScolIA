@@ -6,8 +6,9 @@
 
 use chrono::{NaiveDate, NaiveTime};
 use ent_web_api::cahier_c5_types::{
-    ClotureBody, ComptesSuiviDto, ConstatLigneBody, ConstatsBody, LigneSuiviDto, ProlongationBody,
-    RemiseLueDto, CONSTAT_DISPENSE, CONSTAT_EXCUSE, CONSTAT_NON_RENDU, CONSTAT_RENDU_PAPIER,
+    ClotureBody, ComptesSuiviDto, ConstatLigneBody, ConstatsBody, DelaiDecisionBody, LigneSuiviDto,
+    ProlongationBody, RemiseLueDto, RouvrirBody, CONSTAT_DISPENSE, CONSTAT_EXCUSE,
+    CONSTAT_NON_RENDU, CONSTAT_RENDU_PAPIER,
 };
 use ent_web_ui::TonEtat;
 use uuid::Uuid;
@@ -124,6 +125,41 @@ pub fn corps_cloture(jour: &str, heure: &str) -> Option<ClotureBody> {
     Some(ClotureBody {
         cloture_jour: lire_jour(jour)?,
         cloture_heure: lire_heure_champ(heure).or(NaiveTime::from_hms_opt(23, 59, 0))?,
+    })
+}
+
+/// Décision sur une demande de délai : l'acceptation exige une nouvelle échéance.
+pub fn corps_decision_delai(
+    accepter: bool,
+    reponse: &str,
+    jour: &str,
+    heure: &str,
+) -> Result<DelaiDecisionBody, &'static str> {
+    let reponse = Some(reponse.trim().to_string()).filter(|r| !r.is_empty());
+    if !accepter {
+        return Ok(DelaiDecisionBody {
+            accepter,
+            reponse,
+            echeance_jour: None,
+            echeance_heure: None,
+        });
+    }
+    let (Some(j), Some(h)) = (lire_jour(jour), lire_heure_champ(heure)) else {
+        return Err("Indiquez le jour et l'heure de la nouvelle échéance.");
+    };
+    Ok(DelaiDecisionBody {
+        accepter,
+        reponse,
+        echeance_jour: Some(j),
+        echeance_heure: Some(h),
+    })
+}
+
+/// Nouvelle échéance d'une copie rendue « à refaire ».
+pub fn corps_rouvrir(jour: &str, heure: &str) -> Option<RouvrirBody> {
+    Some(RouvrirBody {
+        echeance_jour: lire_jour(jour)?,
+        echeance_heure: lire_heure_champ(heure)?,
     })
 }
 

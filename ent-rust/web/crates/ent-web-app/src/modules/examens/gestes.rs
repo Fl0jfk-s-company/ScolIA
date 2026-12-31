@@ -363,6 +363,7 @@ pub fn IncidentsEpreuve(epreuve: Uuid) -> impl IntoView {
         <section aria-labelledby="exa-inc">
             <h2 id="exa-inc" class="vs-section-titre">"Incidents"</h2>
             <RetourEcriture ecriture=ecriture/>
+            <TempsCompense epreuve=epreuve ecriture=ecriture/>
             {move || match incidents.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement des incidents…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| incidents.refetch())/> }.into_any(),
@@ -395,6 +396,59 @@ pub fn IncidentsEpreuve(epreuve: Uuid) -> impl IntoView {
                 }.into_any(),
             }}
         </section>
+    }
+}
+
+/// EXA-229 : rendre aux candidats d'une salle le temps perdu par une interruption.
+#[component]
+fn TempsCompense(epreuve: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let salles =
+        LocalResource::new(
+            move || async move { session_web::client().examens_salles(epreuve).await },
+        );
+    let salle = RwSignal::new(String::new());
+    let minutes = RwSignal::new(String::new());
+    let motif = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let envoyer = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let (Ok(sid), Ok(m)) = (
+            salle.get_untracked().parse::<Uuid>(),
+            minutes.get_untracked().trim().parse::<i32>(),
+        ) else {
+            erreur.set(Some(
+                "Choisissez la salle et un nombre de minutes.".to_string(),
+            ));
+            return;
+        };
+        erreur.set(None);
+        let texte = motif.get_untracked();
+        ecriture.lancer(async move {
+            session_web::client()
+                .examens_temps_compenser(sid, m, &texte)
+                .await?;
+            Ok("Temps rendu : la fin de la salle est repoussée.".to_string())
+        });
+    };
+    view! {
+        {move || match salles.get() {
+            Some(Ok(l)) if !l.is_empty() => {
+                let options: Vec<(String, String)> = std::iter::once((String::new(), "—".to_string()))
+                    .chain(l.iter().map(|s| (s.id.to_string(), s.libelle.clone())))
+                    .collect();
+                view! {
+                    <form class="exa-formulaire" on:submit=envoyer novalidate=true>
+                        <h3 class="vs-section-titre">"Interruption : rendre le temps"</h3>
+                        <Selection id="exa-tc-salle".to_string() libelle="Salle".to_string() valeur=salle options=options/>
+                        <ChampTexte id="exa-tc-min" libelle="Minutes à rendre (1 à 120)" valeur=minutes requis=true/>
+                        <ChampTexte id="exa-tc-motif" libelle="Motif" valeur=motif requis=true/>
+                        {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                        <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Rendre le temps"</Bouton>
+                    </form>
+                }.into_any()
+            }
+            _ => ().into_any(),
+        }}
     }
 }
 

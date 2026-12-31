@@ -509,6 +509,65 @@ impl PgEnt {
         Ok(out)
     }
 
+    /// CMP-182 : le document d'une attestation **obtenue**, pour qui peut la lire (famille et élève compris).
+    pub async fn competences_attestation_document_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(String, Vec<u8>), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ligne: Option<(Uuid, String, String, Option<NaiveDate>)> = sqlx::query_as(
+            "SELECT e.id, e.prenom, e.nom, e.date_naissance FROM cmp_attestation a
+               JOIN ent_eleve e ON e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id
+              WHERE a.etablissement_id = $1 AND a.id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let (eleve, prenom, nom, naissance) = ligne.ok_or_else(introuvable)?;
+        // La liste applique le droit et ne montre à la famille que ce qui est « obtenue » : hors d'elle, « introuvable ».
+        let a = self
+            .competences_attestations_eleve_for_actor(etab, acteur, role, eleve)
+            .await?
+            .into_iter()
+            .find(|a| a.id == id && a.statut == "obtenue")
+            .ok_or_else(introuvable)?;
+        let etablissement = self.eva_nom_etablissement(etab).await?;
+        let date = |d: NaiveDate| d.format("%d/%m/%Y").to_string();
+        let mut champs = vec![("Élève".to_string(), format!("{prenom} {nom}"))];
+        if let Some(n) = naissance {
+            champs.push(("Né(e) le".to_string(), date(n)));
+        }
+        champs.push(("Attestation".to_string(), a.type_libelle.clone()));
+        if let Some(o) = a.obtenue_le {
+            champs.push(("Obtenue le".to_string(), date(o)));
+        }
+        if let Some(v) = a.valable_au {
+            champs.push(("Valable jusqu'au".to_string(), date(v)));
+        }
+        if let Some(r) = &a.reference_externe {
+            champs.push(("Référence".to_string(), r.clone()));
+        }
+        let mut habillage = ent_pdf::Habillage::simple(&etablissement);
+        habillage.etablissement = etablissement.clone();
+        let contenu = ent_pdf::Contenu {
+            gabarit: ent_pdf::Gabarit::Attestation,
+            titre: "Attestation".to_string(),
+            blocs: vec![
+                ent_pdf::Bloc::Champs(champs),
+                ent_pdf::Bloc::Paragraphe("Document établi d'après le registre des attestations de l'établissement.".to_string()),
+            ],
+            ..ent_pdf::Contenu::default()
+        };
+        let meta = ent_pdf::Meta { titre: a.type_libelle, auteur: etablissement, creation: None };
+        Ok((format!("attestation-{}.pdf", a.type_code), ent_pdf::rendre_document(meta, &habillage, &contenu)))
+    }
+
     /// Historique d'une attestation (CC-40) : secrétariat et direction.
     pub async fn competences_attestation_historique_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<Vec<HistoriqueVue>, EntDbError> {
         self.c5_etab(etab, acteur, role, Action::CompetencesAttestationsCorriger).await?;

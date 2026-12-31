@@ -47,6 +47,7 @@ fn mvt(nature: &str, montant: Option<i64>) -> MouvementBody {
         nature: nature.into(),
         montant_centimes: montant,
         reglement_id: None,
+        recharge_id: None,
         reference: Some("BORD-1".into()),
         motif: Some("fond de caisse".into()),
     }

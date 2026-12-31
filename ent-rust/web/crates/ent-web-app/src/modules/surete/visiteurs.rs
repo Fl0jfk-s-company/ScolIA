@@ -5,6 +5,7 @@ use ent_web_ui::{Bouton, Case, ChampTexte, EnTetePage, EtatVide, Selection, Sque
 use leptos::prelude::*;
 use leptos_meta::Title;
 
+use super::acces::{AccesAccueil, PostureAccueil};
 use super::modele::{corps_visite, libelle, MOTIFS_VISITE};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -33,6 +34,8 @@ pub fn PageVisiteurs() -> impl IntoView {
             sous_titre="Qui est dans l'établissement en ce moment, et le registre des passages.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
+        <PostureAccueil/>
+        <Appelant/>
         {move || match presents.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des visiteurs…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| presents.refetch())/> }.into_any(),
@@ -53,6 +56,7 @@ pub fn PageVisiteurs() -> impl IntoView {
             }.into_any(),
         }}
         <Arrivee ecriture=ecriture/>
+        <AccesAccueil version=version/>
         <section aria-labelledby="vis-registre">
             <h2 id="vis-registre" class="vs-section-titre">"Exporter le registre"</h2>
             <div class="dis-ligne">
@@ -108,6 +112,7 @@ fn Arrivee(ecriture: Ecriture) -> impl IntoView {
     let badge = RwSignal::new(String::new());
     let piece = RwSignal::new(false);
     let accompagnants = RwSignal::new(String::new());
+    let alerte = RwSignal::new(None::<String>);
     let enregistrer = move |_| match corps_visite(
         &nom.get_untracked(),
         &prenom.get_untracked(),
@@ -119,7 +124,8 @@ fn Arrivee(ecriture: Ecriture) -> impl IntoView {
         &accompagnants.get_untracked(),
     ) {
         Ok(b) => ecriture.lancer(async move {
-            session::client().enregistrer_visite(&b).await?;
+            let v = session::client().enregistrer_visite(&b).await?;
+            alerte.try_set(v.acces_refuse);
             for s in [nom, prenom, organisme, service, badge, accompagnants] {
                 s.try_set(Default::default());
             }
@@ -131,6 +137,11 @@ fn Arrivee(ecriture: Ecriture) -> impl IntoView {
     view! {
         <section aria-labelledby="vis-arrivee">
             <h2 id="vis-arrivee" class="vs-section-titre">"Enregistrer une arrivée"</h2>
+            {move || alerte.get().map(|c| view! {
+                <p role="alert" class="ui-alerte">
+                    <strong>"Ce nom correspond à un accès refusé. Vérifiez avec la direction. Consigne : "</strong>{c}
+                </p>
+            })}
             <div class="dis-ligne">
                 <ChampTexte id="vis-nom" libelle="Nom" valeur=nom requis=true/>
                 <ChampTexte id="vis-prenom" libelle="Prénom" valeur=prenom requis=true/>
@@ -146,5 +157,53 @@ fn Arrivee(ecriture: Ecriture) -> impl IntoView {
                 <Bouton variante=Variante::Primaire on_click=Callback::new(enregistrer)>"Enregistrer l'arrivée"</Bouton>
             </div>
         </section>
+    }
+}
+
+/// « Qui appelle ? » : retrouve une personne du dossier par son numéro (ACS-331), sans afficher de coordonnées.
+#[component]
+fn Appelant() -> impl IntoView {
+    let moteur = crate::noyau::coquille::use_droits_moteur();
+    let voit = Memo::new(move |_| moteur.get().a("accueil.remise"));
+    let numero = RwSignal::new(String::new());
+    let resultat = RwSignal::new(None::<Result<Vec<String>, String>>);
+    let chercher = move |_| {
+        let n = numero.get_untracked();
+        leptos::task::spawn_local(async move {
+            let r = session::client().reconnaitre_appelant(&n).await;
+            resultat.try_set(Some(
+                r.map(|l| {
+                    l.into_iter()
+                        .map(|a| {
+                            let liens = if a.liens.is_empty() {
+                                "aucun élève lié".to_string()
+                            } else {
+                                a.liens.join(", ")
+                            };
+                            let verif = a.verifie_le.map_or_else(
+                                || "numéro jamais vérifié".to_string(),
+                                |d| format!("numéro vérifié le {}", d.format("%d/%m/%Y")),
+                            );
+                            format!("{} {} : {liens} ({verif})", a.prenom, a.nom)
+                        })
+                        .collect()
+                })
+                .map_err(|e| e.message_utilisateur()),
+            ));
+        });
+    };
+    view! {
+        <Show when=move || voit.get()>
+            <section aria-labelledby="vis-appelant">
+                <h2 id="vis-appelant" class="vs-section-titre">"Qui appelle ?"</h2>
+                <ChampTexte id="vis-numero" libelle="Numéro de téléphone" valeur=numero genre="tel"/>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(chercher)>"Chercher"</Bouton>
+                {move || resultat.get().map(|r| match r {
+                    Err(m) => view! { <p role="alert">{m}</p> }.into_any(),
+                    Ok(l) if l.is_empty() => view! { <p>"Numéro inconnu : marquez la déclaration « à confirmer » et rappelez au numéro du dossier."</p> }.into_any(),
+                    Ok(l) => view! { <ul>{l.into_iter().map(|x| view! { <li>{x}</li> }).collect_view()}</ul> }.into_any(),
+                })}
+            </section>
+        </Show>
     }
 }

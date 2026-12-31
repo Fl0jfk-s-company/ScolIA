@@ -283,6 +283,96 @@ pub fn raison_manque(m: &ManqueGenerationDto) -> String {
     )
 }
 
+/// Retouche faite à la main, pour l'annuler ou la rétablir pendant la séance de travail (EDT-129).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Geste {
+    Deplacement {
+        id: Uuid,
+        avant: PositionPlacementDto,
+        apres: PositionPlacementDto,
+    },
+    /// Placements dont le verrou a changé, et l'état posé.
+    Verrou {
+        ids: Vec<Uuid>,
+        verrouille: bool,
+    },
+    Echange {
+        premier: Uuid,
+        second: Uuid,
+    },
+}
+
+impl Geste {
+    /// Le geste qui défait celui-ci.
+    pub fn inverse(&self) -> Self {
+        match self.clone() {
+            Self::Deplacement { id, avant, apres } => Self::Deplacement {
+                id,
+                avant: apres,
+                apres: avant,
+            },
+            Self::Verrou { ids, verrouille } => Self::Verrou {
+                ids,
+                verrouille: !verrouille,
+            },
+            echange => echange,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Historique {
+    pub faits: Vec<Geste>,
+    pub annules: Vec<Geste>,
+}
+
+impl Historique {
+    /// Un nouveau geste efface ce qu'on pouvait rétablir.
+    pub fn noter(&mut self, g: Geste) {
+        self.faits.push(g);
+        self.annules.clear();
+    }
+
+    pub fn annule(&mut self) {
+        if let Some(g) = self.faits.pop() {
+            self.annules.push(g);
+        }
+    }
+
+    pub fn retablit(&mut self) {
+        if let Some(g) = self.annules.pop() {
+            self.faits.push(g);
+        }
+    }
+}
+
+/// La position d'un placement sur la grille ; `None` hors grille (le retour n'est pas possible).
+pub fn position_de(p: &PlacementEdtDto) -> Option<PositionPlacementDto> {
+    Some(PositionPlacementDto {
+        jour_semaine: p.jour_semaine,
+        creneau_debut_code: p.creneau_debut_code.clone()?,
+        duree_creneaux: p.duree_creneaux?,
+        semaine_type: p.semaine_type.clone(),
+        lieux: p.lieux.clone(),
+    })
+}
+
+/// Placements dont le verrou doit changer pour ne laisser libres que ceux de `libres` (EDT-128) :
+/// (à verrouiller, à déverrouiller).
+pub fn reprise_partielle(
+    placements: &[PlacementEdtDto],
+    libres: &[Uuid],
+) -> (Vec<Uuid>, Vec<Uuid>) {
+    let ids = |libre: bool| {
+        placements
+            .iter()
+            .filter(|p| libres.contains(&p.cours_id) == libre && p.verrouille == libre)
+            .map(|p| p.id)
+            .collect()
+    };
+    (ids(false), ids(true))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,5 +444,20 @@ mod tests {
         assert_eq!(en_heures(510), "8.5");
         assert!(reglage_saisi("300", "45", "9", "10", false).is_err());
         assert!(reglage_saisi("60", "45", "0.5", "10", false).is_err());
+    }
+
+    #[test]
+    fn annuler_puis_retablir() {
+        let mut h = Historique::default();
+        let g = Geste::Verrou {
+            ids: vec![Uuid::nil()],
+            verrouille: true,
+        };
+        h.noter(g.clone());
+        assert_eq!(g.inverse().inverse(), g);
+        h.annule();
+        assert!(h.faits.is_empty() && h.annules.len() == 1);
+        h.retablit();
+        assert_eq!(h.faits, vec![g]);
     }
 }

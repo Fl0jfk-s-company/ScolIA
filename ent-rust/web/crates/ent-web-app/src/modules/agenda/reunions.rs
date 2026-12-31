@@ -13,6 +13,8 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::reunions_complements::{FeuilleEmargement, ReglagesDelais};
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -98,6 +100,7 @@ pub fn PageReunions() -> impl IntoView {
     let nouvelle_ouverte = RwSignal::new(false);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
     let recharger = Callback::new(move |_| liste.refetch());
+    let moteur = use_droits_moteur();
     view! {
         <Title text="Réunions"/>
         <EnTetePage
@@ -106,6 +109,7 @@ pub fn PageReunions() -> impl IntoView {
             sous_titre="Ordre du jour, convocation, présence, compte rendu et suites.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
+        {move || moteur.get().a("agenda.semaine.gerer").then(|| view! { <ReglagesDelais/> })}
         {move || match liste.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des réunions…"/> }.into_any(),
             Some(Err(e)) => view! {
@@ -416,6 +420,15 @@ fn CorpsReunion(d: ReunionDetail, ecriture: Ecriture, brouillon: Brouillon) -> i
         _ => crate::noyau::temps::date_longue(d.jour),
     };
     let ma_presence = d.ma_presence.as_deref().map(|p| libelle(ETATS_PRESENCE, p));
+    let delai_manque = d.delai.clone().filter(|x| !x.respecte);
+    // Avant la première convocation, sous le délai : un motif est demandé si l'urgence est admise.
+    let urgence_possible = delai_manque
+        .as_ref()
+        .is_some_and(|x| x.urgence_jours.is_some());
+    let motif = RwSignal::new(String::new());
+    let relancer = organisateur && deja_convoquee && d.sans_reponse > 0;
+    let sans_reponse = d.sans_reponse;
+    let detail_feuille = (d.je_peux_rediger && !annulee).then(|| d.clone());
     view! {
         <article aria-labelledby="reu-detail-titre">
             <h2 id="reu-detail-titre">{d.titre.clone()}</h2>
@@ -424,6 +437,12 @@ fn CorpsReunion(d: ReunionDetail, ecriture: Ecriture, brouillon: Brouillon) -> i
             {d.organisateur_nom.clone().map(|n| view! { <p class="texte-attenue">{format!("Organisée par {n}")}</p> })}
             {d.secretaire_nom.clone().map(|n| view! { <p class="texte-attenue">{format!("Secrétaire de séance : {n}")}</p> })}
             {d.motif_annulation.clone().map(|m| view! { <p role="alert">{format!("Annulée : {m}")}</p> })}
+            {delai_manque.map(|x| view! {
+                <p role="alert">
+                    {format!("Délai de convocation : {} jour(s) attendus, {} laissé(s).", x.jours, x.jours_avant)}
+                    {x.urgence_motif.map(|m| format!(" Urgence : {m}"))}
+                </p>
+            })}
             {ma_presence.map(|p| view! { <p role="status">{format!("Ma présence : {p}")}</p> })}
             {d.je_peux_emarger.then(|| view! {
                 <Bouton
@@ -486,13 +505,17 @@ fn CorpsReunion(d: ReunionDetail, ecriture: Ecriture, brouillon: Brouillon) -> i
                 {move || confirmer_convocation.get().then(|| view! {
                     <div role="alertdialog" aria-label="Confirmer la convocation">
                         <p>{format!("La convocation sera envoyée à {nb} personne(s). Confirmer l'envoi ?")}</p>
+                        {urgence_possible.then(|| view! {
+                            <ChampTexte id="reu-urgence" libelle="Motif de l'urgence" valeur=motif/>
+                        })}
                         <Bouton
                             variante=Variante::Primaire
                             en_cours=ecriture.en_cours
                             on_click=Callback::new(move |_| {
+                                let urgence_motif = Some(motif.get_untracked()).filter(|m| !m.trim().is_empty());
                                 ecriture.lancer_unique("Vérifiez l'état de la réunion avant de renvoyer.", async move {
                                     session::client()
-                                        .reunion_convoquer(id, &DemandeConvocation { nb_destinataires: nb })
+                                        .reunion_convoquer(id, &DemandeConvocation { nb_destinataires: nb, urgence_motif })
                                         .await?;
                                     Ok("Convocation envoyée.".to_string())
                                 });
@@ -505,6 +528,23 @@ fn CorpsReunion(d: ReunionDetail, ecriture: Ecriture, brouillon: Brouillon) -> i
                         </Bouton>
                     </div>
                 })}
+            })}
+
+            {relancer.then(|| view! {
+                <p>
+                    <Bouton
+                        variante=Variante::Secondaire
+                        en_cours=ecriture.en_cours
+                        on_click=Callback::new(move |_| {
+                            ecriture.lancer(async move {
+                                session::client().reunion_relancer(id).await?;
+                                Ok("Relance envoyée.".to_string())
+                            });
+                        })
+                    >
+                        {format!("Relancer les {sans_reponse} sans réponse")}
+                    </Bouton>
+                </p>
             })}
 
             <h3>"Participants et présences"</h3>
@@ -557,6 +597,8 @@ fn CorpsReunion(d: ReunionDetail, ecriture: Ecriture, brouillon: Brouillon) -> i
                     })
                     .collect_view()}
             </ul>
+
+            {detail_feuille.map(|d| view! { <FeuilleEmargement d=d/> })}
 
             <h3>"Compte rendu"</h3>
             {(!editable).then(|| view! {

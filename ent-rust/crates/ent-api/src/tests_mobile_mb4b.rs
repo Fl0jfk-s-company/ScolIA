@@ -861,3 +861,36 @@ async fn mb4c_la_cle_rattachee_lie_la_nouvelle_session() {
     .unwrap();
     assert_eq!(liees, 2);
 }
+
+/// La clé courante signe les requêtes ordinaires sans présence ; elle ne vaut jamais pour un geste ★.
+#[tokio::test]
+async fn mb4c_la_cle_courante_ne_prouve_jamais_la_presence() {
+    let Some(b) = banc().await else {
+        return eprintln!("skip MB4c : ENT_DATABASE_URL");
+    };
+    let email = inscrire(&b).await;
+    let jeton = connecter(&b, &email, "mobile").await;
+    passer_en_mobile_passkey(&email).await;
+    let (presence, courante) = (appareil(), appareil());
+    let corps = serde_json::to_vec(&json!({"nom": "Tel", "plateforme": "android",
+        "cle_publique": presence.cle(), "cle_courante": courante.cle(), "verrou_configure": true}))
+    .unwrap();
+    let idem = Uuid::new_v4().to_string();
+    let sig = presence.en_tete(&corps, &idem, maintenant_s());
+    let r = envoyer(
+        &b,
+        "POST",
+        "/mobile/appareils",
+        Some(&jeton),
+        &[APPLI, ("idempotency-key", &idem), ("x-scolia-signature", &sig)],
+        Some(corps),
+    )
+    .await;
+    assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
+    let r = lire_signe(&b, &jeton, &courante).await;
+    assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+    let r = supprimer_signe(&b, &jeton, &courante, Uuid::new_v4(), false).await;
+    assert_eq!(r.code(), "presence.requise", "{}", r.texte);
+    let r = supprimer_signe(&b, &jeton, &courante, Uuid::new_v4(), true).await;
+    assert_eq!(r.code(), "appareil.non_lie", "{}", r.texte);
+}

@@ -923,6 +923,8 @@ async fn etat_des_cibles(m: &Monde) -> BTreeMap<String, Value> {
     let (o, ob) = (&m.a.objets, &m.b.objets);
     let (dir_a, dir_b) = (m.jeton(Acteur::Direction), jeton_b(m, Acteur::Direction));
     let (prof_a, prof_b) = (m.jeton(Acteur::Prof), jeton_b(m, Acteur::Prof));
+    // Les fils de vie scolaire ne se lisent que de leurs membres (M10) : la CPE, pas la direction.
+    let (cpe_a, cpe_b) = (m.jeton(Acteur::Cpe), jeton_b(m, Acteur::Cpe));
     let mut sortie = BTreeMap::new();
     for (nom, jeton, chemin) in [
         ("appel A", prof_a, format!("/appels/{}", o.appel.unwrap())),
@@ -944,17 +946,17 @@ async fn etat_des_cibles(m: &Monde) -> BTreeMap<String, Value> {
         ),
         (
             "fil de Harry",
-            dir_a,
+            cpe_a,
             format!("/messages/fils/{}", o.fil.unwrap()),
         ),
         (
             "fil de Draco",
-            dir_a,
+            cpe_a,
             format!("/messages/fils/{}", o.fil_autre.unwrap()),
         ),
         (
             "fil de B",
-            dir_b,
+            cpe_b,
             format!("/messages/fils/{}", ob.fil.unwrap()),
         ),
     ] {

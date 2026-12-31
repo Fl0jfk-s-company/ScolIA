@@ -49,6 +49,8 @@ pub struct MaDemandeBourseApi {
     pub repondue: bool,
     pub reponse_texte: Option<String>,
     pub issue: Option<String>,
+    #[serde(default)]
+    pub piece: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -83,6 +85,14 @@ impl MonDossierBourseApi {
     pub fn vide(&self) -> bool {
         !self.boursier && self.demandes.is_empty() && self.informations.is_empty()
     }
+}
+
+/// Pièce jointe à une demande de justificatif (téléchargement par le gestionnaire).
+pub fn lien_justificatif_crous(demande: Uuid) -> String {
+    format!(
+        "{}/postbac/crous/justificatifs/{demande}/piece",
+        crate::PREFIXE_RELAIS
+    )
 }
 
 impl ApiClient {

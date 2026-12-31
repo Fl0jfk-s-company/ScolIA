@@ -6,6 +6,7 @@ use chrono::NaiveDate;
 use ent_types::sorties::{
     AutorisationARevoirDto, AutorisationFicheDto, EnregistrerAutorisationBody,
 };
+use ent_types::sorties_portail::AccordClasseDto;
 use ent_web_ui::{
     Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Squelette, Taille, TonEtat, Variante,
 };
@@ -69,6 +70,7 @@ pub fn PageAccordsSortie() -> impl IntoView {
                 <FicheAccord eleve_id=id ecriture=ecriture/>
             }.into_any(),
         }}
+        <ParClasse ecriture=ecriture/>
         <h2 class="vs-section-titre">"À revoir"</h2>
         {move || match revue.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement de la liste…"/> }.into_any(),
@@ -208,6 +210,135 @@ fn FormulaireAccord(fiche: AutorisationFicheDto, ecriture: Ecriture) -> impl Int
             <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer"</Bouton>
         </form>
     }
+}
+
+/// Une classe : qui n'a pas choisi, saisie des coupons papier, relance des familles et export.
+#[component]
+fn ParClasse(ecriture: Ecriture) -> impl IntoView {
+    let classe = RwSignal::new(String::new());
+    let choisie = RwSignal::new(None::<String>);
+    let version = RwSignal::new(0u32);
+    let coupons = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let liste = LocalResource::new(move || {
+        let c = choisie.get();
+        let _ = version.get();
+        async move {
+            match c {
+                Some(c) => session::client().accords_classe(&c).await.map(Some),
+                None => Ok(None),
+            }
+        }
+    });
+    let ouvrir = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let c = classe.get_untracked().trim().to_string();
+        choisie.set((!c.is_empty()).then_some(c));
+    };
+    let relancer = Callback::new(move |_| {
+        let Some(c) = choisie.get_untracked() else {
+            return;
+        };
+        ecriture.lancer(async move {
+            let n = session::client().relancer_accords(&c).await?;
+            Ok(format!("{n} famille(s) relancée(s)."))
+        });
+    });
+    view! {
+        <section aria-labelledby="accords-classe">
+            <h2 id="accords-classe" class="vs-section-titre">"Par classe"</h2>
+            <RetourEcriture ecriture=coupons/>
+            <form on:submit=ouvrir novalidate=true>
+                <ChampTexte id="accords-classe-code" libelle="Classe (ex. 3A)" valeur=classe/>
+                <Bouton soumettre=true variante=Variante::Secondaire>"Afficher"</Bouton>
+            </form>
+            {move || match liste.get() {
+                Some(Ok(Some(l))) => {
+                    let sans = l.iter().filter(|a| !a.saisi && !a.interdit).count();
+                    let csv = csv_accords(&l);
+                    let exporter = Callback::new(move |_| {
+                        let _ = crate::noyau::telechargement::enregistrer_telechargement(
+                            "autorisations-sortie.csv", "text/csv", csv.as_bytes());
+                    });
+                    view! {
+                        <p>{format!("{} élève(s), {sans} sans choix.", l.len())}</p>
+                        <Bouton variante=Variante::Secondaire on_click=relancer>"Relancer les familles sans choix"</Bouton>
+                        <Bouton variante=Variante::Discret on_click=exporter>"Exporter la liste (CSV)"</Bouton>
+                        <ul class="ui-liste">
+                            {l.into_iter().map(|a| view! { <Coupon a=a ecriture=coupons/> }).collect_view()}
+                        </ul>
+                    }.into_any()
+                }
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                _ => ().into_any(),
+            }}
+        </section>
+    }
+}
+
+/// Saisie d'un coupon papier : trois cases, un bouton ; l'interdiction et les écarts restent sur la fiche.
+#[component]
+fn Coupon(a: AccordClasseDto, ecriture: Ecriture) -> impl IntoView {
+    let id = a.eleve_id;
+    let matin = RwSignal::new(a.matin);
+    let midi = RwSignal::new(a.midi);
+    let soir = RwSignal::new(a.soir);
+    let interdit = a.interdit;
+    let saisir = Callback::new(move |_| {
+        let corps = EnregistrerAutorisationBody {
+            matin: matin.get_untracked(),
+            midi: midi.get_untracked(),
+            soir: soir.get_untracked(),
+            interdit: false,
+            jours: 127,
+            ecart_motif: None,
+            ecart_jusqu_au: None,
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .enregistrer_accord_sortie(id, &corps)
+                .await?;
+            Ok("Coupon saisi.".to_string())
+        });
+    });
+    view! {
+        <li class="ui-liste__element">
+            <span class="ui-liste__titre">{a.eleve_label}</span>
+            <span class="ui-liste__detail">{if interdit { "interdit" } else if a.saisi { "choix saisi" } else { "sans choix" }}</span>
+            {(!interdit).then(|| view! {
+                <Case id=format!("c-matin-{id}") libelle="Matin" coche=matin/>
+                <Case id=format!("c-midi-{id}") libelle="Midi" coche=midi/>
+                <Case id=format!("c-soir-{id}") libelle="Soir" coche=soir/>
+                <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=saisir>"Saisir"</Bouton>
+            })}
+        </li>
+    }
+}
+
+/// CSV (séparateur `;`) de la liste d'une classe, sans coordonnées ; les cellules commençant par un signe de formule
+/// sont neutralisées.
+fn csv_accords(l: &[AccordClasseDto]) -> String {
+    let oui = |b: bool| if b { "oui" } else { "non" };
+    let cellule = |s: &str| {
+        let s = s.replace('"', "\"\"");
+        if s.starts_with(['=', '+', '-', '@']) {
+            format!("\"'{s}\"")
+        } else {
+            format!("\"{s}\"")
+        }
+    };
+    let mut r = String::from("Élève;Choix saisi;Matin;Midi;Soir;Interdit\r\n");
+    for a in l {
+        r.push_str(&format!(
+            "{};{};{};{};{};{}\r\n",
+            cellule(&a.eleve_label),
+            oui(a.saisi),
+            oui(a.matin),
+            oui(a.midi),
+            oui(a.soir),
+            oui(a.interdit)
+        ));
+    }
+    r
 }
 
 #[cfg(test)]

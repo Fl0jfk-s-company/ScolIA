@@ -7,6 +7,7 @@ use ent_web_ui::{Alerte, Bouton, Case, ChampTexte, Niveau, Selection, Squelette,
 use leptos::prelude::*;
 
 use super::modele_terrain::{composer_terrain, ligne_terrain, phrase_alerte, TYPES_TERRAIN};
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -21,6 +22,7 @@ pub fn Terrain(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
         let liste = LocalResource::new(move || async move { session::client().voyage_terrain(id).await });
         let alerte = LocalResource::new(move || async move { session::client().voyage_alerte_remise(id).await });
         let type_ = RwSignal::new("point_situation".to_string());
+        let moteur = use_droits_moteur();
         let texte = RwSignal::new(String::new());
         let heure = RwSignal::new(String::new());
         let avis = RwSignal::new(false);
@@ -66,7 +68,23 @@ pub fn Terrain(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
                     Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucun événement pour le moment."</p> }.into_any(),
                     Some(Ok(l)) => view! {
                         <ul class="voy-liste voy-liste--simple">
-                            {l.iter().map(|t| view! { <li class="voy-ligne">{ligne_terrain(t)}</li> }).collect_view()}
+                            {l.iter().map(|t| {
+                                let terrain = t.id;
+                                let envoyable = t.avis_familles_le.is_none() && matches!(t.type_.as_str(), "retard_retour" | "incident_transport");
+                                view! {
+                                    <li class="voy-ligne">
+                                        <span>{ligne_terrain(t)}</span>
+                                        {move || (envoyable && moteur.get().a("voyages.valider")).then(|| view! {
+                                            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                                ecriture.lancer(async move {
+                                                    session::client().voyage_terrain_avis(id, terrain).await?;
+                                                    Ok("Familles prévenues.".to_string())
+                                                })
+                                            })>"Prévenir les familles"</Bouton>
+                                        })}
+                                    </li>
+                                }
+                            }).collect_view()}
                         </ul>
                     }.into_any(),
                 }}

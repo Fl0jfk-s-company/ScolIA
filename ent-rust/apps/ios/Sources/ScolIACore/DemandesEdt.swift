@@ -3,7 +3,7 @@ import Foundation
 // Demandes d'emploi du temps des professeurs (socle 10, lot T13 ; EDT-180 à EDT-185), miroir de `DemandesEdt.kt`.
 // Routes `GET /edt/demandes`, `GET /edt/demandes/file`, `POST /edt/demandes/{id}/annuler|echange|decision`. Le professeur suit ses
 // demandes, retire celle qui n'est pas décidée et répond à l'échange qu'un collègue lui propose ; l'adjoint accepte ou refuse (motif
-// obligatoire) la file. Le serveur refait tous les contrôles à l'acceptation. Le dépôt d'une demande reste sur le web. Jamais en cache.
+// obligatoire) la file. Le serveur refait tous les contrôles à l'acceptation. Le professeur dépose depuis un de ses cours d'un jour donné. Jamais en cache.
 
 public struct DemandeEdt: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
@@ -88,10 +88,53 @@ public struct ResultatDemandeEdt: Decodable, Equatable, Sendable {
     enum Cles: String, CodingKey { case demande, appliquee, conflits }
 }
 
+/// Séance réelle d'un jour (`GET /edt/seances-du-jour`) : ce qu'il faut pour la choisir.
+public struct SeanceEdtJour: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let heureDebut: String
+    public let heureFin: String
+    public let classe: String
+    public let classeId: String?
+    public let matiereLibelle: String
+    public let profUserId: String
+    public let profNom: String?
+    public let salle: String?
+}
+
+/// Salle proposée (`GET /salles`).
+public struct SalleEdt: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let libelle: String
+}
+
+public struct DepotDemandeEdtCorps: Encodable, Equatable, Sendable {
+    public let nature: String
+    public let seanceId: String
+    public var nouveauJour: String?
+    public var heureDebut: String?
+    public var heureFin: String?
+    public var lieuId: String?
+    public var collegueSeanceId: String?
+    public var raison: String?
+}
+
 struct DecisionDemandeEdtCorps: Encodable { let accepte: Bool; let motif: String? }
 struct ReponseEchangeEdtCorps: Encodable { let accepte: Bool }
 
 public extension ApiClient {
+    func seancesEdtDuJour(_ jour: String, classeId: String? = nil, profUserId: String? = nil) async throws -> [SeanceEdtJour] {
+        var chemin = "/edt/seances-du-jour?jour=\(seg(jour))"
+        if let c = classeId { chemin += "&classe_id=\(seg(c))" }
+        if let p = profUserId { chemin += "&prof_user_id=\(seg(p))" }
+        return try await get(chemin)
+    }
+
+    func sallesEdt() async throws -> [SalleEdt] { try await get("/salles") }
+
+    func deposerDemandeEdt(_ corps: DepotDemandeEdtCorps, cle: String? = nil) async throws -> ResultatDemandeEdt {
+        try decoder(try await envoyer("POST", "/edt/demandes", corps: try Self.encodeur.encode(corps), cle: cle))
+    }
+
     func mesDemandesEdt() async throws -> [DemandeEdt] { try await get("/edt/demandes") }
 
     /// La file de l'adjoint ; sans filtre, le serveur choisit l'état (en attente de l'adjoint).
@@ -128,7 +171,50 @@ public enum DemandesEdt {
     public static let reponseEnvoyee = "Votre réponse est enregistrée."
     public static let refus = "Cette demande n'est plus à traiter ou vous n'avez pas le droit de la traiter."
     public static let echangeAFaire = "Échange accepté : les deux séances restent à déplacer dans l'emploi du temps, sur le web."
-    public static let depotWeb = "Pour déposer une demande (choix de la séance), utilisez l'emploi du temps sur le web."
+    public static let pasDeCours = "Vous n'avez pas de cours ce jour-là."
+    public static let pasDeCoursCollegue = "Choisissez votre cours, puis un jour où un collègue a la classe."
+    public static let naturesDepot = ["salle", "deplacement", "echange", "rattrapage"]
+
+    public static func ligneSeance(_ s: SeanceEdtJour) -> String {
+        var l = ["\(heureCourte(s.heureDebut))-\(heureCourte(s.heureFin))"]
+        if !s.matiereLibelle.isEmpty { l.append(s.matiereLibelle) }
+        if !s.classe.isEmpty { l.append(s.classe) }
+        if let p = s.profNom { l.append(p) }
+        if let salle = s.salle { l.append("salle \(salle)") }
+        return l.joined(separator: " · ")
+    }
+
+    /// Ne garde que les champs de la nature choisie ; rend le corps à envoyer ou ce qui manque. Heures au format « HH:MM:SS ».
+    public static func formerDepot(nature: String, seanceId: String?, nouveauJour: String, debut: String, fin: String,
+                                   lieuId: String?, collegueSeanceId: String?, raison: String) -> (corps: DepotDemandeEdtCorps?, erreur: String?) {
+        guard let seance = seanceId, !seance.isEmpty else { return (nil, "Choisissez le cours concerné.") }
+        let r = String(raison.trimmingCharacters(in: .whitespacesAndNewlines).prefix(motifMax))
+        var c = DepotDemandeEdtCorps(nature: nature, seanceId: seance, raison: r.isEmpty ? nil : r)
+        switch nature {
+        case "deplacement", "rattrapage":
+            if nouveauJour.isEmpty || fin <= debut { return (nil, "Indiquez le jour, l'heure de début et l'heure de fin.") }
+            c.nouveauJour = nouveauJour; c.heureDebut = debut; c.heureFin = fin
+        case "salle":
+            guard let l = lieuId else { return (nil, "Choisissez la salle.") }
+            c.lieuId = l
+        case "echange":
+            guard let s = collegueSeanceId else { return (nil, "Choisissez le cours du collègue.") }
+            c.collegueSeanceId = s
+        default:
+            return (nil, "Choisissez ce que vous demandez.")
+        }
+        return (c, nil)
+    }
+
+    public static func libelleDepot(_ r: ResultatDemandeEdt) -> String {
+        if r.appliquee { return "Demande acceptée tout de suite : l'emploi du temps est à jour." }
+        if r.conflits.isEmpty { return "Demande envoyée." }
+        return "Demande envoyée, à examiner : \(r.conflits.map(libelleConflit).joined(separator: " ; "))."
+    }
+
+    public static func intentionDepot(_ c: DepotDemandeEdtCorps) -> String {
+        "edt-demande:depot:\([c.nature, c.seanceId, c.nouveauJour, c.heureDebut, c.heureFin, c.lieuId, c.collegueSeanceId, c.raison].map { $0 ?? "" }.joined(separator: "\u{1F}"))"
+    }
 
     public static func libelleNature(_ n: String) -> String {
         switch n {

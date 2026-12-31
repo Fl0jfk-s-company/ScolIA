@@ -66,6 +66,20 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "accueil.registre",
+        14,
+        "Anonymisation du registre des visiteurs",
+        3600,
+        false,
+    ),
+    t(
+        "achats.passage",
+        44,
+        "Achats récurrents et relances des demandes",
+        3600,
+        true,
+    ),
+    t(
         "afaire.rapprochement",
         29,
         "Rapprochement des à-faire",
@@ -84,6 +98,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         29,
         "Recalcul des dates du calendrier de l'année",
         86400,
+        false,
+    ),
+    t(
+        "appel.operations.purge",
+        12,
+        "Effacement des gestes d'appel faits sans réseau",
+        600,
         false,
     ),
     t(
@@ -125,6 +146,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         "comptes.relances_activation",
         28,
         "Rappel des comptes invités jamais activés (trois puis dix jours après), fermeture des invitations sans suite",
+        3600,
+        false,
+    ),
+    t(
+        "conservation.purges",
+        27,
+        "Purges de conservation et alertes d'accès",
         3600,
         false,
     ),
@@ -200,6 +228,20 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "documents.analyse",
+        7,
+        "Analyse antivirus des pièces déposées",
+        60,
+        false,
+    ),
+    t(
+        "documents.envois_lots",
+        7,
+        "Envois de documents par lot",
+        30,
+        true,
+    ),
+    t(
         "droits.echeances",
         27,
         "Alertes avant l'échéance des demandes de droits",
@@ -211,6 +253,20 @@ pub const TACHES: &[TacheDeclaree] = &[
         50,
         "Alerte des appels en retard au premier degré",
         600,
+        false,
+    ),
+    t(
+        "edt.accuses",
+        10,
+        "Alerte des changements d'emploi du temps non vus",
+        300,
+        true,
+    ),
+    t(
+        "edt.regeneration",
+        10,
+        "Séances recalculées après un changement de calendrier, de grille ou de service",
+        60,
         false,
     ),
     t(
@@ -228,6 +284,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "espaces.passage",
+        17,
+        "Espaces de travail : propositions, purge et analyse des fichiers",
+        60,
+        false,
+    ),
+    t(
         "evaluations.mises_en_ligne",
         21,
         "Mises en ligne programmées des bulletins",
@@ -240,6 +303,27 @@ pub const TACHES: &[TacheDeclaree] = &[
         "Publications automatiques des évaluations",
         300,
         true,
+    ),
+    t(
+        "examens.campagnes_relances",
+        38,
+        "Relances avant la date limite des demandes d'aménagement",
+        3600,
+        false,
+    ),
+    t(
+        "examens.rappel_veille",
+        38,
+        "Rappel la veille d'une épreuve aux candidats et aux surveillants",
+        3600,
+        false,
+    ),
+    t(
+        "finances.facturation",
+        43,
+        "Passe de facturation (brouillons et relances proposées)",
+        3600,
+        false,
     ),
     t("formulaires.avis", 18, "Avis de publication et relances des formulaires", 3600, true),
     t(
@@ -278,6 +362,20 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "inscriptions.rdv_reconfirmations",
+        3,
+        "Reconfirmation et purge des rendez-vous d'inscription",
+        3600,
+        true,
+    ),
+    t(
+        "inscriptions.sans_reponse",
+        3,
+        "Réinscriptions sans réponse à l'échéance",
+        3600,
+        false,
+    ),
+    t(
         "internat.rappels",
         41,
         "Rappels d'appel de l'internat",
@@ -307,6 +405,34 @@ pub const TACHES: &[TacheDeclaree] = &[
         "Expédition des notifications",
         300,
         true,
+    ),
+    t(
+        "orientation.rappels",
+        37,
+        "Rappels d'activités, de rencontres, d'échéances Affelnet et Parcoursup, et des suivis sans solution",
+        3600,
+        true,
+    ),
+    t(
+        "paie.heures_dsn",
+        15,
+        "Heures constatées, file DSN et rattrapages",
+        300,
+        false,
+    ),
+    t(
+        "paiements.mandats_caducs",
+        25,
+        "Mandats de prélèvement sans collecte depuis 36 mois : avis puis caducité",
+        3600,
+        true,
+    ),
+    t(
+        "periscolaire.non_recuperes",
+        43,
+        "Départs des activités clos et élèves non récupérés signalés au personnel",
+        60,
+        false,
     ),
     t(
         "personnel.echeances",
@@ -373,6 +499,20 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "repas.inscriptions",
+        40,
+        "Inscription à la restauration des élèves dont l'inscription vient d'être validée",
+        900,
+        false,
+    ),
+    t(
+        "repas.previsions",
+        40,
+        "Prévisions de repas figées à J-7, J-1 et le jour même",
+        900,
+        false,
+    ),
+    t(
         "rgpd.conformite",
         27,
         "Gels, sorties d'élèves et effacements validés",
@@ -395,11 +535,32 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "stages.conventions_incompletes",
+        39,
+        "Avis à J-7, J-3 et J-1 des conventions de stage non signées",
+        3600,
+        false,
+    ),
+    t(
+        "stages.purge",
+        39,
+        "Stages : purge des liens, contacts et offres qui n'ont plus d'utilité",
+        86400,
+        false,
+    ),
+    t(
         "stages.relances",
         39,
         "Stages : relances des familles (ouverture d'une période, élève sans lieu)",
         3600,
         true,
+    ),
+    t(
+        "structure.annees_scolaires",
+        5,
+        "Ouvertures d'année programmées et réouvertures",
+        60,
+        false,
     ),
     t(
         "structure.fermetures_levees",
@@ -409,10 +570,24 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "suivi.alertes_dossier",
+        36,
+        "Avis à la cellule après un déménagement ou un nouveau responsable",
+        3600,
+        false,
+    ),
+    t(
         "suivi.escalade_preoccupations",
         36,
         "Escalade des préoccupations non prises en charge",
         600,
+        false,
+    ),
+    t(
+        "suivi.lecture_massive",
+        36,
+        "Alerte à la cellule quand un compte ouvre beaucoup de dossiers en une heure",
+        3600,
         false,
     ),
     t(
@@ -430,6 +605,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t("visio.passage", 33, "Rappels des rendez-vous en visio et fermeture des salles dépassées", 60, true),
+    t(
+        "visio.purge",
+        33,
+        "Purge des données de visio",
+        86400,
+        false,
+    ),
     t(
         "voyages.passages_quotidiens",
         42,
@@ -478,6 +660,7 @@ impl PgEnt {
             return Err(crate::personnels::invalide("Tâche de fond non déclarée."));
         }
         let cle = cle_verrou(code);
+        let _place = self.places_taches.acquire().await.expect("sémaphore jamais fermé");
         // Le verrou est lié à la connexion : on la garde jusqu'à la fin du passage.
         let mut conn = self.pool().acquire().await.map_err(db)?;
         let pris: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
@@ -521,6 +704,7 @@ impl PgEnt {
             return Err(crate::personnels::invalide("Tâche de fond non déclarée."));
         }
         let cle = cle_verrou(code);
+        let _place = self.places_taches.acquire().await.expect("sémaphore jamais fermé");
         let mut conn = self.pool().acquire().await.map_err(db)?;
         let pris: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
             .bind(cle)

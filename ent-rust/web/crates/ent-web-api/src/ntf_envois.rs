@@ -31,6 +31,22 @@ pub struct LigneEnvoi {
     pub accuse_le: Option<DateTime<Utc>>,
 }
 
+/// Registre des traitements d'envoi (N13) : quelles données partent, chez qui, sur quelle base.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RegistreEnvois {
+    pub traitements: Vec<TraitementEnvoi>,
+    /// (code, titre) de chaque nature d'avis.
+    pub natures: Vec<(String, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct TraitementEnvoi {
+    pub traitement: String,
+    pub donnees: String,
+    pub sous_traitant: String,
+    pub base: String,
+}
+
 /// Ce sur quoi porte un dossier de preuve : un avis, un élève ou une personne (au moins un), sur une période facultative.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PorteeDossier {
@@ -307,6 +323,10 @@ impl ApiClient {
         )
         .await
     }
+    pub async fn registre_envois(&self) -> Result<RegistreEnvois, ApiError> {
+        self.appel(Methode::Get, "/notifications/registre", None)
+            .await
+    }
     pub async fn bruit_envois(&self) -> Result<Bruit, ApiError> {
         self.appel(Methode::Get, "/notifications/bruit", None).await
     }
@@ -438,6 +458,20 @@ impl ApiClient {
     pub async fn modeles_urgence(&self) -> Result<Vec<ModeleUrgence>, ApiError> {
         self.appel(Methode::Get, "/notifications/urgence/modeles", None)
             .await
+    }
+    /// `PUT /notifications/urgence/modeles/{code}` : texte adapté par l'établissement et mise en service.
+    pub async fn regler_modele_urgence(
+        &self,
+        code: &str,
+        texte: &str,
+        actif: bool,
+    ) -> Result<ModeleUrgence, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/notifications/urgence/modeles/{code}"),
+            Some(serde_json::json!({ "texte": texte, "actif": actif })),
+        )
+        .await
     }
     pub async fn urgences(&self) -> Result<Vec<Urgence>, ApiError> {
         self.appel(Methode::Get, "/notifications/urgence", None)

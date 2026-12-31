@@ -68,6 +68,47 @@ const CONTROLES: &[Controle] = &[
                                       WHERE m.etablissement_id = c.etablissement_id AND m.annule_le IS NULL AND p.nature = 'classe'
                                         AND p.cible_id = c.id AND m.du <= $2 AND (m.au IS NULL OR m.au >= $2))",
     },
+    Controle {
+        code: "eleve_sans_contact_parent",
+        titre: "Élèves mineurs dont aucun responsable n'a d'e-mail ni de téléphone",
+        requete: eleves!(
+            "NOT ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, $2)
+             AND EXISTS (SELECT 1 FROM ent_eleve_lien_annonces_sollicitable l
+                WHERE l.etablissement_id = e.etablissement_id AND l.eleve_id = e.id AND l.autorite_parentale)
+             AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_annonces_sollicitable l
+                JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
+                WHERE l.etablissement_id = e.etablissement_id AND l.eleve_id = e.id AND l.autorite_parentale
+                  AND coalesce(nullif(btrim(p.email), ''), nullif(btrim(p.telephone), ''), nullif(btrim(p.telephone_2), '')) IS NOT NULL)"
+        ),
+    },
+    Controle {
+        code: "eleve_interne_sans_chambre",
+        titre: "Internes sans chambre",
+        requete: eleves!(
+            "EXISTS (SELECT 1 FROM ent_internat_sejour s WHERE s.etablissement_id = e.etablissement_id AND s.eleve_id = e.id
+                AND s.du <= $2 AND (s.au IS NULL OR s.au >= $2))
+             AND NOT EXISTS (SELECT 1 FROM ent_internat_affectation a WHERE a.etablissement_id = e.etablissement_id AND a.eleve_id = e.id
+                AND a.debut <= $2 AND (a.fin IS NULL OR a.fin >= $2))"
+        ),
+    },
+    Controle {
+        code: "classe_sans_eleve",
+        titre: "Classes de l'année sans élève",
+        requete: "SELECT c.id, c.libelle FROM ent_classe c
+                    JOIN ent_annee_scolaire y ON y.id = c.annee_id AND y.etablissement_id = c.etablissement_id AND y.courante
+                   WHERE c.etablissement_id = $1 AND c.archivee_le IS NULL
+                     AND NOT EXISTS (SELECT 1 FROM ent_affectation a WHERE a.etablissement_id = c.etablissement_id AND a.classe_id = c.id
+                                        AND (a.date_fin IS NULL OR a.date_fin >= $2))",
+    },
+    Controle {
+        code: "sortie_sans_encadrant",
+        titre: "Sorties des 14 prochains jours sans encadrant",
+        requete: "SELECT s.id, s.titre FROM ent_sortie s
+                   WHERE s.etablissement_id = $1 AND s.etat NOT IN ('refusee', 'annulee', 'rentree', 'close')
+                     AND s.debut >= $2::date AND s.debut < $2::date + 15
+                     AND NOT EXISTS (SELECT 1 FROM ent_sortie_encadrant n WHERE n.etablissement_id = s.etablissement_id
+                                        AND n.sortie_id = s.id AND n.role IN ('responsable', 'encadrant'))",
+    },
 ];
 
 /// Fenêtre de la vigilance, et durée pendant laquelle « vu » retire un élève de la liste.

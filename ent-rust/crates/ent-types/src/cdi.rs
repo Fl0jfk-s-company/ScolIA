@@ -315,6 +315,9 @@ pub struct PretDto {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OuvrirPretDto {
     pub jeton: String,
+    /// Emprunteur retrouvé par son nom (le jeton est alors vide).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub personne_id: Option<Uuid>,
     pub code_barres: String,
     /// Dérogation (retard, maximum atteint) : motif obligatoire.
     pub derogation_motif: Option<String>,
@@ -544,6 +547,7 @@ mod tests {
         let o = OuvrirPretDto {
             jeton: "SECRET-CARTE".into(),
             code_barres: "CDI00000012".into(),
+            personne_id: None,
             derogation_motif: None,
         };
         let p = PreterSerieDto {

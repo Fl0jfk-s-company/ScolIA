@@ -39,3 +39,5 @@ scripts/michel-debug.html
 *.dump
 *.dump.sha256
 /target-*/
+# Dossiers de compilation, où qu'ils soient.
+target/

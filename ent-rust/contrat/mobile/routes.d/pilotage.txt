@@ -2,5 +2,6 @@
 # comparaison à la même période de l'an dernier. Fixtures dans `contrat/mobile/pilotage/`, décodées par `PilotageTest` (Kotlin) et `PilotageTests` (Swift).
 # Une cellule masquée n'a aucun nombre dans la réponse.
 GET /pilotage/periodes
+GET /pilotage/profils
 GET /pilotage/tableau
 GET /pilotage/comparaison

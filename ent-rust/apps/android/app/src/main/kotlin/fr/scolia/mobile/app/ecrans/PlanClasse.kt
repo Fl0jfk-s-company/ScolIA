@@ -1,6 +1,9 @@
 package fr.scolia.mobile.app.ecrans
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -130,14 +133,16 @@ private fun GrillePlan(modele: AppModele, depart: PlanClasse) {
                 for (colonne in 1..plan.colonnes) {
                     val occupant = PlanClasseRegles.occupant(plan, rang, colonne)
                     val nom = occupant?.let { PlanClasseRegles.nom(plan, it) } ?: ""
+                    // Prénom et nom sur deux lignes, marges réduites : sinon les noms se coupent au milieu des mots.
+                    val etiquette = plan.eleves.firstOrNull { it.id == occupant }?.let { "${it.prenom}\n${it.nom}" } ?: ""
                     val description = "Rang $rang, place $colonne : ${nom.ifEmpty { "libre" }}" +
                         if (occupant != null && occupant == choisi) ", choisi" else ""
-                    val bouton = Modifier.width(104.dp).heightIn(min = 64.dp).testTag("place-$rang-$colonne")
+                    val bouton = Modifier.width(120.dp).heightIn(min = 64.dp).testTag("place-$rang-$colonne")
                         .semantics { contentDescription = description }
                     if (occupant != null && occupant == choisi) {
-                        Button(onClick = { toucher(rang, colonne) }, modifier = bouton) { Text(nom) }
+                        Button(onClick = { toucher(rang, colonne) }, modifier = bouton, shape = forme, contentPadding = marges) { NomPlace(etiquette) }
                     } else {
-                        OutlinedButton(onClick = { toucher(rang, colonne) }, enabled = plan.modifiable, modifier = bouton) { Text(nom) }
+                        OutlinedButton(onClick = { toucher(rang, colonne) }, enabled = plan.modifiable, modifier = bouton, shape = forme, contentPadding = marges) { NomPlace(etiquette) }
                     }
                 }
             }
@@ -164,4 +169,12 @@ private fun GrillePlan(modele: AppModele, depart: PlanClasse) {
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("plan-enregistrer"),
         ) { Text("Enregistrer") }
     }
+}
+
+private val forme = RoundedCornerShape(8.dp)
+private val marges = PaddingValues(4.dp)
+
+@Composable
+private fun NomPlace(etiquette: String) {
+    Text(etiquette, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
 }

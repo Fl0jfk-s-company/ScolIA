@@ -9,6 +9,16 @@ use uuid::Uuid;
 use crate::{transport, ApiClient, ApiError, Methode};
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct NoteVue {
+    pub id: Uuid,
+    pub nature: String,
+    pub nom: String,
+    pub url: Option<String>,
+    pub texte: Option<String>,
+    pub peut_modifier: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct EspaceResume {
     pub id: Uuid,
     pub type_espace: String,
@@ -57,6 +67,9 @@ pub struct DossierVue {
 pub struct ElementVue {
     pub id: Uuid,
     pub nom: String,
+    /// `fichier`, `lien` ou `page`.
+    #[serde(default)]
+    pub nature: String,
     /// `analyse` tant que l'antivirus n'a pas rendu son verdict.
     pub etat: String,
     pub auteur_nom: String,
@@ -207,6 +220,47 @@ impl ApiClient {
     }
 
     /// `genre` : `dossiers` ou `elements`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn espaces_note_creer(
+        &self,
+        espace: Uuid,
+        dossier: Option<Uuid>,
+        nature: &str,
+        nom: &str,
+        url: Option<&str>,
+        texte: Option<&str>,
+    ) -> Result<NoteVue, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/espaces/{espace}/notes"),
+            Some(json!({ "nature": nature, "nom": nom, "dossier_id": dossier, "url": url, "texte": texte })),
+        )
+        .await
+    }
+
+    pub async fn espaces_note_lire(&self, element: Uuid) -> Result<NoteVue, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/espaces/elements/{element}/note"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn espaces_note_modifier(
+        &self,
+        element: Uuid,
+        url: Option<&str>,
+        texte: Option<&str>,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/espaces/elements/{element}/note"),
+            Some(json!({ "url": url, "texte": texte })),
+        )
+        .await
+    }
+
     pub async fn espaces_renommer(&self, genre: &str, id: Uuid, nom: &str) -> Result<(), ApiError> {
         self.appel(
             Methode::Post,

@@ -263,3 +263,62 @@ async fn les_visites_de_stage_taisent_un_eleve_protege() {
     .unwrap();
     assert!(!voir(sec, "administratif").await.contains("Potter"));
 }
+
+#[tokio::test]
+async fn le_tri_d_une_boite_propose_des_reperes_sans_marquer_lu() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let (dir, cpe) = (cast.direction.user_id, cast.cpe.user_id);
+    let famille = cast.parent_lea.user_id;
+    let (b, _) = crate::tests_messagerie_m3::boite(&ent, etab, dir, "vie_scolaire", &[cpe]).await;
+    let o = ent
+        .ouvrir_fil_boite_for_actor(
+            etab,
+            famille,
+            "parent",
+            b,
+            cast.eleve_lea_id,
+            "Demain",
+            "Bonjour, Harry sera absent demain matin pour un rendez-vous.",
+        )
+        .await
+        .unwrap();
+    let m = ent_ia::metier("messagerie.tri_boite").unwrap();
+    let v = ent
+        .ia_metier_vue(etab, cpe, "cpe", m, Some(b), "")
+        .await
+        .unwrap();
+    assert!(v.texte.contains("Demain : absence annoncée"), "{}", v.texte);
+    assert!(!v.texte.contains("rendez-vous"), "{}", v.texte);
+    let lus: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_msg_accuse a JOIN ent_msg m ON m.id = a.message_id WHERE m.fil_id = $1 AND a.lecteur_user_id = $2",
+    )
+    .bind(o.fil_id)
+    .bind(cpe)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(lus, 0);
+    // Un non-membre n'a pas la lecture.
+    assert!(ent
+        .ia_metier_vue(etab, dir, "direction", m, Some(b), "")
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn les_lectures_d_assiduite_ne_nomment_personne_en_statistiques_et_gardent_le_droit() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, eleve) = (cast.etablissement_id, cast.eleve_lea_id);
+    let stats = ent_ia::metier("assiduite.statistiques").unwrap();
+    let explication = ent_ia::metier("assiduite.expliquer_decompte").unwrap();
+    let cpe = cast.cpe.user_id;
+    let v = ent.ia_metier_vue(etab, cpe, "cpe", stats, None, "").await.unwrap();
+    assert!(!v.texte.contains("Harry") && !v.texte.contains("Potter"), "{}", v.texte);
+    ent.ia_metier_vue(etab, cpe, "cpe", explication, Some(eleve), "").await.unwrap();
+    assert!(ent.ia_metier_vue(etab, cast.parent_lea.user_id, "parent", stats, None, "").await.is_err());
+}

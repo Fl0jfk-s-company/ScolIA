@@ -4,34 +4,47 @@
 //! `/famille/enfants`, `/eleves/search`) ; droits, cloisonnement par établissement et accusés
 //! de lecture sont décidés par le serveur, l'interface ne fait que s'y adapter.
 
+mod actions_protection;
 mod boite;
+mod boite_reglages;
 mod boites_service;
 mod brouillons;
+mod complements;
 mod export;
 pub(crate) mod fichiers;
 mod fil;
+mod flux_sse;
 mod gestes;
 mod groupe;
 pub mod modele;
 mod modele_boites;
+mod moderation;
+mod moderation_modele;
 mod mot_classe;
 mod mots;
 mod nouveau;
+mod outils;
 mod plus_tard;
 mod protection;
 mod signalements;
+mod suivi_fil;
+mod supervision;
 mod traduction;
 
 pub use boite::PageMessages;
 pub use boites_service::PageBoitesService;
 pub use brouillons::PageBrouillons;
+pub use complements::PageMeConfier;
 pub use fil::PageConversation;
 pub use groupe::PageEnvoiGroupe;
+pub use moderation::PageModeration;
 pub use mot_classe::PageMotDeClasse;
 pub use mots::PageMotsASigner;
 pub use nouveau::PageNouveauMessage;
+pub use outils::{PageMessageTelephonique, PageOutilsMessages};
 pub use protection::PageProtection;
 pub use signalements::PageSignalements;
+pub use supervision::PageSupervision;
 
 use ent_web_api::ApiError;
 use leptos::prelude::*;
@@ -48,9 +61,14 @@ pub const NOUVEAU: &str = "/web/messages/nouveau";
 /// (`relire`) que dans ce cas. Un échec (réseau, limite) se rattrape au tour suivant, sans rien afficher.
 pub(crate) fn suivre_le_flux(relire: Callback<()>) {
     let curseur = RwSignal::new(None::<String>);
+    // Le flux SSE d'abord ; l'interrogation ne sert que s'il est fermé (navigateur, limite, réseau coupé).
+    let sse = flux_sse::ouvrir(relire);
     relire_toutes_les(
         10,
         Callback::new(move |_: ()| {
+            if sse.actif() {
+                return;
+            }
             spawn_local(async move {
                 let apres = curseur.try_get_untracked().flatten();
                 if let Ok(f) = session::client().flux_messagerie(apres.as_deref()).await {

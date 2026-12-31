@@ -35,6 +35,22 @@ pub fn libelle_tache(code: &str) -> String {
 /// Noms des fonctions par domaine dans les réglages, le journal et les coûts (un essai les compare au catalogue du serveur).
 const LIBELLES_METIERS: &[(&str, &str)] = &[
     (
+        "accueil.qui_peut_chercher",
+        "Accueil et sûreté : qui peut venir chercher un élève",
+    ),
+    (
+        "absences.mes_absences",
+        "Absences des personnels : mes absences",
+    ),
+    (
+        "absences.lire_convocation",
+        "Absences des personnels : lire les dates d'une convocation",
+    ),
+    (
+        "messagerie.tri_boite",
+        "Messagerie : trier les nouveaux messages d'une boîte",
+    ),
+    (
         "documents.pieces_manquantes",
         "Documents : pièces manquantes d'un élève",
     ),
@@ -49,6 +65,18 @@ const LIBELLES_METIERS: &[(&str, &str)] = &[
     (
         "assiduite.courrier_brouillon",
         "Assiduité : préparer un courrier d'assiduité",
+    ),
+    (
+        "assiduite.expliquer_decompte",
+        "Assiduité : pourquoi ces demi-journées comptent",
+    ),
+    (
+        "assiduite.preparer_signalement",
+        "Assiduité : préparer la synthèse d'un signalement",
+    ),
+    (
+        "assiduite.statistiques",
+        "Assiduité : absences par classe et par jour",
     ),
     (
         "discipline.file",
@@ -149,6 +177,14 @@ const LIBELLES_METIERS: &[(&str, &str)] = &[
     (
         "orientation.message_familles",
         "Orientation : préparer un message d'orientation",
+    ),
+    (
+        "orientation.compte_rendu",
+        "Orientation : compte rendu d'entretien",
+    ),
+    (
+        "orientation.formation_expliquer",
+        "Orientation : expliquer une formation",
     ),
     ("cdi.mes_listes", "CDI : mes listes de lecture"),
     (
@@ -268,6 +304,42 @@ const LIBELLES_METIERS: &[(&str, &str)] = &[
     (
         "stages.compte_rendu_visite",
         "Stages : mettre au propre un compte rendu de visite",
+    ),
+    ("annonces.traduire", "Annonces : traduire une annonce"),
+    (
+        "annonces.texte_alternatif",
+        "Annonces : proposer le texte d'une image",
+    ),
+    (
+        "annonces.lettre_brouillon",
+        "Annonces : assembler une lettre d'information",
+    ),
+    ("annonces.preparer_relance", "Annonces : qui relancer"),
+    ("agenda.mon_agenda", "Agenda : mes sept prochains jours"),
+    ("agenda.ma_soiree", "Agenda : ma soirée de rendez-vous"),
+    (
+        "automatisations.regles",
+        "Automatisations : expliquer les règles de l'établissement",
+    ),
+    (
+        "finances.questions_familles",
+        "Finances : questions des familles en attente",
+    ),
+    (
+        "finances.brouillons_a_emettre",
+        "Finances : pièces prêtes à émettre",
+    ),
+    (
+        "finances.depots_organismes",
+        "Finances : factures d'organismes à déposer",
+    ),
+    (
+        "finances.reponse_contestation",
+        "Finances : préparer la réponse à une famille",
+    ),
+    (
+        "visio.continuite_suivi",
+        "Visioconférence : suivi de la continuité pédagogique",
     ),
 ];
 
@@ -965,5 +1037,57 @@ mod tests_metiers {
         assert!(metier_incomplet(&m("A", "eleve", None), "", "").is_some());
         assert!(metier_incomplet(&m("A", "aucune", Some("Faits")), "", "  ").is_some());
         assert!(metier_incomplet(&m("A", "aucune", None), "", "").is_none());
+    }
+}
+
+/// Écran d'une destination reconnue : (adresse, libellé du lien). Le serveur ne donne jamais d'adresse.
+pub fn adresse_destination(code: &str) -> Option<(&'static str, &'static str)> {
+    Some(match code {
+        "absences" => ("/web/absences", "Ouvrir les absences"),
+        "notes" => ("/web/evaluations", "Ouvrir les évaluations"),
+        "messagerie" => ("/web/messages", "Ouvrir la messagerie"),
+        "agenda" => ("/web/agenda", "Ouvrir l'agenda"),
+        "emploi_du_temps" => ("/web/edt/semaine", "Ouvrir l'emploi du temps"),
+        "facturation" => ("/web/mes-factures", "Ouvrir les factures"),
+        "eleves" => ("/web/eleves", "Ouvrir les élèves"),
+        "assistant_reglages" => (
+            "/web/assistant/reglages",
+            "Ouvrir les réglages de l'assistant",
+        ),
+        _ => return None,
+    })
+}
+
+/// Ce qu'une demande de liste désigne.
+pub fn libelle_liste(code: &str) -> &'static str {
+    match code {
+        "absents_aujourdhui" => "les élèves absents aujourd'hui",
+        "absences_non_justifiees" => "les absences à justifier",
+        "retards" => "les retards",
+        "sans_compte" => "les élèves sans compte",
+        "impayes_famille" => "les factures impayées",
+        _ => "une liste d'élèves",
+    }
+}
+
+#[cfg(test)]
+mod tests_destinations {
+    use super::*;
+
+    #[test]
+    fn chaque_destination_du_coeur_a_son_ecran() {
+        for code in [
+            "absences",
+            "notes",
+            "messagerie",
+            "agenda",
+            "emploi_du_temps",
+            "facturation",
+            "eleves",
+            "assistant_reglages",
+        ] {
+            assert!(adresse_destination(code).is_some(), "{code}");
+        }
+        assert!(adresse_destination("inconnu").is_none());
     }
 }

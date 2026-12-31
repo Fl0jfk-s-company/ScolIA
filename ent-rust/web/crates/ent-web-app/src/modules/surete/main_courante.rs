@@ -2,6 +2,7 @@
 //! direction et vie scolaire donnent suite et relisent ; la direction règle. Le serveur décide de tout.
 
 use ent_types::accueil::{McEntreeDto, McReglageDto};
+use ent_types::accueil::{McQualificationDto, QUALIFICATIONS_MC};
 use ent_web_ui::{
     Alerte, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Variante,
     ZoneTexte,
@@ -210,7 +211,14 @@ fn Entree(e: McEntreeDto, form: Option<Formulaire>) -> impl IntoView {
             .map(|d| format!("À suivre par : {}.", libelle(&DESTINATAIRES_MC, d)))
             .unwrap_or_default()
     );
+    let reference = e.id;
     let texte = e.texte.clone().unwrap_or_else(|| efface.clone());
+    let id = e.id;
+    let qualif = e.qualification.as_ref().map(|q| {
+        let base = libelle(&QUALIFICATIONS_MC, &q.qualification);
+        q.gravite
+            .map_or(base.clone(), |g| format!("{base} (gravité {g})"))
+    });
     let versions = e.versions.clone();
     let suites = e.suites.clone();
     let corriger = form.filter(|_| e.corrigeable).map(|f| {
@@ -226,6 +234,7 @@ fn Entree(e: McEntreeDto, form: Option<Formulaire>) -> impl IntoView {
             <p><strong>{entete}</strong></p>
             <p>{texte}</p>
             <p class="texte-attenue">{detail}</p>
+            <crate::modules::suivi_protection::LienPreoccupation origine="main_courante" reference=reference discret=true/>
             {versions.into_iter().map(|v| view! {
                 <p class="texte-attenue">{format!(
                     "Remplacé (saisi le {}) : {}",
@@ -236,8 +245,59 @@ fn Entree(e: McEntreeDto, form: Option<Formulaire>) -> impl IntoView {
             {suites.into_iter().map(|s| view! {
                 <p>{format!("Suite du {} : {}", moment(s.saisi_le), s.texte.unwrap_or_else(|| efface.clone()))}</p>
             }).collect_view()}
+            {qualif.map(|q| view! { <p><strong>{format!("Qualification : {q}")}</strong></p> })}
             {corriger}
+            <Qualifier id=id/>
         </li>
+    }
+}
+
+/// Qualification et récapitulatif « Faits établissement », réservés à la direction.
+#[component]
+fn Qualifier(id: Uuid) -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let direction = Memo::new(move |_| moteur.get().a("accueil.securite.valider"));
+    let choix = RwSignal::new("trace".to_string());
+    let gravite = RwSignal::new("1".to_string());
+    let recap = RwSignal::new(None::<String>);
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let enregistrer = move |_| {
+        let q = choix.get_untracked();
+        let b = McQualificationDto {
+            gravite: (q == "faits_etablissement")
+                .then(|| gravite.get_untracked().parse().unwrap_or(1)),
+            qualification: q,
+        };
+        ecriture.lancer(async move {
+            session::client().qualifier_main_courante(id, &b).await?;
+            Ok("Qualification enregistrée. Rechargez la page pour la voir.".to_string())
+        });
+    };
+    let preparer = move |_| {
+        ecriture.lancer(async move {
+            let r = session::client().recapitulatif_faits(id).await?;
+            recap.try_set(Some(r.texte));
+            Ok("Récapitulatif prêt à recopier.".to_string())
+        });
+    };
+    view! {
+        <Show when=move || direction.get()>
+            <details>
+                <summary>"Qualifier ce fait"</summary>
+                <RetourEcriture ecriture=ecriture/>
+                <Selection id=format!("mc-q-{id}") libelle="Qualification" valeur=choix
+                    options={QUALIFICATIONS_MC.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect::<Vec<_>>()}/>
+                <Show when=move || choix.get() == "faits_etablissement">
+                    <Selection id=format!("mc-g-{id}") libelle="Gravité" valeur=gravite
+                        options={vec![("1".to_string(), "1".to_string()), ("2".to_string(), "2".to_string()), ("3".to_string(), "3".to_string())]}/>
+                </Show>
+                <div class="dis-actions">
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(enregistrer)>"Enregistrer"</Bouton>
+                    <Bouton variante=Variante::Discret on_click=Callback::new(preparer)>"Préparer pour Faits établissement"</Bouton>
+                </div>
+                {move || recap.get().map(|t| view! { <pre class="dis-texte">{t}</pre> })}
+            </details>
+        </Show>
     }
 }
 
@@ -320,6 +380,8 @@ fn Historique() -> impl IntoView {
                 <ChampTexte id="mc-du" libelle="Du" valeur=du genre="date"/>
                 <ChampTexte id="mc-au" libelle="au" valeur=au genre="date"/>
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(afficher)>"Afficher"</Bouton>
+                <a class="ui-btn ui-btn--secondaire" download="main-courante.csv"
+                    href=move || format!("/web/api/accueil/main-courante/csv?du={}&au={}", du.get(), au.get())>"Télécharger (direction)"</a>
             </div>
             {move || match liste.get().flatten() {
                 None => None,

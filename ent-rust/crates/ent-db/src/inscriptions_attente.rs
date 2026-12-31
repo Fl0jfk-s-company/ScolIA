@@ -922,6 +922,7 @@ pub(crate) async fn reevaluer_tx(
     famille: bool,
 ) -> Result<ConditionsDossierDto, EntDbError> {
     let d = dossier_tx(conn, etab, id).await?;
+    crate::inscriptions_frais::constater_paiements_tx(conn, etab, id).await?;
     let (mut conditions, a_des_saisies) = evaluer_conditions_tx(conn, etab, &d, famille).await?;
     let toutes = conditions.iter().all(|c| c.remplie);
     let mut confirme = d.etat == "confirme";

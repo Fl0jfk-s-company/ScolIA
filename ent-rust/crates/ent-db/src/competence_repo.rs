@@ -111,7 +111,11 @@ impl PgCompetenceRepo {
                 SET niveau = EXCLUDED.niveau,
                     commentaire = EXCLUDED.commentaire,
                     auteur_user_id = EXCLUDED.auteur_user_id,
-                    maj_at = now()
+                    -- Une réécriture identique garde sa date : la famille lit l'état à la publication (socle 23, BD3).
+                    maj_at = CASE WHEN (ent_competence_evaluation.niveau, ent_competence_evaluation.commentaire,
+                                        ent_competence_evaluation.auteur_user_id)
+                                       IS DISTINCT FROM (EXCLUDED.niveau, EXCLUDED.commentaire, EXCLUDED.auteur_user_id)
+                                  THEN now() ELSE ent_competence_evaluation.maj_at END
             "#,
         )
         .bind(e.id)

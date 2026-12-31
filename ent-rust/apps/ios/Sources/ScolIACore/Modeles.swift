@@ -308,6 +308,8 @@ public struct Appel: Codable, Identifiable, Equatable, Sendable {
     public var lignes: [AppelLigne]
     /// « à 15 h 35 » : cours pas commencé, confirmation à demander avant de valider.
     public var coursAVenir: String? = nil
+    /// Consignes de protection entre deux élèves de la feuille, sans motif.
+    public var consignes: [String]? = nil
     public var estClos: Bool { statut == "clos" }
 }
 

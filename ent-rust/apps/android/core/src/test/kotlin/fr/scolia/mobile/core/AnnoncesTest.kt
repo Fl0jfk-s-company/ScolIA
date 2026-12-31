@@ -37,6 +37,17 @@ class AnnoncesTest {
     }
 
     @Test
+    fun attentes_d_une_campagne() = runTest {
+        val s = FauxServeur(mapOf("GET /publications/mes-attentes" to ReponseHttp(200,
+            """[{"publication_id":"p1","attente_id":"a1","titre":"Sortie","type_attente":"formulaire","libelle":"Autorisation","echeance":"2026-03-05","eleve_id":"e1","eleve_prenom":"Léa","etat":"a_faire","lien":"/web/formulaires"}]""")))
+        val l = client(s).mesAttentes()
+        assertEquals("Autorisation · Léa · attendu avant le 05/03/2026", Annonces.libelleAttente(l[0]))
+        assertEquals(1, Annonces.attentesDe(l, "p1").size)
+        assertEquals(0, Annonces.attentesDe(l, "p2").size)
+        assertEquals("Répondre dans « Formulaires ».", Annonces.ouRepondre(l[0].type))
+    }
+
+    @Test
     fun accuse_de_lecture() = runTest {
         assertEquals("/publications/b/lue", Annonces.lue("b"))
         val s = FauxServeur(mapOf("POST /publications/b/lue" to ReponseHttp(200, """{"lue":true}""")))

@@ -48,6 +48,28 @@ public struct ReponseLotAppel: Codable, Equatable, Sendable {
     public init(resultats: [ResultatOperationAppel]? = [], valide: Bool? = false) { self.resultats = resultats; self.valide = valide }
 }
 
+/// Une séance du jour gardée sur le téléphone, avec les noms seuls, pour ouvrir l'appel sans réseau.
+public struct ElevePrepare: Codable, Equatable, Sendable {
+    public let eleveId: String
+    public let eleveLabel: String
+    public init(eleveId: String, eleveLabel: String) { self.eleveId = eleveId; self.eleveLabel = eleveLabel }
+}
+
+public struct AppelPrepare: Codable, Equatable, Sendable {
+    public let creneauId: String
+    public let jour: String
+    public let heureDebut: String
+    public let heureFin: String
+    public let classe: String
+    public let matiereLibelle: String
+    public let salle: String?
+    public let eleves: [ElevePrepare]
+    public init(creneauId: String, jour: String, heureDebut: String, heureFin: String, classe: String, matiereLibelle: String, salle: String? = nil, eleves: [ElevePrepare]) {
+        self.creneauId = creneauId; self.jour = jour; self.heureDebut = heureDebut; self.heureFin = heureFin
+        self.classe = classe; self.matiereLibelle = matiereLibelle; self.salle = salle; self.eleves = eleves
+    }
+}
+
 /// Bilan d'un envoi, dit à l'écran.
 public struct BilanLot: Equatable, Sendable {
     public let envoyees: Int
@@ -64,6 +86,8 @@ public struct BilanLot: Equatable, Sendable {
 public struct JournalAppelHorsLigne: Sendable {
     private var ops: [String: [OperationAppel]] = [:]
     private var ordre: [String] = []
+    /// Appels dont la validation a été demandée sans réseau (identifiant → « non pointés confirmés »).
+    private var aValider: [String: Bool] = [:]
     private let identifiant: @Sendable () -> String
     private let maintenant: @Sendable () -> String
 
@@ -84,14 +108,33 @@ public struct JournalAppelHorsLigne: Sendable {
     }
 
     public func enAttente(_ appelId: String) -> [OperationAppel] { ops[appelId] ?? [] }
-    public func nbEnAttente() -> Int { ops.values.reduce(0) { $0 + $1.count } }
-    public func appelsEnAttente() -> [String] { ordre.filter { !(ops[$0] ?? []).isEmpty } }
+    /// Gestes et validations non envoyés.
+    public func nbEnAttente() -> Int { ops.values.reduce(0) { $0 + $1.count } + aValider.count }
+    public func appelsEnAttente() -> [String] {
+        let gestes = ordre.filter { !(ops[$0] ?? []).isEmpty }
+        return gestes + aValider.keys.sorted().filter { !gestes.contains($0) }
+    }
+
+    public mutating func demanderValidation(_ appelId: String, confirmeNonPointes: Bool = false) { aValider[appelId] = confirmeNonPointes }
+    public func validationDemandee(_ appelId: String) -> Bool { aValider[appelId] != nil }
+
+    /// L'appel préparé hors ligne vient d'être ouvert au serveur : ses gestes passent sous son identifiant.
+    public mutating func renommer(_ ancien: String, _ nouveau: String) {
+        if let l = ops.removeValue(forKey: ancien) {
+            ordre.removeAll { $0 == ancien }
+            if ops[nouveau] == nil { ops[nouveau] = []; ordre.append(nouveau) }
+            ops[nouveau]?.append(contentsOf: l)
+        }
+        if let c = aValider.removeValue(forKey: ancien) { aValider[nouveau] = c }
+    }
 
     /// Corps du lot à envoyer ; `nil` s'il n'y a rien. L'ordre est celui de la saisie.
     public func corps(appelId: String, valider: Bool = false, confirmeNonPointes: Bool = false) -> LotAppelBody? {
         let l = enAttente(appelId)
-        if l.isEmpty { return nil }
-        return LotAppelBody(operations: l, valider: valider ? ValiderLotBody(confirmeNonPointes: confirmeNonPointes) : nil)
+        let demande = aValider[appelId]
+        if l.isEmpty && !valider && demande == nil { return nil }
+        let validation = (valider || demande != nil) ? ValiderLotBody(confirmeNonPointes: confirmeNonPointes || demande == true) : nil
+        return LotAppelBody(operations: l, valider: validation)
     }
 
     /// Retire du journal les opérations dont le serveur a rendu un résultat (tous les résultats sont définitifs).
@@ -100,24 +143,45 @@ public struct JournalAppelHorsLigne: Sendable {
         let recus = Set(resultats.map(\.operationId))
         ops[appelId]?.removeAll { recus.contains($0.operationId) }
         if ops[appelId]?.isEmpty == true { ops[appelId] = nil; ordre.removeAll { $0 == appelId } }
+        // Le serveur a traité la demande de validation avec le lot : elle ne se rejoue pas seule.
+        aValider[appelId] = nil
         return BilanLot(envoyees: resultats.count, conflits: resultats.filter { $0.resultat == "conflit" }.count,
                         refusees: resultats.filter { $0.resultat == "refusee" }.count, valide: r.valide ?? false)
     }
 
-    public mutating func toutEffacer() { ops = [:]; ordre = [] }
+    public mutating func toutEffacer() { ops = [:]; ordre = []; aValider = [:] }
 
-    public func exporter() throws -> Data { try JSONEncoder().encode(ordre.map { Entree(appel: $0, operations: ops[$0] ?? []) }) }
+    public func exporter() throws -> Data {
+        try JSONEncoder().encode(Exporte(entrees: ordre.map { Entree(appel: $0, operations: ops[$0] ?? []) }, aValider: aValider))
+    }
 
     public mutating func importer(_ data: Data) throws {
-        let l = try JSONDecoder().decode([Entree].self, from: data)
+        let e = try JSONDecoder().decode(Exporte.self, from: data)
         ops = [:]; ordre = []
-        for e in l where !e.operations.isEmpty { ops[e.appel] = e.operations; ordre.append(e.appel) }
+        for x in e.entrees where !x.operations.isEmpty { ops[x.appel] = x.operations; ordre.append(x.appel) }
+        aValider = e.aValider
     }
 
     private struct Entree: Codable { let appel: String; let operations: [OperationAppel] }
+    private struct Exporte: Codable { let entrees: [Entree]; let aValider: [String: Bool] }
 }
 
 public enum AppelHorsLigne {
+    public static let cheminPreparation = "/appels/preparation"
+    public static let messageValidationDifferee = "Sans réseau : la validation est gardée sur le téléphone et partira avec vos gestes."
+
+    public static func idLocal(_ creneauId: String, _ jour: String) -> String { "local:\(creneauId):\(jour)" }
+    public static func estLocal(_ appelId: String) -> Bool { appelId.hasPrefix("local:") }
+
+    /// Feuille d'appel reconstruite sans réseau : tout le monde présent, sauf les gestes déjà gardés sur le téléphone.
+    public static func appelLocal(_ p: AppelPrepare, _ journal: JournalAppelHorsLigne) -> Appel {
+        let id = idLocal(p.creneauId, p.jour)
+        var dernier: [String: String] = [:]
+        for o in journal.enAttente(id) { dernier[o.eleveId] = o.etat }
+        return Appel(id: id, classe: p.classe, jour: p.jour, statut: "ouvert", creneauId: p.creneauId, matiereLibelle: p.matiereLibelle,
+                     lignes: p.eleves.map { AppelLigne(eleveId: $0.eleveId, eleveLabel: $0.eleveLabel, etat: dernier[$0.eleveId] ?? EtatAppel.present.rawValue) })
+    }
+
     public static let messageCoupure = "Le réseau a coupé pendant l'envoi : vos gestes restent sur le téléphone et repartiront sans être comptés deux fois."
 
     public static func libelleBilan(_ b: BilanLot) -> String {

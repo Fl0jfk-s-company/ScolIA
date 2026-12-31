@@ -571,6 +571,7 @@ impl PgEnt {
                     if e.date_echeance <= b.date_execution
                         && couvert < e.montant_centimes
                         && e.prelevement.is_none()
+                        && !e.perdue
                     {
                         // Départ de l'élève : l'arrêt tient jusqu'à l'avoir de sortie (7290).
                         if crate::finances::echeance_arretee(&mut tx, etab, f.id, e.date_echeance).await? {
@@ -1702,6 +1703,12 @@ impl PgEnt {
                    FROM ent_fac_encaissement e
                    JOIN ent_fac_facture f ON f.id = e.facture_id AND f.etablissement_id = e.etablissement_id
                   WHERE e.etablissement_id = $1 AND (e.montant_centimes > 0 OR e.contrepasse_encaissement_id IS NULL) AND (e.encaisse_at AT TIME ZONE $4)::DATE BETWEEN $2 AND $3
+                    -- L'imputation d'un crédit (avoir, prélèvement en trop, crédit saisi à la main) ne fait entrer aucun argent ;
+                    -- seul le trop-perçu d'un règlement n'avait pas été exporté.
+                    AND NOT EXISTS (SELECT 1 FROM ent_pay_credit_mouvement m
+                                      JOIN ent_pay_credit k ON k.etablissement_id = m.etablissement_id AND k.id = m.credit_id
+                                     WHERE m.etablissement_id = e.etablissement_id AND m.encaissement_id = e.id
+                                       AND m.type IN ('imputation', 'reprise') AND k.origine <> 'trop_percu')
                     AND NOT EXISTS (SELECT 1 FROM ent_fin_export_piece x WHERE x.etablissement_id = e.etablissement_id
                                     AND x.piece_type = 'encaissement' AND x.piece_id = e.id AND x.annule_le IS NULL)
                   ORDER BY e.encaisse_at, e.id",
@@ -2220,7 +2227,44 @@ struct RelanceRow {
     decide_le: Option<DateTime<Utc>>,
 }
 
-/// Montant en retard d'une facture (hors échéances en cours de prélèvement) et plus grand retard en jours.
+/// Montant qu'une créance peut passer en perte : ce qui est réclamable aujourd'hui à la famille, prélèvement en cours
+/// ou non. Comme la relance, il exclut les échéances gelées, ce qu'un organisme doit régler, et toute la pièce tant
+/// qu'un report est demandé ou accepté et non échu.
+pub(crate) async fn retard_total(conn: &mut PgConnection, etab: Uuid, f: &FactureRow) -> Result<i64, EntDbError> {
+    let today = aujourd_hui();
+    let (reporte,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM ent_pay_demande d WHERE d.etablissement_id = $1 AND d.facture_id = $2
+                AND (d.statut = 'en_attente'
+                     OR (d.statut = 'acceptee' AND COALESCE(d.date_retenue, d.date_souhaitee) >= $3)))",
+    )
+    .bind(etab)
+    .bind(f.id)
+    .bind(today)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    if reporte {
+        return Ok(0);
+    }
+    let du: i64 = echeances_couvertes(conn, etab, f)
+        .await?
+        .into_iter()
+        .filter(|(e, c)| e.date_echeance < today && *c < e.montant_centimes && !e.gelee)
+        .map(|(e, c)| e.montant_centimes - c)
+        .sum();
+    let (attendu,): (i64,) = sqlx::query_as(
+        "SELECT COALESCE(sum(montant_centimes), 0)::BIGINT FROM ent_pay_organisme_attente
+          WHERE etablissement_id = $1 AND facture_id = $2 AND recu_le IS NULL",
+    )
+    .bind(etab)
+    .bind(f.id)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok((du - attendu).max(0))
+}
+
+/// Montant en retard d'une facture (hors échéances en cours de prélèvement et sommes attendues d'un organisme) et plus grand retard en jours.
 pub(crate) async fn retard_de(conn: &mut PgConnection, etab: Uuid, f: &FactureRow) -> Result<(i64, i64), EntDbError> {
     let today = aujourd_hui();
     let (mut du, mut retard_max) = (0_i64, 0_i64);
@@ -2230,10 +2274,24 @@ pub(crate) async fn retard_de(conn: &mut PgConnection, etab: Uuid, f: &FactureRo
             && !matches!(e.prelevement.as_deref(), Some("prevu") | Some("exporte"))
             // Une échéance gelée par un surendettement (en cours, effacée ou rétablie) ne se relance plus.
             && !e.gelee
+            && !e.perdue
         {
             retard_max = retard_max.max((today - e.date_echeance).num_days());
             du += e.montant_centimes - c;
         }
+    }
+    if du > 0 {
+        // R-P31 : ce qu'un organisme doit régler n'est réclamé à la famille ni à la proposition, ni à l'actualisation, ni à l'envoi.
+        let (attendu,): (i64,) = sqlx::query_as(
+            "SELECT COALESCE(sum(montant_centimes), 0)::BIGINT FROM ent_pay_organisme_attente
+              WHERE etablissement_id = $1 AND facture_id = $2 AND recu_le IS NULL",
+        )
+        .bind(etab)
+        .bind(f.id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+        du = (du - attendu).max(0);
     }
     Ok((du, retard_max))
 }
@@ -2250,6 +2308,9 @@ pub(crate) async fn proposer_relances_tx(
         "{SELECT_FACTURE} WHERE f.etablissement_id = $1 AND f.statut = 'emise' AND f.type_piece = 'facture'
             AND NOT EXISTS (SELECT 1 FROM ent_fin_relance_pause p WHERE p.etablissement_id = f.etablissement_id
                    AND p.foyer_id = f.foyer_id AND p.levee_le IS NULL AND p.jusqu_au >= $2)
+            AND NOT EXISTS (SELECT 1 FROM ent_pay_demande d WHERE d.etablissement_id = f.etablissement_id
+                   AND d.facture_id = f.id AND (d.statut = 'en_attente'
+                        OR (d.statut = 'acceptee' AND COALESCE(d.date_retenue, d.date_souhaitee) >= $2)))
           ORDER BY f.emise_at"
     ))
     .bind(etab)

@@ -49,6 +49,7 @@ import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.ReservationSalle
 import fr.scolia.mobile.core.Salle
+import fr.scolia.mobile.core.SalleDispo
 import fr.scolia.mobile.core.Salles
 import fr.scolia.mobile.core.annulerReservation
 import fr.scolia.mobile.core.contexteSalles
@@ -57,6 +58,7 @@ import fr.scolia.mobile.core.mesReservations
 import fr.scolia.mobile.core.planningSalle
 import fr.scolia.mobile.core.reserverSalle
 import fr.scolia.mobile.core.salles
+import fr.scolia.mobile.core.sallesLibres
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -106,6 +108,8 @@ fun EcranSalles(modele: AppModele, retour: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var erreur by remember { mutableStateOf<String?>(null) }
     var envoi by remember { mutableStateOf(false) }
+    // Résultat de « salles libres sur ce créneau » ; remis à zéro dès que le créneau change.
+    var libres by remember(jour, debut, fin) { mutableStateOf<List<SalleDispo>?>(null) }
     val portee = rememberCoroutineScope()
 
     fun lancer(appel: suspend () -> String) = portee.launch {
@@ -196,6 +200,26 @@ fun EcranSalles(modele: AppModele, retour: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(debut, { debut = it }, label = { Text("De") }, singleLine = true, modifier = Modifier.weight(1f).testTag("salle-debut"))
             OutlinedTextField(fin, { fin = it }, label = { Text("À") }, singleLine = true, modifier = Modifier.weight(1f).testTag("salle-fin"))
+        }
+        OutlinedButton(
+            onClick = {
+                val r = Salles.recherche(jour, debut, fin)
+                if (r == null) {
+                    erreur = "Indiquez le jour et un créneau (HH:MM)."
+                } else {
+                    lancer {
+                        libres = client.sallesLibres(r)
+                        if (libres.isNullOrEmpty()) "Aucune salle libre sur ce créneau." else "Touchez une salle pour la choisir."
+                    }
+                }
+            },
+            enabled = !envoi,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("salle-libres"),
+        ) { Text("Voir les salles libres") }
+        libres?.forEach { s ->
+            TextButton(onClick = { salle = s.id }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(listOf(s.libelle, Salles.libelleDispo(s)).filter { it.isNotEmpty() }.joinToString(" : "))
+            }
         }
         OutlinedTextField(intitule, { intitule = it }, label = { Text("Objet") }, modifier = Modifier.fillMaxWidth().testTag("salle-objet"))
         if (deplacee == null) {
@@ -302,7 +326,7 @@ private fun ConfirmationAnnulation(r: ReservationSalle, serie: Boolean, onGarder
 /** Date choisie au calendrier ; la valeur reste au format AAAA-MM-JJ. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChampDate(libelle: String, valeur: String, tag: String, surChoix: (String) -> Unit) {
+internal fun ChampDate(libelle: String, valeur: String, tag: String, surChoix: (String) -> Unit) {
     var ouvert by remember { mutableStateOf(false) }
     val date = runCatching { LocalDate.parse(valeur) }.getOrNull()
     OutlinedButton(onClick = { ouvert = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag)) {

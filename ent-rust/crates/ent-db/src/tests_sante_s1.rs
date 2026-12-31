@@ -170,6 +170,21 @@ async fn s1_niveaux_avis_du_dpo_et_cercle() {
     let e = ent.sante_module_etat_for_actor(etab, dir.0, dir.1).await.unwrap();
     assert!(e.cercle_vide && e.mode_sans_infirmiere);
 
+    // SAN-305 : module rouvert sans infirmière → la direction est prévenue, une seule fois dans la semaine.
+    assert!(!ent.sante_cercle_alerter(etab).await.unwrap(), "module fermé : rien");
+    assert!(ent.definir_module_sante(etab, dir.0, dir.1, true).await.unwrap());
+    assert!(ent.sante_cercle_alerter(etab).await.unwrap());
+    assert!(ent.sante_cercle_alerter(etab).await.unwrap());
+    let avis_dir = compter(
+        &ent,
+        "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'sante.cercle_vide'
+           AND destinataire_user_id IN (SELECT user_id FROM ent_membership WHERE etablissement_id = $1 AND role = 'direction')",
+        etab,
+    )
+    .await;
+    assert!(avis_dir >= 1);
+    ent.sante_module_desactiver_for_actor(etab, dir.0, dir.1, "Fin de l'essai").await.unwrap();
+
     // Dossier d'avis du DPO : la matrice ne donne la santé à aucun profil hors du cercle ; lecture tracée.
     let dossier = ent.sante_dossier_dpo_for_actor(etab, d.0, d.1).await.unwrap();
     let direction = dossier.matrice.iter().find(|r| r.role == "direction").unwrap();

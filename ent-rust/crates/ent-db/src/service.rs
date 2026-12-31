@@ -28,7 +28,7 @@ use crate::messagerie_m0b::{
 };
 
 /// Titre des push de messagerie : jamais le sujet du fil (M0a, D4).
-const TITRE_PUSH_MESSAGE: &str = "Nouveau message";
+pub(crate) const TITRE_PUSH_MESSAGE: &str = "Nouveau message";
 use crate::note_repo::{Note, SaisirNote};
 use crate::periode_repo::PgPeriodeRepo;
 use crate::iban_histo_repo::IbanHisto;
@@ -570,8 +570,13 @@ enum GesteRepas {
 /// `pg.mailer()`… s'écrivent comme avant.
 pub struct PgEnt {
     core: PgEntCore,
-    facturation: PgFacRepo,
+    pub(crate) facturation: PgFacRepo,
     infirmerie: PgInfirmerieRepo,
+    /// Lecteur de scans isolé (`ENT_OCR_COMMANDE`), absent par défaut : le scan se saisit alors à la main.
+    lecteur_scans: Option<crate::comptabilite_ocr::LecteurScans>,
+    /// Passages de tâches de fond en cours : chacun garde une connexion (son verrou) pendant qu'il travaille avec
+    /// d'autres. Sans plafond, des passages simultanés prennent toute la réserve et plus personne n'avance.
+    pub(crate) places_taches: std::sync::Arc<tokio::sync::Semaphore>,
 }
 
 impl std::ops::Deref for PgEnt {
@@ -600,11 +605,24 @@ impl PgEnt {
 
     fn depuis_noyau(core: PgEntCore) -> Self {
         let pool = core.pool.clone();
+        // Un quart de la réserve : chaque passage occupe au moins deux connexions, les requêtes gardent la moitié.
+        let places = (pool.options().get_max_connections() / 4).clamp(1, 8) as usize;
         Self {
+            places_taches: std::sync::Arc::new(tokio::sync::Semaphore::new(places)),
             facturation: PgFacRepo::new(pool.clone()),
             infirmerie: PgInfirmerieRepo::new(pool),
+            lecteur_scans: crate::comptabilite_ocr::LecteurScans::depuis_env(),
             core,
         }
+    }
+
+    /// Remplace le lecteur de scans (démarrage explicite, tests).
+    pub fn installer_lecteur_scans(&mut self, lecteur: Option<crate::comptabilite_ocr::LecteurScans>) {
+        self.lecteur_scans = lecteur;
+    }
+
+    pub(crate) fn lecteur_scans(&self) -> Option<&crate::comptabilite_ocr::LecteurScans> {
+        self.lecteur_scans.as_ref()
     }
 
     /// Expédie les messages d'inscription en file (après validation des transactions
@@ -775,6 +793,10 @@ impl PgEnt {
         ) {
             d.enregistrer(c).expect("consommateurs d'inscription aux noms uniques");
         }
+        // Socle 47 (§24.2) : un événement marque les indicateurs à recalculer.
+        for c in crate::pilotage_reactions::consommateurs_pilotage() {
+            d.enregistrer(c).expect("consommateur de pilotage au nom unique");
+        }
         // S2-9 : facturation par événements (inscription, régime, sortie, absence).
         for c in crate::finances_reactions::consommateurs_finances() {
             d.enregistrer(c).expect("consommateur de facturation au nom unique");
@@ -783,6 +805,13 @@ impl PgEnt {
         for c in crate::internat_reactions::consommateurs_internat() {
             d.enregistrer(c).expect("consommateur d'internat au nom unique");
         }
+        // Socle 44 : une demande d'intervention de l'internat entre dans la file du matériel.
+        for c in crate::materiel_reactions::consommateurs_materiel() {
+            d.enregistrer(c).expect("consommateur du matériel au nom unique");
+        }
+        // Socle 43 : non récupérés et absents d'une activité signalés.
+        d.enregistrer(crate::periscolaire_depart::consommateur_periscolaire())
+            .expect("consommateur périscolaire au nom unique");
         // Socle 14, lot AC1 : avis à la personne visitée.
         for c in crate::accueil_ac1::consommateurs_accueil() {
             d.enregistrer(c).expect("consommateur d'accueil au nom unique");
@@ -903,6 +932,62 @@ impl PgEnt {
         Ok(r)
     }
 
+    /// N11 : un courriel direct à une famille suit les réglages de la personne quand l'adresse est celle d'un compte.
+    /// `true` : à envoyer. `false` : la personne a coupé l'e-mail pour ce sujet, l'information lui est portée dans l'ENT
+    /// (et en push si elle le veut). Une adresse sans compte n'a aucun réglage : le courriel part.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn courriel_voulu(
+        &self,
+        etablissement_id: Uuid,
+        adresse: &str,
+        kind: &str,
+        eleve_id: Option<Uuid>,
+        titre: &str,
+        corps: &str,
+        source_id: Uuid,
+    ) -> Result<bool, EntDbError> {
+        use crate::notification_reglages::Consigne;
+        // Pré-notification d'un prélèvement : obligation envers le débiteur, elle ne se coupe pas.
+        if kind == "paiements.prenotification" {
+            return Ok(true);
+        }
+        let maintenant = chrono::Utc::now();
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+        let Some(user_id) =
+            crate::notification_reglages::compte_de_l_adresse(&mut tx, etablissement_id, adresse).await?
+        else {
+            return Ok(true);
+        };
+        let consigne =
+            crate::notification_reglages::consigne(&mut tx, etablissement_id, user_id, kind, "email", maintenant).await?;
+        if !matches!(consigne, Consigne::Coupe) {
+            return Ok(true);
+        }
+        crate::notifications::notifier_personne(
+            &mut tx,
+            crate::notifications::EnvoiAPlanifier {
+                etablissement_id,
+                user_id,
+                kind,
+                titre,
+                corps,
+                eleve_id,
+                notification_id: None,
+                source_type: "systeme",
+                source_id,
+                cle_dedup: format!("courriel:{kind}:{source_id}"),
+                droit_requis: None,
+                regroupable: false,
+                canaux_voulus: &["push"],
+            },
+            source_id,
+            maintenant,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(false)
+    }
+
     /// Corps commun : envoie à tous les responsables liés à l'élève et journalise.
     #[allow(clippy::too_many_arguments)]
     async fn envoyer_mail_parents(
@@ -934,6 +1019,12 @@ impl PgEnt {
         };
         let mut n = 0usize;
         for to in emails {
+            if !self
+                .courriel_voulu(etablissement_id, &to, kind, Some(eleve_id), subject, body_text, source_id)
+                .await?
+            {
+                continue;
+            }
             let receipt = match self
                 .mailer
                 .send(OutgoingMail {
@@ -1207,6 +1298,51 @@ impl PgEnt {
         .await
     }
 
+    /// N11 : un push direct suit les réglages de la personne. `true` : à envoyer maintenant ; sinon il est tu (push
+    /// coupé) ou planifié à la fin des heures calmes par la chaîne d'envoi, qui relit le droit au départ.
+    #[allow(clippy::too_many_arguments)]
+    async fn push_a_envoyer_maintenant(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        kind: &str,
+        title: &str,
+        body: &str,
+        eleve_id: Option<Uuid>,
+        source_id: Uuid,
+        droit_requis: Option<&'static str>,
+    ) -> Result<bool, EntDbError> {
+        use crate::notification_reglages::Consigne;
+        let maintenant = chrono::Utc::now();
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+        let consigne =
+            crate::notification_reglages::consigne(&mut tx, etablissement_id, user_id, kind, "push", maintenant).await?;
+        if matches!(consigne, Consigne::PlusTard) {
+            crate::notifications::planifier_envois(
+                &mut tx,
+                &crate::notifications::EnvoiAPlanifier {
+                    etablissement_id,
+                    user_id,
+                    kind,
+                    titre: title,
+                    corps: body,
+                    eleve_id,
+                    notification_id: None,
+                    source_type: "systeme",
+                    source_id,
+                    cle_dedup: format!("push:{kind}:{source_id}"),
+                    droit_requis,
+                    regroupable: false,
+                    canaux_voulus: &["push"],
+                },
+                maintenant,
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(matches!(consigne, Consigne::Maintenant))
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn envoyer_push_parents_vers(
         &self,
@@ -1231,6 +1367,12 @@ impl PgEnt {
                 continue;
             }
             if self.diffusion_coupee(etablissement_id, eleve_id, kind, Some(device.user_id)).await? {
+                continue;
+            }
+            if !self
+                .push_a_envoyer_maintenant(etablissement_id, device.user_id, kind, title, body, Some(eleve_id), source_id, Some("lien"))
+                .await?
+            {
                 continue;
             }
             // Règle 1/3 : le jeton est relu sur la ligne active au moment de l'envoi ; révoquée entre-temps : rien.
@@ -1364,6 +1506,12 @@ impl PgEnt {
         let mut n = 0usize;
         for device in devices {
             if actor_user_id == Some(device.user_id) {
+                continue;
+            }
+            if !self
+                .push_a_envoyer_maintenant(etablissement_id, device.user_id, kind, title, body, eleve_id, source_id, None)
+                .await?
+            {
                 continue;
             }
             // Règle 1/3 : le jeton est relu sur la ligne active au moment de l'envoi ; révoquée entre-temps : rien.
@@ -1865,7 +2013,6 @@ impl PgEnt {
     /// Enrôlement passkey (point d'entrée HTTP) : exige le mot de passe actuel,
     /// puis révoque les **autres** sessions du compte (la session courante est
     /// conservée).
-    #[allow(clippy::too_many_arguments)]
     ///
     /// Session « enrôlement » (obligation D-009) : elle vient d'être ouverte par
     /// une authentification complète (mot de passe ou SSO) et ne sert qu'à cela ;
@@ -2691,6 +2838,15 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .unwrap_or_else(|e| e.into_inner()) = transport;
     }
 
+    /// Analyse antivirus d'un fichier d'échange avant de le lire (socle 7) : refusé s'il n'est pas déclaré sain.
+    pub fn analyser_echange(&self, nom: &str, octets: &[u8]) -> Result<(), EntDbError> {
+        if self.politique_fichiers().sain(nom, octets) {
+            Ok(())
+        } else {
+            Err(EntDbError::SaisieInvalide("fichier refusé par l'analyse antivirus, ou analyse indisponible : rien n'a été lu"))
+        }
+    }
+
     /// Déclare (ou met à jour) un fournisseur SSO pour l'établissement.
     ///
     /// La configuration est **validée par découverte réelle** de l'IdP avant
@@ -3066,7 +3222,15 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         if state.etablissement_id != etablissement_id || !self.sso_permis(etablissement_id, user_id, true).await? {
             return Err(EntDbError::Forbidden);
         }
-        if !self.oidc.link_identity(provider.id, &subject, user_id).await? {
+        // Un rattachement suspendu ne se contourne pas en liant un autre compte du même fournisseur.
+        if self.oidc.est_suspendu(provider.id, user_id).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        if !self
+            .oidc
+            .link_identity(provider.id, &subject, user_id)
+            .await?
+        {
             return Err(EntDbError::OidcCompteInconnu);
         }
         self.audit_acces(
@@ -3136,7 +3300,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
                 .collect(),
             redirect_uri: state.redirect_uri.clone(),
         };
-        let identity = exchange_authorization_code(
+        let echange = exchange_authorization_code(
             self.oidc_transport().as_ref(),
             &discovery,
             &config,
@@ -3145,7 +3309,20 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             &state.nonce,
             Utc::now().timestamp(),
         )
-        .await?;
+        .await;
+        let identity = match echange {
+            Ok(i) => i,
+            Err(e) => {
+                self.sso_noter_refus(
+                    state.etablissement_id,
+                    &provider.slug,
+                    "reponse_invalide",
+                    lieur,
+                )
+                .await;
+                return Err(e.into());
+            }
+        };
 
         Ok((state, provider, identity.subject))
     }
@@ -3161,15 +3338,37 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         state_token: &str,
         browser_binding: &str,
     ) -> Result<LoginOutcome, EntDbError> {
-        let (state, provider, subject) = self.oidc_verifier_retour(code, state_token, browser_binding, None).await?;
-        let user_id = self
-            .oidc
-            .find_identity(provider.id, &subject)
-            .await?
-            .ok_or(EntDbError::OidcCompteInconnu)?;
+        let (state, provider, subject) = self
+            .oidc_verifier_retour(code, state_token, browser_binding, None)
+            .await?;
+        let Some(user_id) = self.oidc.find_identity(provider.id, &subject).await? else {
+            self.sso_noter_refus(state.etablissement_id, &provider.slug, "inconnu", None)
+                .await;
+            return Err(EntDbError::OidcCompteInconnu);
+        };
+        if self.oidc.est_suspendu(provider.id, user_id).await? {
+            self.sso_noter_refus(
+                state.etablissement_id,
+                &provider.slug,
+                "suspendu",
+                Some(user_id),
+            )
+            .await;
+            return Err(EntDbError::OidcCompteInconnu);
+        }
         // Les droits ont pu changer depuis la liaison : on les relit. Même réponse que « compte inconnu » (pas
         // d'oracle d'appartenance entre établissements, C1/D-013).
-        if !self.sso_permis(state.etablissement_id, user_id, false).await? {
+        if !self
+            .sso_permis(state.etablissement_id, user_id, false)
+            .await?
+        {
+            self.sso_noter_refus(
+                state.etablissement_id,
+                &provider.slug,
+                "non_permis",
+                Some(user_id),
+            )
+            .await;
             return Err(EntDbError::OidcCompteInconnu);
         }
         let role = self
@@ -3514,13 +3713,15 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             public_base_url.trim_end_matches('/'),
             raw
         );
+        // MSE-249 : chaque message d'activation renvoie vers l'aide, lisible sans compte.
+        let aide = format!("{}/web/aide-activation", public_base_url.trim_end_matches('/'));
         let envoi = self
             .mailer
             .send(OutgoingMail {
                 to,
                 subject: sujet.into(),
                 body_text: format!(
-                    "Bonjour,\n\n{intro} :\n{lien}\n\nSi vous n'êtes pas concerné(e), ignorez ce message.\n"
+                    "Bonjour,\n\n{intro} :\n{lien}\n\nBesoin d'aide : {aide}\n\nSi vous n'êtes pas concerné(e), ignorez ce message.\n"
                 ),
                 attachments: vec![],
             })
@@ -6628,10 +6829,146 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // V0 (D3a, R-V7/R-V8) : la famille et l'élève ne lisent une appréciation qu'avec le
         // bulletin publié de la période ; avant, seul le personnel habilité la voit.
         if Self::role_famille_ou_eleve(role) {
+            self.exiger_lecture_bulletins_famille(etablissement_id, actor_user_id, role, eleve_id).await?;
             let publiees = self.periodes_publiees_famille(etablissement_id, eleve_id).await?;
             list.retain(|a| publiees.contains(&a.periode_id));
+            // BD3 : avec un bulletin publié, la famille lit la version figée, jamais les tables vivantes (une
+            // période rouverte puis corrigée ne se voit qu'après la publication d'une nouvelle version).
+            self.figer_appreciations_publiees(etablissement_id, eleve_id, periode_id, &mut list).await?;
         }
         Ok(list)
+    }
+
+    /// V15 : même refus que la lecture des bulletins (responsable sous interdiction ou gel, ancien élève au-delà
+    /// d'un an), pour que les anciennes routes ne rouvrent pas ce que le bulletin ferme.
+    async fn exiger_lecture_bulletins_famille(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        if let Some(r) = Role::parse(role) {
+            let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+            let permis = crate::evaluations_v15::famille_peut_lire_bulletins(
+                &mut tx, etablissement_id, actor_user_id, r, eleve_id, Utc::now(),
+            )
+            .await?;
+            if !permis {
+                return Err(EntDbError::Forbidden);
+            }
+        }
+        Ok(())
+    }
+
+    /// Remplace les appréciations vivantes des périodes à bulletin publié par celles du contenu figé.
+    async fn figer_appreciations_publiees(
+        &self,
+        etablissement_id: Uuid,
+        eleve_id: Uuid,
+        periode_id: Option<Uuid>,
+        list: &mut Vec<Appreciation>,
+    ) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+        let bulletins: Vec<(Uuid, serde_json::Value, Uuid)> = sqlx::query_as(
+            "SELECT periode_id, contenu, COALESCE(publie_par_user_id, genere_par_user_id) FROM ent_bulletin
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND statut = 'publie'
+                AND ($3::uuid IS NULL OR periode_id = $3)",
+        )
+        .bind(etablissement_id)
+        .bind(eleve_id)
+        .bind(periode_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        if bulletins.is_empty() {
+            return Ok(());
+        }
+        let matieres: Vec<(Uuid, String)> =
+            sqlx::query_as("SELECT id, libelle FROM ent_matiere WHERE etablissement_id = $1 ORDER BY id")
+                .bind(etablissement_id)
+                .fetch_all(&mut *tx)
+                .await?;
+        for (periode, contenu, publie_par) in bulletins {
+            let vivantes: Vec<Appreciation> = list.iter().filter(|a| a.periode_id == periode).cloned().collect();
+            list.retain(|a| a.periode_id != periode);
+            let generale = contenu["appreciation_generale"].as_str().map(|t| (None, t.to_string()));
+            let lignes = contenu["lignes"].as_array().map(|l| l.as_slice()).unwrap_or_default();
+            let par_matiere = lignes.iter().filter_map(|l| {
+                let texte = l["appreciation"].as_str()?;
+                let libelle = l["matiere"].as_str()?;
+                // Plusieurs matières de même libellé : celle qui porte déjà une appréciation de l'élève.
+                let memes: Vec<Uuid> = matieres.iter().filter(|m| m.1 == libelle).map(|m| m.0).collect();
+                let id = memes
+                    .iter()
+                    .copied()
+                    .find(|m| vivantes.iter().any(|a| a.matiere_id == Some(*m)))
+                    .or_else(|| memes.first().copied())?;
+                Some((Some(id), texte.to_string()))
+            });
+            for (matiere_id, texte) in generale.into_iter().chain(par_matiere) {
+                let vivante = vivantes.iter().find(|a| a.matiere_id == matiere_id);
+                list.push(Appreciation {
+                    id: vivante.map(|a| a.id).unwrap_or_else(Uuid::new_v4),
+                    etablissement_id,
+                    periode_id: periode,
+                    eleve_id,
+                    matiere_id,
+                    texte,
+                    auteur_user_id: vivante.map(|a| a.auteur_user_id).unwrap_or(publie_par),
+                });
+            }
+        }
+        list.sort_by_key(|a| (a.periode_id, a.matiere_id));
+        Ok(())
+    }
+
+    /// Évaluations de compétences telles qu'elles étaient à la publication du bulletin de leur période : une valeur
+    /// remplacée depuis est reprise du journal, une évaluation créée depuis est tue.
+    async fn figer_competences_publiees(
+        &self,
+        etablissement_id: Uuid,
+        eleve_id: Uuid,
+        list: &mut Vec<(Uuid, EvaluationLue)>,
+    ) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+        let bulletins: Vec<(Uuid, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+            "SELECT periode_id, publie_le FROM ent_bulletin
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND statut = 'publie' AND publie_le IS NOT NULL",
+        )
+        .bind(etablissement_id)
+        .bind(eleve_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut figee = Vec::with_capacity(list.len());
+        for (periode, mut e) in std::mem::take(list) {
+            let Some((_, publie_le)) = bulletins.iter().find(|b| b.0 == periode) else {
+                figee.push((periode, e));
+                continue;
+            };
+            if e.maj_at <= *publie_le {
+                figee.push((periode, e));
+                continue;
+            }
+            let ancienne: Option<(String, Option<String>, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+                "SELECT niveau, commentaire, saisi_le FROM ent_competence_evaluation_journal
+                  WHERE etablissement_id = $1 AND evaluation_id = $2 AND remplace_le > $3
+                  ORDER BY remplace_le LIMIT 1",
+            )
+            .bind(etablissement_id)
+            .bind(e.evaluation_id)
+            .bind(publie_le)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some((niveau, commentaire, saisi_le)) = ancienne.filter(|a| a.2 <= *publie_le) {
+                let Some(niveau) = domain_eleve::NiveauMaitrise::parse(&niveau) else { continue };
+                e.niveau = niveau;
+                e.commentaire = commentaire;
+                e.maj_at = saisi_le;
+                figee.push((periode, e));
+            }
+        }
+        *list = figee;
+        Ok(())
     }
 
     /// Période fermée → PDF bulletin → dépôt document famille (un cerveau).
@@ -6691,7 +7028,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             &apps,
             today_utc(),
         )?;
-        let bytes = render_bulletin_pdf(&bulletin);
+        let bytes = render_bulletin_pdf(&self.habillage_documents(etablissement_id).await?, &bulletin);
         // Objet immuable : identifiant neuf à chaque génération (jamais de réécriture) ;
         // le suffixe élève conserve le contrôle d'appartenance (`document_storage_key_is_owned`).
         let key = ObjectStore::key_for(etablissement_id, "bulletin", Uuid::new_v4(), "pdf");
@@ -6921,8 +7258,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?;
         // V0 (D3b) : compétences visibles de la famille et de l'élève après publication seulement.
         if Self::role_famille_ou_eleve(role) {
+            self.exiger_lecture_bulletins_famille(etablissement_id, user_id, role, eleve_id).await?;
             let publiees = self.periodes_publiees_famille(etablissement_id, eleve_id).await?;
             list.retain(|(p, _)| publiees.contains(p));
+            self.figer_competences_publiees(etablissement_id, eleve_id, &mut list).await?;
         }
         Ok(list.into_iter().map(|(_, e)| e).collect())
     }
@@ -6993,7 +7332,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             date_document: today_utc(),
             lignes,
         };
-        let bytes = render_livret_competences_pdf(&livret);
+        let bytes = render_livret_competences_pdf(&self.habillage_documents(etablissement_id).await?, &livret);
         let key = format!(
             "{}-{eleve_id}",
             ObjectStore::key_for(etablissement_id, "livret-competences", Uuid::new_v4(), "pdf")
@@ -7435,7 +7774,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
 
     /// Règle d'accès à un appel de cours : titulaire du créneau (sans remplaçant ce jour),
     /// remplaçant désigné par l'exception du jour, ou supervision (`appel.faire_tout`).
-    fn autoriser_acteur_appel(
+    pub(crate) fn autoriser_acteur_appel(
         creneau: &EdtCreneau,
         exception: Option<&EdtException>,
         acteur_user_id: Uuid,
@@ -7525,7 +7864,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     }
 
     /// Filtre A/B : sans calendrier, seuls les créneaux `toutes` restent visibles.
-    async fn filtrer_creneaux_semaine_ab(
+    pub(crate) async fn filtrer_creneaux_semaine_ab(
         &self,
         etablissement_id: Uuid,
         jour: NaiveDate,
@@ -8305,13 +8644,31 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             let membres: std::collections::HashSet<Uuid> = membres.into_iter().map(|(i,)| i).collect();
             effectif.retain(|e| membres.contains(&e.id));
         }
+        // Emploi du temps importé sans cours ni service : aucun lien ne dit quels élèves le professeur « suit ». Le créneau
+        // qui lui est attribué (ou dont il assure le remplacement ce jour-là) fait alors foi : sans cela, appel vide.
+        let sans_structure: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_edt_creneau c
+              WHERE c.etablissement_id = $1 AND c.id = $2 AND c.service_id IS NULL AND c.cours_id IS NULL
+                AND (c.prof_user_id = $3 OR EXISTS (SELECT 1 FROM ent_edt_exception x
+                      WHERE x.etablissement_id = c.etablissement_id AND x.creneau_id = c.id
+                        AND x.remplacant_user_id = $3 AND x.jour = $4)))",
+        )
+        .bind(creneau.etablissement_id)
+        .bind(creneau.id)
+        .bind(acteur_user_id)
+        .bind(jour)
+        .fetch_one(&mut *TenantTx::begin(&self.pool, creneau.etablissement_id).await?)
+        .await?;
         if !supervision {
             let suivis: std::collections::HashSet<Uuid> = self
                 .eleves_suivis_par_prof(creneau.etablissement_id, acteur_user_id, jour)
                 .await?
                 .into_iter()
                 .collect();
-            effectif.retain(|e| suivis.contains(&e.id));
+            // Le repli ne vaut que si le professeur ne suit personne ici : sinon D-022 s'applique (son groupe seul).
+            if !sans_structure || effectif.iter().any(|e| suivis.contains(&e.id)) {
+                effectif.retain(|e| suivis.contains(&e.id));
+            }
         }
         Ok(effectif)
     }
@@ -8393,6 +8750,24 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await?)
             .await?;
             effectif.retain(|e| membres.contains(&e.id));
+        } else {
+            // STG-159 : l'élève sans lieu de stage, accueilli dans cette classe, est à l'appel de ses cours.
+            let accueillis: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT a.eleve_id FROM ent_stage_accueil_interne a
+                   JOIN ent_classe c ON c.etablissement_id = a.etablissement_id AND c.id = a.classe_id
+                  WHERE a.etablissement_id = $1 AND lower(c.code) = lower($2) AND a.retire_le IS NULL
+                    AND $3 BETWEEN a.du AND a.au AND NOT ent_eleve_en_stage($1, a.eleve_id, $3)",
+            )
+            .bind(etablissement_id)
+            .bind(&creneau.classe)
+            .bind(jour)
+            .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await?)
+            .await?;
+            let nouveaux: Vec<Uuid> = accueillis.into_iter().filter(|id| !effectif.iter().any(|e| e.id == *id)).collect();
+            if !nouveaux.is_empty() {
+                effectif.extend(self.eleves.list_by_ids(etablissement_id, &nouveaux).await?);
+                effectif.sort_by(|a, b| (&a.nom, &a.prenom, a.id).cmp(&(&b.nom, &b.prenom, b.id)));
+            }
         }
         Ok(effectif)
     }
@@ -9839,7 +10214,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let doc = self
             .document_lisible_for_actor(etablissement_id, actor_user_id, role, document_id)
             .await?;
-        self.octets_du_document(role, doc).await
+        // B6 : ouvrir le bulletin rangé au dossier compte comme une ouverture.
+        let id = doc.id;
+        let rendu = self.octets_du_document(role, doc).await?;
+        self.v15_noter_ouverture_document(etablissement_id, actor_user_id, id).await?;
+        Ok(rendu)
     }
 
     /// Le fichier d'un document dont l'appelant a **déjà** contrôlé la lecture (droit propre à son module).
@@ -12194,8 +12573,20 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         cmd: UpsertAutorisationSortie,
     ) -> Result<AutorisationSortie, EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
-        let is_parent = matches!(parsed, Role::Parent);
         let is_staff = Self::role_can_gerer_sorties(role);
+        // AS2 : l'élève majeur choisit lui-même, dans les mêmes limites qu'un responsable.
+        let majeur = parsed == Role::Eleve
+            && self
+                .eleve_comptes
+                .eleve_id_for_user(cmd.etablissement_id, cmd.actor_user_id)
+                .await?
+                == Some(cmd.eleve_id)
+            && {
+                let jour = self.horloge_sortie(cmd.etablissement_id).await?.0;
+                self.eleve_est_majeur(cmd.etablissement_id, cmd.eleve_id, jour)
+                    .await?
+            };
+        let is_parent = matches!(parsed, Role::Parent) || majeur;
         if !is_parent && !is_staff {
             return Err(EntDbError::Forbidden);
         }
@@ -12205,10 +12596,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             }
             // Revue finale socle 1 : le droit coché « autoriser les sorties » du lien
             // est exigé (il n'était lu que par l'ancienne UI).
-            if !self
-                .lien_parent_eleve(cmd.etablissement_id, cmd.actor_user_id, cmd.eleve_id)
-                .await?
-                .is_some_and(|l| l.peut_autoriser_sorties)
+            if !majeur
+                && !self
+                    .lien_parent_eleve(cmd.etablissement_id, cmd.actor_user_id, cmd.eleve_id)
+                    .await?
+                    .is_some_and(|l| l.peut_autoriser_sorties)
             {
                 return Err(EntDbError::Forbidden);
             }
@@ -12497,6 +12889,22 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .ok_or(DomainError::NotFound)?;
         let decided = plan_decider_demande_sortie(&current, cmd)?;
         self.sorties.update_demande(&decided).await?;
+        let mut tx = TenantTx::begin(self.pool(), decided.etablissement_id).await?;
+        crate::sorties_suivi::aviser_sortie(
+            &mut tx,
+            decided.etablissement_id,
+            decided.eleve_id,
+            decided.id,
+            format!(
+                "sorties.decision:{}:{}",
+                decided.id,
+                decided.statut.as_str()
+            ),
+            "Réponse à votre demande de sortie",
+            "La vie scolaire a répondu à une demande de sortie : ouvrez ScolIA.",
+        )
+        .await?;
+        tx.commit().await?;
         self.events
             .publish(MetierEventDraft {
                 etablissement_id: decided.etablissement_id,
@@ -12611,7 +13019,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     .collect();
             }
         }
-        let ctrl = plan_controle_sortie_avec_contexte(
+        let mut ctrl = plan_controle_sortie_avec_contexte(
             etablissement_id,
             eleve_id,
             jour,
@@ -12621,6 +13029,17 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             actor_user_id,
             &ctx,
         )?;
+        // AS3 : une restriction en cours l'emporte sur l'accord et sur la demande acceptée.
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+        let restriction =
+            crate::sorties_suivi::restriction_du_jour(&mut tx, etablissement_id, eleve_id, jour)
+                .await?;
+        tx.commit().await?;
+        if let Some(au) = restriction {
+            ctrl.verdict = domain_eleve::ControleSortieVerdict::Refusee;
+            ctrl.source = domain_eleve::ControleSortieSource::Interdit;
+            ctrl.motif = format!("Sortie restreinte jusqu'au {}", au.format("%d/%m/%Y"));
+        }
         self.sorties.insert_controle(&ctrl).await?;
         self.events
             .publish(MetierEventDraft {
@@ -16013,7 +16432,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 date_document: today_utc(),
             },
         )?;
-        let bytes = render_resume_fiche_sante_pdf(&resume);
+        let bytes = render_resume_fiche_sante_pdf(&self.habillage_documents(etablissement_id).await?, &resume);
         self.events
             .publish(MetierEventDraft {
                 etablissement_id,
@@ -16230,7 +16649,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 date_courrier: today_utc(),
             },
         )?;
-        let bytes = render_courrier_orientation_pdf(&courrier);
+        let bytes = render_courrier_orientation_pdf(&self.habillage_documents(etablissement_id).await?, &courrier);
         let sujet = format!(
             "Courrier d'orientation — {} {}",
             eleve.prenom, eleve.nom
@@ -16809,15 +17228,20 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         etablissement_id: Uuid,
         user_id: Uuid,
         role: &str,
-    ) -> Result<(bool, bool), EntDbError> {
+    ) -> Result<(Option<bool>, bool), EntDbError> {
+        // La direction et l'administration ne lisent que les fils dont elles sont membres : le reste passe par la
+        // supervision motivée et journalisée (M10, R-M11). `None` ferme tout le pont des rôles réservés.
+        if matches!(Role::parse(role), Some(Role::Admin | Role::Direction)) {
+            return Ok((None, false));
+        }
         let reserve = self
             .a_action_etablissement(etablissement_id, user_id, role, Action::MessagerieFilsReserves)
             .await?;
         let foyer = matches!(
             Role::parse(role),
-            Some(Role::Admin | Role::Direction | Role::Administratif | Role::Compta)
+            Some(Role::Administratif | Role::Compta)
         );
-        Ok((reserve, foyer))
+        Ok((Some(reserve), foyer))
     }
 
     /// Accès à un fil existant (socle 1, B2) : règle de l'élève du fil. Pour un
@@ -17027,6 +17451,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // Validation (vide, longueurs) avant toute écriture.
         let (modele, _) = plan_ouvrir_fil(cmd.clone())?;
         drop(modele);
+        self.refuser_si_restreint(cmd.etablissement_id, cmd.actor_user_id, None, false).await?;
         let portees = self.portees_ouverture(role, &cmd).await?;
         let (remise, derogation) = self
             .remise_et_derogation(
@@ -17243,6 +17668,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         remise: Option<DateTime<Utc>>,
         auteur: Uuid,
     ) {
+        // R-M52 : silence pendant une intrusion ou un confinement.
+        if self.messagerie_en_crise(fil.etablissement_id).await.unwrap_or(false) {
+            return;
+        }
         let r = match remise {
             None => self
                 .notify_parents_push_fil(
@@ -17366,7 +17795,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     }
 
     /// Comptes famille à prévenir d'un message de l'établissement dans ce fil (hors auteur).
-    async fn responsables_a_prevenir(
+    pub(crate) async fn responsables_a_prevenir(
         &self,
         etablissement_id: Uuid,
         fil_id: Uuid,
@@ -17417,26 +17846,28 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let mut crees = 0usize;
         for u in users {
             let mut txw = TenantTx::begin(&self.pool, fil.etablissement_id).await?;
-            let r = sqlx::query(
-                "INSERT INTO ent_notification_envoi
-                    (id, etablissement_id, destinataire_user_id, canal, kind, titre, corps, eleve_id,
-                     source_type, source_id, cle_dedup, droit_requis, planifie_pour)
-                 VALUES ($1,$2,$3,'push','messagerie',$4,$5,$6,'systeme',$7,$8,'lien',$9)
-                 ON CONFLICT (etablissement_id, destinataire_user_id, canal, cle_dedup) DO NOTHING",
+            // N11 : push coupé ou heures calmes de la personne respectés ; l'instant demandé reste le plus tôt.
+            crees += crate::notifications::planifier_envois(
+                &mut txw,
+                &crate::notifications::EnvoiAPlanifier {
+                    etablissement_id: fil.etablissement_id,
+                    user_id: u,
+                    kind: "messagerie",
+                    titre: TITRE_PUSH_MESSAGE,
+                    corps,
+                    eleve_id: Some(fil.eleve_id),
+                    notification_id: None,
+                    source_type: "systeme",
+                    source_id: message_id,
+                    cle_dedup: format!("msg-avis:{message_id}"),
+                    droit_requis: Some("lien"),
+                    regroupable: false,
+                    canaux_voulus: &["push"],
+                },
+                quand,
             )
-            .bind(Uuid::new_v4())
-            .bind(fil.etablissement_id)
-            .bind(u)
-            .bind(TITRE_PUSH_MESSAGE)
-            .bind(corps)
-            .bind(fil.eleve_id)
-            .bind(message_id)
-            .bind(format!("msg-avis:{message_id}"))
-            .bind(quand)
-            .execute(&mut *txw)
             .await?;
             txw.commit().await?;
-            crees += r.rows_affected() as usize;
         }
         Ok(crees)
     }
@@ -17450,6 +17881,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         msg: &Message,
         maintenant: DateTime<Utc>,
     ) {
+        if self.messagerie_en_crise(fil.etablissement_id).await.unwrap_or(false) {
+            return;
+        }
         let r: Result<(), EntDbError> = async {
             // M3 : un fil de boîte prévient les membres de la boîte et personne d'autre (ni le pont des
             // rôles réservés, ni la direction) ; rien d'autre n'est dit de l'enfant ni de la boîte.
@@ -17658,6 +18092,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         {
             return Err(EntDbError::Forbidden);
         }
+        self.refuser_si_restreint(cmd.etablissement_id, cmd.actor_user_id, Some(fil.id), false).await?;
         let (msg, at) = plan_repondre_fil(&fil, cmd)?;
         let (remise, derogation) = self
             .remise_et_derogation(
@@ -18002,8 +18437,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         limite: i64,
     ) -> Result<Vec<crate::msg_repo::FilNonTraite>, EntDbError> {
-        let (reserve_ok, _) = self
-            .lit_fils_reserves(etablissement_id, actor_user_id, role)
+        let reserve_ok = self
+            .a_action_etablissement(etablissement_id, actor_user_id, role, Action::MessagerieFilsReserves)
             .await?;
         if !reserve_ok
             || !self
@@ -18016,10 +18451,19 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .eleves_autorises(etablissement_id, actor_user_id, role, Action::MessagerieEleve)
             .await?
             .map(|s| s.into_iter().collect());
-        Ok(self
+        let mut file = self
             .messages
             .fils_non_traites(etablissement_id, perimetre.as_deref(), limite)
-            .await?)
+            .await?;
+        // La file ne montre à la direction que les fils qu'elle peut lire (les siens).
+        let (pont, foyer_ok) = self.lit_fils_reserves(etablissement_id, actor_user_id, role).await?;
+        if pont.is_none() {
+            let ids: Vec<Uuid> = file.iter().map(|f| f.fil.id).collect();
+            let lisibles =
+                self.messages.fils_lisibles_personnel(etablissement_id, actor_user_id, pont, foyer_ok, &ids).await?;
+            file.retain(|f| lisibles.contains(&f.fil.id));
+        }
+        Ok(file)
     }
 
     /// Messages sur lesquels `lecteur` peut poser un accusé de lecture (M0b, D15) : ceux écrits
@@ -18369,6 +18813,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Err(EntDbError::FichierAbsent);
         }
         let (nom, mime) = nom_fichier_document(&doc);
+        self.v15_noter_ouverture_document(etablissement_id, actor_user_id, doc.id).await?;
         // Bulletin dont ce lecteur ne doit pas lire la rubrique « accompagnements » : le lien vise une copie sans elle,
         // détruite par le passage quotidien (`passages_quotidiens::COPIES_DOCUMENTS`).
         let sans_rubrique = self

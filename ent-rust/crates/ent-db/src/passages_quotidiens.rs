@@ -167,14 +167,29 @@ pub struct BilanPassagesQuotidiens {
     pub pai_a_renouveler: usize,
     /// Calculs d'indicateurs de pilotage écrits (socle 47, lot PI4 : calcul de nuit et file « à recalculer »).
     pub pilotage_calculs: usize,
+    pub pilotage_alertes: usize,
     /// Envois (e-mail, push) de relance de prêts du CDI en retard (socle 45, R-CDI4 : à l'emprunteur lui-même).
     pub cdi_relances: usize,
+    /// Socle 44 : rappels de prêts de matériel en retard.
+    pub materiel_rappels: usize,
+    /// Liens nominatifs de prêts du CDI rendus, déliés après le délai réglé (R-CDI2, CDI-247).
+    pub cdi_prets_delies: usize,
+    /// Mises de côté du CDI non retirées, expirées (CDI-156).
+    pub cdi_reservations_expirees: usize,
+    /// Échéances reportées à la prochaine ouverture du CDI (R-CDI8, CDI-168).
+    pub cdi_echeances_reportees: usize,
     /// Relances de justificatifs de régie d'avances en retard (socle 48, CG4b ; CGA-187).
     pub regie_relances: usize,
     /// Rappels à l'organisateur et relances d'autorisation aux familles des sorties (socle 42).
     pub voyages_rappels_relances: usize,
     /// Incohérences accord / usage nouvellement détectées (socle 18, lot FO5 ; FRM-214).
     pub incoherences_accords: usize,
+    /// Avis de fin de période d'essai d'apprentissage proche (socle 51, PBA-195).
+    pub essais_apprentissage_alertes: usize,
+    /// Avis d'échéance de dérogation pour travaux réglementés (socle 51, PBA-228).
+    pub derogations_alertes: usize,
+    /// Rappels de campagne SOLTéA à la direction (socle 51, PBA-256).
+    pub rappels_soltea: usize,
     /// Étapes en échec (journalisées ; l'étape suivante et l'établissement suivant sont traités).
     pub erreurs: usize,
 }
@@ -197,10 +212,18 @@ impl BilanPassagesQuotidiens {
         self.pai_soins_suspendus += autre.pai_soins_suspendus;
         self.pai_a_renouveler += autre.pai_a_renouveler;
         self.pilotage_calculs += autre.pilotage_calculs;
+        self.pilotage_alertes += autre.pilotage_alertes;
         self.cdi_relances += autre.cdi_relances;
+        self.materiel_rappels += autre.materiel_rappels;
+        self.cdi_prets_delies += autre.cdi_prets_delies;
+        self.cdi_reservations_expirees += autre.cdi_reservations_expirees;
+        self.cdi_echeances_reportees += autre.cdi_echeances_reportees;
         self.regie_relances += autre.regie_relances;
         self.voyages_rappels_relances += autre.voyages_rappels_relances;
         self.incoherences_accords += autre.incoherences_accords;
+        self.essais_apprentissage_alertes += autre.essais_apprentissage_alertes;
+        self.derogations_alertes += autre.derogations_alertes;
+        self.rappels_soltea += autre.rappels_soltea;
         self.erreurs += autre.erreurs;
     }
 }
@@ -436,6 +459,11 @@ impl PgEnt {
                         tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : ordonnances de PAI en échec");
                     }
                 }
+                // Socle 34, lot S1 (SAN-305) : plus aucun soignant en fonction.
+                if let Err(e) = self.sante_cercle_alerter(etab).await {
+                    b.erreurs += 1;
+                    tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : alerte de cercle vide en échec");
+                }
                 // Socle 34, lot S3b (SAN-185) : PAI et ordonnances à renouveler.
                 match self.sante_pai_renouvellements_au(etab, j).await {
                     Ok(n) => b.pai_a_renouveler += n,
@@ -462,6 +490,44 @@ impl PgEnt {
                         tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : file de recalcul de pilotage en échec");
                     }
                 }
+                // Socle 47, lot PI8 : les vigies sont confrontées au mois en cours chaque jour, sans attendre qu'on ouvre l'écran.
+                match self.pilotage_vigies_passage_systeme(etab, j).await {
+                    Ok(n) => b.pilotage_alertes += n,
+                    Err(e) => {
+                        b.erreurs += 1;
+                        tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : vigies de pilotage en échec");
+                    }
+                }
+                // Socle 45 (CDI) : échéances reportées, mises de côté expirées, historiques déliés (avant les relances).
+                match self.cdi_echeances_reporter(etab, j).await {
+                    Ok(n) => b.cdi_echeances_reportees += n as usize,
+                    Err(e) => {
+                        b.erreurs += 1;
+                        tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : report des échéances du CDI en échec");
+                    }
+                }
+                match self.cdi_reservations_expirer(etab, maintenant).await {
+                    Ok(n) => b.cdi_reservations_expirees += n as usize,
+                    Err(e) => {
+                        b.erreurs += 1;
+                        tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : expiration des réservations du CDI en échec");
+                    }
+                }
+                match self.cdi_prets_delier(etab).await {
+                    Ok(n) => b.cdi_prets_delies += n as usize,
+                    Err(e) => {
+                        b.erreurs += 1;
+                        tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : déliement des prêts du CDI en échec");
+                    }
+                }
+                // Socle 44 (RSM-133) : rappel des prêts de matériel en retard.
+                match self.materiel_rappels_retard_au(etab, j).await {
+                    Ok(n) => b.materiel_rappels += n,
+                    Err(e) => {
+                        b.erreurs += 1;
+                        tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : rappels de prêts de matériel en échec");
+                    }
+                }
                 // Socle 45 (CDI) : relance des prêts en retard, à l'emprunteur lui-même (ENT, e-mail, push).
                 match self.cdi_relances_retard_au(etab, j).await {
                     Ok(n) => b.cdi_relances += n,
@@ -482,6 +548,34 @@ impl PgEnt {
             Err(e) => {
                 b.erreurs += 1;
                 tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : relances de la régie d'avances en échec");
+            }
+        }
+        // Socle 51 : fin d'essai d'apprentissage proche (PBA-195) et dérogations qui arrivent à échéance (PBA-228).
+        let jour_etab = match jour {
+            Some(j) => Ok(j),
+            None => self.aujourdhui_etablissement(etab).await,
+        };
+        if let Ok(j) = jour_etab {
+            match self.apprentissage_essais_alerter(etab, j).await {
+                Ok(n) => b.essais_apprentissage_alertes += n,
+                Err(e) => {
+                    b.erreurs += 1;
+                    tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : avis de fin d'essai en échec");
+                }
+            }
+            match self.taxe_rappel_passage(etab, j).await {
+                Ok(n) => b.rappels_soltea += n,
+                Err(e) => {
+                    b.erreurs += 1;
+                    tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : rappel de campagne SOLTéA en échec");
+                }
+            }
+            match self.derogations_alerter(etab, j).await {
+                Ok(n) => b.derogations_alertes += n,
+                Err(e) => {
+                    b.erreurs += 1;
+                    tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : échéances de dérogation en échec");
+                }
             }
         }
         for (famille, compteur) in [
@@ -573,7 +667,7 @@ impl PgEnt {
 /// V3c : ce qu'un passage quotidien journalise d'une erreur. **Jamais le message** : un message d'erreur de base
 /// (clé dupliquée, ligne en cause, « DETAIL ») ou un refus métier peut citer un nom, un identifiant d'élève ou une
 /// valeur. On ne garde qu'une famille et, pour la base, le code SQLSTATE (5 caractères, sans donnée).
-fn classe_erreur(e: &EntDbError) -> String {
+pub(crate) fn classe_erreur(e: &EntDbError) -> String {
     match e {
         EntDbError::Sqlx(sqlx::Error::Database(d)) => {
             format!("base:{}", d.code().as_deref().unwrap_or("?"))

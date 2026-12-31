@@ -55,6 +55,14 @@ fn empreinte(octets: &[u8]) -> String {
     Sha256::digest(octets).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// `14500` en « 14,5 ».
+fn milliemes_fr(v: i64) -> String {
+    let t = format!("{:.3}", v as f64 / 1000.0);
+    t.trim_end_matches('0')
+        .trim_end_matches('.')
+        .replace('.', ",")
+}
+
 /// Nombre de pages d'un PDF produit par `ent-pdf` (objets `/Type /Page`, hors `/Pages`).
 pub(crate) fn pages_pdf(octets: &[u8]) -> u32 {
     let motif = b"/Type /Page";
@@ -430,7 +438,7 @@ impl PgEnt {
         Ok(!famille_peut_lire_bulletins(&mut tx, etab, acteur, role, eleve, Utc::now()).await?)
     }
 
-    async fn v15_exiger_secretariat(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub(crate) async fn v15_exiger_secretariat(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
         Self::exiger_staff(role)?;
         if self.a_action_etablissement(etab, acteur, role, Action::BulletinsPublier).await?
             || self.a_action_etablissement(etab, acteur, role, Action::LivretsExporter).await?
@@ -1056,6 +1064,119 @@ impl PgEnt {
     }
 
     // ── EVA-248 / EVA-249 : lots d'impression ──
+
+    /// EVA-250 : les relevés de notes d'une classe en un seul PDF, un élève par page (rencontre parents-professeurs).
+    /// Résultats **publiés** seulement, avec la mention « provisoire » tant que les notes ne sont pas arrêtées. Un élève
+    /// en confidentialité renforcée est écarté quand l'acteur n'a pas le droit de le voir.
+    pub async fn eva_v15_releves_lot_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        body: &ProduireRelevesBody,
+    ) -> Result<(String, Vec<u8>), EntDbError> {
+        self.v15_exiger_secretariat(etab, acteur, role).await?;
+        let classe = self.v15_classe_existe(etab, body.classe_id).await?;
+        let periode = self.eva_periode(etab, body.periode_id).await?;
+        let effectif = self
+            .eva_effectif(
+                etab,
+                Some(body.classe_id),
+                None,
+                periode.date_debut,
+                periode.date_fin,
+            )
+            .await?;
+        let ids: Vec<Uuid> = effectif.iter().map(|e| e.0).collect();
+        let etab_nom = self.eva_nom_etablissement(etab).await?;
+        let profil = self.profil_champs(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let caches = self
+            .proteges_caches_conn(&mut tx, etab, role, &profil, &ids)
+            .await?;
+        // Le relevé se lit sur la période de l'année de la classe (périodisation), pas sur la période de notes.
+        let periode_annee: Option<Uuid> = sqlx::query_scalar("SELECT ent_periode_de_note_pour_classe($1, $2, $3)")
+            .bind(etab)
+            .bind(body.periode_id)
+            .bind(body.classe_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        let periode_annee = periode_annee.ok_or_else(|| refus("cette période n'a pas de calendrier pour la classe"))?;
+        tx.commit().await.map_err(db)?;
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let mut d = Document::new(Meta {
+            titre: format!("Relevés de notes — {classe} — {}", periode.libelle),
+            auteur: etab_nom.clone(),
+            creation: None,
+        })
+        .avec_en_tete(&format!("{etab_nom} — Relevé de notes"))
+        .avec_pied(&format!(
+            "Relevé au {} : ne remplace pas le bulletin",
+            jour.format("%d/%m/%Y")
+        ));
+        let mut pages = 0u32;
+        for (eleve, nom, prenom) in effectif.iter().filter(|e| !caches.contains(&e.0)) {
+            let r = self
+                .eva_v7_releve_contenu(etab, acteur, role, *eleve, periode_annee, jour)
+                .await?;
+            if pages > 0 {
+                d.saut_de_page();
+            }
+            pages += 1;
+            d.titre(&format!("{prenom} {nom}"));
+            d.paragraphe(&format!("Classe : {classe} · {}", periode.libelle));
+            if let Some(m) = &r.mention_provisoire {
+                d.paragraphe(m);
+            }
+            if r.matieres.iter().all(|m| m.resultats.is_empty()) {
+                d.paragraphe("Aucune note publiée sur la période.");
+                continue;
+            }
+            let mut t = Tableau::new(vec![
+                Colonne::new("Matière", 2.5, Align::Gauche),
+                Colonne::new("Notes publiées", 6.0, Align::Gauche),
+                Colonne::new("Moyenne", 1.2, Align::Droite),
+            ]);
+            for m in &r.matieres {
+                let notes: Vec<String> = m
+                    .resultats
+                    .iter()
+                    .map(|x| {
+                        let valeur = x
+                            .valeur_m
+                            .map(milliemes_fr)
+                            .unwrap_or_else(|| x.abreviation.clone());
+                        format!(
+                            "{valeur}/{} ({})",
+                            milliemes_fr(x.bareme_m),
+                            x.date_eval.format("%d/%m")
+                        )
+                    })
+                    .collect();
+                t.lignes.push(Ligne::new(vec![
+                    m.matiere_libelle.clone(),
+                    notes.join(" ; "),
+                    m.moyenne_m.map(milliemes_fr).unwrap_or_default(),
+                ]));
+            }
+            d.tableau(&t);
+            if let Some(g) = r.moyenne_generale_m {
+                d.paragraphe(&format!(
+                    "Moyenne générale : {} / {}",
+                    milliemes_fr(g),
+                    milliemes_fr(r.echelle_m)
+                ));
+            }
+        }
+        if pages == 0 {
+            return Err(refus("aucun élève à imprimer dans cette classe"));
+        }
+        Ok((
+            format!("releves-{}.pdf", periode.code.to_lowercase()),
+            d.octets(),
+        ))
+    }
 
     pub async fn eva_v15_produire_lot_for_actor(
         &self,

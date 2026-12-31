@@ -2,7 +2,7 @@
 import ScolIACore
 import SwiftUI
 
-let ecranDemandesEdt = EcranDeclare(.demandesEdt) { EcranDemandesEdt(modele: $0.modele, me: $0.me) }
+let ecranDemandesEdt = EcranDeclare(.demandesEdt) { EcranDemandesEdt(modele: $0.modele, me: $0.me, enseigne: $0.espace.enseigne) }
 
 private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
 
@@ -12,7 +12,7 @@ private func ouvertSinon<T>(_ vide: T, _ lire: () async throws -> T) async throw
 
 // Demandes d'emploi du temps des professeurs (socle 10, T13), miroir de `DemandesEdt.kt` (Android). Professeur : suivre ses demandes,
 // retirer celle qui n'est pas décidée, répondre à l'échange qu'un collègue propose. Adjoint : accepter ou refuser (motif obligatoire) la
-// file. Le serveur refait tous les contrôles à l'acceptation et dit si la modification est appliquée. Le dépôt reste sur le web.
+// file. Le serveur refait tous les contrôles à l'acceptation et dit si la modification est appliquée.
 
 private struct DemandesLues {
     let file: [DemandeEdt]
@@ -22,6 +22,8 @@ private struct DemandesLues {
 struct EcranDemandesEdt: View {
     let modele: AppModele
     let me: Me
+    /// Le personnel qui enseigne peut déposer une demande (affichage seulement, le serveur juge).
+    let enseigne: Bool
     @State private var message: String?
     @State private var blocage: [String] = []
     @State private var aRefuser: DemandeEdt?
@@ -101,7 +103,12 @@ struct EcranDemandesEdt: View {
                 }
                 Section {
                     if let e = erreur, aRefuser == nil { MessageErreur(texte: e) }
-                    Text(DemandesEdt.depotWeb).font(Academie.police(.footnote))
+                    if enseigne {
+                        NavigationLink("Demander un changement sur un de mes cours") {
+                            DepotDemandeEdt(modele: modele, moi: me.userId) { m in message = m; recharger() }
+                        }
+                        .accessibilityIdentifier("edt-nouvelle")
+                    }
                 }
             }
         }
@@ -189,4 +196,5 @@ private struct CorpsDemande: View {
         .accessibilityElement(children: .combine)
     }
 }
+
 #endif

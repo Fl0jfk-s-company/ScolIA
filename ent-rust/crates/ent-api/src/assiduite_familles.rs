@@ -12,7 +12,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_db::{
-    AvisDemiJourneeAsd, CommunicationFamille, ContactAsd, CourrierAsd, EpisodeSansReponse,
+    AvisDemiJourneeAsd, CommunicationFamille, ContactAsd, CourrierAFaire, CourrierAsd, EpisodeSansReponse, NumeroFauxAFaire,
     ParamFamille, PauseRelance, PreparerCourrier, RelanceAsd, TracerContact,
 };
 use serde::Deserialize;
@@ -49,7 +49,8 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/assiduite/eleves/{eleve_id}/contacts", get(contacts))
         // Courriers postaux
-        .route("/assiduite/courriers", post(preparer_courrier))
+        .route("/assiduite/courriers", get(courriers_a_faire).post(preparer_courrier))
+        .route("/assiduite/courriers/{id}/lettre", get(lettre_courrier))
         .route("/assiduite/eleves/{eleve_id}/courriers", get(courriers))
         .route("/assiduite/courriers/{id}/valider", post(valider_courrier))
         .route("/assiduite/courriers/{id}/poster", post(poster_courrier))
@@ -217,10 +218,10 @@ async fn tracer_contact(
 async fn numeros_faux(
     State(state): State<AppState>,
     session: EntSession,
-) -> Res<Json<Vec<ContactAsd>>> {
+) -> Res<Json<Vec<NumeroFauxAFaire>>> {
     state
         .ent
-        .numeros_faux_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .numeros_faux_a_faire_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
         .map(Json)
         .map_err(map_db)
@@ -293,6 +294,28 @@ async fn courriers(
         .await
         .map(Json)
         .map_err(map_db)
+}
+
+async fn courriers_a_faire(State(state): State<AppState>, session: EntSession) -> Res<Json<Vec<CourrierAFaire>>> {
+    state
+        .ent
+        .courriers_a_faire_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn lettre_courrier(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<axum::response::Response> {
+    let octets = state
+        .ent
+        .courrier_lettre_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(crate::mise_en_service::secret(octets, "application/pdf"))
 }
 
 async fn valider_courrier(

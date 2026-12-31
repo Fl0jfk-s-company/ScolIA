@@ -470,6 +470,87 @@ impl ApiClient {
         self.appel(Methode::Get, &chemin, None).await
     }
 
+    /// `GET /comptabilite/achats/receptions/suivi` : colis, factures attendues, livré non facturé.
+    pub async fn cg_suivi_receptions(&self) -> Result<SuiviReceptionsDto, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/achats/receptions/suivi", None)
+            .await
+    }
+
+    /// `PUT /comptabilite/achats/receptions/reglages`.
+    pub async fn cg_regler_receptions(
+        &self,
+        b: &ReglerReceptionsBody,
+    ) -> Result<SuiviReceptionsDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            "/comptabilite/achats/receptions/reglages",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/achats/colis`.
+    pub async fn cg_recevoir_colis(
+        &self,
+        b: &RecevoirColisBody,
+    ) -> Result<SuiviReceptionsDto, ApiError> {
+        self.appel(Methode::Post, "/comptabilite/achats/colis", Some(corps(b)?))
+            .await
+    }
+
+    /// `POST /comptabilite/achats/colis/{id}/traiter`.
+    pub async fn cg_traiter_colis(
+        &self,
+        id: Uuid,
+        b: &TraiterColisBody,
+    ) -> Result<SuiviReceptionsDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/achats/colis/{id}/traiter"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/achats/denrees`.
+    pub async fn cg_denrees(&self) -> Result<Vec<DenreeDto>, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/achats/denrees", None)
+            .await
+    }
+
+    /// `POST /comptabilite/achats/denrees`.
+    pub async fn cg_creer_denree(&self, b: &CreerDenreeBody) -> Result<Uuid, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/achats/denrees",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/achats/denrees/{id}/prix`.
+    pub async fn cg_prix_denree(&self, id: Uuid, b: &PrixDenreeBody) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/achats/denrees/{id}/prix"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/achats/denrees/commande`.
+    pub async fn cg_commander_denrees(
+        &self,
+        b: &CommanderDenreesBody,
+    ) -> Result<CommandeDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/achats/denrees/commande",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
     /// `GET /comptabilite/achats/commandes/{id}`.
     pub async fn cg_commande(&self, id: Uuid) -> Result<CommandeDetailDto, ApiError> {
         self.appel(

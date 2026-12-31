@@ -45,6 +45,7 @@ const TYPES_VOYAGES: &[&str] = &[
     "voyages.fijais_avis_manquant",
     "voyages.acompte_echeance",
     "voyages.bordereau_signale",
+    "voyages.terrain",
 ];
 
 enum Cible {
@@ -162,6 +163,25 @@ fn message_pour(type_name: &str, payload: &serde_json::Value, titre_sortie: &str
                 cible: Cible::Action(Action::VoyagesArgent),
                 titre: if en_retard { "Acompte fournisseur en retard".into() } else { "Acompte fournisseur à payer bientôt".into() },
                 corps: format!("Un acompte de « {titre_sortie} » {} : ouvrez l'échéancier des fournisseurs.", if en_retard { "est en retard" } else { "arrive à échéance" }),
+            }
+        }
+        "voyages.terrain" => {
+            let type_ = payload.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            let avis = payload.get("avis_propose").and_then(|v| v.as_bool()).unwrap_or(false);
+            let quoi = match type_ {
+                "retard_retour" => "un retour retardé",
+                "incident_transport" => "un incident de transport",
+                "incident_grave" => "un incident grave",
+                _ => return None,
+            };
+            Message {
+                nature: "voyages_terrain",
+                cible: Cible::Action(Action::VoyagesValider),
+                titre: format!("Sortie en cours : {quoi}"),
+                corps: format!(
+                    "« {titre_sortie} » signale {quoi}.{}",
+                    if avis { " Un avis aux familles vous est proposé : ouvrez la sortie pour l'envoyer." } else { " Ouvrez la sortie." }
+                ),
             }
         }
         "voyages.bordereau_signale" => {

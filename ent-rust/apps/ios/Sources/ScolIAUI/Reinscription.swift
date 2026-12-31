@@ -18,8 +18,8 @@ private enum Geste: Identifiable {
 }
 
 /// Réinscription (inscriptions, socle 3), miroir de `Reinscription.kt` : le responsable confirme la réinscription de
-/// chaque enfant (régime au choix) ou annonce son départ, chaque geste après confirmation. Les pièces, la banque et le
-/// mandat se font sur le web.
+/// chaque enfant (régime au choix) ou annonce son départ, chaque geste après confirmation. Les pièces se photographient
+/// ici (`PiecesDossier`) ; la banque et le mandat se font sur le web.
 struct EcranReinscription: View {
     let modele: AppModele
     @State private var version = 0
@@ -40,11 +40,7 @@ struct EcranReinscription: View {
                         if let e = Reinscription.echeance(d) { Text(e) }
                         if let f = d.fermeture?.motifPublic, !f.isEmpty { Text(f).font(Academie.police(.footnote)) }
                         if let m = d.decisionMotif, !m.isEmpty { Text("Motif : \(m)").font(Academie.police(.footnote)) }
-                        let pieces = Reinscription.piecesAttendues(d)
-                        if !pieces.isEmpty {
-                            Text("Pièces à déposer sur le site de l'établissement :").font(Academie.police(.footnote))
-                            ForEach(pieces, id: \.self) { Text("• \($0)").font(Academie.police(.footnote)) }
-                        }
+                        PiecesDeReinscription(modele: modele, dossierId: d.id)
                         if Reinscription.peutConfirmer(d) {
                             Button("Confirmer la réinscription") { geste = .confirmer(d) }
                                 .accessibilityIdentifier("reinscription-confirmer-\(d.id)")

@@ -4,7 +4,7 @@
 use ent_web_api::{ApercuUrgence, ApiError, SuiviUrgence};
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette, Taille,
-    TonEtat, Variante,
+    TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -29,6 +29,65 @@ pub fn PageUrgence() -> impl IntoView {
         <EnTetePage titre="Alertes d'urgence".to_string() sous_titre="Les alertes reçues et, pour les personnes habilitées, leur déclenchement.".to_string()/>
         <MesAlertes/>
         {move || declenche().then(|| view! { <Declencher/> })}
+        {move || (declenche() && moteur.get().a("notifications.urgence.modeles.gerer")).then(|| view! { <Modeles/> })}
+    }
+}
+
+/// NTF : les textes d'urgence relus et adaptés par l'établissement. Le serveur refuse un texte hors bornes ou qui parle
+/// d'exercice.
+#[component]
+fn Modeles() -> impl IntoView {
+    let modeles = LocalResource::new(|| async { session::client().modeles_urgence().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| modeles.refetch()));
+    view! {
+        <section aria-labelledby="urg-modeles">
+            <h2 id="urg-modeles">"Textes des alertes"</h2>
+            <p class="texte-attenue">"Relisez-les à froid, une fois par an : ils partent tels quels."</p>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match modeles.get() {
+                None => view! { <Squelette lignes=3 libelle="Chargement des textes…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| modeles.refetch())/> }.into_any(),
+                Some(Ok(l)) => l.into_iter().map(|m| view! {
+                    <ModeleTexte code=m.code titre=m.titre texte=m.texte actif=m.actif a_revoir=m.revision_due ecriture=ecriture/>
+                }).collect_view().into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn ModeleTexte(
+    code: String,
+    titre: String,
+    texte: String,
+    actif: bool,
+    a_revoir: bool,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let saisie = RwSignal::new(texte);
+    let en_service = RwSignal::new(actif);
+    let id = format!("urg-modele-{code}");
+    let accessible = format!("Enregistrer le texte : {titre}");
+    view! {
+        <details>
+            <summary>
+                {titre.clone()}
+                {(!actif).then_some(" (hors service)")}
+                {a_revoir.then_some(" (à relire)")}
+            </summary>
+            <ZoneTexte id=id.clone() libelle=titre valeur=saisie aide="De 10 à 600 caractères."/>
+            <Case id=format!("{id}-actif") libelle="Proposé au déclenchement" coche=en_service/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours libelle_accessible=accessible
+                on_click=Callback::new(move |_| {
+                    let code = code.clone();
+                    let texte = saisie.get_untracked();
+                    let actif = en_service.get_untracked();
+                    ecriture.lancer(async move {
+                        session::client().regler_modele_urgence(&code, &texte, actif).await?;
+                        Ok("Texte enregistré et marqué relu.".to_string())
+                    });
+                })>"Enregistrer"</Bouton>
+        </details>
     }
 }
 

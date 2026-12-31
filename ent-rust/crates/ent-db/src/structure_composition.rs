@@ -837,6 +837,9 @@ impl PgEnt {
                 Vec::new()
             },
         };
+        if crate::eloignements::eloigne_de_la_classe(&mut t, etab, s.eleve_id, s.classe_id, date).await? {
+            return Err(crate::eloignements::refus());
+        }
         if s.apercu {
             t.rollback().await.map_err(db)?;
             return Ok(res);
@@ -1077,7 +1080,16 @@ impl PgEnt {
                             eleve_id: *e,
                             cause: "dans_une_autre_classe".into(),
                         }),
-                        None => affectes.push(*e),
+                        None => {
+                            // 13/D9 : ni avec un élève déjà dans la classe, ni avec un autre élève du même lot.
+                            if crate::eloignements::eloigne_de_la_classe(&mut t, etab, *e, s.classe_id, date).await?
+                                || crate::eloignements::eloignes_parmi(&mut t, etab, *e, &affectes, "classe").await? > 0
+                            {
+                                refuses.push(Refus { eleve_id: *e, cause: "consigne_de_protection".into() });
+                            } else {
+                                affectes.push(*e);
+                            }
+                        }
                     }
                 }
             }
@@ -1740,6 +1752,8 @@ pub struct AAffecter {
     pub annee_id: Option<Uuid>,
     /// Élèves scolarisés ce jour-là, dans aucune classe.
     pub sans_classe: Vec<Uuid>,
+    /// Noms de ces élèves, pour qui peut les affecter (`referentiel.gerer`) ; vide sinon.
+    pub noms: Vec<(Uuid, String)>,
     /// Choix d'enseignement sans groupe, groupe sans choix, plusieurs groupes (contrôle du lot S5).
     pub choix_incoherents: Vec<IncoherenceChoix>,
     /// Membres d'un groupe qui ne sont dans aucune de ses classes d'origine (avertissement).
@@ -1781,6 +1795,7 @@ impl PgEnt {
                 jour,
                 annee_id: None,
                 sans_classe: vec![],
+                noms: vec![],
                 choix_incoherents: vec![],
                 groupes_hors_classe: vec![],
                 groupes_a_revoir: vec![],
@@ -1852,7 +1867,22 @@ impl PgEnt {
         sans_classe.retain(|e| !caches.contains(e));
         incoh.retain(|i| i.1.is_none_or(|e| !caches.contains(&e)));
         hors.retain(|h| !caches.contains(&h.1));
+        let mut noms: Vec<(Uuid, String)> = Vec::new();
+        if !sans_classe.is_empty() && self.exiger_referentiel(a, Action::ReferentielGerer).await.is_ok() {
+            let mut t = tx(self, a).await?;
+            noms = sqlx::query_as(
+                "SELECT id, btrim(concat_ws(' ', upper(nom), prenom)) FROM ent_eleve
+                  WHERE etablissement_id = $1 AND id = ANY($2) ORDER BY nom, prenom, id",
+            )
+            .bind(etab)
+            .bind(&sans_classe)
+            .fetch_all(&mut *t)
+            .await
+            .map_err(db)?;
+            t.commit().await.map_err(db)?;
+        }
         Ok(AAffecter {
+            noms,
             jour,
             annee_id: Some(annee),
             sans_classe,

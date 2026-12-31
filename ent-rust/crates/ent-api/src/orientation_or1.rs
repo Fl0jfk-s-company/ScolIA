@@ -8,7 +8,7 @@ use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use ent_db::orientation_or1::{
-    AvisValeurVue, ChampVue, DateVue, FormationVue, MajParametres, NouveauChamp, NouveauType, NouvelleAvisValeur, NouvelleDate, NouvelleFormation,
+    AvisValeurVue, ChampVue, DateVue, FormationVue, MajModeCampagne, MajParametres, ModeCampagneVue, NouveauChamp, NouveauType, NouvelleAvisValeur, NouvelleDate, NouvelleFormation,
     ParametresVue, RefArchivable, TypeActiviteVue,
 };
 use ent_db::EntDbError;
@@ -23,6 +23,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .route("/orientation/mode", get(mode).post(mode_maj))
         .route("/orientation/parametres", get(parametres).post(parametres_maj))
         .route("/orientation/calendrier", get(calendrier).post(date_poser))
         .route("/orientation/calendrier/{id}/retrait", post(date_retirer))
@@ -34,6 +35,14 @@ pub fn routes() -> Router<AppState> {
         .route("/orientation/referentiels/copie", post(copier))
         .route("/orientation/referentiels/{quoi}/{id}/archivage", post(archiver))
         .layer(axum::middleware::map_response(sans_cache))
+}
+
+async fn mode(State(st): State<AppState>, s: EntSession, Query(q): Query<Annee>) -> Res<Json<ModeCampagneVue>> {
+    json(st.ent.orientation_mode_for_actor(s.etablissement_id, s.user_id, &s.role, q.annee_id).await)
+}
+
+async fn mode_maj(State(st): State<AppState>, s: EntSession, Json(m): Json<MajModeCampagne>) -> Res<StatusCode> {
+    st.ent.orientation_mode_maj_for_actor(s.etablissement_id, s.user_id, &s.role, m).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {

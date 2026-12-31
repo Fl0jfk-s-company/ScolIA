@@ -312,6 +312,25 @@ pub fn GestesConversation(fil_id: Signal<Option<Uuid>>, recharger: Callback<()>)
             .and_then(Result::ok)
             .is_some_and(|m| m.role == "parent")
     });
+    let eleve = Signal::derive(move || {
+        moi.get()
+            .and_then(Result::ok)
+            .is_some_and(|m| m.role == "eleve")
+    });
+    let quitter = RwSignal::new(false);
+    let mention = LocalResource::new(move || {
+        let f = fil_id.get();
+        async move {
+            match f {
+                Some(f) => session::client()
+                    .mention_encadrement(f)
+                    .await
+                    .ok()
+                    .flatten(),
+                None => None,
+            }
+        }
+    });
     let signaler = RwSignal::new(false);
     let lever = RwSignal::new(false);
     let motif_levee = RwSignal::new(String::new());
@@ -369,7 +388,13 @@ pub fn GestesConversation(fil_id: Signal<Option<Uuid>>, recharger: Callback<()>)
     view! {
         {move || rappel.get().map(|n| view! { <Alerte niveau=Niveau::Info titre=n/> })}
         {move || ecriture.erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+        {move || mention.get().flatten().map(|m| view! { <p class="texte-attenue" role="note">{m}</p> })}
         <div class="msg-suivi-actions">
+            <Show when=move || eleve.get()>
+                <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| quitter.set(true))>
+                    "Quitter la conversation"
+                </Bouton>
+            </Show>
             <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| sourdine(true))>
                 "Couper les avis"
             </Bouton>
@@ -391,6 +416,19 @@ pub fn GestesConversation(fil_id: Signal<Option<Uuid>>, recharger: Callback<()>)
                 </Bouton>
             </Show>
         </div>
+        <Dialogue ouvert=quitter titre="Quitter la conversation" id="msg-quitter">
+            <p>"Vous ne recevrez plus les messages de ce fil. Les fils de la vie scolaire ne se quittent pas."</p>
+            <Bouton en_cours=occupe on_click=Callback::new(move |_| {
+                let Some(f) = fil_id.get_untracked() else {
+                    return;
+                };
+                ecriture.lancer(async move {
+                    session::client().sortir_conversation(f).await?;
+                    quitter.set(false);
+                    Ok("Vous avez quitté la conversation.".to_string())
+                });
+            })>"Quitter"</Bouton>
+        </Dialogue>
         <Dialogue ouvert=lever titre="Lever le gel de la conversation" id="msg-lever-gel">
             <form on:submit=lever_gel novalidate>
                 <ChampTexte id="msg-lever-motif" libelle="Motif" valeur=motif_levee desactive=occupe/>

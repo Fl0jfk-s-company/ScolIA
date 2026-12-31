@@ -9,7 +9,7 @@ use crate::ia_commandes::{CibleMessage, IssueConfirmation};
 use crate::ia_exclusion::DemandePar;
 use crate::ia_repo::IaReglageModif;
 use crate::msg_m4::BrouillonSaisie;
-use crate::service::PgEnt;
+use crate::service::{EntDbError, PgEnt};
 use crate::tests_messagerie_m1::{labo, ouvrir_un, role};
 use crate::tests_paie_rh1::donner;
 use domain_eleve::brouillon::{Parametre, Valeur};
@@ -319,4 +319,22 @@ async fn un_plan_avance_sur_l_etat_reel_de_la_carte() {
     let etats: Vec<&str> = p.etapes.iter().map(|e| e.etat.as_str()).collect();
     assert_eq!(etats, ["executee", "abandonnee", "abandonnee"]);
     assert!(p.termine);
+}
+
+#[tokio::test]
+async fn un_plan_ne_prevoit_pas_ce_que_la_personne_ne_peut_pas_faire() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, prof) = (cast.etablissement_id, cast.prof.user_id);
+    activer(&ent, etab, cast.admin.user_id, prof).await;
+    let (message, absence) = ("message.envoyer_brouillon", "assiduite.absence.declarer");
+    let r = ent
+        .ia_plan_creer(etab, prof, "prof", &[message, absence])
+        .await;
+    assert!(matches!(r, Err(EntDbError::Forbidden)), "{r:?}");
+    donner(&ent, etab, prof, &["ia.utiliser", "absences.declarer"]).await;
+    ent.ia_plan_creer(etab, prof, "prof", &[message, absence])
+        .await
+        .unwrap();
 }

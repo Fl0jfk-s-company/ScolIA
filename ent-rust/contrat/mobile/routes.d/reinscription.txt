@@ -1,6 +1,9 @@
 # Réinscription des familles (inscriptions, socle 3) : le responsable connecté confirme la réinscription de son enfant
-# (régime au choix) ou annonce son départ. Préinscription publique, pièces, banque et mandat : web.
+# (régime au choix) ou annonce son départ. Il dépose aussi les pièces (photos ou PDF).
+# Préinscription publique, banque et mandat : web.
 GET /inscriptions/famille/reinscriptions
 POST /inscriptions/famille/reinscriptions/{id}/confirmer
 POST /inscriptions/famille/reinscriptions/{id}/depart
 POST /inscriptions/famille/reinscriptions/{id}/depart/annuler
+GET /inscriptions/famille/reinscriptions/{id}/pieces
+POST /inscriptions/famille/reinscriptions/{id}/pieces/{code}/fichiers

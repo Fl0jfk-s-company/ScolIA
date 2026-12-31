@@ -634,6 +634,26 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        // Les autres aperçus du même message (même auteur, titre et public), restés non confirmés, sont abandonnés :
+        // sinon l'un d'eux pouvait partir ensuite, en double, à tout le monde. Une relance n'est pas concernée.
+        if ligne.relance_de.is_none() {
+            sqlx::query(
+                "UPDATE ent_ntf_diffusion SET statut = 'annulee', clos_par = $3, clos_le = $4
+                  WHERE etablissement_id = $1 AND id <> $2 AND auteur = $3 AND statut = 'apercu' AND relance_de IS NULL
+                    AND lower(titre) = lower($5) AND audience_type = $6 AND audience_ref IS NOT DISTINCT FROM $7 AND cible = $8",
+            )
+            .bind(etab)
+            .bind(id)
+            .bind(acteur)
+            .bind(maintenant)
+            .bind(&ligne.titre)
+            .bind(&ligne.audience_type)
+            .bind(ligne.audience_ref)
+            .bind(&ligne.cible)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
         let vue = charger(&mut tx, etab, id).await?.ok_or_else(|| conflit("diffusion introuvable"))?.vue();
         tx.commit().await.map_err(db)?;
         Ok(vue)

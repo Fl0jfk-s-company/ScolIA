@@ -3,9 +3,10 @@
 //! `ent-types::structure_offre`.
 
 use ent_types::structure_offre::{
-    ApercuFermetureDto, FermetureOffreDto, GroupeOffreDto, IncompatibiliteDto,
-    IncompatibiliteSaisieDto, MatiereDto, MatiereModifDto, MatiereSaisieDto, OffreDto,
-    OffreModifDto, OffreSaisieDto, PrerequisSaisieDto, RegleChoixDto, RegleChoixSaisieDto,
+    ApercuFermetureDto, DefusionDto, FermetureOffreDto, FusionDto, FusionnerMatiereDto,
+    GroupeOffreDto, IncompatibiliteDto, IncompatibiliteSaisieDto, MatiereDto, MatiereModifDto,
+    MatiereSaisieDto, OffreDto, OffreModifDto, OffreSaisieDto, PrerequisSaisieDto,
+    RapportFusionDto, RegleChoixDto, RegleChoixSaisieDto,
 };
 use uuid::Uuid;
 
@@ -16,6 +17,42 @@ fn corps<T: serde::Serialize>(valeur: &T) -> Result<serde_json::Value, ApiError>
 }
 
 impl ApiClient {
+    /// `POST /structure/matieres/{id}/fusionner` (STR-38).
+    pub async fn fusionner_matieres(
+        &self,
+        source: Uuid,
+        cible: Uuid,
+        apercu: bool,
+    ) -> Result<RapportFusionDto, ApiError> {
+        let corps = serde_json::to_value(FusionnerMatiereDto {
+            cible_id: cible,
+            apercu,
+        })
+        .map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/structure/matieres/{source}/fusionner"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `GET /structure/matieres/fusions`.
+    pub async fn fusions_matieres(&self) -> Result<Vec<FusionDto>, ApiError> {
+        self.appel(Methode::Get, "/structure/matieres/fusions", None)
+            .await
+    }
+
+    /// `POST /structure/matieres/fusions/{id}/annuler`.
+    pub async fn defusionner_matieres(&self, fusion: Uuid) -> Result<DefusionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/structure/matieres/fusions/{fusion}/annuler"),
+            None,
+        )
+        .await
+    }
+
     /// `GET /structure/matieres` (`avec_archivees` : inclut les matières archivées).
     pub async fn matieres_structure(
         &self,

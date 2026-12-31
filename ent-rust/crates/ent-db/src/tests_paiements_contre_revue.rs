@@ -400,7 +400,7 @@ async fn lot_valide(ent: &PgEnt, c: &LaboCast, an: i32) -> Uuid {
             gr,
             &PreparerLotBody {
                 mois: format!("{an}-03"),
-                serie: None,
+                serie: None, exclure_foyers: vec![],
             },
             jour,
             midi(jour),
@@ -639,6 +639,13 @@ async fn une_dette_effacee_ne_se_reclame_plus() {
     // Deux fois : procédure ouverte, puis dette effacée.
     for etape in ["ouvert", "efface"] {
         if etape == "efface" {
+            // Jamais par la personne qui a ouvert la procédure.
+            let par_l_ouvreur = DecisionSurendettementBody {
+                decision: "efface".into(),
+                motif: "Effacement partiel".into(),
+                perte_centimes: Some(30_000),
+            };
+            assert!(ent.decider_surendettement_for_actor(etab, gu, gr, s.id, &par_l_ouvreur).await.is_err());
             ent.decider_surendettement_for_actor(
                 etab,
                 du,

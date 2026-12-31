@@ -64,6 +64,19 @@ pub struct SiegeInstance {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PersonneChoixApi {
+    pub personne_id: Option<Uuid>,
+    pub eleve_id: Option<Uuid>,
+    pub nom: String,
+    pub sorte: String,
+}
+
+#[derive(Deserialize)]
+struct PersonneCreeeApi {
+    personne_id: Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct LigneComposition {
     pub siege: SiegeInstance,
     pub mandat_id: Option<Uuid>,
@@ -163,6 +176,11 @@ pub struct ScrutinDetailApi {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PvScrutinApi {
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct DelegueApi {
     pub mandat_id: Uuid,
     pub nom: String,
@@ -225,6 +243,60 @@ impl ApiClient {
         .await
     }
 
+    pub async fn instances_personnes(&self, q: &str) -> Result<Vec<PersonneChoixApi>, ApiError> {
+        let q: String = q
+            .bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                    (b as char).to_string()
+                }
+                _ => format!("%{b:02X}"),
+            })
+            .collect();
+        self.appel(Methode::Get, &format!("/instances/personnes?q={q}"), None)
+            .await
+    }
+
+    /// Fiche personne d'un élève, créée au besoin (un mandat désigne une personne).
+    pub async fn instances_personne_de_l_eleve(&self, eleve: Uuid) -> Result<Uuid, ApiError> {
+        let r: PersonneCreeeApi = self
+            .appel(
+                Methode::Post,
+                &format!("/instances/personnes/eleve/{eleve}"),
+                Some(serde_json::json!({})),
+            )
+            .await?;
+        Ok(r.personne_id)
+    }
+
+    pub async fn mandat_saisir(
+        &self,
+        siege: Uuid,
+        personne: Uuid,
+        fondement: &str,
+        du: NaiveDate,
+        au_prevu: Option<NaiveDate>,
+    ) -> Result<MandatApi, ApiError> {
+        let corps = serde_json::json!({ "siege_id": siege, "personne_id": personne, "fondement": fondement, "du": du, "au_prevu": au_prevu });
+        self.appel(Methode::Post, "/mandats", Some(corps)).await
+    }
+
+    pub async fn mandat_remplacer(
+        &self,
+        mandat: Uuid,
+        personne: Uuid,
+        fondement: &str,
+        a_partir_du: NaiveDate,
+    ) -> Result<MandatApi, ApiError> {
+        let corps = serde_json::json!({ "personne_id": personne, "fondement": fondement, "a_partir_du": a_partir_du });
+        self.appel(
+            Methode::Post,
+            &format!("/mandats/{mandat}/remplacement"),
+            Some(corps),
+        )
+        .await
+    }
+
     pub async fn mandats_mes(&self) -> Result<Vec<MandatApi>, ApiError> {
         self.appel(Methode::Get, "/mandats/mes", None).await
     }
@@ -257,6 +329,11 @@ impl ApiClient {
             .await
     }
 
+    pub async fn scrutin_pv(&self, scrutin: Uuid) -> Result<PvScrutinApi, ApiError> {
+        self.appel(Methode::Get, &format!("/scrutins/{scrutin}/pv"), None)
+            .await
+    }
+
     pub async fn scrutin_ouvrir(
         &self,
         instance: Uuid,
@@ -267,6 +344,25 @@ impl ApiClient {
     ) -> Result<ScrutinApi, ApiError> {
         let corps = serde_json::json!({ "instance_id": instance, "classe_id": classe, "sieges_titulaires": titulaires, "sieges_suppleants": suppleants, "date_scrutin": date_scrutin });
         self.appel(Methode::Post, "/scrutins", Some(corps)).await
+    }
+
+    /// Ouvre en un geste le scrutin de toutes les classes qui n'en ont pas ; renvoie le nombre ouvert.
+    pub async fn scrutins_campagne_ouvrir(
+        &self,
+        instance: Uuid,
+        titulaires: i16,
+        suppleants: i16,
+        date_scrutin: NaiveDate,
+    ) -> Result<u64, ApiError> {
+        #[derive(Deserialize)]
+        struct Ouverts {
+            ouverts: u64,
+        }
+        let corps = serde_json::json!({ "instance_id": instance, "sieges_titulaires": titulaires, "sieges_suppleants": suppleants, "date_scrutin": date_scrutin });
+        let r: Ouverts = self
+            .appel(Methode::Post, "/scrutins/campagne", Some(corps))
+            .await?;
+        Ok(r.ouverts)
     }
 
     pub async fn scrutin_deposer_candidat(

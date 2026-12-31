@@ -81,19 +81,13 @@ pub struct LivretPeriode {
     pub positions: Vec<PositionLivret>,
     pub appreciation: Option<String>,
     pub vise: bool,
+    /// L'appelant peut viser ou rouvrir cette période (direction, ou directeur de l'école).
+    pub peut_viser: bool,
 }
 
 impl PgEnt {
-    fn exiger_livret(role: &str, action: Action) -> Result<(), EntDbError> {
-        if Self::peut_etablissement(role, action) {
-            Ok(())
-        } else {
-            Err(EntDbError::Forbidden)
-        }
-    }
-
     /// Porte du livret au quotidien (lire, positionner, apprécier) : le professeur y entre par sa classe, que
-    /// `acces_classe` vérifie ensuite ; viser et rouvrir restent des gestes d'établissement (`exiger_livret`).
+    /// `acces_classe` vérifie ensuite ; viser et rouvrir restent des gestes d'établissement ou du directeur de l'école (`exiger_visa_ecole`).
     fn exiger_livret_classe(role: &str, action: Action) -> Result<(), EntDbError> {
         if Self::porte_classe_ouverte(role, action) {
             Ok(())
@@ -185,6 +179,7 @@ impl PgEnt {
             positions,
             appreciation: bilan.as_ref().and_then(|b| b.get("appreciation")),
             vise: bilan.as_ref().is_some_and(|b| b.get::<Option<chrono::DateTime<chrono::Utc>>, _>("visa_le").is_some()),
+            peut_viser: false,
         })
     }
 
@@ -373,7 +368,11 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let classe = Self::classe_de_eleve(&mut tx, etablissement_id, annee_id, eleve_id).await?;
         Self::acces_classe(&mut tx, etablissement_id, role, user_id, classe, domain_eleve::horloge::jour_paris(), Action::CompetencesLire).await?;
-        Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await
+        let mut r = Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
+        r.peut_viser = Self::exiger_visa_ecole(&mut tx, etablissement_id, role, user_id, classe, Action::CahierViser)
+            .await
+            .is_ok();
+        Ok(r)
     }
 
     /// Vise la période : tous les domaines d'un cycle de la classe sont positionnés et l'appréciation est rédigée.
@@ -386,11 +385,15 @@ impl PgEnt {
         eleve_id: Uuid,
         periode: &str,
     ) -> Result<LivretPeriode, EntDbError> {
-        Self::exiger_livret(role, Action::CahierViser)?;
+        if !Self::porte_classe_ouverte(role, Action::CahierViser) {
+            return Err(EntDbError::Forbidden);
+        }
         if !periode_connue(periode) {
             return Err(invalide("période : T1, T2, T3, S1, S2 ou BF"));
         }
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let classe = Self::classe_de_eleve(&mut tx, etablissement_id, annee_id, eleve_id).await?;
+        Self::exiger_visa_ecole(&mut tx, etablissement_id, role, user_id, classe, Action::CahierViser).await?;
         let l = Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
         if l.vise {
             return Err(conflit("période déjà visée"));
@@ -424,15 +427,20 @@ impl PgEnt {
         &self,
         etablissement_id: Uuid,
         role: &str,
+        user_id: Uuid,
         annee_id: Uuid,
         eleve_id: Uuid,
         periode: &str,
     ) -> Result<LivretPeriode, EntDbError> {
-        Self::exiger_livret(role, Action::CahierViser)?;
+        if !Self::porte_classe_ouverte(role, Action::CahierViser) {
+            return Err(EntDbError::Forbidden);
+        }
         if !periode_connue(periode) {
             return Err(invalide("période : T1, T2, T3, S1, S2 ou BF"));
         }
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let classe = Self::classe_de_eleve(&mut tx, etablissement_id, annee_id, eleve_id).await?;
+        Self::exiger_visa_ecole(&mut tx, etablissement_id, role, user_id, classe, Action::CahierViser).await?;
         let l = Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
         if !l.vise {
             return Err(conflit("période non visée"));

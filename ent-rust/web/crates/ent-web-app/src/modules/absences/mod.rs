@@ -207,6 +207,7 @@ fn FicheEnfant(enfant: Enfant) -> impl IntoView {
 
         {(niveau != Acces::Aucun)
             .then(|| view! { <SectionEpisodes eleve_id=id peut_agir=peut_agir/> })}
+        <SectionMissions eleve_id=id/>
 
         {(niveau == Acces::Complet)
             .then(|| view! {
@@ -221,6 +222,35 @@ fn FicheEnfant(enfant: Enfant) -> impl IntoView {
 
 /// Absences annoncées à l'avance et toujours actives : elles restent visibles après un rechargement, et la famille peut
 /// annuler les siennes (le serveur revérifie).
+/// Missions de délégué (AS-250) : affichées « en instance », jamais comme une absence ; rien s'il n'y en a pas.
+#[component]
+fn SectionMissions(eleve_id: Uuid) -> impl IntoView {
+    let liste = LocalResource::new(move || async move {
+        session::client()
+            .missions_eleve(eleve_id)
+            .await
+            .unwrap_or_default()
+    });
+    view! {
+        {move || liste.get().filter(|l| !l.is_empty()).map(|l| view! {
+            <section class="ra-section">
+                <h2 class="vs-section-titre">"En instance (délégué)"</h2>
+                <ul class="jvs-liste">
+                    {l.iter().map(|m| view! { <li>{libelle_mission(m)}</li> }).collect_view()}
+                </ul>
+            </section>
+        })}
+    }
+}
+
+fn libelle_mission(m: &ent_types::assiduite::MissionDelegueDto) -> String {
+    let jour = m.jour.format("%d/%m/%Y");
+    match (m.heure_debut, m.heure_fin) {
+        (Some(d), Some(f)) => format!("{jour}, de {} à {}", d.format("%H:%M"), f.format("%H:%M")),
+        _ => format!("{jour}, dans la journée"),
+    }
+}
+
 #[component]
 fn SectionDeclarations(eleve_id: Uuid, peut_agir: bool, version: RwSignal<u32>) -> impl IntoView {
     let liste: LocalResource<Result<Vec<DeclarationAbsence>, ApiError>> =
@@ -363,6 +393,7 @@ fn VueEleve(moi: Moi) -> impl IntoView {
         {majeur.then(|| view! { <SectionDeclarations eleve_id=eleve_id peut_agir=true version=version_declarations/> })}
         {majeur.then(|| view! { <SectionDemandesFamille eleve_id=eleve_id/> })}
         <SectionEpisodes eleve_id=eleve_id peut_agir=majeur/>
+        <SectionMissions eleve_id=eleve_id/>
         {(!majeur)
             .then(|| view! {
                 <p class="vs-note">"Vos responsables légaux donnent le motif des absences ; vous les consultez ici."</p>

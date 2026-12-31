@@ -341,6 +341,20 @@ async fn d3_parcours_complet_mineur() {
     assert!(titres(&ent, &cast, cast.parent_lea.user_id, "parent", lea).await.iter().any(|t| t == "Décision disciplinaire"));
     // Événements et journal dans la transaction.
     assert!(compter(&ent, "SELECT count(*) FROM ent_metier_event WHERE aggregate_id = $1 AND type = 'discipline.sanction_notifiee'", s.id).await == 1);
+    // La famille est prévenue qu'un document l'attend, sans motif ni catégorie.
+    let d = ent.distributeur(crate::outbox::ConfigDistribution { etablissement: Some(etab), ..Default::default() });
+    d.distribuer_tout().await.unwrap();
+    let avis: Vec<(String,)> = sqlx::query_as(
+        "SELECT titre || ' ' || corps FROM ent_notification
+          WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'discipline_procedure'",
+    )
+    .bind(etab)
+    .bind(cast.parent_lea.user_id)
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(!avis.is_empty(), "la famille est prévenue");
+    assert!(avis.iter().all(|a| !a.0.contains("exclusion")));
     assert!(compter(&ent, "SELECT count(*) FROM ent_dis_journal WHERE objet_id = $1", p.id).await >= 4);
 
     // Effacement R511-13 IV à l'échéance : en profondeur, et la famille ne voit plus rien.

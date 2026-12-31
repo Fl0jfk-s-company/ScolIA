@@ -204,6 +204,19 @@ fn Assistant() -> impl IntoView {
             <form class="fgc-formulaire" on:submit=lire>
                 <Selection id="rf-type" libelle="Données à reprendre" valeur=type_ options=types/>
                 <Selection id="rf-source" libelle="Logiciel d'origine" valeur=source options=sources/>
+                {move || domaine(&type_.get()).map(|d| {
+                    let modele_tableur = modele::adresse_csv(&ent_types::reprise_fichiers::modele_csv(d));
+                    let dictionnaire = modele::adresse_csv(&ent_types::reprise_fichiers::dictionnaire_csv(d));
+                    view! {
+                        <p class="ui-aide">
+                            "Pas de fichier exportable ? "
+                            <a href=modele_tableur download=format!("modele_{}.csv", d.code)>"Télécharger le modèle à remplir"</a>
+                            " et "
+                            <a href=dictionnaire download=format!("dictionnaire_{}.csv", d.code)>"le dictionnaire des colonnes"</a>
+                            "."
+                        </p>
+                    }
+                })}
                 <label for="rf-fichier">"Tableur au format CSV (8 Mo au plus)"</label>
                 <input id="rf-fichier" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" node_ref=fichier/>
                 <div class="fgc-actions"><Bouton soumettre=true en_cours=ecr.en_cours>"Lire les colonnes"</Bouton></div>

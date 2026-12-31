@@ -55,6 +55,9 @@ pub struct SignataireDto {
     pub requis: bool,
     pub niveau_obtenu: Option<String>,
     pub methode: Option<String>,
+    /// Modes permis pour ce signataire : `passkey`, `code_sms`, `guichet`, `papier`.
+    #[serde(default)]
+    pub modes: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,4 +176,50 @@ pub struct BilanRelanceDto {
     pub relances: usize,
     pub deja_relances: usize,
     pub sans_adresse: usize,
+}
+
+/// `POST /signatures/circuits/{id}/prolongation`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProlongerCircuitDto {
+    pub echeance: NaiveDate,
+}
+
+/// `POST /signatures/signataires/{id}/remplacement` : un autre agent signe pour l'établissement.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemplacerSignataireDto {
+    pub agent_id: Uuid,
+    pub motif: String,
+}
+
+/// `POST /signatures/signataires/{id}/guichet` : l'agent constate la signature faite devant lui.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConstatGuichetDto {
+    /// `carte_identite`, `passeport`, `titre_sejour`, `permis`, `carte_professionnelle`, `autre`.
+    pub identite_vue: String,
+    /// Avec le code reçu sur le téléphone du dossier ; sans, la signature est dite « simple ».
+    #[serde(default)]
+    pub defi_id: Option<Uuid>,
+    #[serde(default)]
+    pub code: Option<String>,
+}
+
+/// `POST /signatures/signataires/{id}/papier` : le scan du papier signé (PDF, JPEG ou PNG).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeposerPapierDto {
+    pub fichier_base64: String,
+}
+
+/// `POST /signatures/signataires/{id}/papier/controle`. Le refus demande un motif.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControlerPapierDto {
+    pub valider: bool,
+    #[serde(default)]
+    pub motif: Option<String>,
+}
+
+/// Issue d'une signature constatée ou d'un papier validé.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConstatFaitDto {
+    pub circuit_complet: bool,
+    pub avertissement: Option<String>,
 }

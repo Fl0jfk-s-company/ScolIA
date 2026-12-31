@@ -1,13 +1,14 @@
 //! Socle 51, lot PBA5 (suite) : réglage de l'établissement et suivi d'assiduité des boursiers (sections de
 //! `/web/postbac/crous`), et libre-service de l'étudiant (`/web/postbac/mon-dossier-bourse`). Le serveur juge tout.
 
+use ent_web_api::cahier_types::FichierDepotBody;
 use ent_web_api::{BoursierSuiviApi, MonDossierBourseApi, ReglageBourseApi};
 use ent_web_ui::{Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, TonEtat, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
-use crate::modules::postbac_crous::{libelle_issue, libelle_nature};
+use crate::modules::postbac_crous::{libelle_issue, libelle_nature, DepotPiece};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -252,6 +253,7 @@ fn Dossier(dossier: MonDossierBourseApi, ecriture: Ecriture) -> impl IntoView {
                         None => "Réponse attendue",
                     };
                     let ouverte = d.issue.is_none() && !d.repondue;
+                    let sans_piece = d.issue.is_none() && !d.piece;
                     view! {
                         <li>
                             {format!("À rendre avant le {} ", d.echeance.format("%d/%m/%Y"))}
@@ -264,7 +266,15 @@ fn Dossier(dossier: MonDossierBourseApi, ecriture: Ecriture) -> impl IntoView {
                                         Ok("Réponse envoyée.".to_string())
                                     });
                                 })/>
-                                <p>"Les pièces se déposent au secrétariat."</p>
+                            })}
+                            {d.piece.then(|| view! { <p>"Pièce jointe reçue."</p> })}
+                            {sans_piece.then(|| view! {
+                                <DepotPiece id=format!("mb-p-{id}") libelle="Joindre votre justificatif (PDF ou image)" envoyer=Callback::new(move |f: FichierDepotBody| {
+                                    ecriture.lancer(async move {
+                                        session::client().postbac_mon_justificatif_piece(id, f).await?;
+                                        Ok("Pièce envoyée.".to_string())
+                                    });
+                                })/>
                             })}
                         </li>
                     }

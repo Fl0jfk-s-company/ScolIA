@@ -6,20 +6,22 @@
 use chrono::NaiveDate;
 use ent_web_api::{
     libelle_etat_scrutin, libelle_fondement, libelle_qualite, ApiError, CompositionApi,
-    InstanceApi, LigneCampagne, MandatApi, ScrutinApi, ScrutinDetailApi, TypeInstance,
+    InstanceApi, LigneCampagne, MandatApi, PersonneChoixApi, ScrutinApi, ScrutinDetailApi,
+    TypeInstance,
 };
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
     Squelette, TonEtat, Variante,
 };
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 use leptos_meta::Title;
 use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
 use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::noyau::coquille::use_droits;
-use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
@@ -270,6 +272,7 @@ pub fn PageInstance() -> impl IntoView {
             }
         }
     });
+    let ecr = Ecriture::nouveau(Callback::new(move |_| compo.refetch()));
     view! {
         <Title text="Composition d'une instance"/>
         <EnTetePage
@@ -278,6 +281,7 @@ pub fn PageInstance() -> impl IntoView {
             sous_titre="Sièges, occupants et vacances à la date choisie. Aucune coordonnée n'est affichée.".to_string()
         />
         <p><a href=ADRESSE_INSTANCES>"Retour aux instances"</a></p>
+        <RetourEcriture ecriture=ecr/>
         <form class="fgc-formulaire" on:submit=move |ev| { ev.prevent_default(); compo.refetch(); } novalidate=true>
             <ChampTexte id="compo-date" libelle="Composition au" valeur=date aide="AAAA-MM-JJ"/>
             <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true>"Afficher"</Bouton></div>
@@ -286,13 +290,37 @@ pub fn PageInstance() -> impl IntoView {
             None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Vous n'avez pas accès à cette instance."/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| compo.refetch())/> }.into_any(),
-            Some(Ok(c)) => view! { <Composition c=c/> }.into_any(),
+            Some(Ok(c)) => view! { <Composition c=c ecriture=ecr/> }.into_any(),
         }}
     }
 }
 
 #[component]
-fn Composition(c: CompositionApi) -> impl IntoView {
+fn Composition(c: CompositionApi, ecriture: Ecriture) -> impl IntoView {
+    let instance = c.instance.clone();
+    let export = format!(
+        "{}/instances/{}/composition/export?date={}",
+        ent_web_api::PREFIXE_RELAIS,
+        c.instance.id,
+        c.date
+    );
+    let sieges: Vec<SiegeAGerer> = c
+        .lignes
+        .iter()
+        .map(|l| SiegeAGerer {
+            id: l.siege.id,
+            mandat: l.mandat_id,
+            libelle: format!(
+                "{} {} · {} · {}",
+                l.siege.college_code.clone().unwrap_or_default(),
+                l.siege.rang,
+                libelle_qualite(&l.siege.qualite),
+                l.personne_nom
+                    .clone()
+                    .unwrap_or_else(|| "Vacant".to_string()),
+            ),
+        })
+        .collect();
     let (ton, texte) = if c.complete {
         (TonEtat::Ok, "Composition complète")
     } else {
@@ -307,6 +335,7 @@ fn Composition(c: CompositionApi) -> impl IntoView {
                     <li>{e.college_code.clone().unwrap_or_else(|| "Sans collège".to_string())}" : "{texte_college(e.sieges, e.pourvus, e.vacants)}</li>
                 }).collect_view()}
             </ul>
+            <p><a href=export rel="external" download="composition.csv">"Exporter la composition (CSV)"</a></p>
             <table class="fgc-tableau">
                 <caption>"Sièges et occupants"</caption>
                 <thead><tr><th scope="col">"Siège"</th><th scope="col">"Occupant"</th><th scope="col">"Fondement"</th><th scope="col">"Mandat"</th></tr></thead>
@@ -321,6 +350,219 @@ fn Composition(c: CompositionApi) -> impl IntoView {
                 </tbody>
             </table>
         </section>
+        <FormSiege instance=instance ecriture=ecriture/>
+        <GestionMandats sieges=sieges ecriture=ecriture/>
+    }
+}
+
+#[derive(Clone)]
+struct SiegeAGerer {
+    id: Uuid,
+    mandat: Option<Uuid>,
+    libelle: String,
+}
+
+#[component]
+fn FormSiege(instance: InstanceApi, ecriture: Ecriture) -> impl IntoView {
+    let type_code = instance.type_code.clone();
+    let types = LocalResource::new(|| async { session::client().instances_types().await });
+    let college = RwSignal::new(String::new());
+    let id = instance.id;
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let c = college.get_untracked();
+        ecriture.lancer(async move {
+            session::client()
+                .instance_ajouter_siege(
+                    id,
+                    (!c.is_empty()).then_some(c.as_str()),
+                    "titulaire",
+                    None,
+                )
+                .await?;
+            Ok("Siège ajouté.".to_string())
+        });
+    };
+    view! {
+        <details>
+            <summary>"Ajouter un siège"</summary>
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                {move || {
+                    let colleges = types
+                        .get()
+                        .and_then(Result::ok)
+                        .and_then(|t| t.into_iter().find(|t| Some(&t.code) == type_code.as_ref()))
+                        .map(|t| t.colleges)
+                        .unwrap_or_default();
+                    let mut options = vec![(String::new(), "Sans collège".to_string())];
+                    options.extend(colleges.into_iter().map(|c| (c.code, c.libelle)));
+                    view! { <Selection id="siege-college" libelle="Collège" valeur=college options=options/> }
+                }}
+                <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Ajouter le siège"</Bouton></div>
+            </form>
+        </details>
+    }
+}
+
+/// Recherche d'une personne (élève ou adulte) ; `on_choisir` reçoit la fiche personne et le nom.
+#[component]
+fn RechercheMembre(on_choisir: Callback<(Uuid, String)>) -> impl IntoView {
+    let requete = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let resultats = RwSignal::new(None::<Vec<PersonneChoixApi>>);
+    let chercher = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let q = requete.get_untracked();
+        if q.trim().chars().count() < 2 {
+            return erreur.set(Some("Saisissez au moins 2 caractères.".to_string()));
+        }
+        erreur.set(None);
+        spawn_local(async move {
+            match session::client().instances_personnes(&q).await {
+                Ok(l) => resultats.set(Some(l)),
+                Err(e) => erreur.set(Some(message_echec(e))),
+            }
+        });
+    };
+    let choisir = move |p: PersonneChoixApi| {
+        let nom = p.nom.clone();
+        spawn_local(async move {
+            let id = match (p.personne_id, p.eleve_id) {
+                (Some(id), _) => Ok(id),
+                (None, Some(e)) => session::client().instances_personne_de_l_eleve(e).await,
+                (None, None) => return,
+            };
+            match id {
+                Ok(id) => on_choisir.run((id, nom)),
+                Err(e) => erreur.set(Some(message_echec(e))),
+            }
+        });
+    };
+    view! {
+        <form role="search" on:submit=chercher novalidate=true>
+            <ChampTexte id="membre-q" libelle="Nom de la personne" valeur=requete genre="search" erreur=Signal::derive(move || erreur.get()) autocomplete="off"/>
+            <Bouton soumettre=true>"Rechercher"</Bouton>
+        </form>
+        {move || resultats.get().map(|l| if l.is_empty() {
+            view! { <p class="texte-attenue" role="status">"Personne ne correspond."</p> }.into_any()
+        } else {
+            view! {
+                <ul class="jvs-liste" aria-label="Personnes trouvées">
+                    {l.into_iter().map(|p| {
+                        let sorte = if p.sorte == "eleve" { "élève" } else { "adulte" };
+                        let libelle = format!("{} ({sorte})", p.nom);
+                        view! { <li><Bouton variante=Variante::Secondaire libelle_accessible=format!("Choisir {libelle}")
+                            on_click=Callback::new(move |_| choisir(p.clone()))>{libelle}</Bouton></li> }
+                    }).collect_view()}
+                </ul>
+            }.into_any()
+        })}
+    }
+}
+
+#[component]
+fn GestionMandats(sieges: Vec<SiegeAGerer>, ecriture: Ecriture) -> impl IntoView {
+    let siege = RwSignal::new(String::new());
+    let fondement = RwSignal::new("designation".to_string());
+    let du = RwSignal::new(aujourdhui().to_string());
+    let fin = RwSignal::new(String::new());
+    let motif = RwSignal::new("fin".to_string());
+    let personne = RwSignal::new(None::<(Uuid, String)>);
+    let erreur = RwSignal::new(None::<String>);
+    let mut options = vec![(String::new(), "Choisir un siège".to_string())];
+    options.extend(sieges.iter().map(|s| (s.id.to_string(), s.libelle.clone())));
+    let sieges = StoredValue::new(sieges);
+    let courant = move || {
+        let v = siege.get();
+        sieges.with_value(|l| {
+            l.iter()
+                .find(|s| s.id.to_string() == v)
+                .map(|s| (s.id, s.mandat))
+        })
+    };
+    let attribuer = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Some((s, mandat)) = sieges.with_value(|l| {
+            let v = siege.get_untracked();
+            l.iter()
+                .find(|x| x.id.to_string() == v)
+                .map(|x| (x.id, x.mandat))
+        }) else {
+            return erreur.set(Some("Choisissez un siège.".to_string()));
+        };
+        let Some((p, _)) = personne.get_untracked() else {
+            return erreur.set(Some("Choisissez la personne.".to_string()));
+        };
+        let d = match date_saisie(&du.get_untracked()) {
+            Ok(d) => d,
+            Err(m) => return erreur.set(Some(m)),
+        };
+        let f = fin.get_untracked();
+        let au = if f.trim().is_empty() {
+            None
+        } else {
+            match date_saisie(&f) {
+                Ok(d) => Some(d),
+                Err(m) => return erreur.set(Some(m)),
+            }
+        };
+        erreur.set(None);
+        let fo = fondement.get_untracked();
+        ecriture.lancer(async move {
+            let c = session::client();
+            match mandat {
+                Some(m) => c.mandat_remplacer(m, p, &fo, d).await?,
+                None => c.mandat_saisir(s, p, &fo, d, au).await?,
+            };
+            Ok("Mandat enregistré.".to_string())
+        });
+    };
+    let clore = move |_| {
+        let Some((_, Some(m))) = courant() else {
+            return;
+        };
+        let d = match date_saisie(&du.get_untracked()) {
+            Ok(d) => d,
+            Err(e) => return erreur.set(Some(e)),
+        };
+        erreur.set(None);
+        let mo = motif.get_untracked();
+        ecriture.lancer(async move {
+            session::client().mandat_clore(m, d, &mo).await?;
+            Ok("Mandat clos.".to_string())
+        });
+    };
+    view! {
+        <details>
+            <summary>"Attribuer, remplacer ou clore un mandat"</summary>
+            <Selection id="mandat-siege" libelle="Siège" valeur=siege options=options/>
+            <RechercheMembre on_choisir=Callback::new(move |c| personne.set(Some(c)))/>
+            {move || personne.get().map(|(_, nom)| view! { <p role="status">"Personne choisie : "{nom}</p> })}
+            <form class="fgc-formulaire" on:submit=attribuer novalidate=true>
+                <Selection id="mandat-fondement" libelle="Fondement" valeur=fondement options=vec![
+                    ("designation".to_string(), "Désignation".to_string()),
+                    ("de_droit".to_string(), "De droit".to_string()),
+                    ("tirage_au_sort".to_string(), "Tirage au sort".to_string()),
+                ]/>
+                <ChampTexte id="mandat-du" libelle="À partir du (ou date de clôture)" valeur=du aide="AAAA-MM-JJ" requis=true/>
+                <ChampTexte id="mandat-fin" libelle="Fin prévue" valeur=fin aide="Facultatif, AAAA-MM-JJ"/>
+                <p class="fgc-aide">"Un élu issu d'un scrutin reçoit son mandat à la proclamation."</p>
+                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                <div class="fgc-actions">
+                    <Bouton soumettre=true en_cours=ecriture.en_cours>"Attribuer le siège"</Bouton>
+                </div>
+            </form>
+            {move || matches!(courant(), Some((_, Some(_)))).then(|| view! {
+                <Selection id="mandat-motif" libelle="Motif de clôture" valeur=motif options=vec![
+                    ("fin".to_string(), "Fin du mandat".to_string()),
+                    ("demission".to_string(), "Démission".to_string()),
+                    ("perte_qualite".to_string(), "Perte de la qualité".to_string()),
+                    ("deces".to_string(), "Décès".to_string()),
+                    ("annulation".to_string(), "Annulation".to_string()),
+                ]/>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(clore)>"Clore le mandat"</Bouton>
+            })}
+        </details>
     }
 }
 
@@ -443,9 +685,31 @@ fn FormScrutin(instance: Uuid, ecriture: Ecriture) -> impl IntoView {
             Ok("Scrutin ouvert : les candidatures peuvent être déposées.".to_string())
         });
     };
+    let ouvrir_tout = move |_| {
+        let (t, s) = match (
+            entier_saisi(&titulaires.get_untracked(), "Titulaires"),
+            entier_saisi(&suppleants.get_untracked(), "Suppléants"),
+        ) {
+            (Ok(t), Ok(s)) => (t, s),
+            (Err(m), _) | (_, Err(m)) => return erreur.set(Some(m)),
+        };
+        let d = match date_saisie(&jour.get_untracked()) {
+            Ok(d) => d,
+            Err(m) => return erreur.set(Some(m)),
+        };
+        erreur.set(None);
+        ecriture.lancer(async move {
+            let n = session::client()
+                .scrutins_campagne_ouvrir(instance, t as i16, s as i16, d)
+                .await?;
+            Ok(format!(
+                "{n} scrutin(s) ouvert(s) pour les classes qui n'en avaient pas."
+            ))
+        });
+    };
     view! {
         <details>
-            <summary>"Ouvrir le scrutin d'une classe"</summary>
+            <summary>"Ouvrir le scrutin d'une classe ou de toutes"</summary>
             {move || match classes.get() {
                 None => view! { <Squelette lignes=1 libelle="Chargement des classes…"/> }.into_any(),
                 Some(Err(_)) => view! { <Alerte niveau=Niveau::Info titre="La liste des classes n'est pas disponible."/> }.into_any(),
@@ -459,7 +723,10 @@ fn FormScrutin(instance: Uuid, ecriture: Ecriture) -> impl IntoView {
                             <ChampTexte id="scr-s" libelle="Délégués suppléants" valeur=suppleants aide="Au plus autant que de titulaires." requis=true/>
                             <ChampTexte id="scr-d" libelle="Date du scrutin" valeur=jour aide="AAAA-MM-JJ" requis=true/>
                             {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
-                            <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Ouvrir le scrutin"</Bouton></div>
+                            <div class="fgc-actions">
+                                <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Ouvrir le scrutin"</Bouton>
+                                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(ouvrir_tout)>"Ouvrir pour toutes les classes"</Bouton>
+                            </div>
                         </form>
                     }.into_any()
                 }
@@ -544,6 +811,7 @@ fn DetailScrutin(d: ScrutinDetailApi, ecriture: Ecriture) -> impl IntoView {
                 </table>
             })}
             {(etat == "second_tour" && s.tour == 1).then(|| view! { <SecondTour scrutin=s.clone() ecriture=ecriture/> })}
+            {(etat == "calcule" || etat == "proclame").then(|| view! { <crate::modules::instances_dossier::PvDelegues scrutin=id/> })}
             <ActionsScrutin scrutin=id etat=etat candidats=actifs ecriture=ecriture/>
         </section>
     }

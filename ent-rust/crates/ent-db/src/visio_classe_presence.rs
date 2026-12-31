@@ -22,6 +22,8 @@ fn introuvable() -> EntDbError {
 #[derive(Debug, Clone, Serialize, PartialEq, Eq, FromRow)]
 pub struct PresenceVisio {
     pub eleve_id: Uuid,
+    /// Prénom et nom, pour que la proposition se lise sans autre requête.
+    pub nom: String,
     /// `present`, `retard`, `sorti_tot` ou `jamais_connecte` : une proposition.
     pub statut: String,
     pub minutes: i32,
@@ -168,7 +170,9 @@ impl PgEnt {
             return Err(introuvable());
         }
         let l = sqlx::query_as(
-            "SELECT DISTINCT ON (r.eleve_id) r.eleve_id, r.statut, r.minutes, r.deconnexions FROM ent_visio_presence_resume r \
+            "SELECT DISTINCT ON (r.eleve_id) r.eleve_id, btrim(concat_ws(' ', el.prenom, el.nom)) AS nom, r.statut, r.minutes, r.deconnexions \
+               FROM ent_visio_presence_resume r \
+               JOIN ent_eleve el ON el.etablissement_id = r.etablissement_id AND el.id = r.eleve_id \
                JOIN ent_visio_session se ON se.etablissement_id = r.etablissement_id AND se.id = r.session_id \
                JOIN ent_visio_salle sa ON sa.etablissement_id = se.etablissement_id AND sa.id = se.salle_id \
               WHERE r.etablissement_id = $1 AND sa.contexte = 'seance' AND sa.contexte_id = $2 ORDER BY r.eleve_id, se.ouverte_le DESC",

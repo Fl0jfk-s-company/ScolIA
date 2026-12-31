@@ -464,6 +464,7 @@ impl PgEnt {
         b: &TarifForceBody,
     ) -> Result<(), EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationReductions).await?;
+        self.exiger_pas_de_conflit(etab, actor, role, b.eleve_id).await?;
         annee_valide(&b.annee_scolaire)?;
         if !(1..=100_000_000).contains(&b.montant_annuel_centimes) {
             return Err(invalide("montant hors limites (pour la gratuité, accordez un geste de 100 %)"));
@@ -890,7 +891,7 @@ impl PgEnt {
     }
 }
 
-async fn foyers_payeurs(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+pub(crate) async fn foyers_payeurs(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT foyer_id FROM ent_fin_payeur_compte WHERE etablissement_id = $1 AND user_id = $2 AND NOT ancien
           UNION SELECT foyer_id FROM ent_eleve_lien_finances WHERE etablissement_id = $1 AND user_id = $2 AND payeur",

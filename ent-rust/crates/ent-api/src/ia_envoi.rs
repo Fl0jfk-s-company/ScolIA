@@ -134,11 +134,21 @@ pub(crate) struct Demande<'a> {
 
 pub(crate) enum Issue {
     /// Réponse validée, noms remis.
-    Texte(String),
+    Texte(String, uuid::Uuid),
     /// Pas de modèle, panne ou réponse non montrable.
     Indisponible,
     /// Rien n'a été envoyé : la demande touche une donnée qui ne part jamais.
     Refus(&'static str),
+}
+
+impl Issue {
+    /// Rattache à la réponse la ligne du journal qui la trace : le retour « utile / pas utile » la désigne.
+    fn avec_journal(self, id: uuid::Uuid) -> Self {
+        match self {
+            Issue::Texte(t, _) => Issue::Texte(t, id),
+            autre => autre,
+        }
+    }
 }
 
 /// L'appelant a déjà passé la porte de décision (`ia_decider`) pour `d.tache`.
@@ -237,7 +247,7 @@ pub(crate) async fn envoyer_au_modele(
     let issue = match sortie.resultat {
         Ok(texte) => {
             entree.decision = DecisionJournal::Autorise;
-            Issue::Texte(texte)
+            Issue::Texte(texte, uuid::Uuid::nil())
         }
         Err(RefusEnvoi::EleveExclu) => {
             entree.decision = DecisionJournal::RefuseSensibilite;
@@ -262,11 +272,12 @@ pub(crate) async fn envoyer_au_modele(
             Issue::Indisponible
         }
     };
-    s.ent
+    let journal = s
+        .ent
         .ia_tracer_envoi_reserve(se.etablissement_id, &entree, jour)
         .await
         .map_err(map_db)?;
-    Ok(issue)
+    Ok(issue.avec_journal(journal))
 }
 
 #[cfg(test)]

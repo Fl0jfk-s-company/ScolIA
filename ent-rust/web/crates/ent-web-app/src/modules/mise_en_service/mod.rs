@@ -354,6 +354,8 @@ fn Reglage(
     let seuil = RwSignal::new(reglage.seuil_personnels.to_string());
     let relances = RwSignal::new(reglage.relances_auto);
     let fermeture = RwSignal::new(reglage.invitations_jours.to_string());
+    let premiere = RwSignal::new(reglage.relance_premiere_jours.to_string());
+    let seconde = RwSignal::new(reglage.relance_seconde_jours.to_string());
     let durees = modele::choix_fermeture(reglage.invitations_jours);
     let mut choix = vec![(String::new(), "Personne pour l'instant".to_string())];
     choix.extend(referents.into_iter().map(|p| (p.id.to_string(), p.nom)));
@@ -366,12 +368,23 @@ fn Reglage(
             ));
             return;
         };
+        let (Ok(p), Ok(q)) = (
+            premiere.get_untracked().trim().parse::<i16>(),
+            seconde.get_untracked().trim().parse::<i16>(),
+        ) else {
+            ecriture.erreur.set(Some(
+                "Les délais de relance sont des nombres de jours.".into(),
+            ));
+            return;
+        };
         let b = ReglageMiseEnService {
             referent_numerique: numerique.get_untracked().parse().ok(),
             referent_support: support.get_untracked().parse().ok(),
             seuil_personnels: s,
             relances_auto: relances.get_untracked(),
             invitations_jours: fermeture.get_untracked().parse().unwrap_or(60),
+            relance_premiere_jours: p,
+            relance_seconde_jours: q,
         };
         ecriture.lancer(async move {
             session::client().mise_en_service_regler(&b).await?;
@@ -385,7 +398,9 @@ fn Reglage(
                 <Selection id="mes-ref-num" libelle="Référent numérique" valeur=numerique options=choix aide="Suit la mise en service avec la direction."/>
                 <Selection id="mes-ref-sup" libelle="Référent des familles" valeur=support options=choix2 aide="Répond aux difficultés de connexion."/>
                 <ChampTexte id="mes-seuil" libelle="Comptes du personnel à activer avant d'ouvrir (en %)" valeur=seuil inputmode="numeric"/>
-                <Case id="mes-relances" libelle="Relancer seul les comptes non activés, trois jours puis dix jours après l'invitation" coche=relances/>
+                <Case id="mes-relances" libelle="Relancer seul les comptes non activés, deux fois au plus" coche=relances/>
+                <ChampTexte id="mes-relance-1" libelle="Première relance (jours après l'invitation)" valeur=premiere inputmode="numeric"/>
+                <ChampTexte id="mes-relance-2" libelle="Seconde relance (jours après l'invitation)" valeur=seconde inputmode="numeric"/>
                 <Selection id="mes-fermeture" libelle="Fermer une invitation restée sans réponse" valeur=fermeture options=durees
                     aide="Le compte reste au dossier. Une nouvelle invitation ou une lettre le rouvre."/>
                 <RetourEcriture ecriture=ecriture/>

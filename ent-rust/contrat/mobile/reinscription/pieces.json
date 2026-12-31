@@ -1,0 +1,21 @@
+{
+  "corps": [
+    {
+      "bloquante": true,
+      "code": "assurance",
+      "conseil": "",
+      "consigne": "Année scolaire en cours",
+      "dispense_motif": null,
+      "fichier_etat": "refusee",
+      "libelle": "Attestation d'assurance",
+      "moment": "depot",
+      "motif_refus": "Document illisible",
+      "nb_pages": 1,
+      "portee": "eleve",
+      "proposition_dossier_id": null,
+      "statut": "refusee"
+    }
+  ],
+  "route": "GET /inscriptions/famille/reinscriptions/{id}/pieces",
+  "statut": 200
+}

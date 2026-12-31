@@ -4,13 +4,16 @@
 
 use crate::tenant_tx::TenantTx;
 use chrono::NaiveDate;
+use domain_eleve::{CibleProposition, OrigineProposition, SourceProposition};
+use ent_auth::Action;
 use ent_echanges::differences::{classer, Action as Suite, Classe, Entrant, Val};
 use ent_echanges::memoire_source::{empreinte_champ, ChampSource, Normalisation, VERSION_CLE, VERSION_NORMALISATION};
 use ent_types::echanges_ecrans::EcartImportDto;
-use serde_json::Value;
+use serde_json::{json, Value};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::propositions::{DecisionProposition, DepotProposition};
 use crate::service::{EntDbError, PgEnt};
 
 const CHAMPS: [(&str, Normalisation); 4] = [
@@ -139,6 +142,18 @@ pub(crate) async fn memoriser_lot_tx(conn: &mut PgConnection, etab: Uuid, lot_id
     Ok(())
 }
 
+/// Nombre d'élèves du lot dont l'état civil différerait du fichier, hors écarts déjà vus (garde-fou de volume).
+pub(crate) async fn eleves_differents_tx(conn: &mut PgConnection, etab: Uuid, lot_id: Uuid) -> Result<i64, EntDbError> {
+    let ids: std::collections::HashSet<Uuid> = differences_tx(conn, etab, lot_id)
+        .await?
+        .into_iter()
+        .filter(|d| d.fichier.to_lowercase() != d.scolia.to_lowercase() && d.suite != Suite::Memoriser)
+        .filter(|d| !matches!(d.classe, Classe::CorrectionLocaleMaintenue))
+        .map(|d| d.eleve_id)
+        .collect();
+    Ok(i64::try_from(ids.len()).unwrap_or(i64::MAX))
+}
+
 fn a_montrer(classe: Classe) -> Option<&'static str> {
     match classe {
         Classe::EcartInitial => Some("ecart_initial"),
@@ -170,6 +185,96 @@ impl PgEnt {
                 })
             })
             .collect())
+    }
+
+    /// ITP-20 à 22 : décider d'un écart, champ par champ. **Reprendre** passe par la commande d'identité du socle 2 (droit
+    /// d'identité, verrous) ; **garder ScolIA** retient la valeur refusée, qui ne sera plus proposée tant que le fichier ne
+    /// change pas. Un conflit se tranche de la même façon : c'est toujours une personne qui choisit.
+    pub async fn imports_ecart_decider_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        lot_id: Uuid,
+        eleve_id: Uuid,
+        champ: &str,
+        reprendre: bool,
+    ) -> Result<(), EntDbError> {
+        self.exiger_import(etab, actor, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let d = differences_tx(&mut tx, etab, lot_id)
+            .await?
+            .into_iter()
+            .find(|d| d.eleve_id == eleve_id && d.champ == champ && d.fichier.to_lowercase() != d.scolia.to_lowercase())
+            .ok_or_else(crate::vie_scolaire::introuvable)?;
+        if reprendre {
+            // Une source externe n'écrit que par une proposition décidée (migration 289) : accepter un écart,
+            // c'est déposer la proposition puis la décider. Les droits sont vérifiés avant le dépôt.
+            if !self.a_action_etablissement(etab, actor, role, Action::ElevesPropositionsTraiter).await? {
+                return Err(EntDbError::Forbidden);
+            }
+            let (champ_fiche, valeur) = match d.champ {
+                "nom" => ("nom_naissance", json!(d.fichier)),
+                "prenom" => {
+                    // Seul le prénom usuel change : les autres prénoms restent.
+                    let v = crate::identite::PgIdentiteRepo::en_vigueur_a(&mut tx, etab, eleve_id, domain_eleve::horloge::jour_paris())
+                        .await?
+                        .ok_or_else(crate::vie_scolaire::introuvable)?;
+                    let mut prenoms = v.prenoms;
+                    let rang = usize::try_from(v.rang_prenom_usuel).unwrap_or(1).saturating_sub(1);
+                    match prenoms.get_mut(rang) {
+                        Some(p) => *p = d.fichier.clone(),
+                        None => prenoms = vec![d.fichier.clone()],
+                    }
+                    ("prenoms", json!(prenoms))
+                }
+                "date_naissance" => ("date_naissance", json!(d.fichier)),
+                _ => ("sexe", json!(d.fichier.to_uppercase())),
+            };
+            let fichier: String = sqlx::query_scalar("SELECT nom_fichier FROM ent_import_lot WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(lot_id)
+                .fetch_one(&mut *tx)
+                .await?;
+            let origine = if fichier.to_lowercase().ends_with(".xml") {
+                OrigineProposition::Siecle
+            } else {
+                OrigineProposition::Autre
+            };
+            drop(tx);
+            let depot = self
+                .deposer_proposition_systeme(DepotProposition {
+                    etablissement_id: etab,
+                    eleve_id,
+                    cible: CibleProposition::Identite,
+                    source: SourceProposition::Import,
+                    origine: Some(origine),
+                    source_ref: Some(lot_id),
+                    champs: vec![(champ_fiche.to_string(), valeur)],
+                    piece_document_id: None,
+                    commentaire: None,
+                    expire_le: None,
+                    depose_par: None,
+                })
+                .await?;
+            if let Some(p) = depot.en_attente {
+                self.decider_proposition(
+                    role,
+                    DecisionProposition {
+                        proposition_id: p.entete.id,
+                        etablissement_id: etab,
+                        acteur: actor,
+                        champs_acceptes: vec![champ_fiche.to_string()],
+                        ..Default::default()
+                    },
+                )
+                .await?;
+            }
+            tx = TenantTx::begin(self.pool(), etab).await?;
+        }
+        memoriser_tx(&mut tx, etab, &d).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// « Vu, ne plus signaler » : la mémoire prend ce que dit le fichier, les fiches ne changent pas. Un prochain fichier

@@ -1447,11 +1447,24 @@ impl PgEnt {
         // vivante, que lisent l'EDT, les familles et les droits.
         Self::archiver_exception(tx, etab, exc_id, "levee", par).await?;
         // Le cours rétabli libère son remplaçant : réponse et sollicitation acceptée de la séance sont levées.
-        for requete in [
+        let leves: Vec<(Uuid, Uuid)> = sqlx::query_as(
             "UPDATE ent_absp_sollicitation x SET etat = 'annulee', annulee_cause = 'levee', repondue_le = now()
               FROM ent_absp_impact i JOIN ent_edt_seance s ON s.etablissement_id = i.etablissement_id AND s.id = i.seance_id
               WHERE x.etablissement_id = $1 AND i.etablissement_id = $1 AND x.impact_id = i.id
-                AND x.etat IN ('acceptee', 'designee') AND s.creneau_id = $2 AND s.jour = $3 AND $4::uuid IS NOT NULL",
+                AND x.etat IN ('acceptee', 'designee') AND s.creneau_id = $2 AND s.jour = $3
+              RETURNING x.id, x.agent_id",
+        )
+        .bind(etab)
+        .bind(creneau_id)
+        .bind(jour)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(db)?;
+        // 15/A4 : le remplaçant qui avait accepté ou été désigné apprend que ce n'est plus demandé.
+        for (sid, agent) in leves {
+            crate::absences_personnels::prevenir_remplacement_leve(tx, etab, sid, agent, jour).await?;
+        }
+        for requete in [
             "UPDATE ent_absp_reponse x SET etat = 'levee', levee_le = now(), levee_par_user_id = $4
               FROM ent_absp_impact i JOIN ent_edt_seance s ON s.etablissement_id = i.etablissement_id AND s.id = i.seance_id
               WHERE x.etablissement_id = $1 AND i.etablissement_id = $1 AND x.impact_id = i.id

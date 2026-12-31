@@ -1,7 +1,13 @@
 package fr.scolia.mobile.app.apercus
 
 import android.app.Application
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -60,8 +66,10 @@ class CapturesEcransTest {
     }
 
     /** Serveur factice : rejoue les fixtures du contrat mobile par « MÉTHODE /chemin » (segments `{x}` joker). */
-    private class ApiFixtures(dossier: File) : Transport {
-        private val routes: List<Pair<Regex, String>> = charger(dossier)
+    private class ApiFixtures(dossier: File, extras: Map<String, String> = emptyMap()) : Transport {
+        // Réponses propres aux essais (écrans sans fixture de contrat) : elles passent avant les fixtures dorées.
+        private val routes: List<Pair<Regex, String>> =
+            extras.map { (route, corps) -> motif(route) to corps } + charger(dossier)
         val absentes = sortedSetOf<String>()
         @Volatile var dernierAppel = System.nanoTime()
 
@@ -78,20 +86,20 @@ class CapturesEcransTest {
         }
 
         companion object {
+            private fun motif(route: String): Regex =
+                Regex(route.split('/').joinToString("/") { if (it.startsWith("{")) "[^/]+" else Regex.escape(it) })
+
             private fun charger(dossier: File): List<Pair<Regex, String>> {
                 val trouvees = linkedMapOf<String, String>()
                 dossier.walkTopDown().filter { it.isFile && it.extension == "json" }.sortedBy { it.path }.forEach { f ->
                     val o = runCatching { JSONObject(f.readText()) }.getOrNull() ?: return@forEach
-                    if (!o.has("route") || !o.has("corps") || o.optInt("statut", 0) != 200) return@forEach
+                    if (!o.has("route") || !o.has("corps") || o.optInt("statut", 0) !in 200..299) return@forEach
                     // La fixture de `/portail/session` montre un ENT pas encore ouvert : elle masquerait tous les écrans.
                     if (o.getString("route") == "GET /portail/session") return@forEach
                     val corps = o.get("corps").toString()
                     trouvees.putIfAbsent(o.getString("route"), corps)
                 }
-                return trouvees.map { (route, corps) ->
-                    val motif = route.split('/').joinToString("/") { if (it.startsWith("{")) "[^/]+" else Regex.escape(it) }
-                    Regex(motif) to corps
-                }
+                return trouvees.map { (route, corps) -> motif(route) to corps }
             }
         }
     }
@@ -192,6 +200,162 @@ class CapturesEcransTest {
     @Test
     fun ecrans_de_l_eleve() = parcourir(personas[4])
 
+    // ---------- Essais après clic des écrans récents (visio, accidents, familles à prévenir, message à tous,
+    // assistant, plan de classe, exercices, avenants, appel dicté) ----------
+
+    private val essais = Persona(
+        "essais", "prof",
+        listOf("appel.faire", "cahier.ecrire", "notes.saisir", "eleves.annuaire").map { Droit(it, "mes_classes") } + listOf(
+            "sante.registre.saisir", "sante.premiers_secours", "notifications.avis_voir", "notifications.diffuser",
+            "notifications.diffusion.valider", "ia.utiliser",
+        ).map { Droit(it, "etablissement") },
+    )
+
+    private fun connecter(p: Persona): ApiFixtures {
+        val api = ApiFixtures(dossierContrat(), ReponsesEssais.toutes)
+        val client = ApiClient(rattachement.baseUrl, api, { "jeton-test" })
+        val lecteur = LecteurHorsLigne(client, CacheMemoire(), { "t" })
+        val m = me(p)
+        modele.brancherPourTest(rattachement, client, lecteur, EtatConnexion.Connecte(m, Capacites.espacePour(m, p.droits)), verrou = false)
+        afficher()
+        laisserCharger(api)
+        return api
+    }
+
+    private fun photo(nom: String) {
+        rule.onAllNodes(isRoot()).onLast().captureRoboImage(File(sortie, "$nom.png").path)
+    }
+
+    /** Un scénario : chaque étape faite est photographiée ; une étape impossible est notée et arrête le scénario. */
+    private fun scenario(p: Persona, nom: String, module: Module, etapes: List<Pair<String, () -> Unit>>) {
+        val api = connecter(p)
+        val m = me(p)
+        val espace = Capacites.espacePour(m, p.droits)
+        var courante = "ouverture"
+        try {
+            check(module in espace.modules) { "module absent : ${espace.modules.map { it.name }}" }
+            ouvrir(module, espace.autres.contains(module))
+            laisserCharger(api)
+            photo("essai_${nom}_00")
+            etapes.forEachIndexed { i, (libelle, geste) ->
+                courante = libelle
+                geste()
+                laisserCharger(api)
+                photo("essai_${nom}_%02d_%s".format(i + 1, libelle))
+            }
+        } catch (e: Throwable) {
+            runCatching { photo("essai_${nom}_ECHEC") }
+            echecs += "$nom / $courante : ${e::class.simpleName} ${e.message?.lineSequence()?.take(6)?.joinToString(" ") { it.trim() }}"
+        }
+        File(sortie, "essai_${nom}__bilan.txt").writeText(
+            (echecs + api.absentes.map { "sans réponse : $it" }).joinToString("\n", postfix = "\n"),
+        )
+        check(echecs.isEmpty()) { echecs.joinToString(" ; ") }
+    }
+
+    private fun toucher(tag: String) {
+        val n = rule.onNodeWithTag(tag)
+        runCatching { n.performScrollTo() }
+        n.performClick()
+    }
+
+    private fun toucherTexte(texte: String) {
+        val n = rule.onAllNodesWithText(texte, substring = true).onFirst()
+        runCatching { n.performScrollTo() }
+        n.performClick()
+    }
+
+    private fun saisir(tag: String, texte: String) {
+        val n = rule.onNodeWithTag(tag)
+        runCatching { n.performScrollTo() }
+        n.performTextInput(texte)
+    }
+
+    private fun module(nom: String): Module = Capacites.espacePour(me(essais), essais.droits).modules.first { it.name == nom }
+
+    @Test
+    fun essai_message_a_tous() = scenario(
+        essais, "message", module("MESSAGE_A_TOUS"),
+        listOf(
+            "saisie" to {
+                saisir("diffusion-titre", "Réunion de rentrée")
+                saisir("diffusion-texte", "La réunion de rentrée des familles de 6e aura lieu lundi à 18 h en salle polyvalente.")
+            },
+            "apercu" to { toucher("diffusion-apercu") },
+            "confirmation" to { toucher("diffusion-confirmer") },
+        ),
+    )
+
+    @Test
+    fun essai_familles() = scenario(essais, "familles", module("FAMILLES_A_PREVENIR"), emptyList())
+
+    @Test
+    fun essai_visio() = scenario(essais, "visio", module("VISIO"), emptyList())
+
+    @Test
+    fun essai_accident() = scenario(
+        essais, "accident", module("ACCIDENT_ELEVE"),
+        listOf(
+            "recherche" to {
+                saisir("accident-recherche", "Po")
+                toucher("accident-chercher")
+            },
+            "formulaire" to { toucherTexte("Lina Durand") },
+            "rempli" to {
+                saisir("accident-lieu", "Gymnase")
+                saisir("accident-circonstances", "Chute pendant le cours de sport.")
+            },
+            "envoi" to { toucher("accident-envoyer") },
+        ),
+    )
+
+    @Test
+    fun essai_assistant_suite() = scenario(
+        essais, "suite", module("ASSISTANT_IA"),
+        listOf(
+            "liste" to { toucher("ia-aller-suite") },
+        ),
+    )
+
+    @Test
+    fun essai_plan_de_classe() = scenario(
+        essais, "plan", module("PLAN_CLASSE"),
+        listOf(
+            "grille" to { toucher("cours-c1") },
+            "choix" to { toucher("place-1-1") },
+            "deplace" to { toucher("place-2-3") },
+        ),
+    )
+
+    @Test
+    fun essai_appel_dicte() = scenario(
+        personas[0], "dictee", Capacites.espacePour(me(personas[0]), personas[0].droits).modules.first { it.name == "APPEL" },
+        listOf(
+            "appel" to { toucherTexte("Faire l'appel") },
+            "ouvert" to { toucher("dictee-ouvrir") },
+            "lu" to {
+                saisir("dictee-phrase", "tous présents sauf Léo en retard de dix minutes")
+                toucher("dictee-lire")
+            },
+        ),
+    )
+
+    @Test
+    fun essai_exercices() = scenario(
+        personas[4], "exercices", Capacites.espacePour(me(personas[4]), personas[4].droits).modules.first { it.name == "AGENDA" },
+        listOf(
+            "liste" to { toucher("exercices-t1") },
+            "passation" to { toucher("exercice-x1") },
+        ),
+    )
+
+    @Test
+    fun essai_avenants() = scenario(
+        personas[3], "avenants",
+        Capacites.espacePour(me(personas[3]), personas[3].droits).modules.first { it.name == "CONVENTIONS_STAGE" },
+        listOf("formulaire" to { toucher("avenant-ouvrir") }),
+    )
+
     /** Un persona : l'écran d'accueil, puis chaque module que ses droits ouvrent (onglets, puis menu « Plus »). */
     private fun parcourir(p: Persona) {
         val api = ApiFixtures(dossierContrat())
@@ -219,7 +383,10 @@ class CapturesEcransTest {
 
     private fun ouvrir(module: Module, dansPlus: Boolean) {
         if (dansPlus) rule.onNodeWithText("Plus").performClick()
-        rule.onNodeWithTag("module-${module.name}").performClick()
+        val entree = rule.onNodeWithTag("module-${module.name}")
+        // Le menu « Plus » est plus haut que l'écran : sans défilement, le clic tombe à côté.
+        if (dansPlus) entree.performScrollTo()
+        entree.performClick()
     }
 
     private fun dossierContrat(): File {

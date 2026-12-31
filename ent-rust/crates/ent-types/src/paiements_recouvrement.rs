@@ -56,6 +56,29 @@ pub struct AlertePrescriptionDto {
 
 // ── P7 : crédits et remboursements ──────────────────────────────────────────────────────────────────────────────
 
+/// Excédent ou prime de bourse qui reste à verser à un foyer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BourseAVerserDto {
+    /// `excedent` ou `prime`.
+    pub nature: String,
+    pub source_id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve: String,
+    /// `None` : bénéficiaire incertain, crédit à saisir à la main.
+    pub foyer_id: Option<Uuid>,
+    pub libelle: String,
+    pub montant_centimes: i64,
+}
+
+/// `POST /paiements/bourses-a-verser` : verse au foyer, sous forme de crédit (montant au plus ce qui reste dû).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerserBourseBody {
+    pub nature: String,
+    pub source_id: Uuid,
+    #[serde(default)]
+    pub montant_centimes: Option<i64>,
+}
+
 /// `POST /paiements/credits` : crédit né d'un geste (excédent de bourse ou de voyage, caution, départ), motif obligatoire.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct CreerCreditBody {
@@ -126,6 +149,9 @@ pub struct CreditDto {
     pub cree_le: DateTime<Utc>,
     /// Posé quand le foyer a quitté l'établissement et que le crédit n'est toujours pas réglé.
     pub dormant_depuis: Option<NaiveDate>,
+    /// Crédit saisi à la main sans second regard : ni imputable ni remboursable.
+    #[serde(default)]
+    pub attend_second_regard: bool,
     pub remboursements: Vec<RemboursementDto>,
 }
 

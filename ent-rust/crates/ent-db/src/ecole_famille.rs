@@ -33,7 +33,7 @@ fn nature_du_motif(motif: &str) -> Option<&'static str> {
 }
 
 /// Bornes nominales d'une demi-journée, pour savoir si une annonce de la famille la couvre.
-fn bornes(demi_journee: &str) -> (NaiveTime, NaiveTime) {
+pub(crate) fn bornes(demi_journee: &str) -> (NaiveTime, NaiveTime) {
     let h = |h, m| NaiveTime::from_hms_opt(h, m, 0).expect("heure");
     if demi_journee == "matin" {
         (h(8, 30), h(12, 0))

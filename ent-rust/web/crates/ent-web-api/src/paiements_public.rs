@@ -84,10 +84,11 @@ impl ApiClient {
         objet: &str,
         montant_centimes: i64,
         mandatement_attendu_le: NaiveDate,
+        facture_numero: Option<&str>,
     ) -> Result<OrganismeAttenteDto, ApiError> {
         let c = serde_json::json!({
             "organisme": organisme, "objet": objet, "montant_centimes": montant_centimes,
-            "mandatement_attendu_le": mandatement_attendu_le,
+            "mandatement_attendu_le": mandatement_attendu_le, "facture_numero": facture_numero,
         });
         self.appel(Methode::Post, "/paiements/public/organismes", Some(c))
             .await

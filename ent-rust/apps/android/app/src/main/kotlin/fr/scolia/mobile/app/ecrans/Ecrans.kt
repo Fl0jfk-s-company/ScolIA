@@ -48,8 +48,12 @@ import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.app.ui.dateFr
 import fr.scolia.mobile.app.ui.note
+import fr.scolia.mobile.core.InformationsDuJour
+import fr.scolia.mobile.core.filAnnonces
+import fr.scolia.mobile.core.informationsDuJour
 import fr.scolia.mobile.core.ligneAnniversaires
 import fr.scolia.mobile.core.Absence
+import androidx.compose.runtime.LaunchedEffect
 import fr.scolia.mobile.core.Appel
 import fr.scolia.mobile.core.AppelHorsLigne
 import fr.scolia.mobile.core.ExclusionRepli
@@ -69,7 +73,6 @@ import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.Module
 import fr.scolia.mobile.core.Portail
 import fr.scolia.mobile.core.Profil
-import fr.scolia.mobile.core.Annonce
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -102,6 +105,7 @@ val ecransHistoriques: List<EcranDeclare> = listOf(
     EcranDeclare(Module.MATERIEL) { m, _, _ -> EcranMateriel(m) },
     EcranDeclare(fr.scolia.mobile.core.Astreinte.MODULE) { m, _, _ -> EcranAstreinte(m) },
     EcranDeclare(fr.scolia.mobile.core.MaterielCles.MODULE) { m, _, _ -> EcranMesCles(m) },
+    EcranDeclare(fr.scolia.mobile.core.MonMateriel.MODULE) { m, _, _ -> EcranMonMateriel(m) },
     EcranDeclare(fr.scolia.mobile.core.Invitations.MODULE) { m, _, _ -> EcranInvitations(m) },
     EcranDeclare(fr.scolia.mobile.core.Partenariats.MODULE) { m, _, _ -> EcranPartenariats(m) },
     EcranDeclare(Module.FORMULAIRES) { m, _, _ -> EcranFormulaires(m) },
@@ -147,21 +151,29 @@ private fun Accueil(modele: AppModele, c: EtatConnexion.Connecte, ouvrir: (Modul
                 cr.sortedBy { it.heureDebut }.forEach { Ligne("${it.heureDebut.take(5)} · ${it.classe}", it.matiereLibelle, it.salle) }
             }
         }
-        Titre("Annonces")
-        // MB2 : `/annonces` est réservée au personnel ; l'élève et la famille lisent celles de l'élève.
+        // ANN-199 : la journée de l'enfant ou de l'élève.
         when (c.espace.profil) {
-            Profil.PERSONNEL -> Annonces(modele, "annonces") { modele.client!!.annonces() }
-            Profil.ELEVE -> c.me.eleveId?.let { id -> Annonces(modele, "annonces-$id") { modele.client!!.annoncesEleve(id) } }
-            Profil.FAMILLE -> AvecEnfants(modele, "annonces") { e -> Annonces(modele, "annonces-${e.id}") { modele.client!!.annoncesEleve(e.id) } }
+            Profil.ELEVE -> JourDe(modele, null)
+            Profil.FAMILLE -> AvecEnfants(modele, "annonces") { e -> JourDe(modele, e.id) }
+            Profil.PERSONNEL -> {}
+        }
+        Titre("Annonces")
+        // AN1 : une seule liste pour tous les profils (ce qui est adressé à la personne, anciennes annonces comprises).
+        Chargeur("annonces", modele::sessionPerdue, { direct(modele.client!!.filAnnonces()) }) { a, _ ->
+            if (a.isEmpty()) Text("Aucune annonce.")
+            fr.scolia.mobile.core.Annonces.ordonner(a).take(5).forEach { Ligne(it.titre, it.corps.take(140)) }
         }
     }
 }
 
 @Composable
-private fun Annonces(modele: AppModele, cle: String, charger: suspend () -> List<Annonce>) {
-    Chargeur(cle, modele::sessionPerdue, { direct(charger()) }) { a, _ ->
-        if (a.isEmpty()) Text("Aucune annonce.")
-        a.take(5).forEach { Ligne(it.titre, it.corps.take(140)) }
+private fun JourDe(modele: AppModele, eleveId: String?) {
+    // Une indisponibilité ne masque jamais le reste de l'accueil : la section reste alors absente.
+    Chargeur("jour-$eleveId", modele::sessionPerdue, {
+        direct(runCatching { modele.client!!.informationsDuJour(eleveId) }.getOrDefault(InformationsDuJour()))
+    }) { i, _ ->
+        i.coursAnnules.forEach { Text(it) }
+        if (i.menus.isNotEmpty()) Text("Au menu : ${i.menus.joinToString(" · ")}")
     }
 }
 
@@ -190,14 +202,28 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
         appel = appel?.let { cur -> cur.copy(lignes = cur.lignes.map { if (it.eleveId == eleveId) it.copy(etat = etat.code) else it }) }
     }
     /** Envoie le lot ; sans réseau, les gestes restent au téléphone (rejeu sans doublon côté serveur). */
-    suspend fun envoyerLot(appelId: String, valider: Boolean) {
-        val corps = modele.journalAppel.corps(appelId, valider = valider) ?: return
+    fun avecGestes(a: Appel): Appel {
+        val dernier = modele.journalAppel.enAttente(a.id).associate { it.eleveId to it.etat }
+        return a.copy(lignes = a.lignes.map { l -> dernier[l.eleveId]?.let { l.copy(etat = it) } ?: l })
+    }
+    suspend fun envoyerLot(demande: String, valider: Boolean) {
+        var appelId = demande
+        if (valider) modele.journalAppel.demanderValidation(appelId)
         try {
+            val local = appel?.takeIf { it.id == demande && AppelHorsLigne.estLocal(demande) }
+            if (local != null) {
+                val creneau = local.creneauId ?: return
+                val ouvert = modele.cles.executer("ouvrir:$creneau:${local.jour}") { k -> modele.client!!.ouvrirAppel(creneau, local.jour, k) }
+                modele.journalAppel.renommer(demande, ouvert.id)
+                appelId = ouvert.id
+                appel = avecGestes(ouvert)
+            }
+            val corps = modele.journalAppel.corps(appelId) ?: return
             val r = modele.client!!.envoyerLotAppel(appelId, corps)
             bilan = AppelHorsLigne.libelleBilan(modele.journalAppel.appliquerReponse(appelId, r))
             if (r.valide) appel = appel?.copy(statut = "clos")
         } catch (e: ErreurApi.HorsLigne) {
-            bilan = AppelHorsLigne.MESSAGE_COUPURE
+            bilan = if (modele.journalAppel.validationDemandee(appelId)) AppelHorsLigne.MESSAGE_VALIDATION_DIFFEREE else AppelHorsLigne.MESSAGE_COUPURE
         } finally {
             modele.enregistrerJournalAppel()
             enAttente = modele.journalAppel.nbEnAttente()
@@ -225,6 +251,8 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
     if (a == null) {
         Titre("Séances du jour")
         MessageErreur(erreur)
+        // Préparation : les listes du jour sont gardées (chiffrées, jusqu'à minuit) pour le gymnase ou la sortie.
+        LaunchedEffect(Unit) { modele.preparerAppels() }
         Chargeur(aujourdHui(), modele::sessionPerdue, { modele.lecteur!!.lire(Chemins.mesCreneaux(aujourdHui()), Chemins.listeCreneaux) }) { cr, _ ->
             if (cr.isEmpty()) Text("Aucune séance aujourd'hui.")
             LazyColumn {
@@ -233,7 +261,24 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
                         "${s.heureDebut.take(5)}–${s.heureFin.take(5)} · ${s.classe}",
                         s.matiereLibelle + (s.salle?.let { " · salle $it" } ?: ""),
                         "Faire l'appel",
-                        Modifier.clickable(role = Role.Button) { lancer { val j = aujourdHui(); appel = modele.cles.executer("ouvrir:${s.id}:$j") { k -> client.ouvrirAppel(s.id, j, k) } } },
+                        Modifier.clickable(role = Role.Button) {
+                            lancer {
+                                val j = aujourdHui()
+                                val local = AppelHorsLigne.idLocal(s.id, j)
+                                try {
+                                    val ouvert = modele.cles.executer("ouvrir:${s.id}:$j") { k -> client.ouvrirAppel(s.id, j, k) }
+                                    modele.journalAppel.renommer(local, ouvert.id)
+                                    modele.enregistrerJournalAppel()
+                                    appel = avecGestes(ouvert)
+                                    if (ouvert.id in modele.journalAppel.appelsEnAttente()) envoyerLot(ouvert.id, valider = false)
+                                } catch (e: ErreurApi.HorsLigne) {
+                                    val liste = modele.lecteur!!.lire(AppelHorsLigne.CHEMIN_PREPARATION, AppelHorsLigne.listePreparee).valeur
+                                    val prepare = liste.firstOrNull { it.creneauId == s.id && it.jour == j } ?: throw e
+                                    appel = AppelHorsLigne.appelLocal(prepare, modele.journalAppel)
+                                    bilan = "Sans réseau : la feuille préparée ce matin. Vos gestes restent sur le téléphone."
+                                }
+                            }
+                        },
                     )
                     HorizontalDivider()
                 }
@@ -247,8 +292,10 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
     val retards = a.lignes.count { it.etat == "retard" }
     Text("${a.lignes.size} élèves · $absents absent(s) · $retards retard(s)" + if (a.estClos) " · appel clos" else "")
     MessageErreur(erreur)
+    val local = AppelHorsLigne.estLocal(a.id)
     val gestesAppel = modele.journalAppel.enAttente(a.id).size
-    if (gestesAppel > 0) {
+    if (modele.journalAppel.validationDemandee(a.id)) Text(AppelHorsLigne.MESSAGE_VALIDATION_DIFFEREE, color = MaterialTheme.colorScheme.error)
+    if (gestesAppel > 0 || modele.journalAppel.validationDemandee(a.id)) {
         Text(AppelHorsLigne.libelleEnAttente(gestesAppel), color = MaterialTheme.colorScheme.error)
         OutlinedButton(onClick = { lancer { envoyerLot(a.id, valider = false) } }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Envoyer maintenant") }
     }
@@ -259,7 +306,7 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
         if (!a.estClos) Button(onClick = { confirmer = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Valider l'appel") }
         if (a.estClos) BoutonIncoherencesAppel(modele, a.id, a.lignes.associate { it.eleveId to (it.eleveLabel ?: "Élève") })
     }
-    if (!a.estClos) {
+    if (!a.estClos && !local) {
         DicteeAppel(modele, a.id) { m ->
             val retard = m.etat == "retard"
             lancer {
@@ -271,6 +318,7 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
             }
         }
     }
+    a.consignes.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
     LazyColumn(Modifier.fillMaxWidth()) {
         items(a.lignes, key = { it.eleveId }) { l ->
             Column(Modifier.padding(vertical = 6.dp)) {
@@ -278,7 +326,7 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
                 l.libelleCourt?.let { Text(it.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary) }
                 BoutonAmenagements(modele, l.eleveId, l.eleveLabel ?: "l'élève")
                 if (observe) BoutonObservation(modele, l.eleveId, l.eleveLabel ?: "l'élève")
-                if (punit || incident) BoutonSanctions(modele, a.id, l.eleveId, l.eleveLabel ?: "l'élève", punit, incident)
+                if ((punit || incident) && !local) BoutonSanctions(modele, a.id, l.eleveId, l.eleveLabel ?: "l'élève", punit, incident)
                 if (a.estClos) BoutonHistoriqueAppel(modele, a.id, l.eleveId, l.eleveLabel ?: "l'élève")
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     EtatAppel.entries.forEachIndexed { i, e ->
@@ -289,7 +337,7 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
                                     if (l.etat != e.code) corrige = l.eleveId to e
                                 } else if (e == EtatAppel.RETARD) {
                                     retardDe = l.eleveId
-                                } else if (modele.journalAppel.enAttente(a.id).isNotEmpty()) {
+                                } else if (local || modele.journalAppel.enAttente(a.id).isNotEmpty()) {
                                     // Des gestes attendent déjà : on garde l'ordre de saisie, tout part ensemble.
                                     noterLocalement(a.id, l.eleveId, e)
                                     lancer { envoyerLot(a.id, valider = false) }
@@ -324,7 +372,7 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
             annuler = { retardDe = null },
         ) { minutes ->
             retardDe = null
-            if (modele.journalAppel.enAttente(a.id).isNotEmpty()) {
+            if (local || modele.journalAppel.enAttente(a.id).isNotEmpty()) {
                 noterLocalement(a.id, eleveId, EtatAppel.RETARD, minutes)
                 lancer { envoyerLot(a.id, valider = false) }
             } else {
@@ -377,8 +425,15 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
                     confirmer = false
                     lancer {
                         // Des gestes attendent : l'appel est validé dans le même lot, après eux (AS10).
-                        if (modele.journalAppel.enAttente(a.id).isNotEmpty()) envoyerLot(a.id, valider = true)
-                        else appel = modele.cles.executer("clore:${a.id}") { k -> client.clore(a.id, k) }
+                        if (local || modele.journalAppel.enAttente(a.id).isNotEmpty()) envoyerLot(a.id, valider = true)
+                        else try {
+                            appel = modele.cles.executer("clore:${a.id}") { k -> client.clore(a.id, k) }
+                        } catch (e: ErreurApi.HorsLigne) {
+                            modele.journalAppel.demanderValidation(a.id)
+                            modele.enregistrerJournalAppel()
+                            enAttente = modele.journalAppel.nbEnAttente()
+                            bilan = AppelHorsLigne.MESSAGE_VALIDATION_DIFFEREE
+                        }
                     }
                 }) { Text(if (a.coursAVenir == null) "Valider" else "Valider quand même") }
             },
@@ -456,6 +511,7 @@ private fun EcranAbsences(modele: AppModele) {
     val portee = rememberCoroutineScope()
     Column(Modifier.verticalScroll(rememberScrollState())) { AvecEnfants(modele) { enfant ->
         Chargeur(enfant.id, modele::sessionPerdue, { direct(client.resumeEnfant(enfant.id)) }) { r, recharger ->
+            if (enfant.peutJustifierAbsence) ActionsAbsencesFamille(modele, enfant, recharger)
             Titre("Absences à justifier")
             if (r.absencesAJustifier.isEmpty()) Text("Aucune absence à justifier pour ${enfant.prenom}.")
             r.absencesAJustifier.forEach { a ->

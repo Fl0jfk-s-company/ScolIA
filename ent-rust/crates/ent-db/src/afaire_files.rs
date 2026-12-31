@@ -90,7 +90,7 @@ pub const FILES: &[FileDeclaree] = &[
     FileDeclaree {
         code: FILE_JUSTIFICATIFS,
         libelle: "Vie scolaire : justificatifs, mots et appels",
-        lien: Some("/web/absences"),
+        lien: Some("/web/assiduite?vue=justificatifs"),
         service: "vie_scolaire",
         decider: DroitFile::Justificatifs,
         preparer: None,
@@ -341,6 +341,26 @@ struct TacheVerrouillee {
     objet_id: Uuid,
     etat: EtatAfaire,
     files: Vec<String>,
+}
+
+/// Libellé d'une nature de tâche : son gabarit sans les variables (« Absence à justifier »). Les quelques gabarits qui ne
+/// s'y prêtent pas ont leur libellé ; un code inconnu reste tel quel.
+fn nature_en_clair(code: &str) -> String {
+    match code {
+        "regles.tache" => return "Tâche née d'une règle".to_string(),
+        "annee.jalon" => return "Échéance de l'année".to_string(),
+        "afaire.decision_en_attente" => return "Décision en attente".to_string(),
+        "postbac.colle_a_noter" => return "Colle à noter".to_string(),
+        _ => {}
+    }
+    let Some(n) = NATURES.iter().find(|n| n.code == code) else {
+        return code.to_string();
+    };
+    let mut debut = n.gabarit;
+    for coupe in [" — ", " : {", " ({", " {"] {
+        debut = debut.split(coupe).next().unwrap_or(debut);
+    }
+    debut.trim().to_string()
 }
 
 impl PgEnt {
@@ -1435,6 +1455,7 @@ impl PgEnt {
                 LigneSupervision {
                     libelle: file_declaree(&file).map_or(file.clone(), |f| f.libelle.to_string()),
                     file,
+                    nature_libelle: nature_en_clair(&nat),
                     nature: nat,
                     ouvertes: r.get(2),
                     en_retard: r.get(3),
@@ -1450,6 +1471,7 @@ impl PgEnt {
                 .or_insert_with(|| LigneSupervision {
                     libelle: file_declaree(&file).map_or(file.clone(), |f| f.libelle.to_string()),
                     file: file.clone(),
+                    nature_libelle: nature_en_clair(&nat),
                     nature: nat.clone(),
                     ouvertes: 0,
                     en_retard: 0,
@@ -1755,5 +1777,19 @@ mod tests {
             }
         }
         assert_eq!(FILES.iter().filter(|f| f.deux_niveaux()).count(), 1);
+    }
+}
+
+#[cfg(test)]
+mod tests_libelles {
+    use super::*;
+
+    #[test]
+    fn chaque_nature_a_un_libelle_lisible() {
+        for n in NATURES {
+            let l = nature_en_clair(n.code);
+            assert!(!l.is_empty() && !l.contains(['{', '}']) && l != n.code, "{} : {l}", n.code);
+        }
+        assert_eq!(nature_en_clair("insc.reinscrire"), "Réinscription à confirmer");
     }
 }

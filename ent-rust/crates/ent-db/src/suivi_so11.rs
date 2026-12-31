@@ -232,6 +232,9 @@ impl PgEnt {
                     "DELETE FROM ent_sui_preoccupation_escalade WHERE etablissement_id = $1 AND preoccupation_id = $2",
                     "DELETE FROM ent_sui_preoccupation_prise WHERE etablissement_id = $1 AND preoccupation_id = $2",
                     "DELETE FROM ent_sui_preoccupation_orientation WHERE etablissement_id = $1 AND preoccupation_id = $2",
+                    // Captures jointes : la clé part avec la préoccupation, l'objet est marqué supprimé au registre.
+                    "WITH p AS (DELETE FROM ent_sui_preoccupation_piece WHERE etablissement_id = $1 AND preoccupation_id = $2 RETURNING objet_id) \
+                     UPDATE ent_objet o SET supprime_le = now() FROM p WHERE o.etablissement_id = $1 AND o.id = p.objet_id AND o.supprime_le IS NULL",
                 ] {
                     sup(t, id).execute(&mut *conn).await.map_err(db)?;
                 }
@@ -350,6 +353,10 @@ impl PgEnt {
         )
         .await?;
         tx.commit().await.map_err(db)?;
+        // Copie hors de la base (SOC-243) ; la tâche de fond rattrape un échec.
+        if let Err(e) = self.conservation_copier_registre(etab).await {
+            tracing::error!(etablissement = %etab, erreur = %e, "registre des destructions non copié");
+        }
         Ok(n)
     }
 

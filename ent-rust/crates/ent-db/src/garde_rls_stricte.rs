@@ -39,6 +39,7 @@ const EXCEPTIONS_ACCES_DIRECTS: &[(&str, &str, &str)] = &[
     ("inscriptions", ".fetch_optional(self.pool())", "ent_preinscription_verification / ent_inscription_invitation : tables sans RLS (jetons)"),
     ("inscriptions_accords", ".fetch_optional(self.pool())", "etablissement_de_accord : ne lit que etablissement_id de la demande (lien reçu par e-mail) avant de connaître le tenant ; sous RLS stricte la requête sans tenant ne rend rien et le tenant vient de l'adresse"),
     ("orientation_liens", ".fetch_optional(self.pool())", "etablissement_du_lien_orientation : ne lit que etablissement_id du lien (reçu par e-mail) avant de connaître le tenant ; sous RLS stricte la requête sans tenant ne rend rien et le tenant vient de l'adresse"),
+    ("orientation_externes", ".fetch_optional(self.pool())", "etablissement_du_lien_ori : ne lit que etablissement_id du lien (reçu par e-mail) avant de connaître le tenant ; sous RLS stricte la requête sans tenant ne rend rien et le tenant vient de l'adresse"),
     ("inscriptions_modele", "fermeture_en_cours(self.pool(), etab)", "l'assistant ouvre son propre contexte d'établissement"),
     ("rencontres", "enseignants_de(self.pool()", "l'assistant ouvre son propre contexte d'établissement"),
     ("rencontres", "enseignants_de_eleve(self.pool()", "l'assistant ouvre son propre contexte d'établissement"),

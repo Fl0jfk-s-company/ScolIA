@@ -64,7 +64,10 @@ pub fn PageDocumentsEleve() -> AnyView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| fiche.refetch())/> }.into_any(),
             Some(Ok((eleve, libelle))) => {
                 if moteur.get().peut_emettre_documents() || moteur.get().a("documents.registre.lire") {
-                    view! { <Documents eleve=eleve libelle=libelle/> }.into_any()
+                    view! {
+                        <Documents eleve=eleve libelle=libelle/>
+                        <crate::modules::pieces_demandees::PiecesEleve eleve=eleve/>
+                    }.into_any()
                 } else {
                     view! { <AccesRefuse message="Les documents d'un élève sont réservés au personnel qui les émet ou lit le registre."/> }.into_any()
                 }
@@ -202,7 +205,9 @@ fn Documents(eleve: Uuid, libelle: String) -> impl IntoView {
             None => view! { <Squelette lignes=3 libelle="Chargement des documents…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| registre.refetch())/> }.into_any(),
             Some(Ok(l)) if l.is_empty() => view! {
-                <EtatVide titre="Aucun document" message="Aucun document n'a encore été émis pour cet élève."/>
+                <EtatVide titre="Aucun document" message="Aucun document n'a encore été émis pour cet élève. Le certificat de scolarité s'émet depuis la scolarité de sa fiche.">
+                    <LienBouton href=format!("{}/{eleve}?onglet=scolarite", navigation::ELEVES) variante=Variante::Secondaire>"Ouvrir la scolarité"</LienBouton>
+                </EtatVide>
             }.into_any(),
             Some(Ok(l)) => view! {
                 <p class="texte-attenue" role="status">{phrase_compte(l.len())}</p>

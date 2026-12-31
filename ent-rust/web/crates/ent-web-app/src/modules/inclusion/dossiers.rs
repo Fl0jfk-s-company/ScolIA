@@ -160,6 +160,7 @@ fn Dossier(d: DossierInclusion, ecriture: Ecriture) -> impl IntoView {
                 <strong>{format!("{} {}", d.prenom, d.nom)}</strong> " " {libelle_piste(&d.piste)} " "
                 <Badge libelle=libelle_etape(&d.etape) ton=TonEtat::Neutre/>
             </summary>
+            <crate::modules::suivi_protection::LienPreoccupation origine="inclusion" eleve_id=d.eleve_id reference=id discret=true/>
             {preparation.then(|| view! {
                 <div class="fgc-actions">
                     <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
@@ -191,6 +192,16 @@ fn Dossier(d: DossierInclusion, ecriture: Ecriture) -> impl IntoView {
                 </div>
             })}
             {(redaction_ouverte && en_cours.is_none() && d.piste != "mdph").then(|| view! { <NouvelleVersion dossier=id ecriture=ecriture/> })}
+            {(vigueur.is_some() && en_cours.is_none() && d.piste != "mdph").then(|| view! {
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        ecriture.lancer(async move {
+                            session::client().inclusion_dossier_reconduire(id).await?;
+                            Ok("Mesures reprises dans une nouvelle version : relisez-la puis soumettez-la aux signatures.".to_string())
+                        });
+                    })>"Reconduire les mesures"</Bouton>
+                </div>
+            })}
             <Selection id=format!("inc-motif-{id}") libelle="Motif de clôture" valeur=motif options=motifs/>
             <div class="fgc-actions">
                 <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {

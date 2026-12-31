@@ -406,6 +406,19 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger_finances_demo::charger_finances(&ent, &jeu, etab, admin).await {
+                        Ok(r) => {
+                            println!(
+                                "comptabilité et bourses : {} mouvement(s) de relevé, caisse : {}, {} note(s) de frais, {} échéance(s)",
+                                r.mouvements, r.caisse, r.notes, r.echeances
+                            );
+                            r.refus.iter().for_each(|x| println!("  refus : {x}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger_modules::charger_examens(&ent, &jeu, etab, admin).await {
                         Ok((s, e, i)) => println!("examens : {s} session(s), {e} épreuve(s), {i} inscription(s) créées"),
                         Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
@@ -454,6 +467,13 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                     match ent_demo::charger_modules::charger_bts(&ent, &jeu, etab, admin).await {
                         Ok((e, c, n)) => println!("BTS : {e} étudiant(s), {c} candidat(s), {n} épreuve(s)"),
                         Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_modules::inscrire_postbac(&ent, etab, admin).await {
+                        Ok(n) => println!("post-bac : {n} inscription(s) de l'année"),
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);
@@ -585,6 +605,11 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             eprintln!("à faire : {e}");
                             return ExitCode::from(1);
                         }
+                    }
+                    // Pilotage : le calcul que le passage de nuit fait chaque soir, pour que la démo ne s'ouvre pas sur « Pas encore calculé ».
+                    match ent.pilotage_calcul_nuit_systeme(etab, domain_eleve::horloge::jour_paris()).await {
+                        Ok(n) => println!("pilotage : {n} calcul(s)"),
+                        Err(e) => println!("pilotage : calcul non fait ({e})"),
                     }
                 }
                 ExitCode::SUCCESS

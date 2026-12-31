@@ -44,6 +44,7 @@ data class LigneBulletin(
     val professeur: String? = null,
     val evolution: Double? = null,
     val elements: List<String> = emptyList(),
+    val synthese: String? = null,
 )
 
 @Serializable
@@ -188,7 +189,11 @@ object BulletinsScolaires {
     /** `2026-11-09` en `09/11/2026`. */
     fun jour(d: String): String = d.split('-').takeIf { it.size == 3 }?.let { "${it[2]}/${it[1]}/${it[0]}" } ?: d
 
-    fun travaille(l: LigneBulletin): String? = l.elements.takeIf { it.isNotEmpty() }?.let { "Travaillé : ${it.joinToString(" ; ")}" }
+    /** Éléments travaillés puis synthèse de compétences ; `null` quand la ligne n'a ni l'un ni l'autre. */
+    fun travaille(l: LigneBulletin): String? = listOfNotNull(
+        l.elements.takeIf { it.isNotEmpty() }?.let { "Travaillé : ${it.joinToString(" ; ")}" },
+        l.synthese?.let { "Compétences : $it" },
+    ).joinToString("\n").ifEmpty { null }
 
     fun rubriques(r: RubriquesBulletin): List<String> = buildList {
         r.projets.forEach { add("${it.genre} : ${it.intitule}") }

@@ -41,6 +41,8 @@ import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.FinSeance
+import fr.scolia.mobile.core.chargeClasse
+import fr.scolia.mobile.core.Formulaires
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.SaisieTravail
 import fr.scolia.mobile.core.SeanceCahier
@@ -112,6 +114,22 @@ private fun EcranSeance(modele: AppModele, seance: SeanceCahier, retour: () -> U
 
     val erreurContenu = FinSeance.erreurContenu(contenu, ressources)
     val erreurTravail = FinSeance.erreurTravail(travail, aujourdhui, seance.jour)
+    // Ce que la classe a déjà le jour d'échéance saisi (socle 11 MB6, MQ-113).
+    val echeance = Formulaires.dateIso(travail.pourLe)
+    var dejaPrevu by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(echeance, resultat) {
+        dejaPrevu = null
+        val classe = seance.classeId
+        if (classe != null && echeance != null) {
+            dejaPrevu = try {
+                FinSeance.libelleDejaPrevu(client.chargeClasse(classe, echeance))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
 
     fun lancer(quoi: Envoi) {
         envoi = true
@@ -203,6 +221,7 @@ private fun EcranSeance(modele: AppModele, seance: SeanceCahier, retour: () -> U
             travail.pourLe, { travail = travail.copy(pourLe = it) }, label = { Text("Pour le (jj/mm/aaaa)") }, singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag("travail-date"),
         )
+        dejaPrevu?.let { Text(it, modifier = Modifier.testTag("travail-charge")) }
         OutlinedTextField(
             travail.duree, { travail = travail.copy(duree = it) }, label = { Text("Durée estimée en minutes (facultatif)") }, singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag("travail-duree"),

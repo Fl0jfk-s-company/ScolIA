@@ -4,6 +4,7 @@
 
 pub mod modele;
 mod preparation;
+mod retours;
 
 use ent_web_ui::{
     AccesRefuse, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Squelette, Variante,
@@ -138,6 +139,9 @@ fn Liste(version: RwSignal<u32>) -> impl IntoView {
                                     })}
                                     {(peut && moteur.get().peut_deposer_dsn() && d.controle_non_bloquants > 0).then(|| view! {
                                         <ChampTexte id=format!("dsn-motif-{id}") libelle="Motif pour déposer malgré les avertissements" valeur=motif/>
+                                    })}
+                                    {(d.deposee_le.is_some() && moteur.get().peut_deposer_dsn()).then(|| view! {
+                                        <retours::Retour id=id ecriture=ecriture/>
                                     })}
                                     {(peut && moteur.get().peut_deposer_dsn()).then(|| view! {
                                         <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {

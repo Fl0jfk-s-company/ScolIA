@@ -311,6 +311,18 @@ pub struct SeanceFamilleDto {
     pub heure_fin: NaiveTime,
     /// `prevue` ou `annulee`.
     pub etat: String,
+    #[serde(default)]
+    pub seance_id: Uuid,
+    /// La famille (ou le personnel) a signalé que l'élève ne viendra pas ce jour-là.
+    #[serde(default)]
+    pub absent_annonce: bool,
+}
+
+/// `POST /famille/periscolaire/seances/{id}/absence` : annoncer (ou retirer l'annonce) d'une absence.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AbsenceFamilleBody {
+    pub eleve_id: Uuid,
+    pub absent: bool,
 }
 
 /// `POST /periscolaire/seances/{id}/appel-assiduite` : l'appel est tenu dans le socle 12 (étude, accompagnement).
@@ -359,6 +371,22 @@ pub struct AttestationDto {
     pub du: NaiveDate,
     pub au: NaiveDate,
     pub activites: Vec<AttestationActiviteDto>,
+}
+
+/// Un avis du jour, tel que toutes les familles le voient (sans compte d'élèves).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EtatTransportDto {
+    pub ligne_libelle: String,
+    pub nature: String,
+    #[serde(default)]
+    pub retard_minutes: Option<i16>,
+}
+
+/// `POST /transports/abonnements/{id}/non-monte` : l'élève attendu n'est pas monté.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NonMonteBody {
+    /// `matin` ou `soir`.
+    pub sens: String,
 }
 
 /// `POST /transports/lignes/{id}/avis` : prévenir les familles des abonnés. Nature codée, pas de texte libre.
@@ -494,4 +522,17 @@ pub struct HorsCoursLigneDto {
 pub struct HorsCoursDto {
     pub jour: NaiveDate,
     pub lignes: Vec<HorsCoursLigneDto>,
+}
+
+/// PSC-151 : départ sans remise à un adulte (`seul`, `car`, `internat`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DepartBody {
+    pub eleve_id: Uuid,
+    pub mode: String,
+}
+
+/// Réglage de la fin d'activité.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ReglageFinDto {
+    pub delai_non_recuperes_min: i16,
 }

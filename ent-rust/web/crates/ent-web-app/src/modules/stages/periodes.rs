@@ -6,6 +6,7 @@ use ent_types::stages::{DispositifStageDto, FiltrePeriodesStage, PeriodeStageDto
 use ent_web_api::{ApiError, ClasseApi};
 use ent_web_ui::{
     Badge, Bouton, Case, ChampTexte, Dialogue, EtatVide, Selection, Squelette, TonEtat, Variante,
+    ZoneTexte,
 };
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -132,6 +133,61 @@ fn LignePeriode(
     let v = p.version;
     let etat = p.etat.clone();
     let modif = RwSignal::new(false);
+    let message = RwSignal::new(false);
+    let objet = RwSignal::new(String::new());
+    let texte = RwSignal::new(String::new());
+    let referent_ouvert = RwSignal::new(false);
+    let referent = RwSignal::new(String::new());
+    let referents = LocalResource::new(move || {
+        let voir = referent_ouvert.get();
+        async move {
+            if voir {
+                session::client().stages_referents().await.map(Some)
+            } else {
+                Ok(None)
+            }
+        }
+    });
+    let affecter = move |_| {
+        let Ok(r) = referent.get_untracked().parse::<Uuid>() else {
+            return;
+        };
+        referent_ouvert.set(false);
+        ecriture.lancer(async move {
+            session::client()
+                .stages_affecter_referent(id, r)
+                .await
+                .map(|(ok, reste)| {
+                    format!(
+                        "{ok} dossier(s) affecté(s){}.",
+                        if reste > 0 {
+                            format!(", {reste} au-delà du maximum par référent")
+                        } else {
+                            String::new()
+                        }
+                    )
+                })
+        });
+    };
+    let envoyer = move |_| {
+        let (o, t) = (objet.get_untracked(), texte.get_untracked());
+        message.set(false);
+        ecriture.lancer(async move {
+            session::client()
+                .stages_message_tuteurs(id, &o, &t)
+                .await
+                .map(|(ok, ko)| {
+                    format!(
+                        "Message envoyé à {ok} tuteur(s){}.",
+                        if ko > 0 {
+                            format!(", {ko} sans adresse ou non parti")
+                        } else {
+                            String::new()
+                        }
+                    )
+                })
+        });
+    };
     let libelle = RwSignal::new(p.libelle.clone());
     let du = RwSignal::new(p.du.format("%Y-%m-%d").to_string());
     let au = RwSignal::new(p.au.format("%Y-%m-%d").to_string());
@@ -180,6 +236,21 @@ fn LignePeriode(
                 .map(|_| "Période fermée.".to_string())
         });
     };
+    let dupliquer = move |_| {
+        ecriture.lancer(async move {
+            session::client()
+                .stages_dupliquer_periode(id)
+                .await
+                .map(|p| {
+                    format!(
+                        "Période reprise du {} au {}, à publier.",
+                        date_longue(p.du),
+                        date_longue(p.au)
+                    )
+                })
+        });
+    };
+    let collective = p.type_periode == "collective";
     let gerer = move || moteur.get().a("stages.periodes.gerer");
     let (peut_pub, peut_fer, peut_mod) = (
         peut_publier(&etat),
@@ -202,14 +273,47 @@ fn LignePeriode(
                     {peut_pub.then(|| view! {
                         <Bouton variante=Variante::Primaire on_click=Callback::new(publier)>"Publier"</Bouton>
                     })}
+                    {collective.then(|| view! {
+                        <Bouton variante=Variante::Discret on_click=Callback::new(dupliquer)>"Reprendre l'année suivante"</Bouton>
+                    })}
                     {peut_mod.then(|| view! {
                         <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| modif.set(true))>"Modifier"</Bouton>
+                    })}
+                    {peut_fer.then(|| view! {
+                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| referent_ouvert.set(true))>"Désigner un référent"</Bouton>
+                    })}
+                    {peut_fer.then(|| view! {
+                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| message.set(true))>"Écrire aux tuteurs"</Bouton>
                     })}
                     {peut_fer.then(|| view! {
                         <Bouton variante=Variante::Secondaire on_click=Callback::new(fermer)>"Fermer"</Bouton>
                     })}
                 </div>
             })}
+            <Dialogue ouvert=referent_ouvert titre="Référent des dossiers sans référent".to_string() id=format!("stg-ref-{id}")>
+                {move || match referents.get() {
+                    Some(Ok(Some(l))) => {
+                        let mut opts = vec![(String::new(), "Choisir…".to_string())];
+                        opts.extend(l.iter().map(|r| (r.id.to_string(), format!("{} {}", r.prenom.clone().unwrap_or_default(), r.nom))));
+                        view! { <Selection id=format!("stg-ref-s-{id}") libelle="Référent".to_string() valeur=referent options=opts/> }.into_any()
+                    }
+                    Some(Err(e)) => view! { <p>{e.to_string()}</p> }.into_any(),
+                    _ => view! { <Squelette lignes=1 libelle="Chargement…"/> }.into_any(),
+                }}
+                <div class="ui-dialogue__actions">
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| referent_ouvert.set(false))>"Retour"</Bouton>
+                    <Bouton variante=Variante::Primaire on_click=Callback::new(affecter)>"Affecter"</Bouton>
+                </div>
+            </Dialogue>
+            <Dialogue ouvert=message titre="Message aux tuteurs de la période".to_string() id=format!("stg-msg-{id}")>
+                <p>"Le message part par courriel à tous les tuteurs des stages signés de cette période. Les stages mis à l'abri sont exclus."</p>
+                <ChampTexte id=format!("stg-msg-o-{id}") libelle="Objet".to_string() valeur=objet requis=true/>
+                <ZoneTexte id=format!("stg-msg-t-{id}") libelle="Message".to_string() valeur=texte/>
+                <div class="ui-dialogue__actions">
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| message.set(false))>"Retour"</Bouton>
+                    <Bouton variante=Variante::Primaire on_click=Callback::new(envoyer)>"Envoyer"</Bouton>
+                </div>
+            </Dialogue>
             <Dialogue ouvert=modif titre=titre_dialogue id=format!("stg-modif-{id}")>
                 <p>"Les publics ne changent pas ici. Une période fermée ne se modifie plus."</p>
                 <ChampTexte id=format!("stg-m-libelle-{id}") libelle="Nom".to_string() valeur=libelle requis=true/>

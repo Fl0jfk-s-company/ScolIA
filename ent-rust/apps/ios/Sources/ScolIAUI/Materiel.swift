@@ -129,6 +129,23 @@ struct EcranMateriel: View {
                     ForEach(liste) { d in
                         Ligne(titre: "\(Materiel.libelleNature(d.nature)) · \(String(d.description.prefix(80)))",
                               detail: "Le \(dateFr(d.creeLe)) · \(Materiel.libelleEtatDemande(d.etat))")
+                        if d.etat == "resolue" {
+                            Button("Toujours en panne") {
+                                erreur = nil
+                                Task { @MainActor in
+                                    do {
+                                        _ = try await modele.client!.rouvrirDemandeMateriel(id: d.id)
+                                        rechargement += 1
+                                    } catch ErreurApi.nonAuthentifie {
+                                        modele.sessionPerdue()
+                                    } catch ErreurApi.appliTropAncienne(let m) {
+                                        modele.miseAJourRequise = m
+                                    } catch {
+                                        erreur = error.localizedDescription
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

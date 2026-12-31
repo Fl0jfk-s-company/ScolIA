@@ -163,7 +163,30 @@ impl PgEnt {
                     })
                     .collect()
             }
-            _ => {
+            "retards" => {
+                let comptes: Vec<(Uuid, i64)> = sqlx::query_as(
+                    "SELECT eleve_id, count(*)::bigint FROM ent_retard
+                      WHERE etablissement_id = $1 AND jour BETWEEN $2 AND $3 GROUP BY eleve_id",
+                )
+                .bind(etab)
+                .bind(b.periode_debut)
+                .bind(b.periode_fin)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?;
+                let n: HashMap<Uuid, i64> = comptes.into_iter().collect();
+                eleves(&mut tx, etab, b.periode_debut, b.periode_fin)
+                    .await?
+                    .into_iter()
+                    .map(|(id, ine, libelle)| LigneScolia {
+                        id,
+                        ine,
+                        libelle,
+                        valeurs: vec![Some(n.get(&id).copied().unwrap_or(0))],
+                    })
+                    .collect()
+            }
+            "moyennes" => {
                 let periode = b.periode_id.ok_or(refus("choisissez la période de notes"))?;
                 if officiel.len() > MOYENNES_MAX {
                     return Err(refus("400 élèves au plus par tableau de moyennes : déposez un niveau à la fois"));
@@ -181,6 +204,7 @@ impl PgEnt {
                 }
                 out
             }
+            _ => return Err(refus("comparaison inconnue")),
         };
         let r = comparer(&b.domaine, &scolia, officiel);
         if r.ecarts.len() > ECARTS_MAX {

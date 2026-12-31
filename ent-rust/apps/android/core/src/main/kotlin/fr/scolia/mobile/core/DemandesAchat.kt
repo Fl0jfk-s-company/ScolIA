@@ -3,6 +3,7 @@ package fr.scolia.mobile.core
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonElement
 import java.math.BigDecimal
 import java.math.RoundingMode
 
@@ -92,6 +93,10 @@ data class CreerDemandeAchatBody(
     val justification: String? = null,
     val lignes: List<LigneDemandeAchatBody>,
 )
+
+/** Ajout d'un article à une demande partagée d'une discipline (ou à la sienne). */
+@Serializable
+data class AjouterLigneAchatBody(val ligne: LigneDemandeAchatBody)
 
 @Serializable
 data class DecisionAchatBody(val motif: String? = null)
@@ -192,6 +197,15 @@ object DemandesAchat {
         return CreerDemandeAchatBody(o, v(fournisseur), v(lieu), v(justification), listOf(LigneDemandeAchatBody(designation.trim(), q, p, categorie)))
     }
 
+    /** La ligne saisie, ou `null` tant que la saisie est incomplète. */
+    fun ligne(designation: String, quantite: String, prixHt: String, categorie: String?): AjouterLigneAchatBody? {
+        val d = designation.trim()
+        val q = quantite.trim().toIntOrNull()
+        val p = centimes(prixHt)
+        if (d.isEmpty() || d.length > MAX_OBJET || q == null || q !in 1..MAX_QUANTITE || p == null || p <= 0 || categorie.isNullOrBlank()) return null
+        return AjouterLigneAchatBody(LigneDemandeAchatBody(d, q, p, categorie))
+    }
+
     fun questionSoumettre(d: DemandeAchat) = "Soumettre la demande ${d.numero} (${euros(d.totalTtcCentimes)} TTC) à validation ?"
     fun questionAnnuler(d: DemandeAchat) = "Annuler la demande ${d.numero} ?"
     fun questionValider(d: DemandeAchat) = "Valider la demande ${d.numero} (${euros(d.totalTtcCentimes)} TTC) ?"
@@ -221,6 +235,11 @@ suspend fun ApiClient.creerDemandeAchat(corps: CreerDemandeAchatBody, cle: Strin
 
 suspend fun ApiClient.soumettreDemandeAchat(id: String, cle: String? = null): DemandeAchatDetail =
     post(chemin(id, "soumettre"), "{}", DemandeAchatDetail.serializer(), cle = cle)
+
+/** La réponse (partage de la demande) n'est pas affichée : l'écran relit le détail. */
+suspend fun ApiClient.ajouterLigneAchat(id: String, corps: AjouterLigneAchatBody, cle: String? = null) {
+    post(chemin(id, "lignes"), json.encodeToString(AjouterLigneAchatBody.serializer(), corps), JsonElement.serializer(), cle = cle)
+}
 
 private suspend fun ApiClient.decider(id: String, geste: String, motif: String?, cle: String?): DemandeAchatDetail =
     post(chemin(id, geste), json.encodeToString(DecisionAchatBody.serializer(), DecisionAchatBody(motif?.trim()?.ifEmpty { null })), DemandeAchatDetail.serializer(), cle = cle)

@@ -14,6 +14,7 @@ pub mod accueil;
 pub mod alertes;
 pub mod boursiers;
 pub mod conflits;
+pub mod courriers;
 pub mod demandes;
 pub mod dispenses;
 pub mod dossier;
@@ -44,12 +45,13 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_meta::Title;
+use leptos_router::hooks::use_query_map;
 use uuid::Uuid;
 
 use crate::composants_metier::absences::libelle_periode;
 use crate::composants_metier::avis_non_partis::RappelAvisNonPartis;
 use crate::composants_metier::recherche_eleve::RechercheEleve;
-use crate::noyau::ecriture::message_echec;
+use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::session;
@@ -59,7 +61,7 @@ use modele::{
     libelle_depose_par, libelle_ecart, libelle_etape, libelle_etat_episode, libelle_famille,
     libelle_periode_avis, libelle_presentation_justificatif, libelle_qualification, libelle_source,
     libelles_famille_pour, natures_legitimes, nb_seances_actives, nom_eleve, trier_episodes,
-    trier_sans_reponse, EtatAvis, SaisieQualification, MAX_MASSE, QUALIFICATIONS,
+    trier_sans_reponse, vue_demandee, EtatAvis, SaisieQualification, MAX_MASSE, QUALIFICATIONS,
 };
 
 /// Fenêtre de la file : trois mois, pour ne pas réveiller l'année passée.
@@ -67,7 +69,9 @@ const JOURS_FILE: i64 = 92;
 
 #[component]
 pub fn PageAssiduite() -> impl IntoView {
-    let vue = RwSignal::new("a_qualifier".to_string());
+    let query = use_query_map();
+    let demandee = query.with_untracked(|q| q.get("vue"));
+    let vue = RwSignal::new(vue_demandee(demandee.as_deref()).to_string());
     let natures = LocalResource::new(|| async { session::client().natures_motif().await });
     let natures_liste =
         Signal::derive(move || natures.get().and_then(Result::ok).unwrap_or_default());
@@ -76,6 +80,7 @@ pub fn PageAssiduite() -> impl IntoView {
         OptionSegment::new("justificatifs", "Justificatifs"),
         OptionSegment::new("sans_reponse", "Sans réponse"),
         OptionSegment::new("avis", "Avis aux familles"),
+        OptionSegment::new("courriers", "Courriers et numéros"),
         OptionSegment::new("dossier", "Dossier d'un élève"),
     ];
     view! {
@@ -107,6 +112,7 @@ pub fn PageAssiduite() -> impl IntoView {
             "justificatifs" => view! { <FileEpisodes avec_justificatif=true natures=natures_liste/> }.into_any(),
             "sans_reponse" => view! { <SansReponse/> <pauses::PausesRelance/> }.into_any(),
             "avis" => view! { <AvisFamilles/> }.into_any(),
+            "courriers" => view! { <courriers::CourriersEtNumeros/> }.into_any(),
             "dossier" => view! { <dossier::ChoixDossier/> }.into_any(),
             _ => view! { <FileEpisodes avec_justificatif=false natures=natures_liste/> }.into_any(),
         }}
@@ -121,7 +127,16 @@ pub fn PageAssiduite() -> impl IntoView {
 fn FileEpisodes(avec_justificatif: bool, natures: Signal<Vec<NatureMotifDto>>) -> impl IntoView {
     let ouvert = RwSignal::new(None::<Uuid>);
     let selection = RwSignal::new(Vec::<Uuid>::new());
+    // Un CPE référent voit d'abord ses classes ; la case élargit à tout l'établissement.
+    let tout = RwSignal::new(false);
+    let perimetre = LocalResource::new(|| async {
+        session::client()
+            .perimetre_absences()
+            .await
+            .unwrap_or_default()
+    });
     let liste = LocalResource::new(move || async move {
+        let tous_niveaux = tout.get().then_some(true);
         let aujourdhui = crate::noyau::temps::aujourdhui();
         session::client()
             .episodes(&FiltreEpisodesApi {
@@ -129,6 +144,7 @@ fn FileEpisodes(avec_justificatif: bool, natures: Signal<Vec<NatureMotifDto>>) -
                 depuis: Some(aujourdhui - chrono::Duration::days(JOURS_FILE)),
                 avec_justificatif: avec_justificatif.then_some(true),
                 limite: Some(200),
+                tous_niveaux,
                 ..Default::default()
             })
             .await
@@ -139,6 +155,15 @@ fn FileEpisodes(avec_justificatif: bool, natures: Signal<Vec<NatureMotifDto>>) -
         liste.refetch();
     });
     view! {
+        {move || perimetre.get().filter(|c| !c.is_empty()).map(|c| view! {
+            <p class="vs-note">
+                <span>{format!("Vos classes : {}. ", c.join(", "))}</span>
+                <label>
+                    <input type="checkbox" prop:checked=move || tout.get() on:change=move |e| { selection.set(vec![]); tout.set(event_target_checked(&e)) }/>
+                    " Voir tout l'établissement"
+                </label>
+            </p>
+        })}
         {move || match liste.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement des absences à qualifier…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
@@ -266,8 +291,9 @@ fn TableEpisodes(
                                     <td>
                                         {e.prevenue.then(|| view! { <Badge libelle="Prévenue" ton=TonEtat::Info/> })}
                                         {(e.justificatifs > 0).then(|| view! { <Badge libelle=format!("{} justificatif(s)", e.justificatifs) ton=TonEtat::Avertissement/> })}
+                                        {(e.justificatifs == 0 && !e.textes.is_empty()).then(|| view! { <Badge libelle="Motif de la famille" ton=TonEtat::Avertissement/> })}
                                         {(e.propositions_en_attente > 0).then(|| view! { <Badge libelle="Proposition d'un AED"/> })}
-                                        {(!e.prevenue && e.justificatifs == 0 && e.propositions_en_attente == 0)
+                                        {(!e.prevenue && e.justificatifs == 0 && e.textes.is_empty() && e.propositions_en_attente == 0)
                                             .then(|| view! { <span class="texte-attenue">"Aucun"</span> })}
                                     </td>
                                     <td>
@@ -718,13 +744,17 @@ fn SansReponse() -> impl IntoView {
             .episodes(&FiltreEpisodesApi {
                 etat: Some("tous"),
                 limite: Some(200),
+                // Un référent garde ses classes dans la file ; ici, il faut le nom de tous les élèves.
+                tous_niveaux: Some(true),
                 ..Default::default()
             })
             .await
             .unwrap_or_default();
         Ok::<_, ApiError>((trier_sans_reponse(sr), eps))
     });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
     view! {
+        <RetourEcriture ecriture=ecriture/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement de la file…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
@@ -735,13 +765,17 @@ fn SansReponse() -> impl IntoView {
                 />
             }
                 .into_any(),
-            Some(Ok((l, eps))) => view! { <ListeSansReponse l=l eps=eps/> }.into_any(),
+            Some(Ok((l, eps))) => view! { <ListeSansReponse l=l eps=eps ecriture=ecriture/> }.into_any(),
         }}
     }
 }
 
 #[component]
-fn ListeSansReponse(l: Vec<EpisodeSansReponseDto>, eps: Vec<EpisodeDto>) -> impl IntoView {
+fn ListeSansReponse(
+    l: Vec<EpisodeSansReponseDto>,
+    eps: Vec<EpisodeDto>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     view! {
         <ul class="ui-liste">
             {l.into_iter()
@@ -758,6 +792,18 @@ fn ListeSansReponse(l: Vec<EpisodeSansReponseDto>, eps: Vec<EpisodeDto>) -> impl
                                 <span class="ui-liste__detail">{libelle_etape(&r.derniere_etape)}</span>
                             </div>
                             {r.courrier_en_cours.then(|| view! { <Badge libelle="Courrier en cours" ton=TonEtat::Info/> })}
+                            {(!r.courrier_en_cours).then(|| {
+                                let (eleve, absence) = (r.eleve_id, r.absence_id);
+                                view! {
+                                    <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours
+                                        on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                            session::client().preparer_courrier_absence(eleve, absence, "relance_absence").await?;
+                                            Ok("Courrier préparé : il reste à le décider.".to_string())
+                                        }))>
+                                        "Préparer un courrier"
+                                    </Bouton>
+                                }
+                            })}
                         </li>
                     }
                 })

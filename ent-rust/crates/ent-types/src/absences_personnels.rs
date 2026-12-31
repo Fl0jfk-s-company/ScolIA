@@ -1419,3 +1419,31 @@ pub struct EnvoyerAvisFamillesBody {
     pub titre: String,
     pub corps: String,
 }
+
+/// Absence d'un agent de l'État à transmettre (ou transmise) au rectorat : nature codée, jamais de texte libre.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransmissionRectoratDto {
+    pub absence_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub nature_code: Option<String>,
+    pub nature_libelle: Option<String>,
+    pub categorie_nationale: Option<String>,
+    pub etat: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub jours_calendaires: i64,
+    pub arret_recu_le: Option<NaiveDate>,
+}
+
+/// `POST /personnels/rectorat/transmises`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MarquerTransmisesBody {
+    pub absences: Vec<Uuid>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransmissionsBilanDto {
+    pub transmises: u32,
+    pub ecartees: u32,
+}

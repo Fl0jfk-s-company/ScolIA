@@ -28,6 +28,9 @@ pub fn routes() -> Router<AppState> {
         .route("/apprentissage/taxe/campagnes/{campagne}/bilan", get(bilan))
         .route("/apprentissage/taxe/versements", post(versement_annoncer))
         .route("/apprentissage/taxe/versements/{id}/recevoir", post(versement_recevoir))
+        .route("/apprentissage/taxe/versements/{id}/remerciement", get(remerciement))
+        .route("/apprentissage/taxe/campagnes/{campagne}/rappel", post(rappel_regler))
+        .route("/apprentissage/taxe/campagnes/{campagne}/entreprises", get(entreprises_csv))
         .route("/apprentissage/conseil/reunions", get(reunions).post(reunion_creer))
         .route("/apprentissage/conseil/reunions/{id}/completer", post(reunion_completer))
         .route("/apprentissage/conseil/reunions/{id}/annuler", post(reunion_annuler))
@@ -256,4 +259,38 @@ async fn convoquer_instance(State(st): State<AppState>, s: EntSession, Path(id):
         .await
         .map_err(map_db)?;
     Ok(Json(json!({"convoquees": convoquees, "ignorees": ignorees})))
+}
+
+#[derive(Deserialize)]
+struct RappelBody {
+    rappel_le: NaiveDate,
+}
+
+async fn rappel_regler(State(st): State<AppState>, s: EntSession, Path(campagne): Path<i16>, Json(b): Json<RappelBody>) -> Res<StatusCode> {
+    st.ent.taxe_rappel_regler(s.etablissement_id, s.user_id, &s.role, campagne, b.rappel_le).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct MessageQuery {
+    message: Option<String>,
+}
+
+async fn entreprises_csv(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(campagne): Path<i16>,
+    axum::extract::Query(q): axum::extract::Query<MessageQuery>,
+) -> Res<axum::response::Response> {
+    let csv = st
+        .ent
+        .taxe_campagne_entreprises_csv(s.etablissement_id, s.user_id, &s.role, campagne, q.message.as_deref())
+        .await
+        .map_err(map_db)?;
+    crate::routes::attachment_response(csv, &format!("campagne-{campagne}-entreprises.csv"), "text/csv; charset=utf-8")
+}
+
+async fn remerciement(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<axum::response::Response> {
+    let pdf = st.ent.taxe_remerciement_pdf(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    crate::routes::attachment_response(pdf, "remerciement.pdf", "application/pdf")
 }

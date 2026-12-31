@@ -123,6 +123,9 @@ pub struct SignalVigilance {
     pub adulte_user_id: Uuid,
     pub eleve_id: Uuid,
     pub signaux: Vec<String>,
+    /// Conversations concernées : point de départ d'une consultation motivée.
+    #[serde(default)]
+    pub fil_ids: Vec<Uuid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -505,6 +508,49 @@ impl ApiClient {
             Some(serde_json::json!({ "muet": muet })),
         )
         .await
+    }
+
+    /// MSG-126 : l'élève quitte un fil d'équipe, de classe ou de délégués.
+    pub async fn sortir_conversation(&self, fil_id: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/messages/fils/{fil_id}/sortir"),
+            Some(serde_json::json!({})),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// Mention d'un fil encadré (élève mineur et adulte de l'établissement), sinon `None`.
+    pub async fn mention_encadrement(&self, fil_id: Uuid) -> Result<Option<String>, ApiError> {
+        let v: serde_json::Value = self
+            .appel(
+                Methode::Get,
+                &format!("/messages/fils/{fil_id}/encadrement"),
+                None,
+            )
+            .await?;
+        Ok(v.get("mention")
+            .and_then(|m| m.as_str())
+            .map(str::to_string))
+    }
+
+    /// Avertissement avant d'écrire à un parent à propos d'un élève majeur.
+    pub async fn alerte_redaction(
+        &self,
+        fil_id: Uuid,
+        brouillon: &str,
+    ) -> Result<Option<String>, ApiError> {
+        let v: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                &format!("/messages/fils/{fil_id}/alerte-redaction"),
+                Some(serde_json::json!({ "brouillon": brouillon })),
+            )
+            .await?;
+        Ok(v.get("message")
+            .and_then(|m| m.as_str())
+            .map(str::to_string))
     }
 
     pub async fn corriger_message(&self, message_id: Uuid, corps: &str) -> Result<(), ApiError> {

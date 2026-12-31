@@ -38,6 +38,10 @@ pub fn MediasAuteur(id: Uuid, modifiable: bool, courriers: bool) -> impl IntoVie
                         <a href=lien_courriers_publication(id) rel="external">
                             "Courriers pour les familles sans accès en ligne (PDF)"
                         </a>
+                        " · "
+                        <a href=ent_web_api::adresse_affiche_publication(id) rel="external">
+                            "Affiche à imprimer avec code à flasher (PDF, A4 ou A3)"
+                        </a>
                     </p>
                 })}
             })}
@@ -88,6 +92,7 @@ fn AjoutImage(id: Uuid, ecriture: Ecriture) -> impl IntoView {
     let fichier = RwSignal::new(None::<FichierChoisi>);
     let alt = RwSignal::new(String::new());
     let aucune = RwSignal::new(false);
+    let production = RwSignal::new(false);
     let classe = RwSignal::new(String::new());
     let choisis = RwSignal::new(Vec::<(Uuid, String)>::new());
     let erreur = RwSignal::new(None::<String>);
@@ -135,11 +140,13 @@ fn AjoutImage(id: Uuid, ecriture: Ecriture) -> impl IntoView {
         };
         let texte = alt.get_untracked();
         let sans = aucune.get_untracked();
-        let ids: Vec<Uuid> = if sans {
-            Vec::new()
-        } else {
-            choisis.get_untracked().iter().map(|(i, _)| *i).collect()
-        };
+        let de_production = production.get_untracked();
+        let choix: Vec<Uuid> = choisis.get_untracked().iter().map(|(i, _)| *i).collect();
+        let ids: Vec<Uuid> = if sans { Vec::new() } else { choix.clone() };
+        if de_production && choix.is_empty() {
+            erreur.set(Some("Cochez les élèves auteurs de la production.".into()));
+            return;
+        }
         if texte.trim().chars().count() < 3 {
             erreur.set(Some("Décrivez l'image (texte alternatif).".into()));
             return;
@@ -157,6 +164,11 @@ fn AjoutImage(id: Uuid, ecriture: Ecriture) -> impl IntoView {
             let i = session::client()
                 .ajouter_image_publication(id, &f.mime, &contenu, &texte, sans, &ids)
                 .await?;
+            if de_production {
+                session::client()
+                    .declarer_auteurs_image(id, i.id, &choix)
+                    .await?;
+            }
             choisis.set(Vec::new());
             Ok(format!("Image ajoutée. {}.", libelle_etat(&i.etat)))
         });
@@ -169,13 +181,14 @@ fn AjoutImage(id: Uuid, ecriture: Ecriture) -> impl IntoView {
             <input id=id_fichier class="ui-champ__controle" type="file" accept="image/jpeg,image/png,image/webp" node_ref=champ on:change=choisir/>
             <ChampTexte id=format!("pub-image-alt-{id}") libelle="Texte alternatif (ce que montre l'image)" valeur=alt requis=true/>
             <Case id=format!("pub-image-aucune-{id}") libelle="J'atteste qu'aucune personne n'est reconnaissable" coche=aucune/>
-            {move || (!aucune.get()).then(|| {
+            <Case id=format!("pub-image-production-{id}") libelle="L'image montre un travail d'élèves : cocher ses auteurs (accord de publication requis)" coche=production/>
+            {move || (!aucune.get() || production.get()).then(|| {
                 let mut options = vec![(String::new(), "— Choisir une classe —".to_string())];
                 if let Some(Ok(l)) = classes.get() {
                     options.extend(l.into_iter().map(|c| (c.libelle.clone(), c.libelle)));
                 }
                 view! {
-                    <p>"Élèves reconnaissables sur l'image"</p>
+                    <p>"Élèves reconnaissables sur l'image, ou auteurs de la production"</p>
                     <Selection id=format!("pub-image-classe-{id}") libelle="Classe" valeur=classe options=options/>
                     <ul>
                         {move || eleves.get().unwrap_or_default().into_iter().map(|e| {

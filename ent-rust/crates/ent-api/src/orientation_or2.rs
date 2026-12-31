@@ -23,6 +23,7 @@ pub fn routes() -> Router<AppState> {
         .route("/orientation/plan", get(plan).post(plan_maj))
         .route("/orientation/plan/copie", post(plan_copier))
         .route("/orientation/niveaux/{id}/sans-activite", get(sans_activite))
+        .route("/orientation/mes-encadrements", get(mes_encadrements))
         .route("/orientation/activites", get(activites).post(activite_creer))
         .route("/orientation/activites/{id}/modification", post(activite_modifier))
         .route("/orientation/activites/{id}/equipe", get(equipe))
@@ -37,6 +38,9 @@ pub fn routes() -> Router<AppState> {
         .route("/orientation/activites/{id}/inscriptions", post(inscrire))
         .route("/orientation/activites/{id}/inscriptions/{eleve}/retrait", post(desinscrire))
         .route("/orientation/activites/{id}/presences/{eleve}", post(pointer))
+        .route("/orientation/eleves/{id}/activites", get(activites_eleve))
+        .route("/orientation/eleves/{id}/activites/{activite}/inscription", post(m_inscrire))
+        .route("/orientation/eleves/{id}/activites/{activite}/retrait", post(me_desinscrire))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -109,6 +113,10 @@ async fn activites(State(st): State<AppState>, s: EntSession, Query(q): Query<An
     json(st.ent.orientation_activites_for_actor(s.etablissement_id, s.user_id, &s.role, q.annee_id).await)
 }
 
+async fn mes_encadrements(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ActiviteVue>>> {
+    json(st.ent.orientation_mes_encadrements_for_actor(s.etablissement_id, s.user_id).await)
+}
+
 async fn activite_creer(State(st): State<AppState>, s: EntSession, Json(n): Json<NouvelleActivite>) -> Res<(StatusCode, Json<Cree>)> {
     st.ent.orientation_activite_creer_for_actor(s.etablissement_id, s.user_id, &s.role, n).await.map(|id| (StatusCode::CREATED, Json(Cree { id }))).map_err(map_db)
 }
@@ -151,6 +159,18 @@ async fn encadrant_retirer(State(st): State<AppState>, s: EntSession, Path((id, 
 
 async fn participants(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ParticipantVue>>> {
     json(st.ent.orientation_participants_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn activites_eleve(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::orientation_or2::MonActivite>>> {
+    json(st.ent.orientation_activites_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn m_inscrire(State(st): State<AppState>, s: EntSession, Path((id, activite)): Path<(Uuid, Uuid)>) -> Res<Json<Inscription>> {
+    json(st.ent.orientation_m_inscrire_for_actor(s.etablissement_id, s.user_id, &s.role, activite, id).await.map(|inscription| Inscription { inscription }))
+}
+
+async fn me_desinscrire(State(st): State<AppState>, s: EntSession, Path((id, activite)): Path<(Uuid, Uuid)>) -> Res<StatusCode> {
+    vide(st.ent.orientation_me_desinscrire_for_actor(s.etablissement_id, s.user_id, &s.role, activite, id).await)
 }
 
 async fn inscrire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(e): Json<Eleve>) -> Res<Json<Inscription>> {

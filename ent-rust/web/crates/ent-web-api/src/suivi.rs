@@ -40,6 +40,10 @@ pub struct MembreCercleDto {
     pub du: NaiveDate,
     pub au: Option<NaiveDate>,
     pub empeche: bool,
+    #[serde(default)]
+    pub nom: String,
+    #[serde(default)]
+    pub empechement_id: Option<Uuid>,
 }
 
 /// Un dossier de protection tel que le voit un rédacteur : son statut, jamais les suites.
@@ -88,6 +92,8 @@ pub struct SuitesIpDto {
     pub motif_non_information: Option<String>,
     pub transmissions: Vec<TransmissionIpDto>,
     pub retours: Vec<RetourIpDto>,
+    #[serde(default)]
+    pub pieces: Vec<Uuid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -360,6 +366,32 @@ impl ApiClient {
             Some(serde_json::json!({
                 "eleve_id": eleve_id,
                 "origine": origine,
+                "destinataire_cercle": destinataire_cercle,
+                "danger_immediat": danger_immediat,
+                "texte": texte,
+            })),
+        )
+        .await
+    }
+
+    /// Comme [`Self::preoccupation_signaler`], avec la référence de l'objet d'origine (séance, fait, passage).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn preoccupation_signaler_ref(
+        &self,
+        eleve_id: Uuid,
+        origine: &str,
+        origine_ref: Option<Uuid>,
+        destinataire_cercle: &str,
+        danger_immediat: bool,
+        texte: &str,
+    ) -> Result<AccuseSignalementDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/suivi/preoccupations",
+            Some(serde_json::json!({
+                "eleve_id": eleve_id,
+                "origine": origine,
+                "origine_ref": origine_ref,
                 "destinataire_cercle": destinataire_cercle,
                 "danger_immediat": danger_immediat,
                 "texte": texte,
@@ -886,6 +918,14 @@ pub struct BudgetFondsDto {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct FactureAImputerDto {
+    pub facture_id: Uuid,
+    pub numero: String,
+    pub foyer: String,
+    pub restant_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct AAppliquerDto {
     pub decision_id: Uuid,
     pub numero_anonyme: String,
@@ -893,6 +933,8 @@ pub struct AAppliquerDto {
     pub eleve_nom: String,
     pub nature_code: String,
     pub montant_accorde_centimes: i64,
+    #[serde(default)]
+    pub factures: Vec<FactureAImputerDto>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -919,11 +961,15 @@ impl ApiClient {
     }
 
     /// `POST /suivi/fonds-social/decisions/{id}/application` (204).
-    pub async fn suivi_fonds_appliquer(&self, decision: Uuid) -> Result<(), ApiError> {
+    pub async fn suivi_fonds_appliquer(
+        &self,
+        decision: Uuid,
+        facture: Option<Uuid>,
+    ) -> Result<(), ApiError> {
         self.appel(
             Methode::Post,
             &format!("/suivi/fonds-social/decisions/{decision}/application"),
-            Some(serde_json::json!({})),
+            Some(serde_json::json!({ "facture_ref": facture })),
         )
         .await
     }

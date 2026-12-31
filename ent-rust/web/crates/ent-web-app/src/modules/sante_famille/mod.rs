@@ -18,11 +18,13 @@ use uuid::Uuid;
 use crate::composants_metier::sante::{
     libelle_info_famille, libelle_issue, libelle_motif, libelle_partie, libelle_portee_amenagement,
 };
+use crate::modules::sante_registre::CarteInfirmerie;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::date_complete;
-use modele::{enfant_choisi, peut_signer};
+use ent_web_api::{PaiDetail, SignatureSaisie};
+use modele::{enfant_choisi, libelle_sorties, partie_a_signer, peut_signer, version_montree};
 
 #[component]
 pub fn PageSanteEnfant() -> impl IntoView {
@@ -75,6 +77,7 @@ fn ContenuFamille(enfants: Vec<Enfant>) -> impl IntoView {
         }
     });
     view! {
+        <CarteInfirmerie/>
         {selecteur}
         {move || courant.get().map(|id| view! { <FicheEnfant eleve_id=id/> })}
     }
@@ -87,6 +90,9 @@ fn module_desactive(e: &ApiError) -> bool {
 
 #[component]
 fn FicheEnfant(eleve_id: Uuid) -> impl IntoView {
+    // Le PAI (nouvelle forme) d'abord ; à défaut, l'ancien PAI de l'établissement.
+    let pai_v2 =
+        LocalResource::new(move || async move { session::client().pai_eleve(eleve_id).await });
     let pai =
         LocalResource::new(move || async move { session::client().pai_complet(eleve_id).await });
     let passages =
@@ -95,7 +101,10 @@ fn FicheEnfant(eleve_id: Uuid) -> impl IntoView {
         LocalResource::new(
             move || async move { session::client().amenagements_eleve(eleve_id).await },
         );
-    let ecriture = Ecriture::nouveau(Callback::new(move |_| pai.refetch()));
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        pai_v2.refetch();
+        pai.refetch();
+    }));
     // Module santé non activé (hébergement certifié requis) : on le dit, au lieu de trois « Accès refusé » qui
     // feraient croire à la famille qu'on lui retire un droit.
     let inactif =
@@ -108,11 +117,18 @@ fn FicheEnfant(eleve_id: Uuid) -> impl IntoView {
         <RetourEcriture ecriture=ecriture/>
         <section class="ra-section" aria-labelledby="sf-pai">
             <h2 id="sf-pai" class="vs-section-titre">"Projet d'accueil individualisé (PAI)"</h2>
-            {move || match pai.get() {
+            {move || match pai_v2.get() {
+                None => view! { <Squelette lignes=4 libelle="Chargement du PAI…"/> }.into_any(),
+                Some(Ok(Some(p))) if version_montree(&p).is_some() => view! { <ContenuPaiV2 p=p ecriture=ecriture/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| pai_v2.refetch())/> }.into_any(),
+                // Rien à lire encore dans la nouvelle forme : l'ancien PAI actif reste montré.
+                Some(Ok(v2)) => match pai.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement du PAI…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| pai.refetch())/> }.into_any(),
+                Some(Ok(None)) if v2.is_some() => view! { <EtatVide titre="PAI en préparation" message="Le PAI de votre enfant n'est pas encore prêt à être lu."/> }.into_any(),
                 Some(Ok(None)) => view! { <EtatVide titre="Pas de PAI" message="Aucun PAI actif n'est enregistré pour votre enfant."/> }.into_any(),
                 Some(Ok(Some(p))) => view! { <ContenuPai p=p eleve_id=eleve_id ecriture=ecriture/> }.into_any(),
+                },
             }}
         </section>
         <section class="ra-section" aria-labelledby="sf-passages">
@@ -153,6 +169,60 @@ fn FicheEnfant(eleve_id: Uuid) -> impl IntoView {
         </section>
         </div>
     }
+}
+
+#[component]
+fn ContenuPaiV2(p: PaiDetail, ecriture: Ecriture) -> impl IntoView {
+    let Some(v) = version_montree(&p).cloned() else {
+        return ().into_any();
+    };
+    let partie = partie_a_signer(&p, &v);
+    let (pai, version, empreinte) = (p.id, v.version, v.empreinte.clone());
+    let signee = v.statut == "en_vigueur";
+    view! {
+        <p>{format!("Version {} · {}", v.version, libelle_sorties(&v.sorties))}</p>
+        <ul class="jvs-liste">
+            {v.ordonnance_requise.then(|| view! { <li class="jvs-ligne">"Ordonnance requise"</li> })}
+            {v.consignes.iter().map(|c| view! { <li class="jvs-ligne">{c.libelle.clone()}</li> }).collect_view()}
+        </ul>
+        <h3 class="jvs-sous-titre">"Signatures"</h3>
+        <ul class="jvs-liste">
+            {v.signatures.iter().map(|s| view! {
+                <li class="jvs-ligne">
+                    <span><strong>{libelle_partie(&s.partie)}</strong>{s.signataire_nom.clone().map(|n| format!(" — {n}"))}</span>
+                    <Badge libelle="Signé" ton=TonEtat::Ok/>
+                </li>
+            }).collect_view()}
+            {v.manquantes.iter().map(|m| view! {
+                <li class="jvs-ligne">
+                    <span>{libelle_partie(m)}</span>
+                    <Badge libelle="En attente" ton=TonEtat::Avertissement/>
+                </li>
+            }).collect_view()}
+        </ul>
+        {signee.then(|| view! { <Alerte niveau=Niveau::Succes titre="Ce PAI est en vigueur."/> })}
+        {partie.map(|partie| view! {
+            <p class="texte-attenue">"En signant, vous confirmez avoir lu cette version du PAI. Le détail médical reste au cercle de soins."</p>
+            <Bouton en_cours=ecriture.en_cours
+                on_click=Callback::new(move |_| {
+                    let saisie = SignatureSaisie {
+                        version,
+                        empreinte: empreinte.clone(),
+                        partie: partie.to_string(),
+                        date_document: None,
+                        signataire_nom: None,
+                        personne_id: None,
+                    };
+                    ecriture.lancer(async move {
+                        session::client().pai_signer(pai, &saisie).await?;
+                        Ok("Merci : votre signature est enregistrée.".to_string())
+                    });
+                })>
+                "Signer le PAI"
+            </Bouton>
+        })}
+    }
+    .into_any()
 }
 
 #[component]

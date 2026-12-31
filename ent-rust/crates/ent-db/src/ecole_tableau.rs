@@ -105,6 +105,7 @@ impl PgEnt {
                 sam: p.get("ouvert_sam"),
                 dim: p.get("ouvert_dim"),
             };
+            let jours = crate::ecole_e1b::jours_ecole_le(&mut tx, etablissement_id, site, jour, jours).await?;
             let sans_classe = match jour_sans_classe(&mut tx, etablissement_id, site, jour).await? {
                 Some(m) => Some(m),
                 None if !jours.actif_le(jour) => Some("Pas de classe ce jour de la semaine".to_string()),

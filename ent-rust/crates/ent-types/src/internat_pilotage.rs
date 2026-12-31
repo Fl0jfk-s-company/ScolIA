@@ -175,3 +175,18 @@ pub struct PurgeInternatDto {
     /// Lignes échues (aperçu) ou détruites (exécution).
     pub lignes: i64,
 }
+
+/// INT-251 : une alerte adressée à la chaîne d'astreinte.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AstreinteAlerteDto {
+    pub source_id: Uuid,
+    /// `alerte` (critique) ou `cas` (élève non retrouvé, non rentré…).
+    pub genre: String,
+    pub nuit: chrono::NaiveDate,
+    pub niveau: i16,
+    pub user_id: Uuid,
+    pub envoyee_le: chrono::DateTime<chrono::Utc>,
+    pub accusee_le: Option<chrono::DateTime<chrono::Utc>>,
+    /// Vrai si l'alerte m'est adressée.
+    pub moi: bool,
+}

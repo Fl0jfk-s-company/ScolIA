@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use crate::composants_metier::choix_enfant::{enfant_choisi, ChoixEnfant};
 use crate::noyau::coquille::use_droits;
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::session;
@@ -44,7 +45,7 @@ pub fn PageSemaineEdt() -> impl IntoView {
             Some(Ok(moi)) => {
                 let d = droits.get();
                 if d.personnel {
-                    view! { <VuePersonnel/> }.into_any()
+                    view! { <AConfirmer/> <VuePersonnel/> }.into_any()
                 } else if d.portail_famille {
                     view! { <VueFamille/> }.into_any()
                 } else if d.mes_absences {
@@ -384,5 +385,49 @@ fn JoursDeLaSemaine(jours: Vec<JourAffiche>) -> impl IntoView {
                 })
                 .collect_view()}
         </div>
+    }
+}
+
+/// Changements de moins de 24 h à confirmer (EDT-238) : sans « J'ai vu » une heure avant, la vie scolaire est alertée.
+#[component]
+fn AConfirmer() -> impl IntoView {
+    let tour = RwSignal::new(0u32);
+    let liste = LocalResource::new(move || {
+        tour.track();
+        async { session::client().changements_a_confirmer().await }
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| tour.update(|t| *t += 1)));
+    view! {
+        {move || {
+            let en_attente: Vec<_> = liste
+                .get()
+                .and_then(Result::ok)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|c| c.vu_le.is_none())
+                .collect();
+            (!en_attente.is_empty()).then(|| view! {
+                <section class="classe-section" aria-labelledby="acc-titre">
+                    <h2 id="acc-titre">"Changements de dernière minute à confirmer"</h2>
+                    <ul class="ui-liste">
+                        {en_attente.into_iter().map(|c| {
+                            let id = c.modification_id;
+                            view! {
+                                <li class="ui-liste__element">
+                                    <span>{modele::phrase_changement(&c)}</span>
+                                    <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                        ecriture.lancer(async move {
+                                            session::client().confirmer_changement(id).await?;
+                                            Ok("Merci, c'est noté.".to_string())
+                                        });
+                                    })>"J'ai vu"</Bouton>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                </section>
+            })
+        }}
+        <RetourEcriture ecriture=ecriture/>
     }
 }

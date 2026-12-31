@@ -29,6 +29,7 @@ pub const TACHES: &[Tache] = &[
     t("acces_purger_a", "acc_trace"),
     t("discipline_effacement_tache", "ent_dis_sanction"),
     t("purger_demandes_partout", "ent_dem_demande"),
+    t("purger_operations_appel_partout", "ent_appel_operation"),
     t("purger_remplacements_echus", "ent_rsv_demande"),
     t("purger_echeances", "ent_absp_piece"),
     t("purger_listes_crous", "ent_postbac_liste_crous"),
@@ -42,6 +43,7 @@ pub const TACHES: &[Tache] = &[
     t("purger_pieces_messagerie_refusees_tache", "ent_msg_piece"),
     t("purger_objets_pieces_infectees_tache", "ent_doc_piece"),
     t("purger_pieces_non_aboutis_tache", "ent_inscription_piece"),
+    t("cg_courriels_purger_tache", "ent_cg_courriel_recu"),
     t("droits_extraits_purger_tache", "rgp_extrait_fichier"),
     t("droits_destruction_pieces_tache", "rgp_demande_identite"),
     t("ia_conversations_purger_tous", "ent_ia_conversation"),
@@ -50,6 +52,7 @@ pub const TACHES: &[Tache] = &[
     t("accueil_tache", "ent_accueil_visite"),
     t("espaces_tache_tous_etablissements", "ent_espace_element"),
     t("passages_quotidiens", "ent_sortie_argent_export"),
+    t("stages_purge_tache", "ent_entreprise_contact"),
     t("purge_expired_sessions", "ent_session"),
     t("purge_expired_password_resets", "ent_password_reset"),
     t("purger_recuperations_passkey", "ent_recuperation_passkey"),
@@ -147,15 +150,22 @@ pub(crate) async fn durees_appliquees_tx(
     .bind(etab)
     .fetch_one(&mut *c)
     .await?;
-    let (collegues, extrait, ia): (i32, i32, i32) = sqlx::query_as(
+    let (collegues, extrait, ia, contacts_stage): (i32, i32, i32, i32) = sqlx::query_as(
         "SELECT COALESCE((SELECT conservation_mois FROM ent_col_reglage WHERE etablissement_id = $1), 12)::int,
                 COALESCE((SELECT extrait_disponible_jours FROM rgp_reglage WHERE etablissement_id = $1), 7)::int,
-                COALESCE((SELECT conservation_jours FROM ent_ia_reglage WHERE etablissement_id = $1), 30)::int",
+                COALESCE((SELECT conservation_jours FROM ent_ia_reglage WHERE etablissement_id = $1), 30)::int,
+                COALESCE((SELECT conservation_contacts_annees FROM ent_stage_parametre WHERE etablissement_id = $1), 3)::int",
     )
     .bind(etab)
     .fetch_one(&mut *c)
     .await?;
     let (infectees, rejetees) = crate::msg_m5::retention_pieces_msg_depuis_env();
+    let courriels_rejetes: i32 = sqlx::query_scalar(
+        "SELECT COALESCE((SELECT jours_conservation_rejetes FROM ent_cg_reception_reglage WHERE etablissement_id = $1), 30)::int",
+    )
+    .bind(etab)
+    .fetch_one(&mut *c)
+    .await?;
     let demandes: Vec<i32> = crate::demandes::NATURES
         .iter()
         .filter_map(|n| n.conservation.duree_mois())
@@ -187,6 +197,10 @@ pub(crate) async fn durees_appliquees_tx(
                     "Justificatifs d'absence du personnel : {absp_jours} jours après la transmission au rectorat (agents de l'État), \
                      {absp_annees} an(s) après la fin de l'année (salariés de l'OGEC)"
                 ),
+                "ent_appel_operation" => format!(
+                    "Gestes d'appel faits sans réseau : {} après leur réception",
+                    mois(crate::assiduite_as10::CONSERVATION_OPERATIONS_MOIS)
+                ),
                 "ent_rdv_insc" => format!("Rendez-vous d'inscription : {} après le rendez-vous", mois(rdv)),
                 "ent_po_visite" => format!("Visiteurs des portes ouvertes : {} après la journée", mois(portes)),
                 "ent_inv_evenement" => format!("Invitations aux événements : {} après l'événement", mois(invitations)),
@@ -195,6 +209,10 @@ pub(crate) async fn durees_appliquees_tx(
                     "Pièces jointes refusées : infectées, {} ; rejetées, {}",
                     jours(infectees),
                     jours(rejetees)
+                ),
+                "ent_cg_courriel_recu" => format!(
+                    "Courriels de factures rejetés : fichier détruit {}",
+                    jours(i64::from(courriels_rejetes))
                 ),
                 "ent_doc_piece" => format!(
                     "Pièces justificatives infectées : {}",
@@ -226,6 +244,10 @@ pub(crate) async fn durees_appliquees_tx(
                 "ent_sortie_argent_export" => format!(
                     "Fichiers d'export de l'argent des sorties : {}",
                     jours(crate::voyages_argent_repo::EXPORT_CONSERVATION_JOURS)
+                ),
+                "ent_entreprise_contact" => format!(
+                    "Stages : coordonnées des contacts d'entreprise effacées après {contacts_stage} an(s) sans stage ; \
+                     offres échues sans stage, 1 an ; liens des tuteurs, 30 jours après leur échéance"
                 ),
                 "ent_session" => "Connexions et liens de sécurité : à leur expiration, 30 jours plus tard au plus".into(),
                 // Mêmes données que les connexions : une seule phrase.

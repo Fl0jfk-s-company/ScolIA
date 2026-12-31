@@ -26,6 +26,7 @@ pub fn SectionsCpgeSuite(
     view! {
         <ListeUniversite unite=unite annee=annee/>
         <Plannings unite=unite annee=annee agents=agents/>
+        <LiensEvaluations unite=unite annee=annee/>
         <Attestations annee=annee etudiants=etudiants.clone()/>
         <Concours annee=annee etudiants=etudiants/>
     }
@@ -106,6 +107,52 @@ fn Plannings(unite: Uuid, annee: Uuid, agents: Vec<Choix>) -> impl IntoView {
                         <li><a href=adresse_planning_colloscope(c.id, qui) download="planning-colles.pdf">{etiquette_colloscope(c.version, &c.origine)}" (PDF)"</a></li>
                     }).collect_view()}</ul> }.into_any()
                 }
+            }}
+        </section>
+    }
+}
+
+/// R-PBA29 : l'évaluation (notée sur 20) qui reçoit la moyenne des notes de colle, par colloscope publié et matière.
+#[component]
+fn LiensEvaluations(unite: Uuid, annee: Uuid) -> impl IntoView {
+    let liens = LocalResource::new(move || async move {
+        let colloscopes = session::client().cpge_colloscopes(unite, annee).await?;
+        match colloscopes.iter().find(|c| c.etat == "publie") {
+            None => Ok(None),
+            Some(c) => Ok::<_, ent_web_api::ApiError>(Some((
+                c.id,
+                session::client().cpge_colle_evaluations(c.id).await?,
+            ))),
+        }
+    });
+    let ecr = Ecriture::nouveau(Callback::new(move |_| liens.refetch()));
+    view! {
+        <RetourEcriture ecriture=ecr/>
+        <section class="fgc-section" aria-labelledby="cp-eval">
+            <h2 id="cp-eval" class="vs-section-titre">"Notes de colle et évaluations"</h2>
+            <p>"La moyenne des notes de colle d'une matière est reportée dans l'évaluation choisie (notée sur 20)."</p>
+            {move || match liens.get() {
+                None => view! { <Squelette lignes=1 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liens.refetch())/> }.into_any(),
+                Some(Ok(None)) => view! { <EtatVide titre="Aucun colloscope publié" message="Publiez un colloscope d'abord."/> }.into_any(),
+                Some(Ok(Some((colloscope, matieres)))) => matieres.into_iter().map(|m| {
+                    let choix = RwSignal::new(m.evaluation_id.map(|e| e.to_string()).unwrap_or_default());
+                    let mut opts = vec![(String::new(), "Aucune".to_string())];
+                    opts.extend(m.liables.iter().map(|e| (e.id.to_string(), format!("{} ({})", e.titre, e.date_eval.format("%d/%m/%Y")))));
+                    let matiere = m.matiere_id;
+                    view! {
+                        <div class="ui-barre-filtres">
+                            <Selection id=format!("cp-eval-{matiere}") libelle=m.matiere_libelle valeur=choix options=opts/>
+                            <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| {
+                                let e = choix.get_untracked().parse::<Uuid>().ok();
+                                ecr.lancer(async move {
+                                    session::client().cpge_colle_evaluation_lier(colloscope, matiere, e).await?;
+                                    Ok("Lien enregistré.".to_string())
+                                });
+                            })>"Enregistrer"</Bouton>
+                        </div>
+                    }
+                }).collect_view().into_any(),
             }}
         </section>
     }

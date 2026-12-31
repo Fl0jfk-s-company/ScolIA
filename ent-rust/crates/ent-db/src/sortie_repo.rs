@@ -109,14 +109,14 @@ impl PgSortieRepo {
         d: &DemandeSortieExceptionnelle,
     ) -> Result<(), DomainError> {
         let mut tx = TenantTx::begin(&self.pool, d.etablissement_id).await.map_err(map_sqlx)?;
-        sqlx::query(
+        let r = sqlx::query(
             r#"
             UPDATE ent_sortie_demande SET
                 statut = $3,
                 decided_by_user_id = $4,
                 decided_at = $5,
                 decision_note = $6
-            WHERE etablissement_id = $1 AND id = $2
+            WHERE etablissement_id = $1 AND id = $2 AND annulee_le IS NULL
             "#,
         )
         .bind(d.etablissement_id)
@@ -128,6 +128,10 @@ impl PgSortieRepo {
         .execute(&mut *tx)
         .await
         .map_err(map_sqlx)?;
+        // Demande annulée entre-temps : la décision ne s'applique pas.
+        if r.rows_affected() == 0 {
+            return Err(DomainError::SortieDemandeInvalide);
+        }
         tx.commit().await.map_err(map_sqlx)?;
         Ok(())
     }
@@ -166,7 +170,7 @@ impl PgSortieRepo {
                 SELECT id, etablissement_id, eleve_id, jour, creneau, motif, statut,
                        demande_par_user_id, decided_by_user_id, decided_at, decision_note, created_at
                 FROM ent_sortie_demande
-                WHERE etablissement_id = $1 AND eleve_id = $2 AND statut = 'en_attente'
+                WHERE etablissement_id = $1 AND eleve_id = $2 AND statut = 'en_attente' AND annulee_le IS NULL
                 ORDER BY jour DESC, created_at DESC
                 "#,
             )
@@ -205,7 +209,7 @@ impl PgSortieRepo {
             SELECT id, etablissement_id, eleve_id, jour, creneau, motif, statut,
                    demande_par_user_id, decided_by_user_id, decided_at, decision_note, created_at
             FROM ent_sortie_demande
-            WHERE etablissement_id = $1 AND eleve_id = $2 AND jour = $3
+            WHERE etablissement_id = $1 AND eleve_id = $2 AND jour = $3 AND annulee_le IS NULL
             ORDER BY created_at ASC
             "#,
         )
@@ -227,7 +231,7 @@ impl PgSortieRepo {
             SELECT id, etablissement_id, eleve_id, jour, creneau, motif, statut,
                    demande_par_user_id, decided_by_user_id, decided_at, decision_note, created_at
             FROM ent_sortie_demande
-            WHERE etablissement_id = $1 AND statut = 'en_attente'
+            WHERE etablissement_id = $1 AND statut = 'en_attente' AND annulee_le IS NULL
             ORDER BY jour ASC, created_at ASC
             "#,
         )

@@ -13,6 +13,36 @@ fn corps<T: serde::Serialize>(valeur: &T) -> Result<Option<serde_json::Value>, A
 }
 
 impl ApiClient {
+    /// `GET /rgpd/vos-donnees` : ce que l'établissement fait des données de la personne connectée.
+    pub async fn vos_donnees(&self) -> Result<VosDonneesDto, ApiError> {
+        self.appel(Methode::Get, "/rgpd/vos-donnees", None).await
+    }
+
+    /// `GET /rgpd/pourquoi/{cible}` : pourquoi une catégorie est gardée.
+    pub async fn pourquoi_garde_t_on(&self, cible: &str) -> Result<PourquoiDto, ApiError> {
+        let uri = format!("/rgpd/pourquoi/{cible}");
+        self.appel(Methode::Get, &uri, None).await
+    }
+
+    /// `GET /rgpd/revue-annuelle`.
+    pub async fn revue_annuelle(&self) -> Result<RevueAnnuelleDto, ApiError> {
+        self.appel(Methode::Get, "/rgpd/revue-annuelle", None).await
+    }
+
+    /// `POST /rgpd/revue-annuelle`.
+    pub async fn revue_annuelle_enregistrer(
+        &self,
+        b: &RevueAnnuelleBody,
+    ) -> Result<RevueAnnuelleDto, ApiError> {
+        self.appel(Methode::Post, "/rgpd/revue-annuelle", corps(b)?)
+            .await
+    }
+
+    /// `GET /rgpd/rapport-annuel` : l'année scolaire en cours.
+    pub async fn rapport_annuel(&self) -> Result<RapportAnnuelDto, ApiError> {
+        self.appel(Methode::Get, "/rgpd/rapport-annuel", None).await
+    }
+
     /// `GET /rgpd/conformite` : ce qui reste à faire, et l'état des documents.
     pub async fn conformite(&self) -> Result<TableauConformiteDto, ApiError> {
         self.appel(Methode::Get, "/rgpd/conformite", None).await

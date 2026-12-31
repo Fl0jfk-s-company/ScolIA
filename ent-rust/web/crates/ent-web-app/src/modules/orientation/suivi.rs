@@ -2,12 +2,13 @@
 //! Le serveur limite chaque réponse à ce que l'acteur a le droit de voir ; l'écran affiche.
 
 use ent_web_api::{EntreeCarnetOri, EvenementFilOri, LigneNiveauOri, LigneSuiviOri};
-use ent_web_ui::{Badge, Case, EtatVide, Squelette, TonEtat};
+use ent_web_ui::{Badge, Bouton, Case, ChampTexte, EtatVide, Squelette, TonEtat, Variante};
 use leptos::prelude::*;
 use uuid::Uuid;
 
 use super::choix::ChoixEleve;
 use super::modele::{date_fr, libelle_nature_carnet, libelle_visibilite_carnet, utc_vers_paris};
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
@@ -114,7 +115,9 @@ fn Fil(eleve: Uuid) -> impl IntoView {
 fn Carnet(eleve: Uuid) -> impl IntoView {
     let carnet =
         LocalResource::new(move || async move { session::client().ori_carnet(eleve).await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| carnet.refetch()));
     view! {
+        <RetourEcriture ecriture=ecriture/>
         <h3 class="vs-sous-titre">"Carnet d'orientation (parties partagées)"</h3>
         {move || match carnet.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
@@ -128,8 +131,32 @@ fn Carnet(eleve: Uuid) -> impl IntoView {
                     </summary>
                     {e.contenu.clone().map(|c| view! { <p>{c}</p> })}
                     {e.commentaires.iter().map(|c| view! { <p><em>{c.texte.clone()}</em></p> }).collect_view()}
+                    <Commenter id=e.id ecriture=ecriture/>
                 </details>
             }).collect_view().into_any(),
         }}
+    }
+}
+
+/// Commentaire de l'équipe sur une entrée partagée.
+#[component]
+fn Commenter(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let texte = RwSignal::new(String::new());
+    let envoyer = move |_| {
+        let t = texte.get_untracked().trim().to_string();
+        if t.is_empty() {
+            ecriture.erreur.set(Some("Écrivez le commentaire.".into()));
+            return;
+        }
+        ecriture.lancer(async move {
+            session::client()
+                .ori_carnet_commenter(id, &t)
+                .await
+                .map(|()| "Commentaire ajouté.".to_string())
+        });
+    };
+    view! {
+        <ChampTexte id=format!("ori-com-{id}") libelle="Commentaire" valeur=texte/>
+        <Bouton variante=Variante::Secondaire on_click=Callback::new(envoyer)>"Commenter"</Bouton>
     }
 }

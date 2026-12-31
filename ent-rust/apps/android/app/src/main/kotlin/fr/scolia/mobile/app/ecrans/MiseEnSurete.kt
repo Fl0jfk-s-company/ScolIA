@@ -16,6 +16,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -36,6 +37,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fr.scolia.mobile.app.AppModele
 import fr.scolia.mobile.app.ui.Chargeur
@@ -50,6 +52,11 @@ import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MiseEnSurete
 import fr.scolia.mobile.core.PointageAlerteBody
 import fr.scolia.mobile.core.PresentsAlerte
+import fr.scolia.mobile.core.ConsignePpms
+import fr.scolia.mobile.core.consignesPpms
+import fr.scolia.mobile.core.SignalerDanger
+import fr.scolia.mobile.core.SignalerDangerBody
+import fr.scolia.mobile.core.signalerDanger
 import fr.scolia.mobile.core.alerteOuverte
 import fr.scolia.mobile.core.confirmerAlerte
 import fr.scolia.mobile.core.declencherAlerte
@@ -61,6 +68,112 @@ import kotlinx.coroutines.launch
 
 /** Déclaration de l'écran du module « Mise en sûreté » (une ligne dans [RegistreEcrans]). */
 val ecranMiseEnSurete = EcranDeclare(MiseEnSurete.MODULE) { m, c, _ -> EcranMiseEnSurete(m, passkey = c.me.passkeyCount > 0) }
+
+/** Signal d'un témoin (AS10) : nature, lieu, confirmation. */
+val ecranSignalerDanger = EcranDeclare(SignalerDanger.MODULE) { m, _, _ -> EcranSignalerDanger(m) }
+
+@Composable
+fun EcranSignalerDanger(modele: AppModele) {
+    val client = modele.client!!
+    var kind by remember { mutableStateOf("intrusion") }
+    var lieu by remember { mutableStateOf("") }
+    var aConfirmer by remember { mutableStateOf<SignalerDangerBody?>(null) }
+    var envoi by remember { mutableStateOf(false) }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    var info by remember { mutableStateOf<String?>(null) }
+    var consignes by remember { mutableStateOf<List<ConsignePpms>>(emptyList()) }
+    val portee = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        // Lecture de confort : son échec ne doit jamais gêner le signalement.
+        consignes = try {
+            client.consignesPpms()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Titre("Signaler un danger")
+        Text("En cas d'urgence, appelez d'abord le 17, le 18 ou le 112.")
+        info?.let {
+            Card(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("danger-info")) { Text(it, Modifier.padding(16.dp)) }
+        }
+        MessageErreur(erreur)
+        Column(Modifier.selectableGroup()) {
+            MiseEnSurete.KINDS.forEach { k ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = kind == k, role = Role.RadioButton, onClick = { kind = k }),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = kind == k, onClick = null)
+                    Text(MiseEnSurete.libelleKind(k), Modifier.padding(start = 8.dp))
+                }
+            }
+        }
+        OutlinedTextField(
+            value = lieu,
+            onValueChange = { lieu = it.take(SignalerDanger.LIEU_MAX) },
+            label = { Text("Lieu") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("danger-lieu"),
+        )
+        Button(
+            enabled = !envoi && SignalerDanger.envoyable(SignalerDangerBody(kind, lieu)),
+            onClick = { erreur = null; info = null; aConfirmer = SignalerDangerBody(kind, lieu.trim()) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("danger-signaler"),
+        ) { Text("Signaler") }
+        if (consignes.isNotEmpty()) Titre("Consignes PPMS")
+        consignes.forEach { c ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(c.titre, fontWeight = FontWeight.Bold)
+                    Text(c.contenu)
+                }
+            }
+        }
+    }
+
+    aConfirmer?.let { b ->
+        AlertDialog(
+            properties = DIALOGUE_SECURISE,
+            onDismissRequest = { if (!envoi) aConfirmer = null },
+            title = { Text("Signaler ce danger ?") },
+            text = { Text("La direction reçoit votre nom, la nature et le lieu.") },
+            confirmButton = {
+                TextButton(
+                    enabled = !envoi,
+                    modifier = Modifier.testTag("danger-confirmer"),
+                    onClick = {
+                        envoi = true
+                        portee.launch {
+                            try {
+                                modele.cles.executer(SignalerDanger.intention(b)) { k -> client.signalerDanger(b, k) }
+                                info = SignalerDanger.MESSAGE_ENVOYE
+                                lieu = ""
+                            } catch (e: ErreurApi.NonAuthentifie) {
+                                modele.sessionPerdue()
+                            } catch (e: ErreurApi.AppliTropAncienne) {
+                                MiseAJour.exiger(e.message)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: ErreurApi.HorsLigne) {
+                                erreur = SignalerDanger.MESSAGE_COUPURE
+                            } catch (e: Exception) {
+                                erreur = e.message
+                            } finally {
+                                envoi = false
+                                aConfirmer = null
+                            }
+                        }
+                    },
+                ) { Text("Signaler") }
+            },
+            dismissButton = { TextButton(enabled = !envoi, onClick = { aConfirmer = null }) { Text("Annuler") } },
+        )
+    }
+}
 
 private class EtatAlerte(val alerte: AlerteSurete?, val presents: PresentsAlerte?)
 

@@ -3619,8 +3619,8 @@ pub async fn charger_facturation_familles(
                         piece,
                         &AvoirBody {
                             motif: motifs.join(", "),
-                            montant_centimes: Some(montant),
-                        },
+                            montant_centimes: Some(montant), ..Default::default()
+},
                     )
                     .await
                 {
@@ -4254,6 +4254,7 @@ pub async fn charger_caisse_guichet(
                 nature: "apport".into(),
                 montant_centimes: Some(20_000),
                 reglement_id: None,
+                recharge_id: None,
                 reference: None,
                 motif: Some("Fond de monnaie du matin".into()),
             },
@@ -4291,6 +4292,7 @@ pub async fn charger_caisse_guichet(
                         nature: "encaissement".into(),
                         montant_centimes: None,
                         reglement_id: Some(r.id),
+                        recharge_id: None,
                         reference: None,
                         motif: None,
                     },

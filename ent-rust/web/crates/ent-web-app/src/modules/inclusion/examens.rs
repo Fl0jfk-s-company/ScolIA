@@ -1,7 +1,7 @@
 //! Aménagements d'examen (socle 35, IN6) : `/web/inclusion/examens`, pour la gestion : sessions et dates limites,
 //! élèves à traiter, demandes préparées, signées par la famille, déposées puis décidées. Le serveur juge.
 
-use ent_web_api::inclusion_pilotage::{DemandeExamen, SessionExamen};
+use ent_web_api::inclusion_pilotage::{AccordeExamen, DemandeExamen, SessionExamen};
 use ent_web_ui::{Badge, Bouton, ChampTexte, EnTetePage, Selection, Squelette, TonEtat, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -12,6 +12,7 @@ use super::reunions_modele::{date_facultative, date_requise};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::telechargement::enregistrer_telechargement;
 use crate::noyau::temps::date_longue;
 
 #[component]
@@ -159,6 +160,7 @@ fn UneSession(s: SessionExamen, ecriture: Ecriture) -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| contenu.refetch())/> }.into_any(),
                 _ => ().into_any(),
             }}
+            <ListeAccordes session_id=id/>
             {(!ferme).then(|| view! {
                 <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
                     session::client().inclusion_session_examen_fermer(id).await?;
@@ -166,6 +168,68 @@ fn UneSession(s: SessionExamen, ecriture: Ecriture) -> impl IntoView {
                 }))>"Fermer la session"</Bouton>
             })}
         </details>
+    }
+}
+
+/// Liste de session pour le tableur (INC-315) : point-virgule, guillemets doublés, pas de formule exécutable.
+fn csv_accordes(l: &[AccordeExamen]) -> String {
+    let case = |v: &str| {
+        let v = if v.starts_with(['=', '+', '-', '@']) {
+            format!("'{v}")
+        } else {
+            v.to_string()
+        };
+        format!("\"{}\"", v.replace('"', "\"\""))
+    };
+    let mut s = String::from("\u{feff}Nom;Prénom;Aménagements accordés\r\n");
+    for a in l {
+        s.push_str(&format!(
+            "{};{};{}\r\n",
+            case(&a.nom),
+            case(&a.prenom),
+            case(&a.codes_accordes.join(", "))
+        ));
+    }
+    s
+}
+
+#[component]
+fn ListeAccordes(session_id: Uuid) -> impl IntoView {
+    let voir = RwSignal::new(false);
+    let liste = LocalResource::new(move || {
+        let v = voir.get();
+        async move {
+            if !v {
+                return Ok(None);
+            }
+            session::client()
+                .inclusion_accordes(session_id)
+                .await
+                .map(Some)
+        }
+    });
+    view! {
+        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| voir.set(true))>"Liste des aménagements accordés"</Bouton>
+        {move || match liste.get() {
+            Some(Ok(Some(l))) if l.is_empty() => view! { <p class="texte-attenue">"Aucun aménagement accordé."</p> }.into_any(),
+            Some(Ok(Some(l))) => view! {
+                <Bouton variante=Variante::Discret on_click=Callback::new({
+                    let csv = csv_accordes(&l);
+                    move |_| {
+                        let _ = enregistrer_telechargement("amenagements-accordes.csv", "text/csv", csv.as_bytes());
+                    }
+                })>"Télécharger la liste (tableur)"</Bouton>
+                <table class="ui-tableau">
+                    <caption>"Aménagements d'examen accordés"</caption>
+                    <thead><tr><th scope="col">"Élève"</th><th scope="col">"Aménagements accordés"</th></tr></thead>
+                    <tbody>{l.into_iter().map(|a| view! {
+                        <tr><th scope="row">{format!("{} {}", a.nom, a.prenom)}</th><td>{a.codes_accordes.join(", ")}</td></tr>
+                    }).collect_view()}</tbody>
+                </table>
+            }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            _ => ().into_any(),
+        }}
     }
 }
 

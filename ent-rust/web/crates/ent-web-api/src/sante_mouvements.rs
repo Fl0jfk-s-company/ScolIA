@@ -86,6 +86,13 @@ pub struct VueVieScolaireSante {
 }
 
 /// Billet de retour : jamais de motif. `statut` : `en_route`, `non_arrive`, `retour_en_classe`, `pris_en_charge`.
+/// Accusé d'une « urgence en classe » : personnes prévenues et numéros à composer.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct UrgenceEnvoyee {
+    pub prevenus: usize,
+    pub numeros: Vec<(String, String)>,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct EnvoiSuivi {
     pub mouvement_id: Uuid,
@@ -133,6 +140,20 @@ impl ApiClient {
     pub async fn sante_mes_envois(&self) -> Result<Vec<EnvoiSuivi>, ApiError> {
         self.appel(Methode::Get, "/sante/mouvements/envois", None)
             .await
+    }
+
+    /// `POST /sante/urgence-classe` (SAN-308) : alerte l'infirmerie et la vie scolaire, sans aucun motif.
+    pub async fn sante_urgence_classe(
+        &self,
+        lieu: &str,
+        eleve: Option<Uuid>,
+    ) -> Result<UrgenceEnvoyee, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/sante/urgence-classe",
+            Some(json!({ "lieu": lieu, "eleve_id": eleve })),
+        )
+        .await
     }
 
     /// `POST /sante/mouvements/envois` : envoie un élève à l'infirmerie.

@@ -34,10 +34,10 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::session;
-use crate::noyau::temps::{aujourdhui, date_complete, date_longue};
+use crate::noyau::temps::{aujourdhui, date_complete, date_longue, maintenant};
 use modele::{
-    composer_cloture, composer_contrainte, composer_pai, composer_passage, ErreurChamp,
-    SaisieCloture, SaisieContrainte, SaisiePai, SaisiePassage,
+    composer_cloture, composer_contrainte, composer_pai, composer_passage, heure_d_arrivee,
+    ErreurChamp, SaisieCloture, SaisieContrainte, SaisiePai, SaisiePassage,
 };
 
 /// Adresse de la fiche santé d'un élève.
@@ -271,7 +271,12 @@ fn NouveauPassage(jour_texte: RwSignal<String>, ecriture: Ecriture) -> impl Into
         let saisie = SaisiePassage {
             eleve: eleve.get_untracked().map(|(id, _)| id),
             jour: jour_texte.get_untracked(),
-            heure: heure.get_untracked(),
+            heure: heure_d_arrivee(
+                &heure.get_untracked(),
+                &jour_texte.get_untracked(),
+                aujourdhui(),
+                maintenant(),
+            ),
             motif: motif.get_untracked(),
             note_soins: note.get_untracked(),
             soins: soins.get_untracked(),
@@ -319,7 +324,7 @@ fn NouveauPassage(jour_texte: RwSignal<String>, ecriture: Ecriture) -> impl Into
                 </p>
                 <form class="ra-formulaire" on:submit=envoyer novalidate aria-label="Nouveau passage à l'infirmerie">
                     <ChampTexte id="pas-jour" libelle="Jour" valeur=jour_texte genre="date" requis=true erreur=erreur_de(erreurs, "pas-jour")/>
-                    <ChampTexte id="pas-heure" libelle="Heure d'arrivée (facultatif)" valeur=heure genre="time" erreur=erreur_de(erreurs, "pas-heure")/>
+                    <ChampTexte id="pas-heure" libelle="Heure d'arrivée (vide : maintenant)" valeur=heure genre="time" erreur=erreur_de(erreurs, "pas-heure")/>
                     <Selection id="pas-motif" libelle="Motif" valeur=motif options=options_vides(&MOTIFS, "— choisir —") requis=true erreur=erreur_de(erreurs, "pas-motif")/>
                     <ZoneTexte id="pas-note" libelle="Note clinique (confidentielle, jamais montrée à la famille)" valeur=note erreur=erreur_de(erreurs, "pas-note")/>
                     <ZoneTexte id="pas-soins" libelle="Soins donnés" valeur=soins/>
@@ -488,6 +493,7 @@ fn DossierSante(eleve_id: Uuid) -> impl IntoView {
             <LienBouton href=format!("{}/eleves/{eleve_id}/urgence", navigation::INFIRMERIE) variante=Variante::Secondaire>
                 "Fiche d'urgence"
             </LienBouton>
+            <crate::modules::suivi_protection::LienPreoccupation origine="infirmerie" eleve_id=eleve_id/>
         </EnTetePage>
         <section class="ra-section" aria-labelledby="san-pai">
             <h2 id="san-pai" class="vs-section-titre">"Projet d'accueil individualisé (PAI)"</h2>

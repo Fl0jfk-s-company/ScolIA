@@ -246,18 +246,45 @@ pub fn ajouter_personne(
 }
 
 /// Date et heure locales (heure de Paris) → instant UTC ; la date est obligatoire, l'heure par défaut est midi
-/// (un fait rapporté le lendemain n'a souvent qu'une demi-journée).
+/// (un fait rapporté le lendemain n'a souvent qu'une demi-journée). Le jour même avant midi, le fait est placé à
+/// l'heure courante : midi serait dans le futur et le serveur refuserait la déclaration.
 pub fn instant_du_fait(date: &str, heure: &str) -> Result<DateTime<Utc>, &'static str> {
+    instant_du_fait_a(date, heure, Utc::now())
+}
+
+fn instant_du_fait_a(
+    date: &str,
+    heure: &str,
+    maintenant: DateTime<Utc>,
+) -> Result<DateTime<Utc>, &'static str> {
     let date = date.trim();
     if date.is_empty() {
         return Err("Indiquez le jour où cela s'est passé.");
     }
     let d = NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|_| "Date illisible.")?;
-    let h = match heure.trim() {
-        "" => NaiveTime::from_hms_opt(12, 0, 0).expect("midi"),
-        t => NaiveTime::parse_from_str(t, "%H:%M").map_err(|_| "Heure illisible (HH:MM).")?,
+    let a = |h, m| {
+        paris_vers_utc(NaiveDateTime::new(
+            d,
+            NaiveTime::from_hms_opt(h, m, 0).expect("heure"),
+        ))
     };
-    Ok(paris_vers_utc(NaiveDateTime::new(d, h)))
+    match heure.trim() {
+        "" => {
+            let midi = a(12, 0);
+            // Une minute de marge pour une horloge d'appareil en avance.
+            let avant = maintenant - chrono::Duration::minutes(1);
+            Ok(if midi > avant && maintenant >= a(0, 0) {
+                avant.max(a(0, 0))
+            } else {
+                midi
+            })
+        }
+        t => {
+            let h =
+                NaiveTime::parse_from_str(t, "%H:%M").map_err(|_| "Heure illisible (HH:MM).")?;
+            Ok(paris_vers_utc(NaiveDateTime::new(d, h)))
+        }
+    }
 }
 
 fn vide_si_blanc(s: &str) -> Option<String> {
@@ -598,8 +625,16 @@ mod tests {
 
     #[test]
     fn sans_heure_le_fait_est_place_a_midi() {
-        let t = instant_du_fait("2026-11-20", "").unwrap();
+        let plus_tard = Utc.with_ymd_and_hms(2026, 11, 21, 8, 0, 0).unwrap();
+        let t = instant_du_fait_a("2026-11-20", "", plus_tard).unwrap();
         assert_eq!(t, Utc.with_ymd_and_hms(2026, 11, 20, 11, 0, 0).unwrap());
+    }
+
+    #[test]
+    fn sans_heure_le_matin_meme_le_fait_n_est_pas_dans_le_futur() {
+        let matin = Utc.with_ymd_and_hms(2026, 11, 20, 7, 30, 0).unwrap();
+        let t = instant_du_fait_a("2026-11-20", "", matin).unwrap();
+        assert_eq!(t, Utc.with_ymd_and_hms(2026, 11, 20, 7, 29, 0).unwrap());
     }
 
     #[test]

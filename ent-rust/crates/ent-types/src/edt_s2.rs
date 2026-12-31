@@ -37,6 +37,9 @@ pub struct SeanceSemaineDto {
     pub deplace_vers: Option<NaiveDate>,
     #[serde(default)]
     pub deplace_depuis: Option<NaiveDate>,
+    /// Absence longue du professeur : « Remplacement en recherche » ou « Remplacé par … », jamais le motif.
+    #[serde(default)]
+    pub remplacement_etat: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -126,6 +126,35 @@ fn FormulaireProfil(
             en_cours.set(false);
         });
     });
+    let a_partir_du = RwSignal::new(String::new());
+    let dater = Callback::new(move |_| {
+        let (Ok(s), Ok(d)) = (
+            Uuid::parse_str(&site.get_untracked()),
+            chrono::NaiveDate::parse_from_str(&a_partir_du.get_untracked(), "%Y-%m-%d"),
+        ) else {
+            erreur.set(Some("Indiquez la date du changement de rythme.".into()));
+            return;
+        };
+        let [lun, mar, mer, jeu, ven, sam, dim] = jours.map(|(_, c)| c.get_untracked());
+        let rythme = ent_web_api::JoursEcoleApi {
+            lun,
+            mar,
+            mer,
+            jeu,
+            ven,
+            sam,
+            dim,
+        };
+        erreur.set(None);
+        spawn_local(async move {
+            match session::client().poser_rythme_ecole(s, d, rythme).await {
+                Ok(()) => {
+                    notifications.succes("Nouveau rythme enregistré à partir de cette date.");
+                }
+                Err(e) => erreur.set(Some(message_echec(e))),
+            }
+        });
+    });
     let types = ["maternelle", "elementaire", "primaire"]
         .iter()
         .map(|t| (t.to_string(), super::modele::libelle_type(t).to_string()))
@@ -146,6 +175,10 @@ fn FormulaireProfil(
             <legend>"Jours de classe"</legend>
             {jours.map(|(l, coche)| view! { <Case id=format!("ec-jour-{l}") libelle=l coche=coche/> }).into_iter().collect_view()}
         </fieldset>
+        <div class="ui-barre-filtres">
+            <ChampTexte id="ec-rythme" libelle="Changement de rythme à partir du" valeur=a_partir_du genre="date"/>
+            <Bouton variante=ent_web_ui::Variante::Secondaire on_click=dater>"Appliquer les jours cochés à partir de cette date"</Bouton>
+        </div>
         <div class="ui-barre-filtres">
             <ChampTexte id="ec-seuil" libelle="Seuil de signalement (demi-journées)" valeur=seuil/>
             <Selection id="ec-mois" libelle="Période de comptage" valeur=mois options=mois_options/>
@@ -232,9 +265,73 @@ fn CasesNiveaux(classe: Uuid, niveaux: Vec<NiveauDto>) -> impl IntoView {
                         {cases.into_iter().map(|(id, l, coche)| view! { <Case id=format!("niv-{id}") libelle=l coche=coche/> }).collect_view()}
                         <Bouton en_cours=en_cours on_click=enregistrer>"Enregistrer les niveaux"</Bouton>
                     </fieldset>
+                    {(actuels.len() > 1).then(|| {
+                        let choix_niveaux: Vec<(String, String)> = std::iter::once((String::new(), "Non saisi".to_string()))
+                            .chain(actuels.iter().map(|n| (n.niveau_id.to_string(), n.libelle.clone())))
+                            .collect();
+                        view! { <NiveauxEleves classe=classe choix=choix_niveaux/> }
+                    })}
                 }.into_any()
             }
         }}
         {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+    }
+}
+
+/// Classe à plusieurs niveaux : le niveau de chaque élève (export ONDE, effectifs par niveau).
+#[component]
+fn NiveauxEleves(classe: Uuid, choix: Vec<(String, String)>) -> impl IntoView {
+    let notifications = ent_web_ui::use_notifications();
+    let eleves =
+        LocalResource::new(
+            move || async move { session::client().niveaux_eleves_ecole(classe).await },
+        );
+    let erreur = RwSignal::new(None::<String>);
+    let en_cours = RwSignal::new(false);
+    view! {
+        <h3>"Niveau de chaque élève"</h3>
+        {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+        {move || match eleves.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement des élèves…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| eleves.refetch())/> }.into_any(),
+            Some(Ok(l)) => {
+                let choix = choix.clone();
+                let lignes: Vec<(Uuid, String, RwSignal<String>)> = l
+                    .iter()
+                    .map(|e| (
+                        e.eleve_id,
+                        format!("{} {}", e.nom.to_uppercase(), e.prenom),
+                        RwSignal::new(e.niveau_id.map(|n| n.to_string()).unwrap_or_default()),
+                    ))
+                    .collect();
+                let valeurs = StoredValue::new(lignes.clone());
+                let enregistrer = Callback::new(move |_| {
+                    let paires: Vec<(Uuid, Uuid)> = valeurs.with_value(|v| {
+                        v.iter()
+                            .filter_map(|(e, _, n)| Uuid::parse_str(&n.get_untracked()).ok().map(|n| (*e, n)))
+                            .collect()
+                    });
+                    erreur.set(None);
+                    en_cours.set(true);
+                    spawn_local(async move {
+                        match session::client().poser_niveaux_eleves_ecole(classe, &paires).await {
+                            Ok(()) => {
+                    notifications.succes("Niveaux des élèves enregistrés.");
+                }
+                            Err(e) => erreur.set(Some(message_echec(e))),
+                        }
+                        en_cours.set(false);
+                    });
+                });
+                view! {
+                    <div class="ui-barre-filtres">
+                        {lignes.into_iter().map(|(id, nom, v)| view! {
+                            <Selection id=format!("niv-eleve-{id}") libelle=nom valeur=v options=choix.clone()/>
+                        }).collect_view()}
+                        <Bouton en_cours=en_cours on_click=enregistrer>"Enregistrer"</Bouton>
+                    </div>
+                }.into_any()
+            }
+        }}
     }
 }

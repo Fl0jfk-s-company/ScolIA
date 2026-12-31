@@ -8,9 +8,10 @@ use crate::msg_m3::Traitement;
 use crate::ref_commun::Acteur;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
-use chrono::{Datelike, NaiveDate};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use domain_eleve::horloge::date_paris;
 use ent_auth::Action;
+use ent_ia::lecture_texte::{lire_convocation, trier_message, Indice, LectureConvocation};
 use ent_ia::{CibleMetier, Metier};
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -74,6 +75,28 @@ fn euros(centimes: i64) -> String {
 
 fn jj(d: NaiveDate) -> String {
     d.format("%d/%m/%Y").to_string()
+}
+
+/// Premier et dernier jour (Paris) d'une absence dont la fin est exclusive : une journée entière finit à minuit le lendemain.
+fn jours_absence(debut: DateTime<Utc>, fin: DateTime<Utc>) -> (NaiveDate, NaiveDate) {
+    let d = date_paris(debut);
+    (d, date_paris(fin - Duration::seconds(1)).max(d))
+}
+
+fn etat_absence(etat: &str) -> &'static str {
+    match etat {
+        "signalee" => "signalée, à confirmer",
+        "declaree" => "déclarée",
+        "en_instruction" => "en instruction",
+        "prise_en_compte" => "prise en compte",
+        "decision_employeur" => "décision de l'employeur reçue",
+        "validee" => "validée",
+        "refusee" => "refusée",
+        "traitee" => "traitée",
+        "close" => "clôturée",
+        "annulee" => "annulée",
+        _ => "état à voir dans vos absences",
+    }
 }
 
 fn debut_annee_scolaire(jour: NaiveDate) -> NaiveDate {
@@ -316,6 +339,36 @@ impl PgEnt {
                     "Aucune pièce ne manque.",
                 )
             }
+            "assiduite.expliquer_decompte" => {
+                let du = jour - chrono::Duration::days(30);
+                let l = self
+                    .decompte_eleve_explique_for_actor(etab, acteur, role, cible()?, du, jour)
+                    .await?;
+                let lignes = l
+                    .into_iter()
+                    .filter(|(d, _)| d.compte)
+                    .map(|(_, t)| t)
+                    .collect();
+                vue("Demi-journées comptées (30 jours) :".into(), lignes, "Aucune demi-journée comptée.")
+            }
+            "assiduite.statistiques" => {
+                let du = jour - chrono::Duration::days(30);
+                let s = self.statistiques_assiduite_for_actor(etab, acteur, role, du, jour).await?;
+                let mut classes: Vec<_> = s.classes.iter().filter(|c| c.demi_journees_absence > 0).collect();
+                classes.sort_by(|a, b| b.demi_journees_absence.cmp(&a.demi_journees_absence).then(a.classe.cmp(&b.classe)));
+                let mut lignes: Vec<String> = classes
+                    .iter()
+                    .take(10)
+                    .map(|c| format!("{} : {} demi-journée(s) dont {} non justifiée(s)", c.classe, c.demi_journees_absence, c.dont_non_justifiees))
+                    .collect();
+                if let Some(j) = s.jours.iter().max_by_key(|j| j.matin + j.apres_midi).filter(|j| j.matin + j.apres_midi > 0) {
+                    const NOMS: [&str; 7] = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+                    let nom = NOMS[(j.jour_semaine.clamp(1, 7) - 1) as usize];
+                    let moment = if j.matin >= j.apres_midi { "le matin" } else { "l'après-midi" };
+                    lignes.push(format!("Jour le plus touché : le {nom} ({moment})"));
+                }
+                vue("Absences des 30 derniers jours :".into(), lignes, "Aucune absence comptée.")
+            }
             "assiduite.ce_matin" => {
                 let maintenant = self.maintenant_etablissement(etab).await?;
                 let t = self
@@ -517,6 +570,145 @@ impl PgEnt {
                     "La boîte est à jour.",
                 )
             }
+            "accueil.qui_peut_chercher" => {
+                let p = self
+                    .personnes_autorisees_a(etab, acteur, role, cible()?, chrono::Utc::now())
+                    .await?;
+                let nom = |x: &ent_types::accueil::PersonneRemiseDto| {
+                    format!("{} {}", x.nom, x.prenom).trim().to_string()
+                };
+                // Les interdictions en tête, sans motif : c'est ce que l'agent doit voir avant tout.
+                let mut lignes: Vec<String> = p
+                    .interdites
+                    .iter()
+                    .map(|x| format!("NE PAS REMETTRE à {}", nom(x)))
+                    .collect();
+                if p.interdiction_sans_cible {
+                    lignes.push("ATTENTION : une interdiction est en vigueur sans personne identifiée. Demandez à la direction avant de remettre l'élève.".into());
+                }
+                lignes.extend(p.autorisees.iter().map(|x| match &x.relation {
+                    Some(r) => format!("{} ({r})", nom(x)),
+                    None => nom(x),
+                }));
+                vue(
+                    "Aujourd'hui (pièce d'identité à vérifier à la remise) :".into(),
+                    lignes,
+                    "Aucune personne autorisée enregistrée.",
+                )
+            }
+            "absences.mes_absences" => {
+                let depuis = debut_annee_scolaire(jour);
+                let mut l = self.mes_absences_for_actor(etab, acteur, role).await?;
+                l.retain(|a| jours_absence(a.debut, a.fin).1 >= depuis);
+                let lignes = l
+                    .into_iter()
+                    .map(|a| {
+                        let (d, f) = jours_absence(a.debut, a.fin);
+                        let dates = if d == f {
+                            format!("le {}", jj(d))
+                        } else {
+                            format!("du {} au {}", jj(d), jj(f))
+                        };
+                        format!("{dates} : {}", etat_absence(&a.etat))
+                    })
+                    .collect();
+                vue(
+                    "Vos absences de l'année :".into(),
+                    lignes,
+                    "Aucune absence enregistrée cette année.",
+                )
+            }
+            "absences.lire_convocation" => match lire_convocation(saisie, jour) {
+                LectureConvocation::Sante => vue(
+                    "Convocation non lue".into(),
+                    Vec::new(),
+                    "Ce texte parle de santé : saisissez l'absence à la main.",
+                ),
+                LectureConvocation::Instruction => vue(
+                    "Convocation non lue".into(),
+                    Vec::new(),
+                    "Ce texte donne des ordres à un assistant : saisissez l'absence à la main.",
+                ),
+                LectureConvocation::Plages(plages) => {
+                    let lignes = plages
+                        .into_iter()
+                        .map(|p| {
+                            let heures = match p.heures {
+                                None => "journée".to_string(),
+                                Some((d, None)) => format!("à partir de {}", d.format("%H:%M")),
+                                Some((d, Some(f))) => {
+                                    format!("de {} à {}", d.format("%H:%M"), f.format("%H:%M"))
+                                }
+                            };
+                            format!("{} : {heures}", p.jour.format("%d/%m/%Y"))
+                        })
+                        .collect();
+                    vue(
+                        "Dates repérées, à vérifier sur la convocation puis à saisir :".into(),
+                        lignes,
+                        "Aucune date à venir repérée.",
+                    )
+                }
+            },
+            "messagerie.tri_boite" => {
+                let boite = cible()?;
+                let file = self
+                    .file_boite_for_actor(
+                        etab,
+                        acteur,
+                        role,
+                        boite,
+                        Some(Traitement::Nouveau),
+                        MAX_FILS,
+                    )
+                    .await?;
+                let ids: Vec<Uuid> = file.iter().map(|l| l.fil_id).collect();
+                let sensibles = self.ia_fils_sensibles(etab, boite, &ids).await?;
+                let mut lignes = Vec::new();
+                for l in file.iter().take(MAX_LIGNES) {
+                    let urgent = if l.urgence { "URGENT, " } else { "" };
+                    if sensibles.contains(&l.fil_id) {
+                        lignes.push(format!("{urgent}message sensible : à lire dans la boîte"));
+                        continue;
+                    }
+                    if self.ia_eleve_hors_ia(etab, l.eleve_id).await? {
+                        lignes.push(format!("{urgent}{} : élève « hors IA », non lu", l.sujet));
+                        continue;
+                    }
+                    // Un seul contrôle de lecture, celui de la messagerie : ce que la boîte n'ouvrirait pas n'est pas lu ici.
+                    let lisible = match self.messages.get_fil(etab, l.fil_id).await? {
+                        Some(f) => self.actor_can_access_fil(etab, acteur, role, &f).await?,
+                        None => false,
+                    };
+                    if !lisible {
+                        continue;
+                    }
+                    // Lecture sans accusé : trier ne doit pas faire croire à la famille que son message a été lu.
+                    let dernier = self
+                        .messages
+                        .list_messages(etab, l.fil_id, acteur)
+                        .await?
+                        .pop()
+                        .map(|m| m.corps)
+                        .unwrap_or_default();
+                    let reperes: Vec<&str> = trier_message(&format!("{}\n{dernier}", l.sujet))
+                        .into_iter()
+                        .map(Indice::libelle)
+                        .collect();
+                    let reperes = if reperes.is_empty() {
+                        "à lire".to_string()
+                    } else {
+                        reperes.join(", ")
+                    };
+                    lignes.push(format!("{urgent}{} : {reperes}", l.sujet));
+                }
+                lignes.sort_by_key(|x| !x.starts_with("URGENT"));
+                vue(
+                    format!("{} nouveau(x) fil(s), repères à vérifier :", file.len()),
+                    lignes,
+                    "Aucun nouveau message.",
+                )
+            }
             "annonces.suivi" => {
                 let pubs = self
                     .pub_mes_publications_for_actor(etab, acteur, role)
@@ -541,6 +733,30 @@ impl PgEnt {
                     "Vos publications en ligne :".into(),
                     lignes,
                     "Aucune publication en ligne.",
+                )
+            }
+            "annonces.preparer_relance" => {
+                let pubs = self
+                    .pub_mes_publications_for_actor(etab, acteur, role)
+                    .await?;
+                let lignes = pubs
+                    .into_iter()
+                    .filter(|p| {
+                        p.statut == "publiee" && p.auteur_user_id == acteur && p.nb_lues < p.nb_destinataires
+                    })
+                    .map(|p| {
+                        let conseil = if p.nb_relances < 2 {
+                            "relance possible depuis le suivi"
+                        } else {
+                            "deux relances faites : papier, courrier ou appel"
+                        };
+                        format!("{} : {} personne(s) n'ont pas lu, {conseil}", p.titre, p.nb_destinataires - p.nb_lues)
+                    })
+                    .collect();
+                vue(
+                    "Publications à relancer :".into(),
+                    lignes,
+                    "Tout le monde a lu vos publications.",
                 )
             }
             "annonces.relire" | "bulletins.appreciation_relire" => {
@@ -679,6 +895,20 @@ impl PgEnt {
                     "Aucune automatisation active.",
                 )
             }
+            "automatisations.regles" => {
+                let p = self.regles_page(etab, acteur, role).await?;
+                let lignes = p
+                    .regles
+                    .into_iter()
+                    .map(|r| {
+                        format!(
+                            "{} ({}) : {} Sur 30 jours, {} tâche(s) créée(s), dont {} faite(s).",
+                            r.titre, r.etat, r.phrase, r.effets_30_jours, r.faites_30_jours
+                        )
+                    })
+                    .collect();
+                vue("Règles de l'établissement :".into(), lignes, "Aucune règle pour le moment.")
+            }
             "orientation.a_relancer" => {
                 let mut l = self
                     .orientation_tableau_pp_for_actor(etab, acteur, role, true)
@@ -770,6 +1000,54 @@ impl PgEnt {
                     })
                     .collect();
                 vue("Impayés par ancienneté :".into(), lignes, "Aucun impayé.")
+            }
+            "finances.questions_familles" => {
+                let l = self.contestations_for_actor(etab, acteur, role).await?;
+                let lignes = l
+                    .into_iter()
+                    .filter(|c| c.statut == "ouverte")
+                    .map(|c| {
+                        format!(
+                            "Pièce {} {}, question du {}",
+                            c.numero,
+                            c.ligne,
+                            jj(c.cree_le.date_naive())
+                        )
+                    })
+                    .collect();
+                vue(
+                    "Questions en attente :".into(),
+                    lignes,
+                    "Aucune question en attente.",
+                )
+            }
+            "finances.brouillons_a_emettre" => {
+                let lignes = self
+                    .resume_brouillons_for_actor(etab, acteur, role)
+                    .await?
+                    .into_iter()
+                    .map(|(piece, n, total, nuls)| {
+                        format!("{piece} : {n}, total {}, dont {nuls} à zéro", euros(total))
+                    })
+                    .collect();
+                vue("Brouillons :".into(), lignes, "Aucun brouillon.")
+            }
+            "finances.depots_organismes" => {
+                let lignes = self
+                    .factures_organismes_for_actor(etab, acteur, role)
+                    .await?
+                    .into_iter()
+                    .filter(|f| f.statut.as_deref().is_none_or(|s| s == "rejete"))
+                    .map(|f| {
+                        format!(
+                            "Facture {} : {}, {}",
+                            f.numero,
+                            euros(f.total_centimes),
+                            if f.statut.is_some() { "rejetée" } else { "à déposer" }
+                        )
+                    })
+                    .collect();
+                vue("À déposer :".into(), lignes, "Rien à déposer.")
             }
             "finances.prescription" => {
                 let l = self
@@ -977,6 +1255,62 @@ impl PgEnt {
                     "Aucune séance à proposer.",
                 )
             }
+            "agenda.mon_agenda" => {
+                let du = self.aujourdhui_etablissement(etab).await?;
+                let sources: Vec<String> = ["evenements", "rendez_vous", "edt", "calendrier", "sorties"]
+                    .map(String::from)
+                    .to_vec();
+                let v = self
+                    .agenda_vue(etab, acteur, role, du, du + chrono::Duration::days(6), &sources, None)
+                    .await?;
+                let lignes = v
+                    .elements
+                    .into_iter()
+                    .map(|x| match x.heure_debut {
+                        Some(h) => format!("{} à {} : {}", jj(x.jour), h.format("%H:%M"), x.titre),
+                        None => format!("{} : {}", jj(x.jour), x.titre),
+                    })
+                    .collect();
+                vue("Votre agenda :".into(), lignes, "Rien de prévu.")
+            }
+            "agenda.ma_soiree" => {
+                let a = Acteur {
+                    etablissement_id: etab,
+                    user_id: acteur,
+                    role,
+                };
+                let lignes = self
+                    .agenda_campagne_planning(&a, None)
+                    .await?
+                    .into_iter()
+                    .map(|x| {
+                        let local = x.debut + chrono::Duration::hours(domain_eleve::horloge::decalage_paris_heures(x.debut));
+                        format!(
+                            "{} : {}{}",
+                            local.format("%d/%m %H:%M"),
+                            x.eleve_nom.unwrap_or_default(),
+                            x.salle.map(|s| format!(" ({s})")).unwrap_or_default()
+                        )
+                    })
+                    .collect();
+                vue("Vos rendez-vous à venir :".into(), lignes, "Aucun rendez-vous à venir.")
+            }
+            "visio.continuite_suivi" => {
+                let maintenant = chrono::Utc::now();
+                let mut lignes = Vec::new();
+                for a in self.continuite_activations_a(etab, role, maintenant).await? {
+                    for l in self.continuite_tableau_a(etab, acteur, role, a.id, maintenant).await? {
+                        lignes.push(format!(
+                            "{} : {} non joints sur {} (depuis le {})",
+                            l.classe,
+                            l.non_joints,
+                            l.effectif,
+                            jj(a.debut)
+                        ));
+                    }
+                }
+                vue("Continuité pédagogique, cette semaine :".into(), lignes, "Aucune continuité en cours.")
+            }
             "pilotage.enquetes" => {
                 let l = self.pilotage_campagnes(etab, acteur, role).await?;
                 let lignes = l
@@ -1149,6 +1483,21 @@ mod tests {
         let source = include_str!("ia_metiers.rs");
         for m in ent_ia::METIERS.iter().filter(|m| m.consigne.is_none()) {
             assert!(source.contains(&format!("\"{}\"", m.code)), "{}", m.code);
+        }
+    }
+
+    #[test]
+    fn une_journee_d_absence_ne_deborde_pas_sur_la_veille() {
+        use super::{jours_absence, DateTime, NaiveDate, Utc};
+        let u = |t: &str| t.parse::<DateTime<Utc>>().unwrap();
+        let j = |m, d| NaiveDate::from_ymd_opt(2027, m, d).unwrap();
+        // Journées entières à Paris, en hiver puis en été ; puis une matinée.
+        for (debut, fin, attendu) in [
+            ("2027-01-04T23:00:00Z", "2027-01-05T23:00:00Z", (j(1, 5), j(1, 5))),
+            ("2027-06-06T22:00:00Z", "2027-06-08T22:00:00Z", (j(6, 7), j(6, 8))),
+            ("2027-01-05T07:00:00Z", "2027-01-05T11:00:00Z", (j(1, 5), j(1, 5))),
+        ] {
+            assert_eq!(jours_absence(u(debut), u(fin)), attendu, "{debut}");
         }
     }
 }

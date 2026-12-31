@@ -20,6 +20,7 @@ pub const INDICATEURS_PI7: &[&str] = &[
     "finances.encaisse",
     "finances.recouvrement",
     "finances.impayes_anciennete",
+    "finances.charges",
     "discipline.punitions",
     "discipline.sanctions",
     "discipline.incidents",
@@ -145,6 +146,14 @@ fn requete(code: &str) -> Option<&'static str> {
              t AS (SELECT foyer_id, reste, CASE WHEN age <= 30 THEN '0_30' WHEN age <= 90 THEN '31_90' ELSE 'plus_90' END AS tranche \
                      FROM s WHERE reste > 0) \
              SELECT tranche, (sum(reste) / 100.0)::float8, NULL::float8, count(DISTINCT foyer_id), NULL::bigint FROM t GROUP BY ROLLUP (tranche)"
+        }
+        // Charges des écritures validées (classe 6) : la base compte des écritures, aucune personne.
+        "finances.charges" => {
+            "SELECT NULL::text, (sum(l.debit_centimes - l.credit_centimes) / 100.0)::float8, NULL::float8, count(DISTINCT e.id), NULL::bigint \
+               FROM ent_cg_ecriture_ligne l JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id \
+               JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id AND c.classe = 6 \
+              WHERE e.etablissement_id = $1 AND e.etat = 'validee' AND e.date_ecriture BETWEEN $2 AND $3 AND $4::uuid IS NOT NULL \
+              HAVING count(*) > 0"
         }
         "discipline.punitions" => {
             "SELECT p.nature, count(*)::float8, NULL::float8, count(DISTINCT p.eleve_id), NULL::bigint FROM ent_dis_punition p \

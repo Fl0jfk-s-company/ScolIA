@@ -269,6 +269,7 @@ async fn imputer_un_credit_ne_cree_pas_d_argent() {
         )
         .await
         .unwrap();
+    crate::tests_paiements_securite_643::valider_credit_manuel(&ent, &c, caution.id, u).await;
     let (prel, _) = prelevement_en_trop(&ent, &c).await;
     ent.ouvrir_credits_for_actor(etab, u, r).await.unwrap();
 
@@ -327,7 +328,7 @@ async fn imputer_un_credit_ne_cree_pas_d_argent() {
         .await
         .unwrap();
     let mut ecritures = Vec::new();
-    for enc in encaissements {
+    for &enc in &encaissements {
         ecritures.push(
             compter(
                 &ent,
@@ -347,6 +348,25 @@ async fn imputer_un_credit_ne_cree_pas_d_argent() {
         1,
         "{rap:?}"
     );
+    // CG0 : l'export de facturation ne compte en trésorerie que le trop-perçu, pas les autres imputations.
+    let mut tx = ent.pool_verif().begin().await.unwrap();
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE ent_fac_encaissement SET encaisse_at = now() - interval '1 day' WHERE etablissement_id = $1")
+        .bind(etab)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (du, dr) = crate::tests_paiements_p3::direction(&c);
+    let hier = aujourd_hui() - Duration::days(1);
+    ent.exporter_comptabilite_for_actor(etab, du, dr, &ent_types::finances::ExportComptableBody { debut: hier - Duration::days(5), fin: hier })
+        .await
+        .unwrap();
+    let mut exportes = Vec::new();
+    for &enc in &encaissements {
+        exportes.push(compter(&ent, "SELECT count(*) FROM ent_fin_export_piece WHERE piece_type = 'encaissement' AND piece_id = $1", enc).await);
+    }
+    assert_eq!(exportes, vec![1, 0, 0, 0]);
 }
 
 #[tokio::test]

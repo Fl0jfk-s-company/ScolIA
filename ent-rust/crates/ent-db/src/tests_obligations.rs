@@ -447,6 +447,25 @@ async fn liste_mairie_par_commune() {
         .await
         .expect("liste");
     assert_eq!(commune_de(&l).as_deref(), Some("13055"));
+    // Une adresse à garder secrète au domicile déclaré : l'enfant est compté à part.
+    let proche = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_personne (id, etablissement_id, nom) VALUES ($1,$2,'Mairie-Proche')",
+    )
+    .bind(proche)
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO ent_foyer_membre (id, etablissement_id, foyer_id, personne_id, du) VALUES ($1,$2,$3,$4,$5)")
+        .bind(Uuid::new_v4()).bind(etab).bind(foyer).bind(proche).bind(entree).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("INSERT INTO ent_adresse_protegee (id, etablissement_id, personne_id, adresse, origine) VALUES ($1,$2,$3,'enc:v1:x','saisie')")
+        .bind(Uuid::new_v4()).bind(etab).bind(proche).execute(ent.pool_verif()).await.unwrap();
+    let l = ent
+        .mairie_liste_for_actor(etab, dir.0, dir.1, "rentree", jour)
+        .await
+        .expect("liste");
+    assert_eq!((commune_de(&l), l.a_traiter_a_part), (None, 2));
 
     // Départ dans le mois : il figure aux mutations.
     sqlx::query("UPDATE ent_eleve SET status = 'sorti', date_sortie = $3 WHERE etablissement_id = $1 AND id = $2")
@@ -735,10 +754,23 @@ async fn paquet_de_reversibilite_reserve_et_lisible() {
         (cast.parent_lea.user_id, "parent"),
     ] {
         assert!(ent
-            .reversibilite_zip_for_actor(etab, u, role, "eleves", Utc::now())
+            .reversibilite_zip_for_actor(etab, u, role, "eleves", Uuid::new_v4(), Utc::now())
             .await
             .is_err());
     }
+    // ★ : sans session ouverte par passkey, rien ne sort.
+    let dir = cast.direction.user_id;
+    let sans = ent
+        .reversibilite_zip_for_actor(etab, dir, "direction", "eleves", Uuid::new_v4(), Utc::now())
+        .await;
+    assert!(matches!(
+        sans,
+        Err(crate::EntDbError::Refus(
+            crate::service::RefusMetier::Interdit,
+            _
+        ))
+    ));
+    let session = session_passkey(&ent, etab, dir).await;
     // Chaque partie doit sortir : une table ou une colonne renommée se voit ici.
     for (partie, _) in ent_types::echanges_ecrans::PARTIES_REVERSIBILITE {
         let zip = ent
@@ -747,15 +779,57 @@ async fn paquet_de_reversibilite_reserve_et_lisible() {
                 cast.direction.user_id,
                 "direction",
                 partie,
+                session,
                 Utc::now(),
             )
             .await
             .unwrap_or_else(|e| panic!("{partie} : {e:?}"));
-        let noms: Vec<String> = crate::documents_zip::lire_zip_stored(&zip)
-            .expect("archive valide")
-            .into_iter()
-            .map(|(n, _)| n)
-            .collect();
-        assert!(noms.iter().any(|n| n == "manifeste.json"), "{partie}");
+        // Chiffrée (méthode AES), jamais lisible sans le mot de passe.
+        assert_eq!(
+            u16::from_le_bytes([zip.octets[8], zip.octets[9]]),
+            99,
+            "{partie}"
+        );
+        assert!(zip.mot_de_passe.len() >= 30);
+        let texte = String::from_utf8_lossy(&zip.octets);
+        assert!(
+            texte.contains("manifeste.json") && !texte.contains("colonnes_retirees"),
+            "{partie}"
+        );
     }
+    // Trace par personne : l'élève la voit dans son dossier, sa famille aussi ; un professeur non.
+    let traces = ent
+        .exports_traces_eleve_a(etab, dir, "direction", cast.eleve_lea_id)
+        .await
+        .expect("traces");
+    assert!(traces
+        .iter()
+        .any(|t| t.type_export == "reversibilite" && t.par.is_some()));
+    let famille = ent
+        .exports_mes_transmissions_a(etab, cast.parent_lea.user_id, "parent")
+        .await
+        .expect("famille");
+    assert!(famille
+        .iter()
+        .any(|t| t.type_export == "reversibilite" && t.par.is_none()));
+    assert!(ent
+        .exports_traces_eleve_a(etab, cast.prof.user_id, "prof", cast.eleve_lea_id)
+        .await
+        .is_err());
+}
+
+async fn session_passkey(ent: &crate::PgEnt, etab: Uuid, user: Uuid) -> Uuid {
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_session (id, user_id, etablissement_id, token_hash, expires_at, assurance) \
+         VALUES ($1, $2, $3, $4, now() + interval '1 hour', 'passkey')",
+    )
+    .bind(id)
+    .bind(user)
+    .bind(etab)
+    .bind(id.to_string())
+    .execute(ent.pool())
+    .await
+    .expect("session");
+    id
 }

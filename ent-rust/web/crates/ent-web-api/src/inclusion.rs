@@ -136,6 +136,20 @@ impl ApiClient {
             .await
     }
 
+    /// La même liste pour les seuls élèves d'une feuille d'appel.
+    pub async fn inclusion_amenages_parmi(
+        &self,
+        eleves: &[Uuid],
+    ) -> Result<Vec<EleveAmenageDto>, ApiError> {
+        let ids: Vec<String> = eleves.iter().map(Uuid::to_string).collect();
+        self.appel(
+            Methode::Get,
+            &format!("/inclusion/mes-eleves-amenages?eleves={}", ids.join(",")),
+            None,
+        )
+        .await
+    }
+
     /// `POST /inclusion/mesures/lecture` : accuse lecture des mesures de l'élève et les renvoie.
     pub async fn inclusion_accuser_lecture(
         &self,
@@ -297,6 +311,17 @@ impl ApiClient {
             None,
         )
         .await
+    }
+
+    /// `POST /inclusion/dossiers/{id}/reconduction` : nouvelle version reprise de la version en vigueur, à faire signer.
+    pub async fn inclusion_dossier_reconduire(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/inclusion/dossiers/{id}/reconduction"),
+            Some(serde_json::json!({})),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// `POST /inclusion/dossiers/{id}/cloture`.

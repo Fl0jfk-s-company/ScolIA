@@ -7,12 +7,17 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// `(code, titre, colonnes attendues)`.
-pub const DOMAINES_DOUBLON: [(&str, &str, &str); 3] = [
+pub const DOMAINES_DOUBLON: [(&str, &str, &str); 4] = [
     ("effectifs", "Effectifs par classe", "classe ; effectif"),
     (
         "absences",
         "Absences par élève",
         "INE (ou nom et prénom) ; demi-journées ; non justifiées",
+    ),
+    (
+        "retards",
+        "Retards par élève",
+        "INE (ou nom et prénom) ; retards",
     ),
     (
         "moyennes",
@@ -49,6 +54,7 @@ pub fn libelle_indicateur(code: &str) -> &'static str {
         "demi_journees" => "Demi-journées d'absence",
         "non_justifiees" => "Demi-journées non justifiées",
         "moyenne" => "Moyenne générale",
+        "retards" => "Retards",
         _ => "Ligne non reconnue",
     }
 }
@@ -177,6 +183,7 @@ pub fn indicateurs(domaine: &str) -> &'static [&'static str] {
     match domaine {
         "effectifs" => &["effectif"],
         "absences" => &["demi_journees", "non_justifiees"],
+        "retards" => &["retards"],
         "moyennes" => &["moyenne"],
         _ => &[],
     }
@@ -287,6 +294,13 @@ pub fn lire_tableau(domaine: &str, texte: &str) -> Result<Vec<LigneOfficielle>, 
                 "non justifie",
             ]),
         ],
+        "retards" => vec![trouver(&[
+            "retards",
+            "nb retards",
+            "nombre de retards",
+            "total retards",
+            "total",
+        ])],
         "moyennes" => vec![trouver(&[
             "moyenne",
             "moyenne generale",
@@ -629,5 +643,19 @@ mod tests {
             (c.ecarts[0].nature, c.ecarts[0].officiel.as_deref()),
             ("officiel_plus", Some("9,00"))
         );
+    }
+
+    #[test]
+    fn les_retards_se_comptent_par_eleve() {
+        let l = lire_tableau("retards", "INE;Nombre de retards\n1a;3\n2b;0").unwrap();
+        let eleve = |ine: &str, n: i64| LigneScolia {
+            id: Uuid::from_u128(n as u128 + 1),
+            ine: Some(ine.to_string()),
+            libelle: ine.to_string(),
+            valeurs: vec![Some(n)],
+        };
+        let c = comparer("retards", &[eleve("1A", 1), eleve("2B", 0)], &l);
+        assert_eq!((c.elements, c.concordants), (2, 1));
+        assert_eq!(c.ecarts[0].nature, "officiel_plus");
     }
 }

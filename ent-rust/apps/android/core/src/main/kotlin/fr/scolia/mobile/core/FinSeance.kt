@@ -227,6 +227,10 @@ object FinSeance {
         return if (c.surcharge) "$base. Cette journée est chargée pour la classe : pensez à déplacer l'échéance." else "$base."
     }
 
+    /** Avant l'envoi : ce que la classe a déjà ce jour-là. */
+    fun libelleDejaPrevu(c: ChargeJour?): String =
+        if (c == null || (c.nbTravaux == 0 && c.nbControles == 0)) "Rien n'est encore prévu pour la classe ce jour-là." else "Déjà prévu. ${libelleCharge(c)}"
+
     fun libelleResultatTravail(r: TravailCree) = "« ${r.travail.titre} » est ajouté au cahier de textes de ${r.travail.cible.ifBlank { "la classe" }}."
 
     const val RESULTAT_CONTENU = "Le contenu de la séance est enregistré."
@@ -246,6 +250,15 @@ suspend fun ApiClient.renseignerSeance(seanceId: String, corps: ContenuSeanceBod
         SeanceContenu.serializer(),
         cle = cle,
     )
+
+/** `GET /cahier/charge` : seuls les totaux du jour servent ici. */
+@Serializable
+data class ChargeClasse(val jours: List<ChargeJour> = emptyList())
+
+/** Charge de la classe le jour d'échéance, **avant** de donner le travail. `null` : rien n'est prévu ce jour-là. */
+suspend fun ApiClient.chargeClasse(classeId: String, jour: String): ChargeJour? =
+    get("/cahier/charge?classe_id=${ApiClient.seg(classeId)}&du=${ApiClient.seg(jour)}&au=${ApiClient.seg(jour)}", ChargeClasse.serializer())
+        .jours.firstOrNull { it.jour == jour }
 
 suspend fun ApiClient.donnerTravail(corps: NouveauTravailBody, cle: String? = null): TravailCree =
     post("/cahier/travaux", json.encodeToString(NouveauTravailBody.serializer(), corps), TravailCree.serializer(), cle = cle)

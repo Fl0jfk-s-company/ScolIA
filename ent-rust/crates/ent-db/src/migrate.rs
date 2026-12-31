@@ -396,25 +396,64 @@ const GARDES_DE_REJEU: &[(&str, &str)] = &[
 
 /// Listes fermées qu'une migration plus récente élargit : au rejeu, le fichier d'origine est rejoué **sans** reposer la
 /// sienne (sinon 23514 dès qu'un essai voisin a écrit une valeur récente) ; le reste du fichier est rejoué, et la
-/// contrainte complète déjà en place reste (7497 la repose ensuite).
+/// contrainte complète déjà en place reste (la migration la plus récente la repose ensuite).
 #[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))]
 const CONTRAINTES_REMPLACEES: &[(&str, &str)] = &[
     ("4402_materiel_m4", "ent_materiel_journal_action_check"),
     ("7496_materiel_sortie", "ent_materiel_journal_action_check"),
+    ("3031_postbac_pba9_suivi_livret", "ent_apprentissage_lien_acces_objet_consulte_check"),
+    ("7410_voyages_conservation_purge_auto", "ent_sortie_purge_categorie_check"),
+    ("7651_echanges_exports_sds", "ent_ech_export_type_export_check"),
+    ("6811_lot_prelevement_automatique", "ent_pay_lot_ecarte_code_check"),
+    ("8502_pay_lot_retrait_manuel", "ent_pay_lot_ecarte_code_check"),
+    ("333_structure_calendrier", "ent_structure_journal_objet_check"),
+    ("338_structure_offre", "ent_structure_journal_objet_check"),
+    ("339_structure_groupes", "ent_structure_journal_objet_check"),
+    ("341_cours", "ent_structure_journal_objet_check"),
+    ("481_msg_m0b_securite_fiabilite", "ent_notif_envoi_statut_chk"),
+    ("2242_assiduite_as2_appel_v2", "ent_appel_ligne_lieu_chk"),
+    ("2264_dis_d2_punitions_retenues", "ent_dis_journal_objet_type_chk"),
+    ("2265_dis_d3_procedures_sanctions", "ent_dis_journal_objet_type_chk"),
+    ("2266_dis_d4_execution", "ent_dis_journal_objet_type_chk"),
+    ("2267_dis_d5_conseil_discipline", "ent_dis_journal_objet_type_chk"),
+    ("2269_dis_d7_effacement_gel_droits", "ent_dis_journal_objet_type_chk"),
+    ("2270_dis_d8_suivi_commission", "ent_dis_journal_objet_type_chk"),
+    ("2271_dis_d9_harcelement", "ent_dis_journal_objet_type_chk"),
+    ("2272_dis_d10_vigilance_pilotage", "ent_dis_journal_objet_type_chk"),
+    ("2267_dis_d5_conseil_discipline", "ent_dis_procedure_instance_check"),
+    ("2267_dis_d5_conseil_discipline", "ent_dis_sanction_prononcee_par_instance_check"),
+    ("2343_publications_an2a_cycle", "ent_pub_journal_acte_chk"),
+    ("2344_publications_an3_suivi", "ent_pub_journal_acte_chk"),
+    ("7560_publications_personnels", "ent_pub_journal_acte_chk"),
+    ("7561_publications_an2b", "ent_pub_journal_acte_chk"),
+    ("6410_sante_s2a_mouvements", "ent_san_acces_categorie_check"),
+    ("6412_sante_s2c_consignes_trousses", "ent_san_acces_categorie_check"),
+    ("6440_sante_s8_crises", "ent_san_acces_categorie_check"),
+    ("6441_sante_s6_vaccination_admission", "ent_san_acces_categorie_check"),
+    ("6422_inclusion_in4a_accompagnement", "ent_inc_acces_objet_check"),
+    ("6423_inclusion_in5a_reunions", "ent_inc_acces_objet_check"),
+    ("6427_inclusion_in8a_collectifs", "ent_inc_acces_objet_check"),
+    ("6429_inclusion_in6_examens", "ent_inc_acces_objet_check"),
+    ("7560_publications_personnels", "ent_pub_critere_type_chk"),
+    ("7560_publications_personnels", "ent_pub_critere_colonne_chk"),
+    ("7656_echanges_exports_apple", "ent_ech_export_type_export_check"),
+    ("8570_echanges_traces_personne", "ent_ech_export_type_export_check"),
+    ("7830_accueil_main_courante", "ent_accueil_lecture_objet_check"),
 ];
 
 /// Retire du fichier les `ALTER TABLE … CONSTRAINT <nom>` listés ci-dessus (ordre lu jusqu'à son `;` de fin de ligne).
 #[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))]
 fn sans_contraintes_remplacees<'a>(nom: &str, sql: &'a str) -> std::borrow::Cow<'a, str> {
-    let Some((_, contrainte)) = CONTRAINTES_REMPLACEES.iter().find(|(f, _)| *f == nom) else {
+    let contraintes: Vec<&str> = CONTRAINTES_REMPLACEES.iter().filter(|(f, _)| *f == nom).map(|(_, c)| *c).collect();
+    if contraintes.is_empty() {
         return sql.into();
-    };
+    }
     let mut garde = String::with_capacity(sql.len());
     let mut saute = false;
     for ligne in sql.lines() {
-        saute = saute || (ligne.starts_with("ALTER TABLE") && ligne.contains(contrainte));
+        saute = saute || (ligne.starts_with("ALTER TABLE") && contraintes.iter().any(|c| ligne.contains(c)));
         if saute {
             saute = !ligne.trim_end().ends_with(';');
             continue;
@@ -960,6 +999,7 @@ mod tests {
         ("orn_defi", "assertion", "exception", "assertion webauthn-rs vérifiée, conservée comme preuve"),
         ("ent_eleve_orphelin", "ligne", "exception", "ligne mise en quarantaine, instantané figé"),
         ("ent_inscription_campagne_version", "instantane", "exception", "instantané d'historique de campagne"),
+        ("ent_inscription_prevision_instantane", "lignes", "exception", "photo figée d'une prévision d'effectifs, seulement comparée à la prévision du jour"),
         ("ent_structure_journal", "avant", "exception", "journal de structure en ajout seul (valeur avant)"),
         ("ent_structure_journal", "apres", "exception", "journal de structure en ajout seul (valeur après)"),
         ("ent_eleve_fusion", "resume", "exception", "registre de fusion en ajout seul (résumé figé)"),

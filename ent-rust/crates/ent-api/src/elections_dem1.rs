@@ -22,6 +22,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/scrutins", get(liste).post(ouvrir))
+        .route("/scrutins/campagne", post(ouvrir_campagne))
         .route("/scrutins/{id}", get(detail))
         .route("/scrutins/{id}/candidats", post(deposer))
         .route("/scrutins/{id}/candidats/{candidat}/retrait", post(retirer))
@@ -31,6 +32,7 @@ pub fn routes() -> Router<AppState> {
         .route("/scrutins/{id}/tirage", post(tirer))
         .route("/scrutins/{id}/second-tour", post(second_tour))
         .route("/scrutins/{id}/proclamation", post(proclamer))
+        .route("/scrutins/{id}/pv", get(pv_scrutin))
         .route("/classes/{id}/delegues", get(delegues))
         .layer(axum::middleware::map_response(sans_cache))
 }
@@ -117,7 +119,25 @@ async fn proclamer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uui
     json(st.ent.scrutin_proclamer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
+#[derive(Debug, Serialize)]
+struct PvScrutin {
+    texte: String,
+}
+
+async fn pv_scrutin(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<PvScrutin>> {
+    json(st.ent.scrutin_pv_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|texte| PvScrutin { texte }))
+}
+
 async fn delegues(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Query(f): Query<FiltreDate>) -> Res<Json<Vec<DelegueVue>>> {
     // Lecture des délégués : même droit que la composition des instances (contrôlé par `ent-db` via le détail).
     json(st.ent.delegues_for_actor(s.etablissement_id, s.user_id, &s.role, id, f.date.unwrap_or_else(domain_eleve::horloge::jour_paris)).await)
+}
+
+#[derive(Debug, Serialize)]
+struct Ouverts {
+    ouverts: u64,
+}
+
+async fn ouvrir_campagne(State(st): State<AppState>, s: EntSession, Json(c): Json<ent_db::elections_dem1::OuvrirCampagne>) -> Res<Json<Ouverts>> {
+    json(st.ent.scrutins_campagne_ouvrir_for_actor(s.etablissement_id, s.user_id, &s.role, c).await.map(|ouverts| Ouverts { ouverts }))
 }

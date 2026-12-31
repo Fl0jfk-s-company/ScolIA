@@ -145,6 +145,24 @@ pub struct ModaliteEleve {
     pub source: String,
 }
 
+/// Une option (groupe de l'année) et si l'élève la suit.
+#[derive(Clone, Debug, sqlx::FromRow)]
+pub struct OptionEleve {
+    pub id: Uuid,
+    pub libelle: String,
+    pub inscrit: bool,
+}
+
+/// Situations en cours ; une liste absente = le lecteur n'a pas le droit d'agir dessus.
+#[derive(Clone, Debug, Default)]
+pub struct SituationsScolarite {
+    pub annee_id: Option<Uuid>,
+    pub capacites: Option<Vec<CapaciteEleve>>,
+    pub mobilites: Option<Vec<MobiliteEleve>>,
+    pub modalites: Option<Vec<ModaliteEleve>>,
+    pub options: Vec<OptionEleve>,
+}
+
 /// Résultat d'une commande de scolarisation : la ligne et le statut dérivé.
 #[derive(Debug, Clone)]
 pub struct ResultatScolarisation {
@@ -1780,6 +1798,108 @@ impl PgEnt {
         Ok((statut, scol, insc))
     }
 
+    /// E4 : les situations EN COURS de l'élève, pour les gestes de la fiche (lever, constater le
+    /// retour, terminer, changer d'option). Chaque liste n'est rendue (`Some`) qu'au lecteur qui
+    /// peut agir dessus : capacités avec `eleves.identite.modifier`, le reste avec
+    /// `eleves.scolarite.gerer`. Lecture journalisée.
+    pub async fn situations_scolarite(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<SituationsScolarite, EntDbError> {
+        if !self.autoriser_eleve(etab, acteur, role, Action::ElevesLire, eleve).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        self.exiger_eleve_visible(etab, acteur, role, eleve).await?;
+        let gerer = self.a_action_etablissement(etab, acteur, role, Action::ElevesScolariteGerer).await?;
+        let identite = self.a_action_etablissement(etab, acteur, role, Action::ElevesIdentiteModifier).await?;
+        let mut r = SituationsScolarite::default();
+        if !gerer && !identite {
+            return Ok(r);
+        }
+        self.tracer_consultation(etab, acteur, role, Some(eleve), "scolarite",
+            "Consultation des situations de scolarité de l'élève", false).await?;
+        let mut conn = TenantTx::begin(self.pool(), etab).await?;
+        let existe: Option<(Uuid,)> =
+            sqlx::query_as("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(eleve)
+                .fetch_optional(&mut *conn)
+                .await?;
+        existe.ok_or(DomainError::NotFound)?;
+        let jour = Repo::jour(&mut conn, etab).await?;
+        if identite {
+            r.capacites = Some(
+                sqlx::query_as(
+                    "SELECT id, etablissement_id, eleve_id, nature, du, au, piece_document_id, motif, saisi_le, levee_le
+                     FROM ent_eleve_capacite WHERE etablissement_id = $1 AND eleve_id = $2 AND levee_le IS NULL
+                     ORDER BY du DESC",
+                )
+                .bind(etab)
+                .bind(eleve)
+                .fetch_all(&mut *conn)
+                .await?,
+            );
+        }
+        if gerer {
+            r.mobilites = Some(
+                sqlx::query_as(
+                    "SELECT id, eleve_id, du, au, type AS type_, retour_prevu FROM ent_eleve_mobilite
+                     WHERE etablissement_id = $1 AND eleve_id = $2 AND ferme_le IS NULL ORDER BY du DESC",
+                )
+                .bind(etab)
+                .bind(eleve)
+                .fetch_all(&mut *conn)
+                .await?,
+            );
+            r.modalites = Some(
+                sqlx::query_as(
+                    "SELECT id, eleve_id, code, du, au, source FROM ent_eleve_modalite
+                     WHERE etablissement_id = $1 AND eleve_id = $2 AND (au IS NULL OR au >= $3) ORDER BY du DESC",
+                )
+                .bind(etab)
+                .bind(eleve)
+                .bind(jour)
+                .fetch_all(&mut *conn)
+                .await?,
+            );
+            let annee: Option<(Uuid,)> = sqlx::query_as(
+                "SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND date_debut <= $2 AND date_fin >= $2
+                 ORDER BY date_debut DESC LIMIT 1",
+            )
+            .bind(etab)
+            .bind(jour)
+            .fetch_optional(&mut *conn)
+            .await?;
+            if let Some((annee,)) = annee {
+                r.annee_id = Some(annee);
+                // Les groupes de l'année ouverts à cet élève : transversaux ou de sa classe, plus
+                // ceux qu'il suit déjà (les listes d'affichage ne sont pas des options).
+                r.options = sqlx::query_as(
+                    "SELECT g.id, g.libelle, EXISTS (SELECT 1 FROM ent_affectation x
+                                WHERE x.etablissement_id = g.etablissement_id AND x.eleve_id = $2 AND x.groupe_id = g.id
+                                  AND (x.date_fin IS NULL OR x.date_fin >= $4)) AS inscrit
+                       FROM ent_groupe g
+                      WHERE g.etablissement_id = $1 AND g.annee_id = $3 AND g.nature <> 'liste'
+                        AND (g.ferme_le IS NULL OR g.ferme_le >= $4)
+                        AND (g.classe_id IS NULL OR EXISTS (SELECT 1 FROM ent_affectation c
+                              WHERE c.etablissement_id = g.etablissement_id AND c.eleve_id = $2 AND c.classe_id = g.classe_id
+                                AND (c.date_fin IS NULL OR c.date_fin >= $4)))
+                      ORDER BY g.libelle",
+                )
+                .bind(etab)
+                .bind(eleve)
+                .bind(annee)
+                .bind(jour)
+                .fetch_all(&mut *conn)
+                .await?;
+            }
+        }
+        Ok(r)
+    }
+
     /// Scolarité lue par un **responsable légal** (démo P1 n° 3). Droit : un lien ACTIF avec
     /// l'élève (même point que le reste du portail famille : `lien_parent_eleve`) et une
     /// personne qui n'est pas marquée « ne pas solliciter ». Sinon `Forbidden` (jamais
@@ -1985,5 +2105,45 @@ impl PgEnt {
             }
         }
         Ok(bilan)
+    }
+}
+
+impl PgEnt {
+    /// Inscrit pour l'année courante les étudiants rattachés à une classe de BTS ou de prépa et encore sans
+    /// inscription (jeu de démonstration). Rejouable ; rend le nombre d'inscriptions créées.
+    pub async fn inscrire_etudiants_postbac_systeme(&self, etab: Uuid, acteur: Uuid) -> Result<usize, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let etudiants: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
+            "SELECT DISTINCT e.id, c.annee_id, c.niveau_id FROM ent_classe c
+               JOIN ent_annee_scolaire y ON y.etablissement_id = c.etablissement_id AND y.id = c.annee_id AND y.courante
+               JOIN ent_niveau n ON n.etablissement_id = c.etablissement_id AND n.id = c.niveau_id
+               -- Rattachement par la fiche (prépas) ou par une affectation en cours (BTS).
+               JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.fusionne_dans IS NULL
+                AND (e.classe_id = c.id OR EXISTS (SELECT 1 FROM ent_affectation a WHERE a.etablissement_id = c.etablissement_id
+                                                    AND a.eleve_id = e.id AND a.classe_id = c.id AND a.date_fin IS NULL))
+              WHERE c.etablissement_id = $1 AND (n.code LIKE 'BTS%' OR n.code LIKE 'CPGE%')
+                AND NOT EXISTS (SELECT 1 FROM ent_eleve_inscription i WHERE i.etablissement_id = c.etablissement_id
+                                  AND i.eleve_id = e.id AND i.annee_id = c.annee_id)",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        for (eleve_id, annee_id, niveau_id) in &etudiants {
+            self.enregistrer_inscription_annuelle_systeme(InscriptionAnnuelle {
+                etablissement_id: etab,
+                eleve_id: *eleve_id,
+                annee_id: *annee_id,
+                niveau_id: Some(*niveau_id),
+                mef_id: None,
+                statut_apprenant: StatutApprenant::Etudiant,
+                etat: EtatInscription::EnCours,
+                redoublement: None,
+                source: "import".into(),
+                acteur: Some(acteur),
+            })
+            .await?;
+        }
+        Ok(etudiants.len())
     }
 }

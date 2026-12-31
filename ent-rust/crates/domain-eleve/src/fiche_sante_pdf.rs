@@ -74,9 +74,9 @@ pub fn plan_resume_fiche_sante(
 }
 
 /// PDF résumé santé — champs famille uniquement.
-pub fn render_resume_fiche_sante_pdf(r: &ResumeFicheSante) -> Vec<u8> {
+pub fn render_resume_fiche_sante_pdf(habillage: &ent_pdf::Habillage, r: &ResumeFicheSante) -> Vec<u8> {
     let mut lines = vec![
-        "ScolIA — Résumé santé élève".into(),
+        "Résumé santé élève".into(),
         String::new(),
         format!("Date : {}", r.date_document),
         format!("Élève : {} {}", r.eleve_prenom, r.eleve_nom),
@@ -121,7 +121,7 @@ pub fn render_resume_fiche_sante_pdf(r: &ResumeFicheSante) -> Vec<u8> {
     }
     lines.push(String::new());
     lines.push("Document famille — aucune note infirmiere confidentielle.".into());
-    crate::pdf_commun::rendre_lignes("Résumé santé élève", Some(r.date_document), &lines)
+    crate::pdf_commun::rendre_habille("Résumé santé élève", Some(r.date_document), habillage, &lines)
 }
 
 #[cfg(test)]
@@ -155,7 +155,7 @@ mod tests {
             },
         )
         .unwrap();
-        let pdf = render_resume_fiche_sante_pdf(&r);
+        let pdf = render_resume_fiche_sante_pdf(&ent_pdf::Habillage::simple("Collège Test"), &r);
         assert!(pdf.starts_with(b"%PDF-1.4"));
         // Police incorporée : le texte se relit par la ToUnicode, pas dans les octets bruts.
         let s = ent_pdf::releve::texte(&pdf);
@@ -190,7 +190,7 @@ mod tests {
             },
         )
         .unwrap();
-        let pdf = render_resume_fiche_sante_pdf(&r);
+        let pdf = render_resume_fiche_sante_pdf(&ent_pdf::Habillage::simple("Collège Test"), &r);
         verifier_structure(&pdf);
         let t = texte(&pdf);
         assert!(t.contains("Résumé santé élève"), "{t}");

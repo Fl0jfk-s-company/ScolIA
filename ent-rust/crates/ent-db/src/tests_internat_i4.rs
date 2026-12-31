@@ -2415,6 +2415,15 @@ async fn preoccupation_ne_garde_aucun_contenu_r_it29() {
             "par_user_id"
         ]
     );
+    let recues: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_sui_preoccupation WHERE etablissement_id = $1 AND eleve_id = $2 AND origine = 'internat' AND destinataire_cercle = 'protection'",
+    )
+    .bind(b.etab)
+    .bind(e)
+    .fetch_one(b.ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(recues, 1, "la préoccupation arrive dans le suivi social");
     let evts = b.evenements("internat.preoccupation_signalee").await;
     assert_eq!(evts.len(), 1);
     assert_eq!(

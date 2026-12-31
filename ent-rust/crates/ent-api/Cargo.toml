@@ -76,6 +76,8 @@ labo = ["ent-db/labo", "ent-visio/simule"]
 [dependencies]
 axum = { version = "0.8", features = ["macros"] }
 base64 = "0.22"
+# `stream::unfold` du flux SSE de la messagerie (M12).
+futures-util = { version = "0.3", default-features = false }
 ring = "0.17"
 chrono = { workspace = true }
 domain-eleve = { path = "../domain-eleve" }
@@ -109,3 +111,18 @@ http-body-util = "0.1"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres"] }
 tower = { version = "0.5", features = ["util"] }
 webauthn-authenticator-rs = { version = "0.5.5", features = ["softpasskey"] }
+
+# Socle 11, MB7 : baux hors ligne et purge (même bootstrap labo).
+[[test]]
+name = "recette_mobile_mb7"
+required-features = ["labo"]
+
+# Socle 14, AS10 : alerte, avis et signal d'un témoin (même bootstrap labo).
+[[test]]
+name = "recette_surete_as10"
+required-features = ["labo"]
+
+# Socle 14, AS2, AS3 et AS5 : sorties (même bootstrap labo).
+[[test]]
+name = "recette_sorties_as3"
+required-features = ["labo"]

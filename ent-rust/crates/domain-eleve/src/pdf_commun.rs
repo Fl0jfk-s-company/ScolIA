@@ -24,10 +24,10 @@ pub(crate) fn meta(titre: &str, date: Option<NaiveDate>) -> Meta {
     }
 }
 
-pub(crate) fn pied() -> &'static str {
-    PIED
-}
-
 pub(crate) fn rendre_lignes(titre: &str, date: Option<NaiveDate>, lignes: &[String]) -> Vec<u8> {
     ent_pdf::rendre_lignes(meta(titre, date), PIED, lignes)
+}
+
+pub(crate) fn rendre_habille(titre: &str, date: Option<NaiveDate>, habillage: &ent_pdf::Habillage, lignes: &[String]) -> Vec<u8> {
+    ent_pdf::rendre_lignes_habillees(meta(titre, date), habillage, lignes)
 }

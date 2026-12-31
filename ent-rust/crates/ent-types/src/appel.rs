@@ -44,6 +44,9 @@ pub struct AppelDto {
     /// « à 15 h 35 » : cours pas commencé, confirmation à demander avant de clore.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cours_a_venir: Option<String>,
+    /// Consignes de protection entre deux élèves de la feuille, sans motif (13/D9).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub consignes: Vec<String>,
 }
 
 impl AppelDto {

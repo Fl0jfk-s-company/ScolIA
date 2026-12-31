@@ -679,7 +679,7 @@ impl PgEnt {
                 "SELECT EXISTS (SELECT 1 FROM ent_inc_accompagnement a
                                   JOIN ent_agent g ON g.etablissement_id = a.etablissement_id AND g.id = a.agent_id
                                   JOIN ent_personne p ON p.etablissement_id = g.etablissement_id AND p.id = g.personne_id
-                                 WHERE a.etablissement_id = $1 AND a.au IS NULL AND a.du <= $3
+                                 WHERE a.etablissement_id = $1 AND a.au IS NULL AND a.du <= $3 AND (a.fin_prevue IS NULL OR a.fin_prevue >= $3)
                                    AND g.fusionne_dans_agent_id IS NULL AND p.user_id = $2)")
                 .bind(etab).bind(acteur).bind(jour).fetch_one(&mut *tx).await.map_err(db)?;
             acces.invite = match Self::in1_invite_actif(&mut tx, etab, acteur, role, jour).await {

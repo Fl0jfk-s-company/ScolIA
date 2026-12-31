@@ -67,6 +67,7 @@ struct EcranSalles: View {
     @State private var version = 0
     @State private var rechercheCollegue = ""
     @State private var aAnnuler: AnnulationDemandee?
+    @State private var libres: [SalleDispo] = []
 
     var body: some View {
         List {
@@ -100,6 +101,12 @@ struct EcranSalles: View {
                 DatePicker("Jour", selection: $jour, displayedComponents: .date)
                 DatePicker("De", selection: $debut, displayedComponents: .hourAndMinute)
                 DatePicker("À", selection: $fin, displayedComponents: .hourAndMinute)
+                Button("Voir les salles libres") { chercherLibres() }.disabled(envoi)
+                ForEach(libres) { s in
+                    Button([s.libelle, SallesMobile.libelleDispo(s)].filter { !$0.isEmpty }.joined(separator: " : ")) {
+                        saisie.salleId = s.salleId
+                    }
+                }
                 TextField("Objet", text: $saisie.intitule)
                 if deplacee == nil {
                     Picker("Répéter", selection: $saisie.semaines) {
@@ -198,6 +205,25 @@ struct EcranSalles: View {
             let r = try await modele.client!.deplacerReservation(ancienne.id, d, cle: k)
             if r.ecrit { deplacee = nil }
             return SallesMobile.resume(r, deplacement: true)
+        }
+    }
+
+    private func chercherLibres() {
+        let s = saisieComplete()
+        erreur = nil
+        message = nil
+        libres = []
+        guard let r = SallesMobile.recherche(jour: s.jour, debut: s.debut, fin: s.fin) else {
+            erreur = "Indiquez un créneau : la fin doit suivre le début."
+            return
+        }
+        Task { @MainActor in
+            do {
+                libres = try await modele.client!.sallesLibres(r)
+                message = libres.isEmpty ? "Aucune salle libre sur ce créneau." : "Touchez une salle pour la choisir."
+            } catch {
+                erreur = error.localizedDescription
+            }
         }
     }
 

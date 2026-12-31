@@ -7,6 +7,7 @@ GET /mandats/mes
 # Élections et séances (DEM2 à DEM6) : lecture pour les électeurs et les élus.
 GET /mes-instances/elections
 GET /mes-instances/seances
+POST /seances/pieces/{id}/lien
 GET /elus/annuaire
 GET /elus/mes-accords
 POST /elus/mes-accords/{id}
@@ -17,3 +18,4 @@ POST /representants/fils
 POST /representants/fils/{id}/reponses
 GET /vote-seance/mes-votes
 POST /vote-seance/scrutins/{id}/voix
+POST /elections-ca/{id}/accord

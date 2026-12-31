@@ -139,13 +139,29 @@ pub fn composer(s: &SaisiePublication) -> Result<NouvellePublicationBody, String
     if s.nature == "note_service" && s.public_vise != "personnels" {
         return Err("Une note de service s'adresse aux personnels.".into());
     }
-    if !cibles_pour(&s.public_vise)
-        .iter()
-        .any(|(v, _)| v == &s.cible)
+    // Mission ou équipe (personnels seulement) : « mission:<id> » ou « equipe:<id> ».
+    let cible_personnels = (s.public_vise == "personnels")
+        .then(|| s.cible.split_once(':'))
+        .flatten()
+        .filter(|(t, _)| matches!(*t, "mission" | "equipe"));
+    if cible_personnels.is_none()
+        && !cibles_pour(&s.public_vise)
+            .iter()
+            .any(|(v, _)| v == &s.cible)
     {
         return Err("Choisissez les destinataires.".into());
     }
     let critere = match s.cible.as_str() {
+        _ if cible_personnels.is_some() => {
+            let (t, id) = cible_personnels.unwrap_or_default();
+            CritereAudienceDto {
+                sens: "inclure".into(),
+                type_: t.into(),
+                cible_id: Some(
+                    Uuid::parse_str(id).map_err(|_| "Destinataires inconnus.".to_string())?,
+                ),
+            }
+        }
         "etablissement" => CritereAudienceDto {
             sens: "inclure".into(),
             type_: "etablissement".into(),
@@ -1147,6 +1163,7 @@ mod tests {
             prise_requise: false,
             prise_faite: false,
             prise_echeance: None,
+            pendant_absence: false,
         };
         assert!(etat_prise_fil(&p).is_none());
         p.prise_requise = true;

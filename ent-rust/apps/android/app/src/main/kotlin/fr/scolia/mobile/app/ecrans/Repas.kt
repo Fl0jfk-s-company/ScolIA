@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -24,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -39,6 +41,10 @@ import fr.scolia.mobile.app.ui.Ligne
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.core.AllergenesMenu
+import fr.scolia.mobile.core.DemandeJoursBody
+import fr.scolia.mobile.core.JoursRepasEleve
+import fr.scolia.mobile.core.demanderJoursRepas
+import fr.scolia.mobile.core.joursRepas
 import fr.scolia.mobile.core.MenuCantine
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.EtatConnexion
@@ -239,7 +245,57 @@ private fun DroitDe(modele: AppModele, eleveId: String, lundi: LocalDate) {
         }
         Text("L'heure limite et les règles sont celles de l'établissement : le serveur confirme chaque demande.", style = MaterialTheme.typography.bodySmall)
     }
+    JoursHabituels(modele, eleveId)
     PreferencesEtRemises(modele, eleveId, lundi)
+}
+
+private val JOURS_COURTS = listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")
+
+private fun resumeJours(j: List<Boolean>): String =
+    JOURS_COURTS.filterIndexed { i, _ -> j.getOrElse(i) { false } }.joinToString(", ").ifBlank { "aucun jour" }
+
+/** RES-122 : les jours habituels, et la demande d'en changer à partir de lundi prochain (la restauration décide). */
+@Composable
+private fun JoursHabituels(modele: AppModele, eleveId: String) {
+    val client = modele.client!!
+    var version by remember(eleveId) { mutableIntStateOf(0) }
+    var message by remember(eleveId) { mutableStateOf<String?>(null) }
+    Chargeur("jours-$eleveId-$version", modele::sessionPerdue, {
+        directRepas(
+            try {
+                client.joursRepas(eleveId)
+            } catch (e: ErreurApi.Interdit) {
+                emptyList<JoursRepasEleve>()
+            },
+        )
+    }) { services, _ ->
+        message?.let { Text(it) }
+        services.forEach { s ->
+            var choix by remember(s.activiteId, version) { mutableStateOf(s.jours) }
+            Text("${s.service} : ${resumeJours(s.jours)}", style = MaterialTheme.typography.titleSmall)
+            s.demande?.let { Text("Demande en attente : ${resumeJours(it.jours)}.", style = MaterialTheme.typography.bodySmall) }
+            JOURS_COURTS.forEachIndexed { i, nom ->
+                if (s.ouverts.getOrElse(i) { false }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            choix.getOrElse(i) { false },
+                            { coche -> choix = choix.mapIndexed { k, v -> if (k == i) coche else v } },
+                            modifier = Modifier.testTag("jour-repas-${s.activiteId}-$i"),
+                        )
+                        Text(nom)
+                    }
+                }
+            }
+            if (choix != s.jours) {
+                Geste("Demander à partir de lundi prochain", "demande-jours-${s.activiteId}", modele, { message = it ?: "Demande envoyée à la restauration."; version++ }) {
+                    val corps = DemandeJoursBody(s.activiteId, choix, Restauration.lundi(aujourdhui()).plusWeeks(1).toString())
+                    modele.cles.executer("jours-repas:$eleveId:${s.activiteId}:${corps.jours}:${corps.aPartirDe}") { k -> modele.client!!.demanderJoursRepas(eleveId, corps, k) }
+                    null
+                }
+            }
+            HorizontalDivider()
+        }
+    }
 }
 
 @Composable

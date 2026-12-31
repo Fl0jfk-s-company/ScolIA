@@ -8,7 +8,7 @@
 use crate::notifications::{dans_plage, db, echeance_locale, preferences_de, Preferences};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
-use chrono::{Datelike, Duration, NaiveDateTime, NaiveTime, Timelike, Utc, Weekday};
+use chrono::{DateTime, Datelike, Duration, NaiveDateTime, NaiveTime, Timelike, Utc, Weekday};
 use ent_types::communication::{LigneNotifDto, ReglagesFinsDto};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -77,7 +77,19 @@ pub fn ligne_de(kind: &str) -> Option<&'static str> {
         "semestre",
     ]) {
         "travail"
-    } else if commence(&["regie", "compta.", "bourse_", "formulaire", "rgpd.extrait"]) {
+    } else if commence(&[
+        "regie",
+        "compta.",
+        "bourse_",
+        "formulaire",
+        "rgpd.extrait",
+        "facture",
+        "quittance",
+        "fin.",
+        "paiements.",
+        "inscriptions.",
+        "documents.",
+    ]) {
         "argent"
     } else if commence(&[
         "annonce",
@@ -160,6 +172,70 @@ pub(crate) async fn pour_nature(
     }
     let we = plage_we(conn, etab, user).await?;
     Ok((pref, we))
+}
+
+/// Ce que les réglages de la personne disent d'un envoi à l'instant donné (N11 : les envois directs les suivent aussi).
+pub(crate) enum Consigne {
+    /// Canal coupé par la personne pour ce sujet.
+    Coupe,
+    /// Canal voulu, rien ne retarde l'envoi.
+    Maintenant,
+    /// Canal voulu, mais heures calmes (ou résumé) : à planifier, pas à envoyer tout de suite.
+    PlusTard,
+}
+
+pub(crate) async fn consigne(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user: Uuid,
+    kind: &str,
+    canal: &str,
+    maintenant: DateTime<Utc>,
+) -> Result<Consigne, EntDbError> {
+    let (pref, we) = pour_nature(conn, etab, user, kind).await?;
+    let voulu = match canal {
+        "email" => pref.email,
+        "sms" => pref.sms,
+        "push" => pref.push,
+        _ => false,
+    };
+    if !voulu {
+        return Ok(Consigne::Coupe);
+    }
+    let local: NaiveDateTime = sqlx::query_scalar(
+        "SELECT $2::timestamptz AT TIME ZONE COALESCE(
+                    (SELECT p.fuseau FROM ent_etablissement_parametre p WHERE p.etablissement_id = $1),
+                    'Europe/Paris')",
+    )
+    .bind(etab)
+    .bind(maintenant)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    if echeance_avec_we(&pref, we, canal, false, local) == local {
+        Ok(Consigne::Maintenant)
+    } else {
+        Ok(Consigne::PlusTard)
+    }
+}
+
+/// Compte membre de l'établissement qui porte cette adresse ; `None` : personne sans compte, donc sans réglage.
+pub(crate) async fn compte_de_l_adresse(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    adresse: &str,
+) -> Result<Option<Uuid>, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT u.id FROM ent_user u
+           JOIN ent_membership m ON m.user_id = u.id AND m.etablissement_id = $1
+          WHERE lower(u.email) = lower(btrim($2))
+          LIMIT 1",
+    )
+    .bind(etab)
+    .bind(adresse)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)
 }
 
 /// Échéance locale avec des heures calmes distinctes le samedi et le dimanche.

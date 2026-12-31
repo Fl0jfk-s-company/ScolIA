@@ -145,6 +145,55 @@ impl PgEnt {
         }
     }
 
+    /// Le contrat d'un apprenti protégé est « introuvable » pour qui ne voit pas sa fiche.
+    pub(crate) async fn cfa_contrat_visible(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        contrat: Uuid,
+    ) -> Result<(), EntDbError> {
+        let eleve: Uuid = sqlx::query_scalar(
+            "SELECT eleve_id FROM ent_apprentissage_contrat WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(contrat)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        self.exiger_eleve_visible_conn(conn, etab, acteur, role, eleve)
+            .await
+    }
+
+    /// Même règle à partir d'une pièce du contrat (visite, entretien, alerte, maître, lien, récapitulatif). Une pièce inconnue
+    /// garde la réponse propre à chaque geste.
+    pub(crate) async fn cfa_piece_visible(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        table: &'static str,
+        piece: Uuid,
+    ) -> Result<(), EntDbError> {
+        let contrat: Option<Uuid> = sqlx::query_scalar(&format!(
+            "SELECT contrat_id FROM {table} WHERE etablissement_id = $1 AND id = $2"
+        ))
+        .bind(etab)
+        .bind(piece)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+        match contrat {
+            Some(c) => {
+                self.cfa_contrat_visible(conn, etab, acteur, role, c).await
+            }
+            None => Ok(()),
+        }
+    }
+
     /// Prépare (ou refait, tant qu'il n'est pas validé) le récapitulatif d'une semaine écoulée : absences des jours en centre,
     /// sans motif.
     pub async fn recap_preparer(
@@ -161,6 +210,8 @@ impl PgEnt {
         }
         let au = lundi + Duration::days(6);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat)
+            .await?;
         let c = contrat_fin(&mut tx, etab, contrat).await?;
         if au < c.debut || lundi > c.dernier_jour() {
             return Err(refus("semaine hors de la vie du contrat"));
@@ -182,6 +233,18 @@ impl PgEnt {
         .filter(|(_, l)| l == "centre")
         .map(|(j, _)| j)
         .collect();
+        // CPB-62 : les jours de fermeture du centre ne figurent pas dans le récapitulatif.
+        let fermes: Vec<NaiveDate> = sqlx::query_scalar(
+            "SELECT j::date FROM unnest($3::date[]) AS j WHERE EXISTS (SELECT 1 FROM ent_apprentissage_info_employeur i \
+              WHERE i.etablissement_id = $1 AND i.contrat_id = $2 AND i.nature = 'fermeture' AND j BETWEEN i.du AND i.au)",
+        )
+        .bind(etab)
+        .bind(contrat)
+        .bind(&centre)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let centre: Vec<NaiveDate> = centre.into_iter().filter(|j| !fermes.contains(j)).collect();
         // Un récapitulatif fige la semaine : elle doit être écoulée, sinon les absences suivantes ne partiraient jamais.
         if centre.iter().max().copied().unwrap_or(au) >= aujourdhui {
             return Err(refus("la semaine n'est pas écoulée"));
@@ -281,6 +344,7 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.cfa_suivi_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_piece_visible(&mut tx, etab, acteur, role, "ent_apprentissage_recap", recap).await?;
         let l: Option<(bool, bool, bool)> = sqlx::query_as(
             "SELECT valide_le IS NOT NULL, signale_le IS NOT NULL, \
                     now() >= prepare_le + make_interval(hours => COALESCE((SELECT delai_recap_heures FROM ent_opco_reglage g WHERE g.etablissement_id = $1), 24)) \
@@ -310,6 +374,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        crate::cfa_employeur::informer_titulaires_recap(&mut tx, etab, recap).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -323,6 +388,8 @@ impl PgEnt {
     ) -> Result<Vec<Recap>, EntDbError> {
         self.cfa_suivi_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat)
+            .await?;
         lire_recaps(&mut tx, etab, contrat, false).await
     }
 
@@ -639,8 +706,21 @@ impl PgEnt {
             .filter(|_| (2020..=2100).contains(&annee))
             .ok_or_else(|| refus("année invalide"))?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l: Vec<(String, String, Option<NaiveDate>, Option<String>, Option<String>, String, Option<String>, String, NaiveDate, NaiveDate)> = sqlx::query_as(
-            "SELECT e.nom, e.prenom, e.date_naissance, e.sexe, e.ine, c.diplome_code, c.rncp_code, c.siret_execution, c.debut, c.fin \
+        type LigneSifa = (
+            Uuid,
+            String,
+            String,
+            Option<NaiveDate>,
+            Option<String>,
+            Option<String>,
+            String,
+            Option<String>,
+            String,
+            NaiveDate,
+            NaiveDate,
+        );
+        let l: Vec<LigneSifa> = sqlx::query_as(
+            "SELECT e.id, e.nom, e.prenom, e.date_naissance, e.sexe, e.ine, c.diplome_code, c.rncp_code, c.siret_execution, c.debut, c.fin \
                FROM ent_apprentissage_contrat c JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.id = c.eleve_id \
               WHERE c.etablissement_id = $1 AND c.source = 'scolia' AND c.debut <= $2 AND c.fin >= $2 \
                 AND c.etat NOT IN ('projet', 'refuse_depot') \
@@ -652,6 +732,27 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let ids: Vec<Uuid> = l.iter().map(|x| x.0).collect();
+        let caches = self
+            .eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids)
+            .await?;
+        drop(tx);
+        // Un fichier officiel ne part pas incomplet en silence : qui voit tous les dossiers l'établit.
+        if !caches.is_empty() {
+            return Err(conflit(
+                "ce fichier contient un dossier à accès restreint : la direction doit l'établir",
+            ));
+        }
+        self.tracer_consultation(
+            etab,
+            acteur,
+            role,
+            None,
+            "export_sifa",
+            &format!("Fichier de travail SIFA {annee} ({} apprentis)", l.len()),
+            false,
+        )
+        .await?;
         let mut v = vec![[
             "nom",
             "prenom",
@@ -666,7 +767,7 @@ impl PgEnt {
         ]
         .map(String::from)
         .to_vec()];
-        for (nom, prenom, naissance, sexe, ine, diplome, rncp, siret, debut, fin) in l {
+        for (_, nom, prenom, naissance, sexe, ine, diplome, rncp, siret, debut, fin) in l {
             v.push(vec![
                 nom,
                 prenom,

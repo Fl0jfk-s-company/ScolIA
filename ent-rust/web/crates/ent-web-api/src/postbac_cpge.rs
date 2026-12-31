@@ -267,6 +267,52 @@ impl ApiClient {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EvaluationLiableApi {
+    pub id: Uuid,
+    pub titre: String,
+    pub date_eval: NaiveDate,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MatiereCollesApi {
+    pub matiere_id: Uuid,
+    pub matiere_libelle: String,
+    pub evaluation_id: Option<Uuid>,
+    pub liables: Vec<EvaluationLiableApi>,
+}
+
+impl ApiClient {
+    /// `GET /postbac/cpge/colloscopes/{id}/evaluations`.
+    pub async fn cpge_colle_evaluations(
+        &self,
+        colloscope: Uuid,
+    ) -> Result<Vec<MatiereCollesApi>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/postbac/cpge/colloscopes/{colloscope}/evaluations"),
+            None,
+        )
+        .await
+    }
+
+    /// Lie ou délie l'évaluation qui reçoit les notes de colle d'une matière.
+    pub async fn cpge_colle_evaluation_lier(
+        &self,
+        colloscope: Uuid,
+        matiere: Uuid,
+        evaluation: Option<Uuid>,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "matiere_id": matiere, "evaluation_id": evaluation });
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/postbac/cpge/colloscopes/{colloscope}/evaluations"),
+            Some(corps),
+        )
+        .await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

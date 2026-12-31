@@ -19,6 +19,7 @@ pub mod absence;
 pub mod brouillon;
 pub mod conversations;
 pub mod copilote;
+pub mod demander;
 pub mod documents;
 pub mod exclusions;
 pub mod formation;
@@ -44,10 +45,11 @@ pub use plans::{PageEnchainementIa, PageEnchainementsIa};
 
 use ent_web_api::ia_types::{
     DemandeTacheIaBody, EtatIaDto, FournisseurIaDto, ModifReglagesIaBody, OuvrirTacheIaBody,
-    ReglagesIaDto, ReglerFournisseurIaBody, ReponseTacheIaDto, TEXTE_IA_MAX,
+    ReglagesIaDto, ReglerFournisseurIaBody, ReponseTacheIaDto, INTENTIONS_TEXTE, TEXTE_IA_MAX,
 };
 use ent_web_ui::{
-    Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Squelette, TonEtat, Variante, ZoneTexte,
+    Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Selection, Squelette, TonEtat, Variante,
+    ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -75,8 +77,9 @@ pub fn PageAssistant() -> impl IntoView {
         />
         <Alerte niveau=Niveau::Info titre=MENTION.to_string()/>
         <p><a href="/web/assistant/metiers">"Ce que l'assistant sait faire dans chaque domaine"</a></p>
-        <p><a href="/web/assistant/enchainements">"Envoyer plusieurs messages à la suite"</a></p>
+        <p><a href="/web/assistant/enchainements">"Faire plusieurs actions à la suite"</a></p>
         <p><a href="/web/assistant/absence">"Enregistrer une absence annoncée (accueil, vie scolaire)"</a></p>
+        <demander::Demander/>
         <copilote::QuestionEtablissement/>
         {move || match etat.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement de l'assistant…"/> }.into_any(),
@@ -131,6 +134,7 @@ fn FormulaireReformuler() -> impl IntoView {
     let texte = RwSignal::new(String::new());
     let reponse = RwSignal::new(None::<ReponseTacheIaDto>);
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let intention = RwSignal::new("reformuler".to_string());
 
     let envoyer = move |_| {
         if let Err(m) = reformulation_recevable(&texte.get()) {
@@ -139,6 +143,7 @@ fn FormulaireReformuler() -> impl IntoView {
         }
         let b = DemandeTacheIaBody {
             texte: texte.get().trim().to_string(),
+            intention: Some(intention.get()),
         };
         reponse.set(None);
         ecriture.lancer(async move {
@@ -148,7 +153,7 @@ fn FormulaireReformuler() -> impl IntoView {
                 .map_err(modele::erreur_assistant)
                 .map(|r| {
                     reponse.set(Some(r));
-                    "Texte reformulé.".to_string()
+                    "Proposition prête.".to_string()
                 })
         });
     };
@@ -156,12 +161,14 @@ fn FormulaireReformuler() -> impl IntoView {
     view! {
         <RetourEcriture ecriture=ecriture/>
         <section class="classe-section ia-section" aria-labelledby="ia-saisie">
-            <h2 id="ia-saisie">"Texte à reformuler"</h2>
+            <h2 id="ia-saisie">"Votre texte"</h2>
+            <Selection id="ia-intention" libelle="Que faire de ce texte ?" valeur=intention
+                options=INTENTIONS_TEXTE.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect()/>
             <ZoneTexte id="ia-texte".to_string() libelle="Collez ou tapez votre texte".to_string() valeur=texte requis=true
                 aide=format!("{TEXTE_IA_MAX} caractères au plus. N'y mettez ni nom d'élève, ni adresse, ni donnée de santé : remplacez-les par « l'élève », « la famille ». Le texte n'est pas gardé ; la trace de la demande (qui, quand, quelle fonction) reste au journal de l'établissement.")/>
             <Bouton variante=Variante::Primaire en_cours=Signal::derive(move || ecriture.en_cours.get())
                 on_click=Callback::new(envoyer)>
-                "Reformuler"
+                "Lancer"
             </Bouton>
         </section>
         {move || reponse.get().map(|r| view! {
@@ -171,6 +178,7 @@ fn FormulaireReformuler() -> impl IntoView {
                 // Rendu en texte seulement : jamais de HTML venu du modèle.
                 <p class="ia-reponse">{r.texte.clone()}</p>
                 <p class="ia-mention">{r.mention.clone()}</p>
+                {r.journal_id.map(|id| view! { <copilote::Avis journal_id=id/> })}
             </section>
         })}
     }

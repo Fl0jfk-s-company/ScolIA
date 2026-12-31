@@ -27,6 +27,8 @@ private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: fal
 struct Chargeur<T, Contenu: View>: View {
     let modele: AppModele
     let cle: String
+    /// Avance pour relire sans effacer ce qui est affiché (flux de messagerie).
+    var releve: Int = 0
     let charger: () async throws -> Lecture<T>
     @ViewBuilder let contenu: (T, @escaping () -> Void) -> Contenu
     @State private var lecture: Lecture<T>?
@@ -52,8 +54,8 @@ struct Chargeur<T, Contenu: View>: View {
                 ProgressView().accessibilityLabel("Chargement")
             }
         }
-        .task(id: "\(cle)#\(essai)") { @MainActor in
-            let k = "\(cle)#\(essai)"
+        .task(id: "\(cle)#\(essai)#\(releve)") { @MainActor in
+            let k = "\(cle)#\(essai)#\(releve)"
             guard derniere != k else { return }
             derniere = k
             erreur = nil
@@ -141,6 +143,7 @@ let ecransHistoriques: [EcranDeclare] = [
     EcranDeclare(.materiel) { EcranMateriel(modele: $0.modele) },
     EcranDeclare(.astreinte) { EcranAstreinte(modele: $0.modele) },
     EcranDeclare(.mesCles) { EcranMesCles(modele: $0.modele) },
+    EcranDeclare(.monMateriel) { EcranMonMateriel(modele: $0.modele) },
     EcranDeclare(.invitations) { EcranInvitations(modele: $0.modele) },
     EcranDeclare(.partenariats) { EcranPartenariats(modele: $0.modele) },
     EcranDeclare(.formulaires) { EcranFormulaires(modele: $0.modele) },
@@ -189,15 +192,16 @@ struct Accueil: View {
                     }
                 }
             }
+            // ANN-199 : la journée de l'enfant ou de l'élève.
+            switch espace.profil {
+            case .eleve: Section("Aujourd'hui") { JourDe(modele: modele, eleveId: nil) }
+            case .famille:
+                Section("Aujourd'hui") { AvecEnfants(modele: modele, rubrique: "annonces") { e in JourDe(modele: modele, eleveId: e.id) } }
+            case .personnel: EmptyView()
+            }
             Section("Annonces") {
-                // MB2 : `/annonces` est réservée au personnel ; l'élève et la famille lisent celles de l'élève.
-                switch espace.profil {
-                case .personnel: Annonces(modele: modele, cle: "annonces") { try await modele.client!.annonces() }
-                case .eleve:
-                    if let id = me.eleveId { Annonces(modele: modele, cle: "annonces-\(id)") { try await modele.client!.annoncesEleve(id) } }
-                case .famille:
-                    AvecEnfants(modele: modele, rubrique: "annonces") { e in Annonces(modele: modele, cle: "annonces-\(e.id)") { try await modele.client!.annoncesEleve(e.id) } }
-                }
+                // AN1 : une seule liste pour tous les profils (ce qui est adressé à la personne, anciennes annonces comprises).
+                Annonces(modele: modele, cle: "annonces") { try await modele.client!.filAnnonces() }
             }
         }
         .task(id: versionAlertes) { @MainActor in
@@ -206,14 +210,29 @@ struct Accueil: View {
     }
 }
 
+struct JourDe: View {
+    let modele: AppModele
+    let eleveId: String?
+    var body: some View {
+        // Une indisponibilité ne masque jamais le reste de l'accueil : la section reste alors vide.
+        Chargeur(modele: modele, cle: "jour-\(eleveId ?? "moi")", charger: {
+            let v: InformationsDuJour? = try? await modele.client!.informationsDuJour(eleveId)
+            return direct(v)
+        }) { i, _ in
+            ForEach(i?.coursAnnules ?? [], id: \.self) { Text($0) }
+            if let menus = i?.menus, !menus.isEmpty { Text("Au menu : " + menus.joined(separator: " · ")) }
+        }
+    }
+}
+
 struct Annonces: View {
     let modele: AppModele
     let cle: String
-    let charger: () async throws -> [Annonce]
+    let charger: () async throws -> [PublicationFil]
     var body: some View {
         Chargeur(modele: modele, cle: cle, charger: { direct(try await charger()) }) { a, _ in
             if a.isEmpty { Text("Aucune annonce.") }
-            ForEach(a.prefix(5)) { Ligne(titre: $0.titre, detail: String($0.corps.prefix(140))) }
+            ForEach(ScolIACore.Annonces.ordonner(a).prefix(5)) { Ligne(titre: $0.titre ?? "", detail: String(($0.corps ?? "").prefix(140))) }
         }
     }
 }
@@ -241,7 +260,7 @@ struct EcranAppel: View {
     }
 
     private func noterRetard(_ a: Appel, _ eleveId: String, _ minutes: Int) {
-        if !modele.journalAppel.enAttente(a.id).isEmpty {
+        if AppelHorsLigne.estLocal(a.id) || !modele.journalAppel.enAttente(a.id).isEmpty {
             noterLocalement(a.id, eleveId, .retard, minutes: minutes)
             lancer { try await envoyerLot(a.id, valider: false) }
             return
@@ -284,16 +303,53 @@ struct EcranAppel: View {
     }
 
     /// Envoie le lot ; sans réseau, les gestes restent au téléphone (rejeu sans doublon côté serveur).
-    private func envoyerLot(_ appelId: String, valider: Bool) async throws {
-        guard let corps = modele.journalAppel.corps(appelId: appelId, valider: valider) else { return }
+    private func envoyerLot(_ demande: String, valider: Bool) async throws {
+        var appelId = demande
+        if valider { modele.journalAppel.demanderValidation(appelId) }
+        defer { modele.enregistrerJournalAppel() }
         do {
+            // Appel préparé hors ligne : il s'ouvre d'abord au serveur, puis ses gestes le suivent.
+            if let local = appel, local.id == demande, AppelHorsLigne.estLocal(demande), let creneau = local.creneauId {
+                let ouvert = try await modele.cles.executer("ouvrir:\(creneau):\(local.jour)") { k in try await modele.client!.ouvrirAppel(creneauId: creneau, jour: local.jour, cle: k) }
+                modele.journalAppel.renommer(demande, ouvert.id)
+                appelId = ouvert.id
+                appel = avecGestes(ouvert)
+            }
+            guard let corps = modele.journalAppel.corps(appelId: appelId) else { return }
             let r = try await modele.client!.envoyerLotAppel(appelId, corps)
             bilan = AppelHorsLigne.libelleBilan(modele.journalAppel.appliquerReponse(appelId: appelId, r))
             if r.valide == true, var copie = appel { copie.statut = "clos"; appel = copie }
         } catch ErreurApi.horsLigne {
-            bilan = AppelHorsLigne.messageCoupure
+            bilan = modele.journalAppel.validationDemandee(appelId) ? AppelHorsLigne.messageValidationDifferee : AppelHorsLigne.messageCoupure
         }
-        modele.enregistrerJournalAppel()
+    }
+
+    private func avecGestes(_ a: Appel) -> Appel {
+        var copie = a
+        for o in modele.journalAppel.enAttente(a.id) {
+            if let i = copie.lignes.firstIndex(where: { $0.eleveId == o.eleveId }) { copie.lignes[i].etat = o.etat }
+        }
+        return copie
+    }
+
+    /// Ouvre la séance ; sans réseau, sur la liste préparée ce matin.
+    private func ouvrirSeance(_ creneauId: String) {
+        lancer {
+            let j = aujourdHui()
+            let local = AppelHorsLigne.idLocal(creneauId, j)
+            do {
+                let ouvert = try await modele.cles.executer("ouvrir:\(creneauId):\(j)") { k in try await modele.client!.ouvrirAppel(creneauId: creneauId, jour: j, cle: k) }
+                modele.journalAppel.renommer(local, ouvert.id)
+                modele.enregistrerJournalAppel()
+                appel = avecGestes(ouvert)
+                if modele.journalAppel.appelsEnAttente().contains(ouvert.id) { try await envoyerLot(ouvert.id, valider: false) }
+            } catch ErreurApi.horsLigne {
+                let liste = try await modele.lecteur!.lire(AppelHorsLigne.cheminPreparation, [AppelPrepare].self).valeur
+                guard let prepare = liste.first(where: { $0.creneauId == creneauId && $0.jour == j }) else { throw ErreurApi.horsLigne }
+                appel = AppelHorsLigne.appelLocal(prepare, modele.journalAppel)
+                bilan = "Sans réseau : la feuille préparée ce matin. Vos gestes restent sur le téléphone."
+            }
+        }
     }
 
     private func lancer(_ bloc: @escaping () async throws -> Void) {
@@ -328,16 +384,15 @@ struct EcranAppel: View {
                     if cr.isEmpty { Text("Aucune séance aujourd'hui.") }
                     ForEach(cr.sorted { $0.heureDebut < $1.heureDebut }) { s in
                         Button {
-                            lancer {
-                                let j = aujourdHui()
-                                appel = try await modele.cles.executer("ouvrir:\(s.id):\(j)") { k in try await modele.client!.ouvrirAppel(creneauId: s.id, jour: j, cle: k) }
-                            }
+                            ouvrirSeance(s.id)
                         } label: {
                             Ligne(titre: "\(s.heureDebut.prefix(5))–\(s.heureFin.prefix(5)) · \(s.classe)", detail: s.matiereLibelle, droite: "Faire l'appel")
                         }
                     }
                 }
             }
+            // Préparation : les listes du jour sont gardées (chiffrées, jusqu'à minuit) pour le gymnase ou la sortie.
+            .task { await modele.preparerAppels() }
         }
     }
 
@@ -345,20 +400,23 @@ struct EcranAppel: View {
     private func feuille(_ a: Appel) -> some View {
         let absents = a.lignes.filter { $0.etat == "absent" }.count
         let retards = a.lignes.filter { $0.etat == "retard" }.count
+        let local = AppelHorsLigne.estLocal(a.id)
         List {
             Section {
                 Text("\(a.classe) · \(a.matiereLibelle ?? "")").font(Academie.police(.headline)).accessibilityAddTraits(.isHeader)
                 Text("\(a.lignes.count) élèves · \(absents) absent(s) · \(retards) retard(s)\(a.estClos ? " · appel clos" : "")")
                 if let e = erreur { MessageErreur(texte: e) }
+                ForEach(a.consignes ?? [], id: \.self) { c in Text(c).font(Academie.police(.footnote).bold()).foregroundStyle(.red) }
                 let gestes = modele.journalAppel.enAttente(a.id).count
-                if gestes > 0 {
+                if modele.journalAppel.validationDemandee(a.id) { Text(AppelHorsLigne.messageValidationDifferee).foregroundStyle(.red) }
+                if gestes > 0 || modele.journalAppel.validationDemandee(a.id) {
                     Text(AppelHorsLigne.libelleEnAttente(gestes)).foregroundStyle(.red)
                     Button("Envoyer maintenant") { lancer { try await envoyerLot(a.id, valider: false) } }
                 }
                 if let b = bilan { Text(b).font(Academie.police(.footnote)) }
                 if a.estClos { BoutonIncoherencesAppel(modele: modele, appelId: a.id, noms: Dictionary(a.lignes.map { ($0.eleveId, $0.eleveLabel ?? "Élève") }, uniquingKeysWith: { p, _ in p })) }
             }
-            if !a.estClos {
+            if !a.estClos && !local {
                 DicteeAppelVue(modele: modele, appelId: a.id) { m in
                     lancer {
                         try await modele.cles.executer("marquer:\(a.id):\(m.eleveId):\(m.etat):\(m.minutes ?? 0)", famille: "marquer:\(a.id):\(m.eleveId):") { k in
@@ -378,7 +436,7 @@ struct EcranAppel: View {
                     if let c = l.libelleCourt { Text(c.prefix(1).uppercased() + c.dropFirst()).font(Academie.police(.footnote).bold()).foregroundStyle(.blue) }
                     BoutonAmenagements(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève")
                     if observe { BoutonObservation(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève") }
-                    if punit || incident { BoutonSanctions(modele: modele, appelId: a.id, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève", punit: punit, incident: incident) }
+                    if (punit || incident) && !local { BoutonSanctions(modele: modele, appelId: a.id, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève", punit: punit, incident: incident) }
                     if a.estClos { BoutonHistoriqueAppel(modele: modele, appelId: a.id, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève") }
                     Picker(l.eleveLabel ?? "Élève", selection: Binding<EtatAppel?>(
                         get: { EtatAppel(rawValue: l.etat) },
@@ -388,7 +446,7 @@ struct EcranAppel: View {
                                 if l.etat != e.rawValue { saisieLigne = SaisieLigneAppel(eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève", etat: e, correction: true) }
                             } else if e == .retard {
                                 saisieLigne = SaisieLigneAppel(eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève", etat: e, correction: false)
-                            } else if !modele.journalAppel.enAttente(a.id).isEmpty {
+                            } else if local || !modele.journalAppel.enAttente(a.id).isEmpty {
                                 // Des gestes attendent déjà : on garde l'ordre de saisie, tout part ensemble.
                                 noterLocalement(a.id, l.eleveId, e)
                                 lancer { try await envoyerLot(a.id, valider: false) }
@@ -427,8 +485,16 @@ struct EcranAppel: View {
             Button(a.coursAVenir == nil ? "Valider l'appel" : "Valider quand même") {
                 lancer {
                     // Des gestes attendent : l'appel est validé dans le même lot, après eux (AS10).
-                    if !modele.journalAppel.enAttente(a.id).isEmpty { try await envoyerLot(a.id, valider: true) }
-                    else { appel = try await modele.cles.executer("clore:\(a.id)") { k in try await modele.client!.clore(appelId: a.id, cle: k) } }
+                    if local || !modele.journalAppel.enAttente(a.id).isEmpty { try await envoyerLot(a.id, valider: true) }
+                    else {
+                        do {
+                            appel = try await modele.cles.executer("clore:\(a.id)") { k in try await modele.client!.clore(appelId: a.id, cle: k) }
+                        } catch ErreurApi.horsLigne {
+                            modele.journalAppel.demanderValidation(a.id)
+                            modele.enregistrerJournalAppel()
+                            bilan = AppelHorsLigne.messageValidationDifferee
+                        }
+                    }
                 }
             }
         } message: {
@@ -529,6 +595,9 @@ struct EcranAbsences: View {
     var body: some View {
         List {
             Chargeur(modele: modele, cle: "\(enfant.id)#\(rechargement)", charger: { direct(try await modele.client!.resumeEnfant(enfant.id)) }) { r, _ in
+                if enfant.peutJustifierAbsence {
+                    ActionsAbsencesFamille(modele: modele, enfant: enfant, recharger: { rechargement += 1 })
+                }
                 Section("Absences à justifier") {
                     if r.absencesAJustifier.isEmpty { Text("Aucune absence à justifier pour \(enfant.prenom).") }
                     ForEach(r.absencesAJustifier) { a in
@@ -714,8 +783,11 @@ struct EcranMessagerie: View {
     let eleveId: String?
     @State private var envoye: String?
     @State private var rechargement = 0
+    @State private var releve = 0
+    @State private var charte: CharteMessagerie?
     var body: some View {
         List {
+            SectionCharte(modele: modele, charte: $charte)
             if let m = envoye { Text(m) }
             if MessagerieFamille.peutEcrire(profil) {
                 NavigationLink("Nouveau message") {
@@ -725,7 +797,7 @@ struct EcranMessagerie: View {
             if profil != .personnel {
                 NavigationLink("Mots à signer") { EcranMotsASigner(modele: modele, profil: profil, eleveId: eleveId) }
             }
-            Chargeur(modele: modele, cle: "fils#\(rechargement)", charger: { try await modele.lecteur!.lire(Chemins.fils, [MsgFil].self) }) { fils, _ in
+            Chargeur(modele: modele, cle: "fils#\(rechargement)", releve: releve, charger: { try await modele.lecteur!.lire(Chemins.fils, [MsgFil].self) }) { fils, _ in
                 if fils.isEmpty { Text("Aucun message.") }
                 ForEach(fils.sorted { $0.lastMessageAt > $1.lastMessageAt }) { f in
                     NavigationLink(value: f.id) {
@@ -739,6 +811,8 @@ struct EcranMessagerie: View {
             }
         }
         .navigationDestination(for: String.self) { EcranFil(modele: modele, filId: $0) }
+        .modifier(SuivreFluxMessages(modele: modele, filId: nil, releve: $releve))
+        .task { @MainActor in charte = try? await modele.client!.charteMessagerie() }
     }
 }
 
@@ -756,10 +830,12 @@ struct EcranFil: View {
     @State private var demandees: Set<String> = []
 
     @State private var contexte: ContexteFil?
+    @State private var releve = 0
+    @State private var cartes: [CarteDocument] = []
 
     var body: some View {
         List {
-            Chargeur(modele: modele, cle: "\(filId)#\(rechargement)", charger: { direct(try await modele.client!.fil(filId)) }) { d, _ in
+            Chargeur(modele: modele, cle: "\(filId)#\(rechargement)", releve: releve, charger: { direct(try await modele.client!.fil(filId)) }) { d, _ in
                 if let absents = contexte?.absents, !absents.isEmpty {
                     Section { ForEach(absents, id: \.nom) { a in Text(a.phrase).font(.footnote) } }
                 }
@@ -778,6 +854,13 @@ struct EcranFil: View {
                             ForEach(contexte?.cartes.filter { $0.messageId == m.id } ?? [], id: \.nature) { c in
                                 if let l = c.libelle { Label("À faire : \(l)", systemImage: "arrow.forward.circle").font(.footnote) }
                             }
+                            ForEach(cartes.filter { $0.messageId == m.id }) { c in
+                                if c.lisible {
+                                    NavigationLink("Ouvrir \(c.titre ?? "le document")") { DocumentJoint(modele: modele, carte: c) }
+                                } else {
+                                    Text("Document non disponible").font(.footnote)
+                                }
+                            }
                             ForEach(m.pieces) { p in
                                 NavigationLink("Ouvrir \(PiecesMessage.libelle(p))") { VisionneusePiece(modele: modele, piece: p) }
                             }
@@ -788,10 +871,14 @@ struct EcranFil: View {
                 .task(id: d.messages.map(\.id)) {
                     contexte = try? await modele.client!.contexteConversation(filId)
                 }
+                .task(id: d.messages.map(\.id)) {
+                    cartes = (try? await modele.client!.cartesDocument(filId)) ?? []
+                }
                 // Traductions d'office, une seule fois par message.
                 .task(id: d.messages.map(\.id)) {
                     for id in Traductions.aDemander(d.messages, deja: demandees) { traduire(id) }
                 }
+                SectionSuiviConversation(modele: modele, filId: filId, nbMessages: d.messages.count) { rechargement += 1 }
                 SectionGestesConversation(modele: modele, filId: filId) { rechargement += 1 }
                 if d.peutRepondre == false {
                     Section { Text(MessagerieGestes.filFerme) }
@@ -799,6 +886,7 @@ struct EcranFil: View {
                     Section("Répondre") {
                         if let l = d.langueFamille { Text("Cette famille lit en \(Traductions.nom(l)) : faites des phrases courtes.").font(Academie.police(.footnote)) }
                         TextField("Votre réponse", text: $reponse, axis: .vertical).lineLimit(2...8)
+                        BoutonDictee(saisie: $reponse, max: 5000)
                         if let e = erreur { MessageErreur(texte: e) }
                         Button("Envoyer") { confirmer = true }
                             .disabled(reponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || envoi)
@@ -828,6 +916,9 @@ struct EcranFil: View {
             Text(String(reponse.prefix(300)))
         }
         .navigationTitle("Message")
+        .modifier(SuivreFluxMessages(modele: modele, filId: filId, releve: $releve))
+        .onAppear { if reponse.isEmpty { reponse = modele.brouillonMessage(filId) } }
+        .onChange(of: reponse) { _, v in modele.garderBrouillonMessage(filId, v) }
     }
 
     private func traduire(_ id: String) {
@@ -957,12 +1048,16 @@ struct EcranProfil: View {
                 }
                 if let e = erreur { MessageErreur(texte: e) }
             }
+            SectionSurCeTelephone(modele: modele) // MB7 (SurCeTelephone.swift)
             if modele.rattachements.count > 1 {
                 Section("Changer d'établissement") {
                     ForEach(modele.rattachements.filter { $0.id != modele.actif?.id }) { r in Button(r.nom ?? r.slug) { modele.choisir(r) } }
                 }
             }
-            Section { Button("Se déconnecter", role: .destructive) { modele.deconnexion() } }
+            Section {
+                Toggle("Appareil partagé entre plusieurs agents", isOn: Binding(get: { modele.postePartage }, set: { modele.reglerPostePartage($0) }))
+                Button(modele.postePartage ? "Changer d'agent" : "Se déconnecter", role: .destructive) { modele.deconnexion() }
+            }
         }
         .confirmationDialog("Déconnecter cet appareil ?", isPresented: Binding(get: { aRevoquer != nil }, set: { if !$0 { aRevoquer = nil } }),
                             titleVisibility: .visible, presenting: aRevoquer) { s in

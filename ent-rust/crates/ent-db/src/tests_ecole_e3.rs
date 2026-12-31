@@ -90,8 +90,8 @@ async fn livret_positions_domaines_du_cycle_visa_et_gel() {
     assert!(ent.ecole_livret_famille_for_actor(etab, cast.parent_tom.user_id, "parent", lea).await.is_err());
     assert!(ent.ecole_livret_famille_for_actor(etab, user, "direction", lea).await.is_err());
     // Réouverture puis nouvelle modification.
-    assert!(matches!(ent.ecole_livret_rouvrir_for_actor(etab, "parent", annee, lea, "T1").await, Err(EntDbError::Forbidden)));
-    assert!(!ent.ecole_livret_rouvrir_for_actor(etab, "direction", annee, lea, "T1").await.unwrap().vise);
+    assert!(matches!(ent.ecole_livret_rouvrir_for_actor(etab, "parent", user, annee, lea, "T1").await, Err(EntDbError::Forbidden)));
+    assert!(!ent.ecole_livret_rouvrir_for_actor(etab, "direction", user, annee, lea, "T1").await.unwrap().vise);
     assert!(ent.ecole_livret_famille_for_actor(etab, parent, "parent", lea).await.unwrap().is_empty(), "rouvert : retiré de la vue famille");
     ent.ecole_livret_positionner_for_actor(etab, "direction", user, annee, lea, "T1", &[pos("arts", "depasses")]).await.unwrap();
 }

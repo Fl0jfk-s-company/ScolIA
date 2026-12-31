@@ -1,9 +1,10 @@
 //! Affelnet : campagne, liste de saisie du secrétariat, résultats par tour, affectés non inscrits.
 //! ScolIA prépare et trace : il ne transmet rien au téléservice. Le serveur juge les droits.
 
-use ent_web_api::{CampagneAffOri, LigneSaisieOri};
+use ent_web_api::{BilanImportOri, CampagneAffOri, CorrespondanceAffOri, LigneSaisieOri};
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, EtatVide, Niveau, Selection, Squelette, TonEtat, Variante,
+    Alerte, Badge, Bouton, ChampTexte, Confirmation, EtatVide, Niveau, Selection, Squelette,
+    TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -34,8 +35,10 @@ fn libelle_issue(i: &str) -> &'static str {
 pub fn Affelnet() -> impl IntoView {
     view! {
         <Campagne/>
+        <Preparer/>
         <Saisie/>
         <Resultats/>
+        <Import/>
         <NonInscrits/>
     }
 }
@@ -124,6 +127,7 @@ fn LigneSaisie(e: LigneSaisieOri, ecriture: Ecriture) -> impl IntoView {
                     view! { <Badge libelle="À saisir" ton=TonEtat::Neutre/> }.into_any()
                 }}
                 {e.saisie_demandee.then(|| view! { " " <Badge libelle="Saisie demandée par la famille" ton=TonEtat::Neutre/> })}
+                {e.coherence.clone().map(|c| view! { " " <Badge libelle={if c == "ecart_decision" { "Écart avec la décision d'orientation" } else { "En attente de la décision" }} ton=TonEtat::Avertissement/> })}
             </summary>
             <ol>{e.voeux.iter().map(|v| view! {
                 <li>
@@ -240,6 +244,119 @@ fn NonInscrits() -> impl IntoView {
                     </li>
                 }).collect_view()}</ul> }.into_any(),
             }}
+        </section>
+    }
+}
+
+#[component]
+fn Preparer() -> impl IntoView {
+    let correspondances =
+        LocalResource::new(|| async { session::client().ori_aff_correspondances().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| correspondances.refetch()));
+    let relance = RwSignal::new(false);
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <section class="fgc-section" aria-labelledby="ori-aff-prep">
+            <h2 id="ori-aff-prep" class="vs-section-titre">"Préparer depuis les fiches de dialogue"</h2>
+            <p>"Les vœux sont recopiés des vœux définitifs quand chaque destination a une seule formation reliée. Les vœux déjà saisis ne sont jamais écrasés."</p>
+            <details>
+                <summary>"Relier les formations aux destinations"</summary>
+                {move || match correspondances.get() {
+                    None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+                    Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| correspondances.refetch())/> }.into_any(),
+                    Some(Ok(c)) => {
+                        let mut options = vec![(String::new(), "Aucune".to_string())];
+                        options.extend(c.destinations.iter().map(|d| (d.id.to_string(), d.libelle.clone())));
+                        c.formations.into_iter().map(|f| view! { <Liaison f=f options=options.clone() ecriture=ecriture/> }).collect_view().into_any()
+                    }
+                }}
+            </details>
+            <div class="fgc-actions">
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    ecriture.lancer(async move {
+                        let p = session::client().ori_aff_preparer().await?;
+                        Ok(format!(
+                            "{} élève(s) préparé(s), {} vœu(x) créé(s) ; {} sans correspondance unique, {} déjà saisi(s).",
+                            p.eleves_prepares, p.voeux_crees, p.sans_correspondance, p.deja_saisis
+                        ))
+                    });
+                })>"Préparer les vœux"</Bouton>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| relance.set(true))>
+                    "Relancer les familles sans saisie"
+                </Bouton>
+            </div>
+            <Confirmation
+                ouvert=relance
+                id="ori-aff-relance"
+                titre="Relancer les familles"
+                message="Les familles attendues à Affelnet qui n'ont rien saisi recevront un avis (une fois par jour au plus)."
+                libelle_confirmer="Envoyer"
+                on_confirmer=Callback::new(move |_| {
+                    ecriture.lancer(async move {
+                        let n = session::client().ori_aff_relancer().await?;
+                        Ok(format!("{n} famille(s) relancée(s)."))
+                    });
+                })
+            />
+        </section>
+    }
+}
+
+#[component]
+fn Liaison(
+    f: CorrespondanceAffOri,
+    options: Vec<(String, String)>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let formation = f.formation_id;
+    let initiale = f.destination_id.map(|d| d.to_string()).unwrap_or_default();
+    let choix = RwSignal::new(initiale.clone());
+    Effect::new(move |_| {
+        let v = choix.get();
+        if v != initiale {
+            let destination = v.parse::<Uuid>().ok();
+            ecriture.lancer(async move {
+                session::client()
+                    .ori_aff_destination(formation, destination)
+                    .await?;
+                Ok("Correspondance enregistrée.".to_string())
+            });
+        }
+    });
+    view! {
+        <Selection id=format!("ori-aff-dest-{formation}") libelle=format!("{} — {}", f.formation, f.etablissement) valeur=choix options=options/>
+    }
+}
+
+#[component]
+fn Import() -> impl IntoView {
+    let contenu = RwSignal::new(String::new());
+    let bilan = RwSignal::new(None::<BilanImportOri>);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {}));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <section class="fgc-section" aria-labelledby="ori-aff-imp">
+            <h2 id="ori-aff-imp" class="vs-section-titre">"Importer des résultats depuis un tableur"</h2>
+            <p>"Collez les lignes, colonnes séparées par des points-virgules : ine;tour;issue;code_bcn;uai;rang. Issue : affecte, liste_supplementaire ou non_affecte. Chaque ligne est jugée seule."</p>
+            <ZoneTexte id="ori-aff-imp-texte" libelle="Lignes à importer" valeur=contenu/>
+            <div class="fgc-actions">
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    let texte = contenu.get_untracked();
+                    if texte.trim().is_empty() {
+                        ecriture.erreur.set(Some("Collez au moins une ligne.".to_string()));
+                        return;
+                    }
+                    ecriture.lancer(async move {
+                        let b = session::client().ori_aff_importer(&texte).await?;
+                        let message = format!("{} résultat(s) enregistré(s), {} ligne(s) refusée(s).", b.enregistres, b.rejets.len());
+                        bilan.set(Some(b));
+                        Ok(message)
+                    });
+                })>"Importer"</Bouton>
+            </div>
+            {move || bilan.get().filter(|b| !b.rejets.is_empty()).map(|b| view! {
+                <ul>{b.rejets.into_iter().map(|r| view! { <li>"Ligne " {r.ligne} " : " {r.motif}</li> }).collect_view()}</ul>
+            })}
         </section>
     }
 }

@@ -44,6 +44,7 @@ use uuid::Uuid;
 mod actes;
 pub(crate) mod avis;
 mod groupes;
+pub(crate) mod suites;
 mod tiers;
 mod vie;
 use actes::{

@@ -2,7 +2,7 @@
 //! l'API et contrôles de forme. Pure : ni Leptos ni réseau. Les droits et les règles métier
 //! (version du PAI, signatures, règle d'information de la famille) restent côté serveur.
 
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveTime};
 use ent_types::sante::{
     CloturePassageBody, EnregistrerPaiBody, NouveauPassageBody, PublierContrainteBody,
 };
@@ -32,6 +32,20 @@ pub struct SaisiePassage {
     pub issue: String,
     pub visible_famille: bool,
     pub informer_famille: bool,
+}
+
+/// Heure d'arrivée envoyée : celle saisie ; vide pour un passage du jour, l'heure qu'il est.
+pub fn heure_d_arrivee(
+    saisie: &str,
+    jour: &str,
+    aujourdhui: NaiveDate,
+    maintenant: NaiveTime,
+) -> String {
+    if saisie.trim().is_empty() && jour == aujourdhui.to_string() {
+        maintenant.format("%H:%M").to_string()
+    } else {
+        saisie.to_string()
+    }
 }
 
 pub fn composer_passage(s: &SaisiePassage) -> Result<NouveauPassageBody, Vec<ErreurChamp>> {
@@ -238,6 +252,15 @@ pub fn composer_contrainte(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heure_vide_un_passage_du_jour_prend_l_heure_qu_il_est() {
+        let j = NaiveDate::from_ymd_opt(2026, 12, 17).unwrap_or_default();
+        let h = NaiveTime::from_hms_opt(9, 5, 0).unwrap_or_default();
+        assert_eq!(heure_d_arrivee("", "2026-12-17", j, h), "09:05");
+        assert_eq!(heure_d_arrivee("", "2026-12-16", j, h), "");
+        assert_eq!(heure_d_arrivee("08:30", "2026-12-17", j, h), "08:30");
+    }
 
     fn passage() -> SaisiePassage {
         SaisiePassage {

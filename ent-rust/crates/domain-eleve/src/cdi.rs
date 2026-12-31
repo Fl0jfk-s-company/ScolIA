@@ -403,6 +403,18 @@ pub fn echeance(jour: chrono::NaiveDate, duree_jours: i32) -> chrono::NaiveDate 
     jour + chrono::Duration::days(duree_jours.max(1) as i64)
 }
 
+/// R-CDI8 : une échéance tombe sur la prochaine ouverture du CDI. Borne de garde : au-delà d'un an sans ouverture (réglage
+/// incohérent), la date demandée est conservée.
+pub fn prochaine_ouverture(
+    jour: chrono::NaiveDate,
+    ferme: impl Fn(chrono::NaiveDate) -> bool,
+) -> chrono::NaiveDate {
+    (0..366)
+        .map(|n| jour + chrono::Duration::days(n))
+        .find(|d| !ferme(*d))
+        .unwrap_or(jour)
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------------------------------------------
@@ -410,6 +422,14 @@ pub fn echeance(jour: chrono::NaiveDate, duree_jours: i32) -> chrono::NaiveDate 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn l_echeance_glisse_a_la_prochaine_ouverture() {
+        let d = |j| chrono::NaiveDate::from_ymd_opt(2027, 2, j).unwrap();
+        assert_eq!(prochaine_ouverture(d(3), |_| false), d(3));
+        assert_eq!(prochaine_ouverture(d(6), |x| x >= d(6) && x <= d(21)), d(22));
+        assert_eq!(prochaine_ouverture(d(3), |_| true), d(3), "jamais ouvert : la date reste");
+    }
 
     #[test]
     fn un_manuel_use_n_est_pas_degrade() {

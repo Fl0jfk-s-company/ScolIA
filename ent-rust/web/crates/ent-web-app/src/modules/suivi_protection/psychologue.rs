@@ -43,8 +43,25 @@ fn ContenuPsychologue() -> impl IntoView {
     let nature = RwSignal::new("individuel".to_string());
     let duree = RwSignal::new("30".to_string());
     let erreur = RwSignal::new(None::<String>);
+    let a_suivre = RwSignal::new(None::<(uuid::Uuid, String)>);
+    let accord = RwSignal::new("non".to_string());
+    let ouvrir_suivi = move |_| {
+        let Some((id, _)) = a_suivre.get_untracked() else {
+            ecriture.erreur.set(Some("Choisissez l'élève.".into()));
+            return;
+        };
+        let pastille = accord.get_untracked() == "oui";
+        a_suivre.set(None);
+        ecriture.lancer(async move {
+            session::client()
+                .suivi_psy_ouvrir(id, pastille)
+                .await
+                .map(|_| "Suivi ouvert.".to_string())
+        });
+    };
     view! {
         <RetourEcriture ecriture=ecriture/>
+        <super::complements::NotesHeritees ecriture=ecriture version=version/>
         <section aria-labelledby="psy-entretien-titre">
             <h2 id="psy-entretien-titre">"Enregistrer un entretien"</h2>
             <form novalidate=true on:submit=move |ev: leptos::ev::SubmitEvent| {
@@ -80,6 +97,18 @@ fn ContenuPsychologue() -> impl IntoView {
         </section>
         <section aria-labelledby="psy-suivis-titre">
             <h2 id="psy-suivis-titre">"Mes suivis"</h2>
+            <details>
+                <summary>"Ouvrir un suivi"</summary>
+                {move || match a_suivre.get() {
+                    Some((_, nom)) => view! { <p>{format!("Élève : {nom}")}</p> }.into_any(),
+                    None => view! {
+                        <RechercheEleve id="psy-suivi-eleve" libelle="Élève" on_choisir=Callback::new(move |(id, nom)| a_suivre.set(Some((id, nom))))/>
+                    }.into_any(),
+                }}
+                <Selection id="psy-suivi-accord" libelle="L'élève accepte que le professeur principal sache qu'un suivi existe (sans détail)"
+                    valeur=accord options=vec![("non".to_string(), "Non".to_string()), ("oui".to_string(), "Oui".to_string())]/>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(ouvrir_suivi)>"Ouvrir le suivi"</Bouton>
+            </details>
             {move || match suivis.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| suivis.refetch())/> }.into_any(),

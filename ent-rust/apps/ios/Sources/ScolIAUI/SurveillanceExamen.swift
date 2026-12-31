@@ -13,6 +13,26 @@ let ecranSurveillanceExamen = EcranDeclare(.surveillanceExamen) { EcranSurveilla
 struct EcranSurveillanceExamen: View {
     let modele: AppModele
     @State private var choisie: MaSurveillance?
+    @State private var version = 0
+    @State private var erreur: String?
+
+    private func agir(_ travail: @escaping () async throws -> Void) {
+        erreur = nil
+        Task { @MainActor in
+            do {
+                try await travail()
+                version += 1
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch ErreurApi.appliTropAncienne(let m) {
+                modele.miseAJourRequise = m
+            } catch ErreurApi.horsLigne {
+                erreur = "Pas de réseau : l'action n'est pas enregistrée."
+            } catch {
+                erreur = error.localizedDescription
+            }
+        }
+    }
 
     var body: some View {
         Group {
@@ -20,8 +40,9 @@ struct EcranSurveillanceExamen: View {
                 SalleSurveillance(modele: modele, surveillance: s) { choisie = nil }
             } else {
                 List {
+                    if let e = erreur { Section { MessageErreur(texte: e) } }
                     Section("Mes surveillances") {
-                        Chargeur(modele: modele, cle: "mes-surveillances-examen", charger: {
+                        Chargeur(modele: modele, cle: "mes-surveillances-examen#\(version)", charger: {
                             // Les errata sont lus avec la liste : un erratum non lu se voit avant d'ouvrir la salle.
                             // Leur échec ne bloque pas la liste.
                             let errata = (try? await modele.client!.erratasExamen()) ?? []
@@ -33,7 +54,28 @@ struct EcranSurveillanceExamen: View {
                                 Button { choisie = s } label: {
                                     let nonLus = SurveillanceExamens.nbNonLus(errata, epreuveId: s.epreuveId)
                                     Ligne(titre: SurveillanceExamens.titre(s),
-                                          detail: SurveillanceExamens.detail(s) + (nonLus > 0 ? " · " + SurveillanceExamens.libelleNonLus(nonLus) : ""))
+                                          detail: SurveillanceExamens.detail(s) + (nonLus > 0 ? " · " + SurveillanceExamens.libelleNonLus(nonLus) : "")
+                                            + (s.echangeDemande ? " · proposée à la reprise" : ""))
+                                }
+                                Button(s.echangeDemande ? "Retirer ma proposition" : "Chercher un remplaçant") {
+                                    agir { try await modele.cles.executer(SurveillanceExamens.intentionEchange(s.id, demander: !s.echangeDemande)) { k in try await modele.client!.demanderEchange(s.id, demander: !s.echangeDemande, cle: k) } }
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                    Section("Surveillances à reprendre") {
+                        Chargeur(modele: modele, cle: "echanges-examen#\(version)", charger: {
+                            direct(try await modele.client!.echangesSurveillance())
+                        }) { echanges, _ in
+                            if echanges.isEmpty { Text("Aucune pour le moment.") }
+                            ForEach(echanges) { e in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Ligne(titre: SurveillanceExamens.titreEchange(e), detail: SurveillanceExamens.detailEchange(e))
+                                    Button("Je la prends") {
+                                        agir { try await modele.cles.executer(SurveillanceExamens.intentionReprise(e.surveillanceId)) { k in try await modele.client!.reprendreSurveillance(e.surveillanceId, cle: k) } }
+                                    }
+                                    .buttonStyle(.bordered)
                                 }
                             }
                         }
@@ -57,6 +99,8 @@ private struct SalleSurveillance: View {
     @State private var descriptionIncident = ""
     @State private var confirmerIncident = false
     @State private var incidentSignale = false
+    @State private var minutesRendues = ""
+    @State private var motifInterruption = ""
 
     private func agir(_ travail: @escaping () async throws -> Void) {
         enCours = true
@@ -149,6 +193,19 @@ private struct SalleSurveillance: View {
                         }
                     }
                 }
+            }
+            Section("Interruption de l'épreuve") {
+                TextField("Minutes à rendre", text: $minutesRendues).keyboardType(.numberPad)
+                TextField("Motif", text: $motifInterruption)
+                Button("Rendre le temps perdu") {
+                    guard let corps = SurveillanceExamens.corpsTemps(minutes: minutesRendues, motif: motifInterruption) else { return }
+                    agir {
+                        try await modele.cles.executer(SurveillanceExamens.intentionTemps(surveillance.salleEpreuveId, corps)) { k in try await modele.client!.rendreTempsExamen(surveillance.salleEpreuveId, corps, cle: k) }
+                        minutesRendues = ""
+                        motifInterruption = ""
+                    }
+                }
+                .disabled(enCours || SurveillanceExamens.corpsTemps(minutes: minutesRendues, motif: motifInterruption) == nil)
             }
             Section("Signaler un incident") {
                 if incidentSignale { Text("Incident signalé à l'organisation.").font(Academie.police(.footnote)) }

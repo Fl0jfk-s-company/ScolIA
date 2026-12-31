@@ -53,6 +53,20 @@ impl ApiClient {
         .await
     }
 
+    pub async fn cmp_relancer(&self, classe: Uuid, periode: Uuid) -> Result<u32, ApiError> {
+        let corps = serde_json::json!({ "classe_id": classe, "periode_id": periode });
+        let r: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                "/competences/pre-controle/relance",
+                Some(corps),
+            )
+            .await?;
+        Ok(r.get("personnes")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0) as u32)
+    }
+
     pub async fn cmp_elements_travailles(&self, e: &ElementsTravailles) -> Result<(), ApiError> {
         let corps = serde_json::to_value(e).map_err(|e| ApiError::Decodage(e.to_string()))?;
         self.appel::<serde_json::Value>(

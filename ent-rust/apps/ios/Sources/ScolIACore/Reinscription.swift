@@ -138,6 +138,39 @@ public enum Reinscription {
         return CorpsDepart(motif: m, dateDepart: date.trimmingCharacters(in: .whitespaces).isEmpty ? nil : dateIso(date))
     }
 
+    /// Pages au plus pour une pièce (le serveur les assemble en un seul document).
+    public static let pagesMax = 10
+    /// Taille maximale de l'envoi, avant encodage.
+    public static let octetsMax = 20 * 1024 * 1024
+
+    /// La famille peut déposer un fichier tant que la pièce n'est ni acceptée, ni dispensée, ni reprise.
+    public static func aDeposer(_ p: PieceADeposer) -> Bool { ["attendue", "refusee", "deposee"].contains(p.statut) }
+
+    public static func etatPiece(_ p: PieceADeposer) -> String {
+        switch p.statut {
+        case "attendue": return "À fournir"
+        case "deposee": return p.fichierEtat == "infectee" || p.fichierEtat == "rejetee" ? "Fichier illisible : envoyez-le à nouveau" : "Envoyée, en attente de vérification"
+        case "refusee":
+            if let m = p.motifRefus, !m.isEmpty { return "Refusée : \(m)" }
+            return "Refusée : envoyez-la à nouveau"
+        case "acceptee", "reprise": return "Acceptée"
+        case "dispensee": return "Non demandée"
+        default: return "En cours"
+        }
+    }
+
+    /// Corps du dépôt ; `nil` s'il n'y a aucune page, s'il y en a trop, ou si l'envoi est trop lourd.
+    public static func corpsDepot(_ pages: [Data]) -> DepotFichiers? {
+        if pages.isEmpty || pages.count > pagesMax || pages.contains(where: { $0.isEmpty }) || pages.reduce(0, { $0 + $1.count }) > octetsMax { return nil }
+        return DepotFichiers(fichiers: pages.map { $0.base64EncodedString() })
+    }
+
+    public static func erreurPages(_ pages: [Data]) -> String? {
+        if pages.isEmpty { return "Ajoutez au moins une page." }
+        if pages.count > pagesMax { return "\(pagesMax) pages au plus." }
+        return corpsDepot(pages) == nil ? "Ces photos sont trop lourdes pour être envoyées ensemble." : nil
+    }
+
     public static func intentionConfirmer(_ id: String, regime: String?) -> String { "reinscription-confirmer:\(id):\(regime ?? "-")" }
 
     public static func intentionDepart(_ c: CorpsDepart, id: String) -> String { "reinscription-depart:\(id):\(c.dateDepart ?? "-")|\(c.motif)" }
@@ -186,6 +219,38 @@ public struct PieceReinscription: Codable, Equatable, Sendable {
         statut = try c.decodeIfPresent(String.self, forKey: .statut) ?? ""
         motifRefus = try c.decodeIfPresent(String.self, forKey: .motifRefus)
     }
+}
+
+/// Une pièce demandée pour le dossier, avec l'état de ce qui a été envoyé.
+public struct PieceADeposer: Codable, Equatable, Sendable {
+    public let code: String
+    public let libelle: String
+    public let consigne: String?
+    public let statut: String
+    public let fichierEtat: String?
+    public let motifRefus: String?
+    public init(code: String = "", libelle: String = "", consigne: String? = nil, statut: String = "", fichierEtat: String? = nil, motifRefus: String? = nil) {
+        self.code = code; self.libelle = libelle; self.consigne = consigne; self.statut = statut; self.fichierEtat = fichierEtat; self.motifRefus = motifRefus
+    }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        code = try c.decodeIfPresent(String.self, forKey: .code) ?? ""
+        libelle = try c.decodeIfPresent(String.self, forKey: .libelle) ?? ""
+        consigne = try c.decodeIfPresent(String.self, forKey: .consigne)
+        statut = try c.decodeIfPresent(String.self, forKey: .statut) ?? ""
+        fichierEtat = try c.decodeIfPresent(String.self, forKey: .fichierEtat)
+        motifRefus = try c.decodeIfPresent(String.self, forKey: .motifRefus)
+    }
+}
+
+public struct DepotFichiers: Codable, Equatable, Sendable {
+    public let fichiers: [String]
+    public init(fichiers: [String]) { self.fichiers = fichiers }
+}
+
+public struct DepotPieceInscription: Codable, Equatable, Sendable {
+    public let code: String
+    public let statut: String
 }
 
 public struct FermetureReinscription: Codable, Equatable, Sendable {
@@ -262,6 +327,13 @@ public extension ApiClient {
     /// Annonce que l'enfant ne sera pas réinscrit (motif obligatoire, date facultative).
     func annoncerDepart(_ id: String, _ corps: CorpsDepart, cle: String? = nil) async throws -> DossierReinscription {
         try decoder(try await envoyer("POST", "/inscriptions/famille/reinscriptions/\(seg(id))/depart", corps: try Self.encodeur.encode(corps), cle: cle))
+    }
+
+    func piecesReinscription(_ id: String) async throws -> [PieceADeposer] { try await get("/inscriptions/famille/reinscriptions/\(seg(id))/pieces") }
+
+    /// Envoie les pages d'une pièce (photos ou PDF) ; un nouvel envoi remplace le précédent.
+    func deposerPieceReinscription(_ id: String, code: String, _ corps: DepotFichiers, cle: String? = nil) async throws -> DepotPieceInscription {
+        try decoder(try await envoyer("POST", "/inscriptions/famille/reinscriptions/\(seg(id))/pieces/\(seg(code))/fichiers", corps: try Self.encodeur.encode(corps), cle: cle))
     }
 
     func annulerDepart(_ id: String, cle: String? = nil) async throws {

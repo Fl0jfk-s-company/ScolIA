@@ -2,6 +2,7 @@
 //! direction), puis mes parcours : inscrire des élèves, écrire les lignes, envoyer à la signature. Le serveur
 //! décide de tout ce que chacun voit et peut faire.
 
+use ent_web_api::ApiError;
 use ent_web_api::{BilanParcours, CertificatParcours, LigneSaisie, Parcours};
 use ent_web_ui::{
     AccesRefuse, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection, Squelette,
@@ -85,6 +86,7 @@ fn Tableau() -> impl IntoView {
         <RetourEcriture ecriture=ecriture/>
         {move || match a_traiter.get() {
             Some(Ok(l)) if !l.is_empty() => view! { <ATraiter certificats=l ecriture=ecriture/> }.into_any(),
+            Some(Err(ApiError::Interdit(_))) => ().into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| a_traiter.refetch())/> }.into_any(),
             _ => ().into_any(),
         }}
@@ -92,6 +94,7 @@ fn Tableau() -> impl IntoView {
             <h2 class="vs-section-titre">"Parcours"</h2>
             {move || match parcours.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement des parcours…"/> }.into_any(),
+                Some(Err(ApiError::Interdit(_))) => view! { <p class="texte-attenue">"Vous n'avez pas de parcours à tenir."</p> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| parcours.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.parcours.is_empty() => view! { <EtatVide titre="Aucun parcours" message="Créez le premier ci-dessous : PIX, secourisme, médiation, atelier…"/> }.into_any(),
                 Some(Ok(l)) => view! {
@@ -116,7 +119,7 @@ fn Tableau() -> impl IntoView {
                 Some(view! { <Detail parcours=p gestionnaire=l.gestionnaire ecriture=ecriture version=version/> })
             }}
         </section>
-        <section class="pile" aria-label="Nouveau parcours">
+        <section class="pile" aria-label="Nouveau parcours" hidden=move || matches!(parcours.get(), Some(Err(ApiError::Interdit(_))))>
             <h2 class="vs-section-titre">"Nouveau parcours"</h2>
             <ChampTexte id="pa-nom" libelle="Nom du parcours" valeur=nom/>
             <ZoneTexte id="pa-description" libelle="Description (facultative)" valeur=description/>

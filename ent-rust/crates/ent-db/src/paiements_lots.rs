@@ -521,6 +521,9 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 for (e, couvert) in echeances_couvertes(&mut tx, etab, f).await? {
+                    if e.perdue {
+                        continue;
+                    }
                     let reste = e.montant_centimes - couvert;
                     if reste <= 0 || e.prelevement.is_some() {
                         continue;
@@ -567,9 +570,28 @@ impl PgEnt {
                     .fetch_optional(&mut *tx)
                     .await
                     .map_err(db)?;
+                    // La famille a prévenu ou demandé un report (R-P26) : rien ne part avant la réponse ou la nouvelle date.
+                    let due_le = match crate::paiements_demandes::suite_demande(&mut tx, etab, e.id).await? {
+                        crate::paiements_demandes::Suite::Libre => e.date_echeance,
+                        crate::paiements_demandes::Suite::ReporteeAu(d) => d,
+                        crate::paiements_demandes::Suite::Retenue => {
+                            ecartes.push(Ecarte {
+                                foyer,
+                                facture: Some(f.id),
+                                echeance: Some(e.id),
+                                code: "demande_famille",
+                                motif: format!(
+                                    "facture {} : la famille a signalé une difficulté ou demandé un report",
+                                    f.numero
+                                ),
+                            });
+                            continue;
+                        }
+                    };
                     let date_cible = derniere
                         .map(|d| d.2)
-                        .unwrap_or_else(|| jour_ouvre_suivant_ou_egal(e.date_echeance));
+                        .filter(|d| *d >= due_le || due_le == e.date_echeance)
+                        .unwrap_or_else(|| jour_ouvre_suivant_ou_egal(due_le));
                     if date_cible > dernier {
                         continue;
                     }
@@ -612,6 +634,16 @@ impl PgEnt {
                 }
             }
             if du.is_empty() {
+                continue;
+            }
+            if b.exclure_foyers.contains(&foyer) {
+                ecartes.push(Ecarte {
+                    foyer,
+                    facture: None,
+                    echeance: None,
+                    code: "retire_a_la_main",
+                    motif: "famille retirée de ce lot à la main".into(),
+                });
                 continue;
             }
             // Raisons qui valent pour tout le foyer.
@@ -1001,6 +1033,24 @@ impl PgEnt {
         }
         if l.nb_lignes == 0 {
             return Err(conflit("lot vide : rien à valider"));
+        }
+        let (signalees,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_pay_lot_ligne g JOIN ent_pay_demande d
+                    ON d.etablissement_id = g.etablissement_id AND d.echeance_id = g.echeance_id
+                 JOIN ent_fac_sepa_prelevement p ON p.etablissement_id = g.etablissement_id AND p.id = g.prelevement_id
+              WHERE g.etablissement_id = $1 AND g.lot_id = $2 AND d.statut NOT IN ('refusee', 'levee')
+                AND (d.statut = 'en_attente' OR COALESCE(d.date_retenue, d.date_souhaitee) IS NULL
+                     OR p.date_execution < COALESCE(d.date_retenue, d.date_souhaitee)))",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if signalees {
+            return Err(conflit(
+                "une famille a signalé une difficulté sur une ligne : refaites le lot (ou retirez la famille)",
+            ));
         }
         verifier_lot(&mut tx, etab, &l, maintenant).await?;
         let seconde = l.statut == "attente_seconde_validation";

@@ -442,6 +442,47 @@ impl PgEnt {
         Ok(sortie)
     }
 
+    /// CDI-130 : le catalogue en CSV, **aux colonnes de l'import** (réversibilité), sans aucune donnée d'emprunteur.
+    /// Une ligne par notice active ; `nombre` compte ses exemplaires non retirés.
+    pub async fn cdi_catalogue_csv_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<String, EntDbError> {
+        self.cdi_stock_exiger(etab, acteur, role, Action::CdiCataloguer).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l = sqlx::query(
+            "SELECT n.titre,
+                    COALESCE((SELECT string_agg(trim(concat_ws(' ', au.prenom, au.nom)), ', ' ORDER BY a.ordre)
+                                FROM ent_cdi_notice_auteur a
+                                JOIN ent_cdi_autorite au ON au.etablissement_id = a.etablissement_id AND au.id = a.autorite_id
+                               WHERE a.etablissement_id = n.etablissement_id AND a.notice_id = n.id AND a.role_code = 'auteur'), ''),
+                    COALESCE(n.isbn13, ''), n.nature_code,
+                    (SELECT count(*) FROM ent_exemplaire e
+                      WHERE e.etablissement_id = n.etablissement_id AND e.notice_id = n.id AND e.retire_le IS NULL),
+                    COALESCE(n.cote, '')
+               FROM ent_cdi_notice n
+              WHERE n.etablissement_id = $1 AND n.etat = 'active'
+              ORDER BY n.titre_normalise, n.id",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        // Guillemets doublés : l'import relit points-virgules et guillemets ; `cellule_csv` neutralise les formules.
+        let cellule = |s: String| crate::assiduite_as9b::cellule_csv(&s);
+        let mut sortie = String::from("\u{feff}titre;auteur;isbn;nature;nombre;cote\n");
+        for r in &l {
+            sortie.push_str(&format!(
+                "{};{};{};{};{};{}\n",
+                cellule(r.get(0)),
+                cellule(r.get(1)),
+                r.get::<String, _>(2),
+                r.get::<String, _>(3),
+                r.get::<i64, _>(4),
+                cellule(r.get(5)),
+            ));
+        }
+        Ok(sortie)
+    }
+
     /// Import d'un catalogue en CSV. Chaque ligne passe par les mêmes contrôles que la saisie à la main ; un doublon
     /// probable ou une ligne invalide est écarté et dit, jamais forcé.
     pub async fn cdi_importer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, i: ImportCatalogueCdi) -> Result<ResultatImportCdi, EntDbError> {

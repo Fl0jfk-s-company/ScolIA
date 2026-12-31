@@ -49,12 +49,14 @@ async fn demarrer() -> Option<String> {
 
 /// Un jour futur, même jour de semaine que le jour de Paris (le créneau du seed de labo est posé au jour de semaine de Paris), différent à chaque exécution :
 /// chaque test ouvre des appels neufs (un appel clos ne peut plus être modifié).
+/// Toujours au-delà de l'année scolaire en cours (60 semaines) : les classes de ces essais n'ont pas de cours structurés,
+/// et dans l'année courante le professeur n'y suivrait aucun élève inscrit avec une affectation (appel vide).
 fn jour_neuf() -> NaiveDate {
     let n = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_micros() as i64;
-    ent_db::jour_paris() + Duration::weeks(1 + n.rem_euclid(2000))
+    ent_db::jour_paris() + Duration::weeks(60 + n.rem_euclid(2000))
 }
 
 async fn prof(base: &str, l: &Labo, index: usize) -> ApiClient {

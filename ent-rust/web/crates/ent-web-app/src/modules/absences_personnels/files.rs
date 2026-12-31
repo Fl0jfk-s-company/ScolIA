@@ -49,6 +49,10 @@ fn Contenu() -> impl IntoView {
     // La file « À valider » n'est proposée qu'aux valideurs ; les autres ouvrent « À traiter ».
     let moteur = use_droits_moteur();
     let peut_valider = move || moteur.get().a("personnels.absences.valider");
+    let peut_transmettre = move || {
+        let d = moteur.get();
+        d.a("personnels.absences.instruire") && d.a("personnels.absences.lire_nature")
+    };
     let file = RwSignal::new(String::new());
     Effect::new(move |_| {
         if file.get_untracked().is_empty()
@@ -96,11 +100,15 @@ fn Contenu() -> impl IntoView {
             }
             options.push(OptionSegment::new("a_traiter", "À traiter"));
             options.push(OptionSegment::new("echeances", "Échéances"));
+            if peut_transmettre() {
+                options.push(OptionSegment::new("rectorat", "Rectorat"));
+            }
             view! { <Segmente nom="absp-file" legende="File" valeur=file options=options/> }
         }}
         {move || bilan.get().map(|b| view! { <BilanLotVue b=b/> })}
         {move || match file.get().as_str() {
             "echeances" => view! { <Echeances/> }.into_any(),
+            "rectorat" => view! { <super::rectorat::Rectorat/> }.into_any(),
             "a_traiter" => view! { <File traiter=true recherche=recherche version=version bilan=bilan/> }.into_any(),
             "a_valider" => view! { <File traiter=false recherche=recherche version=version bilan=bilan/> }.into_any(),
             _ => ().into_any(),

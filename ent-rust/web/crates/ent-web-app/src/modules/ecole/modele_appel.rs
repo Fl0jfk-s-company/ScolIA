@@ -212,6 +212,8 @@ mod tests {
                 },
             ],
             attendus: vec![id(1), id(2), id(3)],
+            en_sortie: Vec::new(),
+            departs: Vec::new(),
         }
     }
 

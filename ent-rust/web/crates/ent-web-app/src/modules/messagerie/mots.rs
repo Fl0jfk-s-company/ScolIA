@@ -7,6 +7,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::complements::FormulaireMotFamille;
 use super::modele::{en_local, libelle_date_heure, libelle_type_mot};
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::Ecriture;
@@ -106,6 +107,7 @@ fn MotsDeLaFamille() -> impl IntoView {
             titre="Mots à signer".to_string()
             sous_titre="Lisez chaque mot puis signez pour confirmer que vous en avez pris connaissance.".to_string()
         />
+        <FormulaireMotFamille on_envoye=Callback::new(move |_| mots.refetch())/>
         {move || ecriture.erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
         {move || match mots.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des mots…"/> }.into_any(),

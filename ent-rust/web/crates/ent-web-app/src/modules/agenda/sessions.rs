@@ -59,6 +59,74 @@ fn audience(valeur: &str) -> Option<AudienceDto> {
 }
 
 /// Places restantes, jamais négatives.
+/// Le planning à imprimer : un bloc par créneau maintenu, avec les inscrits par nom (puis la liste d'attente).
+fn planning(d: &SessionDetail) -> Vec<(String, Vec<String>)> {
+    d.creneaux
+        .iter()
+        .filter(|c| !c.annule)
+        .map(|c| {
+            let titre = format!(
+                "{} · {}–{}{}",
+                date_longue(c.jour),
+                c.heure_debut.format("%H:%M"),
+                c.heure_fin.format("%H:%M"),
+                c.lieu
+                    .as_ref()
+                    .map(|l| format!(" · {l}"))
+                    .unwrap_or_default()
+            );
+            let mut inscrits: Vec<&InscriptionSession> = d
+                .inscriptions
+                .iter()
+                .filter(|i| i.creneau_id == c.id)
+                .collect();
+            inscrits.sort_by(|a, b| {
+                (&a.statut != "inscrit", &a.eleve_nom).cmp(&(&b.statut != "inscrit", &b.eleve_nom))
+            });
+            let lignes = inscrits
+                .into_iter()
+                .map(|i| {
+                    let mut l = i.eleve_nom.clone();
+                    if i.accompagnants > 0 {
+                        l.push_str(&format!(" (+{})", i.accompagnants));
+                    }
+                    if i.statut != "inscrit" {
+                        l.push_str(" — en attente");
+                    }
+                    l
+                })
+                .collect();
+            (titre, lignes)
+        })
+        .collect()
+}
+
+#[component]
+fn PlanningImprimable(titre: String, jours: Vec<(String, Vec<String>)>) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let titre = StoredValue::new(titre);
+    let jours = StoredValue::new(jours);
+    view! {
+        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>
+            "Planning à imprimer"
+        </Bouton>
+        {move || ouvert.get().then(|| view! {
+            <article class="agd-affichette">
+                <h2>{titre.get_value()}</h2>
+                {jours.get_value().into_iter().map(|(creneau, inscrits)| view! {
+                    <h3>{creneau}</h3>
+                    {if inscrits.is_empty() {
+                        view! { <p>"Aucune inscription."</p> }.into_any()
+                    } else {
+                        view! { <ol>{inscrits.into_iter().map(|x| view! { <li>{x}</li> }).collect_view()}</ol> }.into_any()
+                    }}
+                }).collect_view()}
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| super::imprimer())>"Imprimer ou enregistrer en PDF"</Bouton>
+            </article>
+        })}
+    }
+}
+
 fn restantes(c: &CreneauSession) -> i64 {
     (i64::from(c.capacite) - c.prises).max(0)
 }
@@ -372,6 +440,7 @@ fn DetailSession(id: Uuid, recharger: Callback<()>) -> impl IntoView {
                         {d.description.clone().map(|t| view! { <p class="msg__corps">{t}</p> })}
                         {d.limite_le.map(|l| view! { <p>{format!("Inscriptions jusqu'au {}.", date_longue(l))}</p> })}
                         {d.motif_annulation.clone().map(|m| view! { <p>{format!("Annulée : {m}")}</p> })}
+                        {gere.then(|| view! { <PlanningImprimable titre=d.titre.clone() jours=planning(&d)/> })}
                         {voeux.map(|d| view! { <VoeuxFamille detail=d ecriture=ecriture/> })}
                         {non_retenus.into_iter().map(|l| view! { <p>{l}</p> }).collect_view()}
                         {peut_inscrire.then(|| view! {

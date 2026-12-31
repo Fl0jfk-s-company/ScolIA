@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::sante_s1::AjoutMembre;
-use crate::sante_s2::{Arrivee, Correction, Envoyer, Fermer, FiltreRegistre, Issue, PremiersSecours};
+use crate::sante_s2::{Arrivee, Correction, DeclarationInfirmerie, Envoyer, Fermer, FiltreRegistre, Issue, PremiersSecours};
 use chrono::{Duration, Utc};
 use ent_auth::Role;
 use uuid::Uuid;
@@ -397,4 +397,31 @@ async fn presents_sans_protege_cache() {
     assert!(vs.presents.iter().all(|x| x.eleve_id != lea));
     let vs = ent.sante_vie_scolaire_for_actor(etab, dir.0, dir.1).await.unwrap();
     assert!(vs.presents.iter().any(|x| x.eleve_id == lea));
+}
+
+#[tokio::test]
+async fn s2_declaration_de_l_infirmerie() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let (cpe, dir, parent) = ((cast.cpe.user_id, "cpe"), (cast.direction.user_id, "direction"), (cast.parent_lea.user_id, "parent"));
+    let saisie = DeclarationInfirmerie {
+        lieu: Some("  Bâtiment A, rez-de-chaussée ".into()),
+        horaires: Some("8 h - 17 h".into()),
+        telephone: Some("01 02 03 04 05".into()),
+        astreinte: Some("Proviseur d'astreinte".into()),
+    };
+    assert!(interdit(ent.sante_infirmerie_declarer_for_actor(etab, cpe.0, cpe.1, saisie.clone()).await));
+    assert!(interdit(ent.sante_infirmerie_declarer_for_actor(etab, parent.0, parent.1, saisie.clone()).await));
+    let d = ent.sante_infirmerie_declarer_for_actor(etab, dir.0, dir.1, saisie).await.unwrap();
+    assert_eq!(d.lieu.as_deref(), Some("Bâtiment A, rez-de-chaussée"));
+    // La famille lit le lieu et le téléphone, jamais l'astreinte.
+    let f = ent.sante_infirmerie_declaration_for_actor(etab, parent.1).await.unwrap();
+    assert_eq!((f.telephone.as_deref(), f.astreinte), (Some("01 02 03 04 05"), None));
+    let p = ent.sante_infirmerie_declaration_for_actor(etab, cpe.1).await.unwrap();
+    assert_eq!(p.astreinte.as_deref(), Some("Proviseur d'astreinte"));
+    // Trop long : refus ; vide : efface.
+    let long = DeclarationInfirmerie { telephone: Some("1".repeat(41)), ..Default::default() };
+    assert!(refus(ent.sante_infirmerie_declarer_for_actor(etab, dir.0, dir.1, long).await));
+    let vide = ent.sante_infirmerie_declarer_for_actor(etab, dir.0, dir.1, DeclarationInfirmerie::default()).await.unwrap();
+    assert!(vide.lieu.is_none() && vide.telephone.is_none());
 }

@@ -1,0 +1,23 @@
+# Lecteur de scans (socle 48, CG21) : programme à part, lancé par le serveur comme un processus isolé (`ENT_OCR_COMMANDE`).
+# Espace de travail séparé : ses briques (modèles ONNX, rendu PDF) n'alourdissent ni le serveur ni sa compilation.
+[package]
+name = "ent-ocr"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "UNLICENSED"
+
+[dependencies]
+# Apache-2.0 ; préréglage PP-OCRv6 (modèles PaddleOCR, Apache-2.0). Aucun téléchargement à l'exécution ni à la compilation.
+oar-ocr = { version = "=0.12.0", default-features = false, features = ["simd"] }
+# MIT OR Apache-2.0 : ONNX Runtime chargé à l'exécution (`ORT_DYLIB_PATH`).
+# Sans les fonctions par défaut : aucun téléchargement à la compilation (ni OpenSSL à installer).
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-31"] }
+# MIT OR Apache-2.0 : rendu d'un PDF scanné en images, en Rust pur.
+hayro = "=0.10.0"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+
+[profile.release]
+strip = true
+
+[workspace]

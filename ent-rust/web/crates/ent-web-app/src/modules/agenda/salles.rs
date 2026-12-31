@@ -117,6 +117,10 @@ pub fn PageSalles() -> impl IntoView {
                 let (c1, c2) = (contexte.clone(), contexte);
                 view! {
                     <GrilleSalle formulaire=formulaire actions=actions lieux=l1 salle=planning_salle lundi=lundi planning=planning/>
+                    {move || match planning.get() {
+                        Some(Ok(Some(p))) => Some(view! { <super::affichette::Affichette planning=p/> }),
+                        _ => None,
+                    }}
                     <FormulaireReservation formulaire=formulaire ecriture=ecriture lieux=l2 contexte=c1.clone()/>
                     <RechercheLibre formulaire=formulaire/>
                     <AValider demandes=c2.a_valider.clone() ecriture=ecriture/>

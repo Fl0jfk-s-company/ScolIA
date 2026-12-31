@@ -183,6 +183,20 @@ async fn activation_relances_et_guichet() {
     let prof = compte(&ent, etab, "prof", "Ancienne Prof", None).await;
     let chef = compte(&ent, etab, "direction", "Ancienne Chef", None).await;
 
+    // Les délais de relance se règlent ; la seconde part toujours après la première.
+    let inverses = ReglageMiseEnService { relance_premiere_jours: 10, relance_seconde_jours: 3, ..Default::default() };
+    assert!(ent.mise_en_service_regler(etab, dir, "direction", &inverses).await.is_err());
+    let tard = ReglageMiseEnService { relance_premiere_jours: 6, relance_seconde_jours: 20, ..Default::default() };
+    ent.mise_en_service_regler(etab, dir, "direction", &tard).await.unwrap();
+    let s = ent.activation_suivi(etab, dir, "direction").await.unwrap();
+    assert_eq!((s.relance_premiere_jours, s.relance_seconde_jours), (6, 20));
+    if ent.mailer().is_ready() {
+        // Invitée depuis quatre jours : rien avant le sixième.
+        let url = "https://ent.exemple.invalid";
+        assert_eq!(ent.activation_relancer(etab, url, Utc::now()).await.unwrap(), 0);
+    }
+    ent.mise_en_service_regler(etab, dir, "direction", &ReglageMiseEnService::default()).await.unwrap();
+
     let s = ent.activation_suivi(etab, dir, "direction").await.unwrap();
     let f = s.populations.iter().find(|p| p.libelle == "Familles").unwrap();
     assert_eq!((f.comptes, f.invites, f.actives), (2, 2, 0));

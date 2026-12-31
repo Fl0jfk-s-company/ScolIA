@@ -167,6 +167,8 @@ async fn parcours_deux_tours_double_saisie_tirage_proclamation_et_delegues() {
 
     // Proclamation : sièges et mandats créés ; A et le gagnant du tirage titulaires ; l'autre ex æquo suppléant n° 1.
     let p = ent.scrutin_proclamer_for_actor(etab, cpe, "cpe", s2.id).await.unwrap();
+    let pv = ent.scrutin_pv_for_actor(etab, cpe, "cpe", s2.id).await.unwrap();
+    assert!(pv.contains("PROCÈS-VERBAL") && pv.contains("Titulaire"), "{pv}");
     assert_eq!(p.etat, "proclame");
     assert!(ent.scrutin_proclamer_for_actor(etab, cpe, "cpe", s2.id).await.is_err(), "une seule proclamation");
     assert!(sqlx::query("UPDATE ent_scrutin SET etat = 'calcule' WHERE id = $1").bind(s2.id).execute(ent.pool_verif()).await.is_err(), "proclamé = figé");
@@ -231,4 +233,15 @@ async fn aucun_candidat_est_une_carence_et_un_candidat_unique_est_elu_s_il_a_la_
     ent.scrutin_proclamer_for_actor(etab, dir, "direction", s.id).await.unwrap();
     let compo = ent.instance_composition_for_actor(etab, dir, "direction", d2.ag, domain_eleve::horloge::jour_paris()).await.unwrap();
     assert_eq!((compo.vacants, compo.complete), (2, false), "deux sièges de titulaire vacants");
+}
+
+#[tokio::test]
+async fn la_campagne_ouvre_en_un_geste_les_classes_sans_scrutin() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, dir, cpe) = (cast.etablissement_id, cast.direction.user_id, cast.cpe.user_id);
+    let d = decor(&ent, etab, dir, [j(2014, 2, 1); 6]).await;
+    let campagne = || crate::elections_dem1::OuvrirCampagne { instance_id: d.ag, sieges_titulaires: 2, sieges_suppleants: 2, date_scrutin: j(2026, 10, 2) };
+    assert!(matches!(ent.scrutins_campagne_ouvrir_for_actor(etab, cast.prof.user_id, "prof", campagne()).await, Err(EntDbError::Forbidden)));
+    assert_eq!(ent.scrutins_campagne_ouvrir_for_actor(etab, cpe, "cpe", campagne()).await.unwrap(), 1);
+    assert_eq!(ent.scrutins_campagne_ouvrir_for_actor(etab, cpe, "cpe", campagne()).await.unwrap(), 0, "rien à rouvrir");
 }

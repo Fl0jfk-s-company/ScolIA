@@ -5,7 +5,7 @@
 
 pub mod modele;
 
-use ent_types::recherche::ReponseRecherche;
+use ent_types::recherche::{ReponseRecherche, SourceRecherche};
 use ent_web_api::ApiError;
 use ent_web_ui::{
     Alerte, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette, Taille, Variante,
@@ -14,10 +14,41 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_meta::Title;
 
+use crate::modules::assiduite_vs::accueil::etats_accueil;
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{annonce, grouper, texte_valide, titre_source};
+use uuid::Uuid;
+
+/// « Où est cet élève maintenant ? » (POR-194) : réponse neutre, sans motif, réservée à qui peut déclarer une absence
+/// (accueil, vie scolaire) ; chaque lecture est journalisée par le serveur.
+#[component]
+fn OuEst(eleve: Uuid) -> impl IntoView {
+    let droits = use_droits_moteur();
+    let reponse = RwSignal::new(None::<Result<Vec<String>, String>>);
+    let chercher = move |_| {
+        spawn_local(async move {
+            reponse.set(Some(
+                match session::client().situation_accueil(eleve).await {
+                    Ok(s) => Ok(etats_accueil(&s).into_iter().map(|e| e.libelle).collect()),
+                    Err(e) => Err(message_echec(e)),
+                },
+            ));
+        });
+    };
+    view! {
+        {move || droits.get().peut_declarer_absence().then(|| view! {
+            <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(chercher)>"Où est-il ?"</Bouton>
+        })}
+        {move || reponse.get().map(|r| match r {
+            Ok(l) if l.is_empty() => view! { <p role="status">"Rien de particulier : ni sortie, ni absence annoncée ou constatée."</p> }.into_any(),
+            Ok(l) => view! { <p role="status">{l.join(" · ")}</p> }.into_any(),
+            Err(m) => view! { <Alerte niveau=Niveau::Avertissement titre=m/> }.into_any(),
+        })}
+    }
+}
 
 #[component]
 pub fn PageRecherche() -> impl IntoView {
@@ -75,13 +106,17 @@ pub fn PageRecherche() -> impl IntoView {
                 <section aria-label=titre_source(source)>
                     <h2>{titre_source(source)}</h2>
                     <ul class="ui-liste">
-                        {liste.into_iter().map(|x| view! {
-                            <li class="ui-liste__element">
-                                <div class="ui-liste__principal"><span class="ui-liste__titre">{x.libelle}</span></div>
-                                {x.lien.map(|l| view! {
-                                    <a class="ui-btn ui-btn--secondaire" href=l>"Ouvrir"</a>
-                                })}
-                            </li>
+                        {liste.into_iter().map(|x| {
+                            let ou_est = (source == SourceRecherche::Eleves).then_some(x.id);
+                            view! {
+                                <li class="ui-liste__element">
+                                    <div class="ui-liste__principal"><span class="ui-liste__titre">{x.libelle}</span></div>
+                                    {x.lien.map(|l| view! {
+                                        <a class="ui-btn ui-btn--secondaire" href=l>"Ouvrir"</a>
+                                    })}
+                                    {ou_est.map(|id| view! { <OuEst eleve=id/> })}
+                                </li>
+                            }
                         }).collect_view()}
                     </ul>
                 </section>

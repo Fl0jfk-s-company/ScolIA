@@ -207,6 +207,7 @@ Détail, usage et justification de chaque colonne : `docs/D036_INVENTAIRE_JSON.m
 | `orn_defi.assertion` | exception | assertion `webauthn-rs` vérifiée, conservée comme preuve |
 | `ent_eleve_orphelin.ligne` | exception | quarantaine, instantané figé |
 | `ent_inscription_campagne_version.instantane` | exception | instantané d'historique |
+| `ent_inscription_prevision_instantane.lignes` | exception | photo figée d'une prévision d'effectifs, seulement comparée |
 | `ent_eleve_fusion.resume` | exception | résumé figé (ajout seul) |
 | `ent_structure_journal.avant` / `.apres` | exception | journal en ajout seul |
 | `ent_delegation.droits`, `ent_inscription_dossier.resolutions`, `ent_inscription_dossier.scolarite_actuelle`, `ent_signalement_assiduite.dossier` | normalisée (560–563), en lecture seule | retrait de la colonne : lot ultérieur |
@@ -1177,3 +1178,6 @@ Plage **7260-7289** réservée à ce fil. **7260** et **7261** (portails P7 à P
 
 ### Obligations légales (2026-12-28)
 Plage **7930-7939**. **7930** `obligations_honorabilite` (quatre tables `ent_hono_*`, ajout seul, RLS). **7931** `obligations_listes_mairie` (`ent_mairie_envoi`, ajout seul, RLS). **7932** `obligations_comptes_ddfip` (`ent_cg_envoi_ddfip`, ajout seul, RLS). **7933** `obligations_registre_accessibilite` (`ent_acc_*`, rubriques en ajout seul, RLS). **7934** `obligations_pcs_responsables` (`ent_personne_pcs`, corrigeable et effaçable, RLS). **7935** `obligations_constat_effectifs` (`ent_eff_*`, ajout seul, RLS). Additives et rejouables.
+
+### Socle 16, lot M10 (2026-12-29)
+Plage **8550-8569**. **8550** `msg_m10d_restriction` (restrictions d'envoi et réexamens, garde en base, RLS). **8551** `msg_m10e_supervision` (clause de charte, référents de supervision, marque « personnel », journal des accès en ajout seul, RLS). **8552** `msg_m10f_comportement_gels` (comportements signalés, revues de gel en ajout seul, RLS). 8553 à 8569 libres.

@@ -3,14 +3,16 @@ import XCTest
 
 /// Visioconférence d'un rendez-vous (socle 33, VI1c), miroir de `VisioRdvTest.kt`.
 final class VisioRdvTests: XCTestCase {
-    func creneau(_ etat: String = "reserve_par_moi") -> CreneauVu {
-        CreneauVu(id: "c1", debut: "2026-12-21T17:00:00Z", fin: "2026-12-21T17:15:00Z", etat: etat)
+    func creneau(_ etat: String = "reserve_par_moi", enVisio: Bool = true) -> CreneauVu {
+        CreneauVu(id: "c1", debut: "2026-12-21T17:00:00Z", fin: "2026-12-21T17:15:00Z", etat: etat, enVisio: enVisio)
     }
 
     func instant(_ s: String) -> Date { ISO8601DateFormatter().date(from: s)! }
 
-    func testBoutonMasqueTantQuAucunEcranEnseignantNOuvreLaSalle() {
-        XCTAssertFalse(VisioRdv.rejoignable(creneau(), maintenant: instant("2026-12-21T17:05:00Z")))
+    func testBoutonProposePourUnCreneauEnVisioEtPasPourUnCreneauSurPlace() {
+        let pendant = instant("2026-12-21T17:05:00Z")
+        XCTAssertTrue(VisioRdv.rejoignable(creneau(), maintenant: pendant))
+        XCTAssertFalse(VisioRdv.rejoignable(creneau(enVisio: false), maintenant: pendant))
     }
 
     func testBoutonRejoindreDansLaFenetreDeMonRendezVous() {
