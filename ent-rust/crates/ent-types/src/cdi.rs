@@ -430,6 +430,9 @@ pub struct ManquantDto {
     pub eleve_id: Option<Uuid>,
     pub eleve_nom: Option<String>,
     pub eleve_prenom: Option<String>,
+    /// L'élève attributaire n'est plus dans le cours du professeur (CDI-280).
+    #[serde(default)]
+    pub hors_cours: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

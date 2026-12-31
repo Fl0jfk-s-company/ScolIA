@@ -1,3 +1,4 @@
+#if os(iOS)
 import ScolIACore
 import SwiftUI
 
@@ -38,3 +39,4 @@ struct BoutonUrgenceClasse: View {
         }
     }
 }
+#endif
