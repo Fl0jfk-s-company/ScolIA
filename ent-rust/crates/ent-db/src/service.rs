@@ -12029,6 +12029,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if !Self::role_can_manage_continuum(role) {
             return Err(EntDbError::Forbidden);
         }
+        if let Some(motif) = self.blocages_de_montee(cmd.etablissement_id, &cmd.annee_courante).await?.get(&cmd.eleve_id) {
+            return Err(crate::internat_nuit::conflit(match *motif {
+                "redoublement_decide" => "redoublement décidé : passer par la montée de classe",
+                "depart_decide" => "départ décidé pour cet élève",
+                _ => "décision de passage pas encore définitive",
+            }));
+        }
         self.montee_rapide(cmd, jour, true).await
     }
 
@@ -12091,8 +12098,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let actor = cmd.actor_user_id.clone();
         let mut montes = Vec::new();
         let mut ignores = Vec::new();
+        // La décision du conseil ou de la fiche de dialogue passe avant la montée automatique.
+        let blocages = self.blocages_de_montee(cmd.etablissement_id, &cmd.annee_courante).await?;
 
         for c in candidats {
+            if let Some(motif) = blocages.get(&c.eleve_id) {
+                ignores.push(LotMonteeIgnore { eleve_id: c.eleve_id, motif: (*motif).into() });
+                continue;
+            }
             if let Some(proj) = self
                 .continuum
                 .get_scolarite(cmd.etablissement_id, c.eleve_id, &annee_n1)

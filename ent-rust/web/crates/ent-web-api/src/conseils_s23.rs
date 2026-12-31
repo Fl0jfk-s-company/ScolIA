@@ -323,6 +323,11 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /conseils/{id}/clore`.
+    pub async fn conseil_clore(&self, id: Uuid) -> Result<serde_json::Value, ApiError> {
+        self.appel(Methode::Post, &format!("/conseils/{id}/clore"), None).await
+    }
+
     pub async fn conseil_valider_synthese(
         &self,
         id: Uuid,

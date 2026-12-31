@@ -54,6 +54,7 @@ pub fn routes() -> Router<AppState> {
         .route("/conseils/{id}/pv/valider", post(valider_pv))
         .route("/conseils/{id}/synthese-delegues", get(synthese).post(noter_synthese))
         .route("/conseils/{id}/synthese-delegues/valider", post(valider_synthese))
+        .route("/conseils/{id}/clore", post(clore))
 }
 
 /// Les trois arguments d'identité de tous les services.
@@ -476,6 +477,14 @@ async fn valider_pv(
     Json(b): Json<VersionVue>,
 ) -> Res<Json<PvDto>> {
     svc!(s, session, valider_pv_a, id, b.version, Utc::now()).map(Json)
+}
+
+async fn clore(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<serde_json::Value>> {
+    svc!(s, session, clore_conseil_a, id, Utc::now()).map(|()| Json(serde_json::json!({ "ok": true })))
 }
 
 async fn synthese(
