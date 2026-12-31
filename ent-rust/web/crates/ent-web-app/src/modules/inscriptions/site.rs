@@ -110,7 +110,7 @@ fn Informations(client: ClientAccueilPublic) -> impl IntoView {
                         <ZoneTexte id="si-message" libelle="Votre question (facultatif)" valeur=message/>
                         // Champ piège : invisible pour une personne.
                         <div class="ui-sr" aria-hidden="true">
-                            <input type="text" tabindex="-1" autocomplete="off" name="site_web" on:input=move |e| piege.set(event_target_value(&e))/>
+                            <input type="text" aria-label="Ne pas remplir" tabindex="-1" autocomplete="off" name="site_web" on:input=move |e| piege.set(event_target_value(&e))/>
                         </div>
                         <p>"Vos coordonnées ne servent qu'à vous répondre et sont effacées après trois ans sans suite."</p>
                         <Bouton variante=Variante::Primaire soumettre=true en_cours=en_cours>"Envoyer ma demande"</Bouton>

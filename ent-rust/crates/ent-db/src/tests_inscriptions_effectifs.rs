@@ -719,7 +719,7 @@ async fn transmission_du_dossier_scolaire() {
     let depart = uuid::Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_depart (id, etablissement_id, eleve_id, statut, source, date_depart)
-         VALUES ($1,$2,$3,'confirme','secretariat', current_date)",
+         VALUES ($1,$2,$3,'confirme','secretariat', ent_aujourdhui_etab($2))",
     )
     .bind(depart)
     .bind(etab)

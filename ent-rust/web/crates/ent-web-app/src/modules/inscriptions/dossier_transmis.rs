@@ -46,13 +46,7 @@ fn Contenu(etab: Option<Uuid>, id: Uuid, jeton: String) -> impl IntoView {
         };
         async move { c.consulter_transmission(&b).await }
     });
-    let adresse = StoredValue::new({
-        let etab = etab.map(|e| format!("&etab={e}")).unwrap_or_default();
-        format!(
-            "/public/transmission/archive?d={id}&t={}{etab}",
-            jeton.get_value()
-        )
-    });
+    let suffixe = StoredValue::new(etab.map(|e| format!("&etab={e}")).unwrap_or_default());
     view! {
         {move || match demande.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
@@ -60,7 +54,7 @@ fn Contenu(etab: Option<Uuid>, id: Uuid, jeton: String) -> impl IntoView {
             Some(Ok(d)) => view! {
                 <p>{format!("{} vous transmet le dossier scolaire de {}.", d.etablissement, d.eleve)}</p>
                 <ul class="liste">{d.titres.into_iter().map(|t| view! { <li>{t}</li> }).collect_view()}</ul>
-                <p><a href=adresse.get_value() rel="external" download="dossier-scolaire.zip">"Télécharger le dossier"</a></p>
+                <p><a href=format!("/web/api/public/transmission/archive?d={id}&t={}{}", jeton.get_value(), suffixe.get_value()) rel="external" download="dossier-scolaire.zip">"Télécharger le dossier"</a></p>
                 <p class="texte-attenue">{format!("Lien valable jusqu'au {}.", date_heure_paris(d.expire_le))}</p>
             }.into_any(),
         }}
