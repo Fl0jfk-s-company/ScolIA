@@ -5,6 +5,7 @@
 //! `edt.revenir_version`, un effet le jour même `edt.forcer_conflit`. Le serveur reste l'autorité : l'écran n'applique
 //! aucune règle (date d'effet « demain au plus tôt », contrôles bloquants) et affiche ce qu'il répond.
 
+mod complements;
 pub mod modele;
 
 use ent_types::edt_t5::{
@@ -21,6 +22,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use complements::{Diffusion, Individuelle, Signalements};
 use crate::composants_metier::confirmation_detaillee::ConfirmationDetaillee;
 use crate::modules::referentiel_admin::modele::{annee_courante, trier_annees};
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
@@ -105,7 +107,7 @@ fn ChoixAnnee(annees: Vec<AnneeStatutDto>) -> impl IntoView {
         <div class="epu-annee">
             <Selection id="epu-annee" libelle="Année scolaire" valeur=valeur options=options/>
         </div>
-        {move || Uuid::parse_str(&valeur.get()).ok().map(|id| view! { <Versions annee=id/> })}
+        {move || Uuid::parse_str(&valeur.get()).ok().map(|id| view! { <Versions annee=id/> <Individuelle annee=id/> })}
     }
 }
 
@@ -485,6 +487,7 @@ fn PanneauVersion(
     #[prop(into)] peut_publier: Signal<bool>,
     #[prop(into)] peut_revenir: Signal<bool>,
 ) -> impl IntoView {
+    let id = version.id;
     let etat = etat_version(&version);
     let mut a = actions(etat);
     a.revenir = a.revenir && modele::retour_possible(&version);
@@ -580,6 +583,10 @@ fn PanneauVersion(
                     </Bouton>
                 })}
             </div>
+            {a.diffuser.then(|| view! {
+                <Diffusion version=id ecriture=ecriture peut=peut_publier/>
+                <Signalements version=id peut=peut_publier/>
+            })}
             <ResultatLectures retours=retours/>
         </section>
     }

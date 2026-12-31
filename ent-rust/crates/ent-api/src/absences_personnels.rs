@@ -15,6 +15,7 @@ use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_types::absences_personnels::*;
 use serde::Deserialize;
+use ent_types::absences_personnels::{CompteurAbsenceDto, CompteurRegleDto, DefinirCompteurBody};
 use uuid::Uuid;
 
 use crate::auth::EntSession;
@@ -28,6 +29,9 @@ pub fn routes() -> Router<AppState> {
         .route("/personnels/absences", post(declarer))
         .route("/personnels/absences/signalements", post(signaler))
         .route("/personnels/absences/natures", get(natures))
+        .route("/personnels/absences/plafonds", get(compteurs_regles))
+        .route("/personnels/absences/plafonds/{nature}", axum::routing::put(definir_compteur))
+        .route("/personnels/absences/{id}/compteur", get(compteur))
         .route("/personnels/absences/moi", get(mes_absences))
         .route("/personnels/absences/organisation", get(organisation))
         .route("/personnels/absences/a-valider", get(a_valider))
@@ -417,6 +421,51 @@ async fn decision_externe(
             id,
             &b,
         )
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn compteurs_regles(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<CompteurRegleDto>>> {
+    state
+        .ent
+        .compteurs_regles_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn definir_compteur(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(nature): Path<String>,
+    Json(b): Json<DefinirCompteurBody>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .definir_compteur_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &nature,
+            &b,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn compteur(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Option<CompteurAbsenceDto>>> {
+    state
+        .ent
+        .compteur_absence_for_actor(session.etablissement_id, session.user_id, &session.role, id)
         .await
         .map(Json)
         .map_err(map_db)

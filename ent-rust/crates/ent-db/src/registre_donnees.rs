@@ -482,6 +482,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_absp_avis_famille", "personnels_absences", Portee::Etablissement).perso().export(),
     t("ent_absp_circuit", "personnels_absences", Portee::Etablissement).perso().export(),
     t("ent_absp_circuit_regle", "personnels_absences", Portee::Etablissement),
+    t("ent_absp_compteur_regle", "personnels_absences", Portee::Etablissement).export(),
     t("ent_absp_decision", "personnels_absences", Portee::Etablissement).sante().export(),
     t("ent_absp_decision_externe", "personnels_absences", Portee::Etablissement).sante().export(),
     t("ent_absp_demande_suppleance", "personnels_absences", Portee::Etablissement).perso().export(),
@@ -1400,6 +1401,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_edt_seance_public_fusion", "emploi_du_temps_structure", Portee::Etablissement).export(),
     t("ent_edt_version", "emploi_du_temps_structure", Portee::Etablissement).export(),
     // Socle 10, lot T5 : historique des faits de publication.
+    t("ent_edt_signalement", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_version_journal", "emploi_du_temps_structure", Portee::Etablissement).export(),
     t("ent_edt_version_perimetre", "emploi_du_temps_structure", Portee::Etablissement).export(),
     // Socle 10, lot T6 : contraintes d'établissement (aucune donnée de personne), campagnes et vœux des professeurs (le

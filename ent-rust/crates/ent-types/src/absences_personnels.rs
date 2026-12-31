@@ -1447,3 +1447,31 @@ pub struct TransmissionsBilanDto {
     pub transmises: u32,
     pub ecartees: u32,
 }
+
+/// Plafond annuel d'une nature d'absence (R-AP53).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CompteurRegleDto {
+    pub nature_code: String,
+    pub nature_libelle: String,
+    pub plafond_jours: f64,
+    /// `annee_scolaire` | `annee_civile` | `glissante_12_mois`.
+    pub periode: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DefinirCompteurBody {
+    /// Absent : retirer le plafond.
+    #[serde(default)]
+    pub plafond_jours: Option<f64>,
+    #[serde(default)]
+    pub periode: String,
+}
+
+/// Compteur de l'agent pour la nature d'une absence, absence comprise.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CompteurAbsenceDto {
+    pub plafond_jours: f64,
+    pub periode: String,
+    pub jours_decomptes: f64,
+    pub depasse: bool,
+}

@@ -1191,6 +1191,8 @@ mod edt_heures;
 pub mod edt_generation;
 mod edt_publication_notifications;
 pub mod edt_ports;
+pub mod edt_besoins;
+pub mod edt_signalements;
 pub mod edt_versions;
 pub mod delegation;
 mod edt_reactions;
