@@ -1448,6 +1448,7 @@ mod stages_allocation;
 mod stages_attestation;
 mod stages_incidents;
 mod stages_suivi;
+pub mod stages_note;
 mod stages_visites;
 mod stages_college;
 mod stages_conservation;

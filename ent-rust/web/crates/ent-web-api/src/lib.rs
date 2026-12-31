@@ -18,6 +18,7 @@ mod accords_famille;
 mod accords_guichet;
 mod accords_reglages;
 mod stages;
+pub use stages::NoteStageProposeeDto;
 mod stages_allocation;
 mod stages_attestation;
 mod stages_college;
@@ -766,7 +767,7 @@ pub use apprentissage_suivi::{
 };
 pub use bourses::{
     lien_piece_bourse, AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse,
-    CompteCandidat, ConsultationCommission, DeliberationFonds, DemandeFonds,
+    CompteCandidat, ConsultationCommission, DeliberationFonds, DemandeFonds, StageAideDto,
     DemandeFondsCommission, DemandeFondsFamille, DispositifAide, DossierBourse,
     DossierBourseFamille, DossierIncomplet, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage,
     FondsBourse, FondsCommission, LigneBaremeBourse, MembreCommission, PieceBourse,

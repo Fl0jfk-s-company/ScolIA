@@ -547,7 +547,38 @@ fn Demande(demande: DemandeFonds, ecriture: Ecriture) -> impl IntoView {
             })}
             {(statut == "commission").then(|| view! { <Accord id=id version=version demande=demande.montant_demande_centimes ecriture=ecriture/> })}
             {ouverte.then(|| view! { <Motiver id=id version=version ecriture=ecriture/> })}
+            <Stages id=id/>
         </article>
+    }
+}
+
+/// Jours et lieux de stage, lus à la demande, pour instruire une aide aux frais.
+#[component]
+fn Stages(id: Uuid) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let stages = LocalResource::new(move || {
+        let demandes = ouvert.get();
+        async move {
+            if demandes {
+                session::client().bourses_demande_stages(id).await.map(Some)
+            } else {
+                Ok(None)
+            }
+        }
+    });
+    view! {
+        <details on:toggle=move |_| ouvert.set(true)>
+            <summary>"Stages de l'élève"</summary>
+            {move || match stages.get() {
+                Some(Ok(Some(l))) if l.is_empty() => view! { <p class="texte-attenue">"Aucun stage sur les douze derniers mois."</p> }.into_any(),
+                Some(Ok(Some(l))) => view! { <ul>{l.into_iter().map(|s| view! {
+                    <li>{format!("Du {} au {} : {} jour(s){}", s.du.format("%d/%m/%Y"), s.au.format("%d/%m/%Y"), s.jours,
+                        s.commune.map(|c| format!(", à {} {c}", s.code_postal.unwrap_or_default())).unwrap_or_default())}</li>
+                }).collect_view()}</ul> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| stages.refetch())/> }.into_any(),
+                _ => ().into_any(),
+            }}
+        </details>
     }
 }
 

@@ -264,9 +264,47 @@ fn Fiche(id: Uuid, s: SuiviStageDto, ecriture: Ecriture) -> impl IntoView {
                 }
             }}
         </section>
+        {peut_valider.then(|| view! { <NoteProposee id=id ecriture=ecriture/> })}
         <super::attestation::SectionAttestation id=id ecriture=ecriture/>
         <super::incidents::Incidents id=id ecriture=ecriture/>
         <super::visites::SectionVisites id=id ecriture=ecriture/>
+    }
+}
+
+/// Note certificative proposée au professeur : elle se lit, elle ne s'inscrit pas d'elle-même dans les notes.
+#[component]
+fn NoteProposee(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let note = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let courante =
+        LocalResource::new(move || async move { session::client().stages_note_proposee(id).await });
+    Effect::new(move |_| {
+        if let Some(Ok(Some(n))) = courante.get() {
+            note.set(format!("{n}"));
+        }
+    });
+    let proposer = move |_| {
+        let saisie = note.get_untracked().trim().replace(',', ".");
+        let valeur = if saisie.is_empty() {
+            None
+        } else {
+            match saisie.parse::<f64>() {
+                Ok(n) if (0.0..=20.0).contains(&n) => Some(n),
+                _ => return erreur.set(Some("La note va de 0 à 20.".into())),
+            }
+        };
+        erreur.set(None);
+        ecriture.lancer(async move {
+            session::client().stages_note_proposer(id, valeur).await?;
+            Ok("Proposition enregistrée.".to_string())
+        });
+    };
+    view! {
+        <section class="stg-groupe" aria-labelledby="stg-h-note">
+            <h2 id="stg-h-note">"Note proposée au professeur"</h2>
+            <ChampTexte id="stg-note" libelle="Note sur 20 (vide pour retirer)" valeur=note erreur=erreur/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(proposer)>"Proposer"</Bouton>
+        </section>
     }
 }
 

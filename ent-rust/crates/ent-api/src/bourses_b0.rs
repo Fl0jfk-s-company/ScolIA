@@ -57,6 +57,7 @@ pub fn routes() -> Router<AppState> {
         .route("/bourses/fonds/demandes/{id}/refus", post(refuser_demande_fonds))
         .route("/bourses/fonds/demandes/{id}/annulation", post(annuler_demande_fonds))
         .route("/bourses/fonds/demandes/{id}/historique", get(historique_demande_fonds))
+        .route("/bourses/fonds/demandes/{id}/stages", get(stages_demande_fonds))
         .route("/bourses/dossiers/{id}/echeances", get(echeances).post(generer_echeances))
         .route("/bourses/echeances", get(liste_echeances))
         .route("/bourses/reliquats", get(reliquats))
@@ -304,6 +305,10 @@ async fn annuler_demande_fonds(State(st): State<AppState>, s: EntSession, Path(i
 
 async fn historique_demande_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::bourses_b5::HistoriqueDemandeVue>>> {
     json(st.ent.bourses_fonds_demande_historique_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn stages_demande_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::bourses_b5::StageAide>>> {
+    json(st.ent.bourses_fonds_demande_stages_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
 async fn verser_echeance(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b4::VerserEcheance>) -> Res<Json<ent_db::bourses_b4::EcheanceVue>> {

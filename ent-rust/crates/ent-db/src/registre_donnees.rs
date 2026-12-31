@@ -2967,6 +2967,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_stage_mise_a_l_abri", "stages", Portee::Etablissement).perso(),
     t("ent_stage_mobilite", "stages", Portee::Etablissement).perso(),
     t("ent_stage_mobilite_piece", "stages", Portee::Etablissement).perso(),
+    t("ent_stage_note_proposee", "stages", Portee::Etablissement).perso(),
     t("ent_stage_offre", "stages", Portee::Etablissement),
     t("ent_stage_oral", "stages", Portee::Etablissement).perso(),
     t("ent_stage_parametre", "stages", Portee::Etablissement),
