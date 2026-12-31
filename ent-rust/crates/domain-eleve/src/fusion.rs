@@ -484,6 +484,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_push_outbox", &["id"], "file d'envoi : notifications déjà adressées"),
     r("ent_rappel_personnel", &["id"], "rappel personnel (socle 29, P11) : seul son auteur le lit, une fusion faite par quelqu'un d'autre n'y touche pas ; il s'efface à la fin de l'année"),
     r("ent_rdv_fait", &["id"], "fil de faits d'un rendez-vous en ajout seul : reste sur la fiche où le fait a eu lieu"),
+    r("ent_referent_eleve", &["id"], "désignation d'élève référent d'une année : datée et retirée sur la fiche désignée, se redésigne sur la fiche gardée"),
     r("ent_rep_eleve", &["etablissement_id", "campagne_id", "eleve_id"], "avis et classe proposée d'une campagne de répartition : propre à la fiche, la direction relance le calcul après une fusion"),
     r("ent_rep_journal", &["id"], "trace en ajout seul des décisions sur les spécialités et la répartition : reste sur la fiche concernée"),
     r("ent_rep_lien", &["etablissement_id", "campagne_id", "eleve_id", "autre_id", "genre", "cree_par"], "camarades à séparer ou souhaités pour une campagne de répartition : propre à la fiche, à ressaisir après une fusion"),
