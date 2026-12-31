@@ -7,10 +7,10 @@
 use chrono::NaiveDate;
 use ent_types::finances_comptes::{
     AccuseDemandeDto, CompteDto, CompteEnfantDto, CompteIncompletDto, ConsequenceDto,
-    DesignationAAccepterDto, DesignationMandatBody, GuichetCompteDto, GuichetPayeurDto,
-    JournalLigneDto, MonCompteDto, PayeursDto, PriseEnChargeDto, RapportAlertesDto,
-    RapportRepriseDto, RegleFratrieDto, ResultatConsequencesDto, ResultatDesignationDto, TacheDto,
-    TrancheImposeeBody,
+    DesignationAAccepterDto, DesignationEnAttenteDto, DesignationMandatBody, GuichetCompteDto,
+    GuichetPayeurDto, JournalLigneDto, MonCompteDto, PayeursDto, PriseEnChargeDto,
+    RapportAlertesDto, RapportRepriseDto, RegleFratrieDto, ResultatConsequencesDto,
+    ResultatDesignationDto, TacheDto, TrancheImposeeBody,
 };
 use serde::Serialize;
 use uuid::Uuid;
@@ -40,6 +40,14 @@ pub struct SaisieDesignation {
     pub parts: Vec<SaisiePart>,
     pub date_effet: NaiveDate,
     pub piece: Option<SaisiePiece>,
+    pub motif: Option<String>,
+}
+
+/// Corps de `POST /finances/eleves/{id}/payeur-majeur` : catégories vides = tout passe à l'élève.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SaisiePayeurMajeur {
+    pub date_effet: NaiveDate,
+    pub categories: Vec<String>,
     pub motif: Option<String>,
 }
 
@@ -240,12 +248,12 @@ impl ApiClient {
     }
 
     /// `PUT /finances/regle-fratrie`.
-    pub async fn finances_regler_fratrie(&self, par_foyer_de_vie: bool) -> Result<(), ApiError> {
+    pub async fn finances_regler_fratrie(&self, regle: RegleFratrieDto) -> Result<(), ApiError> {
         let _: serde_json::Value = self
             .appel(
                 Methode::Put,
                 "/finances/regle-fratrie",
-                Some(serde_json::json!({ "par_foyer_de_vie": par_foyer_de_vie })),
+                Some(serde_json::json!(regle)),
             )
             .await?;
         Ok(())
@@ -276,6 +284,49 @@ impl ApiClient {
         self.appel(
             Methode::Post,
             &format!("/finances/eleves/{eleve}/designations"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `GET /finances/eleves/{id}/designations` : les répartitions qui ne sont pas encore en vigueur.
+    pub async fn finances_designations_en_attente(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<DesignationEnAttenteDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/eleves/{eleve}/designations"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /finances/designations/{groupe}/piece` : la pièce de répartition met la proposition en vigueur.
+    pub async fn finances_joindre_piece_designation(
+        &self,
+        groupe: Uuid,
+        piece: &SaisiePiece,
+    ) -> Result<ResultatDesignationDto, ApiError> {
+        let corps = serde_json::json!({ "piece": piece });
+        self.appel(
+            Methode::Post,
+            &format!("/finances/designations/{groupe}/piece"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `POST /finances/eleves/{id}/payeur-majeur` : le paiement passe à l'élève majeur, après son acceptation.
+    pub async fn finances_transferer_payeur_majeur(
+        &self,
+        eleve: Uuid,
+        saisie: &SaisiePayeurMajeur,
+    ) -> Result<ResultatDesignationDto, ApiError> {
+        let corps = serde_json::to_value(saisie).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/finances/eleves/{eleve}/payeur-majeur"),
             Some(corps),
         )
         .await

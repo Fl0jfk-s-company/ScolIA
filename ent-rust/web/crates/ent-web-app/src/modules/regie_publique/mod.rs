@@ -297,7 +297,10 @@ fn LigneOrganisme(o: OrganismeAttenteDto, ecriture: Ecriture) -> impl IntoView {
             <p><strong>{format!("{} — {}", o.organisme, o.objet)}</strong>{format!(" — {} attendus avant le {}", euros(o.montant_centimes), o.mandatement_attendu_le.format("%d/%m/%Y"))}</p>
             {o.facture_numero.clone().map(|n| view! { <p class="texte-attenue">{format!("Facture {n}")}</p> })}
             {o.recu_le.map(|d| view! { <p>{format!("Reçu le {}.", d.format("%d/%m/%Y"))}</p> })}
-            {o.relance_organisme_possible.then(|| view! { <Alerte niveau=Niveau::Avertissement titre="Le délai est dépassé : relancer l'organisme.".to_string()/> })}
+            {o.relance_organisme_possible.then(|| view! {
+                <Alerte niveau=Niveau::Avertissement titre="Le délai est dépassé : relancer l'organisme.".to_string()/>
+                <p><a href=format!("/web/api/paiements/public/organismes/{id}/relance.pdf") rel="external">"Courrier de relance à l'organisme"</a></p>
+            })}
             {(!recu).then(|| view! {
                 <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
                     on_click=Callback::new(marquer)>"Marquer comme reçu"</Bouton>

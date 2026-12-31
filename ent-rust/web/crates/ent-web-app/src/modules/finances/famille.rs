@@ -3,7 +3,7 @@
 //! échéancier, solde, IBAN masqué. Le paiement en ligne n'est pas proposé tant que
 //! la décision Q5 n'est pas prise : l'écran affiche le message du serveur.
 
-use ent_web_api::types_finances::CompteFoyerDto;
+use ent_web_api::types_finances::{CompteFoyerDto, ReleveSimplifieDto};
 use ent_web_api::types_finances_auto::AccordCreditBody;
 use ent_web_api::ApiError;
 use ent_web_ui::{
@@ -27,6 +27,7 @@ pub fn PageFinancesFamille() -> impl IntoView {
         <p><a href="/web/mes-bourses">"Voir les bourses de mes enfants"</a></p>
         <p><a href="/web/suivi/aides">"Une difficulté pour payer ? Demander une aide"</a></p>
         <p><a href="/web/mes-mandats">"Gérer mes mandats de prélèvement"</a></p>
+        <p><a href="/web/repartition-payeurs">"Changements de payeur à accepter"</a></p>
         <AccordCredit/>
         <p><a href="/web/mes-recus">"Mes reçus et quittances"</a></p>
         <p><a href="/web/mes-attestations">"Mes attestations de paiement"</a></p>
@@ -41,7 +42,10 @@ pub fn PageFinancesFamille() -> impl IntoView {
             }.into_any(),
             Some(Ok(e)) => view! {
                 {e.paiement_en_ligne.map(|p| view! { <Alerte niveau=Niveau::Info titre=p.message/> })}
-                {e.comptes.into_iter().map(|c| view! { <Compte compte=c/> }).collect_view()}
+                {e.comptes.into_iter().map(|c| {
+                    let releve = e.releves.iter().find(|r| r.foyer_id == c.foyer_id).cloned();
+                    view! { <Compte compte=c releve=releve/> }
+                }).collect_view()}
                 <super::detail::Totaux titre="Par enfant" lignes=e.par_enfant/>
                 <super::detail::Totaux titre="Frais de vos enfants, pour information" lignes=e.releve_informatif/>
                 <super::detail::MesQuestions/>
@@ -82,13 +86,45 @@ fn AccordCredit() -> impl IntoView {
     }
 }
 
+fn phrase_du(r: &ReleveSimplifieDto) -> String {
+    if r.du_centimes <= 0 {
+        return "Rien à payer pour le moment.".to_string();
+    }
+    let mut p = format!("À payer : {}", euros(r.du_centimes));
+    if r.en_retard_centimes > 0 {
+        p.push_str(&format!(", dont {} en retard", euros(r.en_retard_centimes)));
+    }
+    if let Some(d) = r.prochaine_date {
+        p.push_str(&format!(
+            ". Prochaine échéance le {} : {}",
+            d.format("%d/%m/%Y"),
+            euros(r.prochaine_centimes)
+        ));
+    }
+    p.push('.');
+    p
+}
+
+/// L'essentiel en mots simples : combien, quand, comment, qui appeler.
 #[component]
-fn Compte(compte: CompteFoyerDto) -> impl IntoView {
+fn EnBref(releve: ReleveSimplifieDto) -> impl IntoView {
+    view! {
+        <div class="pile">
+            <p><strong>{phrase_du(&releve)}</strong></p>
+            {(releve.du_centimes > 0).then(|| view! { <p>{releve.comment_payer.clone()}</p> })}
+            {(!releve.contact.is_empty()).then(|| view! { <p>"Une question ? "{releve.contact.clone()}</p> })}
+        </div>
+    }
+}
+
+#[component]
+fn Compte(compte: CompteFoyerDto, releve: Option<ReleveSimplifieDto>) -> impl IntoView {
     let titre_id = format!("fam-compte-{}", compte.foyer_id.simple());
     let titre_ref = titre_id.clone();
     view! {
         <section class="pile carte" aria-labelledby=titre_ref>
             <h2 id=titre_id>{compte.foyer.clone()}</h2>
+            {releve.map(|r| view! { <EnBref releve=r/> })}
             <p class="fin-solde">
                 <span>"Reste à payer : "<strong>{euros(compte.solde_centimes)}</strong></span>
                 {(compte.credit_centimes > 0).then(|| view! { <span>"Crédit en votre faveur : "<strong>{euros(compte.credit_centimes)}</strong></span> })}

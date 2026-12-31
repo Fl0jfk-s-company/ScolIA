@@ -962,6 +962,20 @@ impl PgEnt {
     ) -> Result<RapportPrenotificationsDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationGerer)
             .await?;
+        self.prenotifier_apres_droit(etab, actor, role, foyer, jour, maintenant)
+            .await
+    }
+
+    /// Le droit a été vérifié par l'appelant (préparation à la main, ou émission des factures : PAY-127).
+    pub(crate) async fn prenotifier_apres_droit(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        foyer: Option<Uuid>,
+        jour: NaiveDate,
+        maintenant: DateTime<Utc>,
+    ) -> Result<RapportPrenotificationsDto, EntDbError> {
         let mut rapport = RapportPrenotificationsDto::default();
         let mut a_mailer: Vec<(Uuid, Uuid, String, String)> = Vec::new(); // (prenotification, foyer, objet, corps)
         let mut tx = self.fin_tx(etab).await?;

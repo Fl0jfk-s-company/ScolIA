@@ -1610,7 +1610,7 @@ struct ObjetRendu {
 /// (style, couleur principale, mentions de pied, fenêtre d'enveloppe, version).
 type LigneIdentiteDocs = (String, Option<String>, Option<String>, String, i32);
 
-async fn lire_identite(
+pub(crate) async fn lire_identite(
     conn: &mut PgConnection,
     etab: Uuid,
 ) -> Result<(IdentiteDocuments, i32), EntDbError> {

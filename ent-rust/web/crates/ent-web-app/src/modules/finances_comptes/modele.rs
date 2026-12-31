@@ -5,7 +5,8 @@
 use chrono::NaiveDate;
 use ent_web_api::finances_comptes_types::{CompteDto, ConsequenceDto};
 use ent_web_api::{
-    SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece, SaisiePriseEnCharge,
+    SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePayeurMajeur, SaisiePiece,
+    SaisiePriseEnCharge,
 };
 use uuid::Uuid;
 
@@ -364,6 +365,41 @@ pub fn valider_designation(b: &Brouillon) -> Result<SaisieDesignation, String> {
     })
 }
 
+/// Pièce jointe après coup à une répartition en attente : nature et référence, toutes deux obligatoires.
+pub fn valider_piece(nature: &str, reference: &str) -> Result<SaisiePiece, String> {
+    let (nature, reference) = (nature.trim(), reference.trim());
+    if nature.is_empty() || reference.is_empty() {
+        return Err("Indiquez la nature et la référence de la pièce.".into());
+    }
+    Ok(SaisiePiece {
+        nature: nature.to_string(),
+        reference: reference.to_string(),
+        document_id: None,
+    })
+}
+
+/// Transfert à l'élève majeur : `toutes` s'envoie comme une liste vide.
+pub fn valider_transfert(
+    categorie: &str,
+    date: &str,
+    motif: &str,
+) -> Result<SaisiePayeurMajeur, String> {
+    let date_effet = NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d")
+        .map_err(|_| "Indiquez la date d'effet.".to_string())?;
+    let categorie = categorie.trim();
+    let categories = if categorie.is_empty() || categorie == "toutes" {
+        Vec::new()
+    } else {
+        vec![categorie.to_string()]
+    };
+    let motif = motif.trim();
+    Ok(SaisiePayeurMajeur {
+        date_effet,
+        categories,
+        motif: (!motif.is_empty()).then(|| motif.to_string()),
+    })
+}
+
 /// Recherche au guichet : nom et prénom complets (la recherche partielle est refusée par le serveur).
 pub fn valider_recherche(nom: &str, prenom: &str) -> Result<(String, String), String> {
     let (n, p) = (nom.trim(), prenom.trim());
@@ -666,6 +702,26 @@ pub fn limite_depuis(code: &str) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn piece_et_transfert_au_majeur() {
+        assert!(valider_piece("jugement", "  ").is_err());
+        assert_eq!(
+            valider_piece("jugement", " RG 12 ").unwrap().reference,
+            "RG 12"
+        );
+        assert!(valider_transfert("toutes", "", "").is_err());
+        assert!(valider_transfert("toutes", "2026-09-01", "")
+            .unwrap()
+            .categories
+            .is_empty());
+        assert_eq!(
+            valider_transfert("cantine", "2026-09-01", "")
+                .unwrap()
+                .categories,
+            ["cantine"]
+        );
+    }
 
     #[test]
     fn demande_de_repartition() {

@@ -1530,6 +1530,51 @@ impl PgEnt {
         Ok(())
     }
 
+    /// Les répartitions encore en attente pour un élève, que la comptabilité peut débloquer par la pièce.
+    pub async fn designations_en_attente_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<Vec<DesignationEnAttenteDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationEngagements).await?;
+        let mut tx = self.fin_tx(etab).await?;
+        let lignes: Vec<(Uuid, String, NaiveDate, Uuid, String, i32, i16, String)> = sqlx::query_as(
+            "SELECT d.groupe_id, d.categorie, d.du, d.compte_id, c.libelle_facturation, d.part_bps, d.rang, d.acceptation
+               FROM ent_fin_designation d
+               JOIN ent_fin_compte c ON c.etablissement_id = d.etablissement_id AND c.id = d.compte_id
+              WHERE d.etablissement_id = $1 AND d.eleve_id = $2 AND d.statut = 'en_attente'
+              ORDER BY d.du, d.groupe_id, d.rang, d.id
+              LIMIT 200",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let mut out: Vec<DesignationEnAttenteDto> = Vec::new();
+        for (groupe, categorie, du, compte, libelle, bps, rang, acceptation) in lignes {
+            let part = PartPayeurDto { compte_id: compte, libelle, part_bps: bps, rang };
+            let attendue = i32::from(acceptation == "en_attente");
+            match out.iter_mut().find(|d| d.groupe_id == groupe) {
+                Some(d) => {
+                    d.parts.push(part);
+                    d.acceptations_attendues += attendue;
+                }
+                None => out.push(DesignationEnAttenteDto {
+                    groupe_id: groupe,
+                    categorie,
+                    date_effet: du,
+                    parts: vec![part],
+                    acceptations_attendues: attendue,
+                }),
+            }
+        }
+        Ok(out)
+    }
+
     /// Les répartitions proposées qui attendent la réponse de la personne connectée (R-F30) : seulement celles qui
     /// visent **un de ses comptes** et qu'elle n'a pas encore acceptées. Elle ne voit que ses parts et le nombre des
     /// autres payeurs ; toute autre personne reçoit une liste vide.

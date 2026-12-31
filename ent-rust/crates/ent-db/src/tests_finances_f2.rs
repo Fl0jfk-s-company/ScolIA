@@ -498,8 +498,12 @@ async fn acceptation_de_tous_les_payeurs_rend_la_repartition_opposable() {
         date_effet: d(2030, 10, 1), piece: None, motif: None,
     }).await.unwrap();
     assert_eq!(prop.statut, "en_attente");
+    let attente = ent.designations_en_attente_for_actor(etab, u, r, el).await.unwrap();
+    assert_eq!((attente.len(), attente[0].parts.len(), attente[0].acceptations_attendues), (1, 2, 2));
+    assert!(ent.designations_en_attente_for_actor(etab, c.parent_tom.user_id, "parent", el).await.is_err());
     let a1 = ent.repondre_designation_for_actor(etab, c.parent_lea.user_id, "parent", prop.groupe_id, true).await.unwrap();
     assert_eq!(a1.statut, "en_attente", "un seul des deux a accepté");
+    assert_eq!(ent.designations_en_attente_for_actor(etab, u, r, el).await.unwrap()[0].acceptations_attendues, 1);
     let a2 = ent.repondre_designation_for_actor(etab, c.parent_tom.user_id, "parent", prop.groupe_id, true).await.unwrap();
     assert_eq!(a2.statut, "effective");
     let mut tx = ent.pool_verif().begin().await.unwrap();
@@ -2479,4 +2483,100 @@ async fn compte_commun_chacun_ne_lit_que_son_mandat() {
         }
     };
     assert_eq!((lire(mere).await, lire(pere).await), (1, 0));
+}
+
+/// FAC-132 : le rang 1 va à l'aîné, ou au plus jeune quand l'établissement le règle ainsi ; la famille ne le change pas.
+#[tokio::test(flavor = "multi_thread")]
+async fn f8_ordre_de_fratrie_regle_par_etablissement() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = (c.direction.user_id, Role::Direction.as_str());
+    assert_eq!(ent.ordre_fratrie_for_actor(etab, u, r).await.unwrap(), OrdreFratrie::Aine);
+    ent.regler_ordre_fratrie_for_actor(etab, u, r, OrdreFratrie::Cadet).await.unwrap();
+    assert_eq!(ent.ordre_fratrie_for_actor(etab, u, r).await.unwrap(), OrdreFratrie::Cadet);
+    let refus = ent.regler_ordre_fratrie_for_actor(etab, Uuid::new_v4(), "parent", OrdreFratrie::Aine).await;
+    assert!(refus.is_err());
+}
+
+/// FAC-153 et PAY-127 : les lignes des brouillons sont listées avec leur origine ; l'émission envoie la pré-notification.
+#[tokio::test]
+async fn lignes_en_attente_puis_prenotification_a_l_emission() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    grille(&ent, &c).await;
+    let (cu, cr) = compta(&c);
+    crate::tests_paiements_p3::creancier_pret(&ent, &c, "FR14 2004 1010 0505 0001 3M02 606").await;
+    let el = eleve(&ent, etab, "Nina", d(2018, 3, 1), "demi_pension").await;
+    let fm = foyer(&ent, etab, "Foyer Attente").await;
+    payeur_compte(&ent, etab, el, c.parent_lea.user_id, fm, 100).await;
+    facturer(&ent, etab, el).await.unwrap();
+    let lignes = ent.lignes_en_attente_for_actor(etab, cu, cr).await.unwrap();
+    let miennes: Vec<_> = lignes.iter().filter(|l| l.compte == "Foyer Attente").collect();
+    assert!(!miennes.is_empty() && miennes.iter().all(|l| !l.explication.is_empty()));
+    assert!(ent.lignes_en_attente_for_actor(etab, c.parent_lea.user_id, "parent").await.is_err());
+    sqlx::query(
+        "INSERT INTO ent_fac_sepa_mandat (id, etablissement_id, foyer_id, rum, iban, titulaire, statut, signe_at, payeur_user_id)
+         VALUES ($1, $2, $3, 'A-' || $1::text, 'FR7630006000011234567890189', 'Titulaire', 'actif', now() - interval '60 days', $4)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(fm)
+    .bind(c.parent_lea.user_id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.emettre_for_actor(etab, cu, cr, &EmissionBody { factures: vec![miennes[0].facture_id] }).await.unwrap();
+    let (annonces,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_pay_prenotification WHERE etablissement_id = $1 AND foyer_id = $2")
+        .bind(etab)
+        .bind(fm)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(annonces >= 1, "PAY-127 : l'annuelle part avec la facture");
+}
+
+/// F12 : avoirs en lot vérifiés puis créés en brouillon (la pièce émise ne change pas), et jour de prélèvement.
+#[tokio::test]
+async fn avoirs_en_lot_verifies_puis_brouillons_et_jour_de_prelevement() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    grille(&ent, &c).await;
+    let (cu, cr) = compta(&c);
+    let el = eleve(&ent, etab, "Lou", d(2018, 3, 1), "demi_pension").await;
+    let fm = foyer(&ent, etab, "Foyer Lot").await;
+    payeur_compte(&ent, etab, el, c.parent_lea.user_id, fm, 100).await;
+    ent.modifier_parametres_finances_for_actor(etab, cu, cr, &ParametresFinancesBody { jour_prelevement: Some(17), ..Default::default() })
+        .await
+        .unwrap();
+    facturer(&ent, etab, el).await.unwrap();
+    let (brouillon,): (Uuid,) = sqlx::query_as("SELECT id FROM ent_fac_facture WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'brouillon'")
+        .bind(etab).bind(fm).fetch_one(ent.pool_verif()).await.unwrap();
+    ent.emettre_for_actor(etab, cu, cr, &EmissionBody { factures: vec![brouillon] }).await.unwrap();
+    let (hors, total): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE extract(day FROM date_echeance) <> 17), count(*) FROM ent_fac_echeance WHERE facture_id = $1",
+    )
+    .bind(brouillon).fetch_one(ent.pool_verif()).await.unwrap();
+    assert!(total > 0 && hors == 0, "toutes les échéances sont au jour de prélèvement");
+    let (categorie, annee): (String, String) = sqlx::query_as(
+        "SELECT l.categorie, f.annee_scolaire FROM ent_fac_ligne l JOIN ent_fac_facture f ON f.id = l.facture_id
+          WHERE l.facture_id = $1 AND l.montant_unitaire_centimes > 0 AND l.categorie IS NOT NULL ORDER BY l.id LIMIT 1",
+    )
+    .bind(brouillon).fetch_one(ent.pool_verif()).await.unwrap();
+    let criteres = CriteresAvoirsLot { annee_scolaire: annee, categorie, debut: None, fin: None, taux_bps: 1_000 };
+    let vu = ent.apercu_avoirs_lot_for_actor(etab, cu, cr, &criteres).await.unwrap();
+    assert!(vu.lignes.iter().any(|l| l.facture_id == brouillon));
+    let perime = AppliquerAvoirsLotBody { criteres: criteres.clone(), motif: "Geste".into(), empreinte: "x".into() };
+    assert!(ent.appliquer_avoirs_lot_for_actor(etab, cu, cr, &perime).await.is_err(), "liste non vérifiée : rien");
+    let avant: (i64, String) = sqlx::query_as("SELECT total_centimes, statut FROM ent_fac_facture WHERE id = $1")
+        .bind(brouillon).fetch_one(ent.pool_verif()).await.unwrap();
+    let ok = AppliquerAvoirsLotBody { criteres, motif: "Geste".into(), empreinte: vu.empreinte.clone() };
+    let fait = ent.appliquer_avoirs_lot_for_actor(etab, cu, cr, &ok).await.unwrap();
+    assert_eq!((fait.nb_avoirs, fait.total_centimes), (vu.nb_pieces, vu.total_centimes));
+    let apres: (i64, String) = sqlx::query_as("SELECT total_centimes, statut FROM ent_fac_facture WHERE id = $1")
+        .bind(brouillon).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(avant, apres, "la pièce émise n'est pas modifiée");
+    let (statut,): (String,) = sqlx::query_as("SELECT statut FROM ent_fac_facture WHERE facture_origine_id = $1 AND type_piece = 'avoir'")
+        .bind(brouillon).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(statut, "brouillon");
+    assert!(ent.appliquer_avoirs_lot_for_actor(etab, cu, cr, &ok).await.is_err(), "rejouer la même confirmation : refusé");
 }
