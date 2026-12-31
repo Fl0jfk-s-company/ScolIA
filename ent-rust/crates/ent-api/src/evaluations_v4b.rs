@@ -54,7 +54,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/eva/v4b/sujets/{id}/retirer", post(retirer_sujet))
         .route("/eva/v4b/sujets/{id}/lien", post(lien_sujet))
-        .route("/eva/v4b/sujets/{id}/partages", post(partager))
+        .route("/eva/v4b/sujets/{id}/partages", get(partages_possibles).post(partager))
         .route("/eva/v4b/partages/{id}/retirer", post(retirer_partage))
         .route("/eva/v4b/aesh/sujets", get(sujets_aesh))
         .route("/eva/v4b/evaluations/{id}/preparation", get(preparation))
@@ -423,6 +423,25 @@ async fn conflits(
             j,
             q.du,
             q.au,
+        )
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn partages_possibles(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ent_types::evaluations_v4b::PartagePossibleDto>>> {
+    let j = jour(&s, &session).await?;
+    s.ent
+        .eva_v4b_partages_possibles_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            j,
+            id,
         )
         .await
         .map(Json)

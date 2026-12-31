@@ -71,6 +71,8 @@ fn LigneConflit(conflit: ConflitHorsLigne, ecriture: Ecriture) -> impl IntoView 
         .map(|j| j.format("%d/%m/%Y").to_string())
         .unwrap_or_default();
     let propose = libelle_propose(&conflit);
+    // Un envoi refusé pour une saisie impossible ne s'applique pas : il se vérifie auprès du professeur et s'écarte.
+    let applicable = !matches!(conflit.raison_code.as_str(), "saisie_invalide" | "ligne_inconnue");
     let raison = conflit.raison_libelle.clone();
     let recue = conflit.recue_le.format("%d/%m/%Y %H:%M").to_string();
     let ecarter = move |_| {
@@ -101,10 +103,12 @@ fn LigneConflit(conflit: ConflitHorsLigne, ecriture: Ecriture) -> impl IntoView 
             <strong>{nom}</strong> " · appel du " {jour} " : l'appareil dit « " {propose} " »"
             <span class="texte-attenue">{format!(" · {raison} · reçu le {recue}")}</span>
             <form on:submit=appliquer novalidate=true>
-                <ChampTexte id=format!("conf-motif-{id}") libelle="Motif (pour appliquer)" valeur=motif/>
-                {move || erreur.get().map(|e| view! { <p role="alert">{e}</p> })}
-                <Bouton variante=Variante::Primaire taille=Taille::Compacte soumettre=true en_cours=ecriture.en_cours>"Appliquer"</Bouton>
-                " "
+                {applicable.then(|| view! {
+                    <ChampTexte id=format!("conf-motif-{id}") libelle="Motif (pour appliquer)" valeur=motif/>
+                    {move || erreur.get().map(|e| view! { <p role="alert">{e}</p> })}
+                    <Bouton variante=Variante::Primaire taille=Taille::Compacte soumettre=true en_cours=ecriture.en_cours>"Appliquer"</Bouton>
+                    " "
+                })}
                 <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours on_click=Callback::new(ecarter)>"Écarter"</Bouton>
             </form>
         </li>

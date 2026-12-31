@@ -97,6 +97,13 @@ async fn as10_lot_idempotent_conflits_et_decision() {
     assert!(matches!(ent.appel_conflit_trancher_for_actor(etab, cpe, "cpe", o5.operation_id, TrancherConflit { decision: "ecarter".into(), motif: None }).await, Err(EntDbError::ConflitDossier(_))));
     assert!(ent.appel_conflits_for_actor(etab, cpe, "cpe").await.unwrap().iter().all(|x| x.operation_id != o5.operation_id));
 
+    // Un envoi refusé est dans la même file : impossible à appliquer pour une saisie invalide, on l'écarte.
+    assert!(conflits.iter().any(|x| x.operation_id == o3.operation_id && x.raison_code == "saisie_invalide"));
+    let forcer = TrancherConflit { decision: "appliquer".into(), motif: Some("essai".into()) };
+    assert!(matches!(ent.appel_conflit_trancher_for_actor(etab, cpe, "cpe", o3.operation_id, forcer).await, Err(EntDbError::SaisieInvalide(_))));
+    ent.appel_conflit_trancher_for_actor(etab, cpe, "cpe", o3.operation_id, TrancherConflit { decision: "ecarter".into(), motif: None }).await.unwrap();
+    assert!(ent.appel_conflits_for_actor(etab, cpe, "cpe").await.unwrap().iter().all(|x| x.operation_id != o3.operation_id));
+
     // « Appel fait » demandé dans le lot : validé après les opérations, canal hors ligne ; ensuite un autre geste = conflit, pas d'écriture.
     let mut avec_validation = lot(vec![op(c.eleve_id, "present", Some(c.version))]);
     avec_validation.valider = Some(ValiderLot { confirme_non_pointes: true });
