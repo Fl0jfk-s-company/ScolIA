@@ -818,6 +818,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_cdi_commande", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_cdi_commande_ligne", "vie_pratique", Portee::Etablissement),
     t("ent_cdi_compteur", "vie_pratique", Portee::Etablissement),
+    t("ent_cdi_consultation", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_cdi_creneau", "vie_pratique", Portee::Etablissement),
     t("ent_cdi_demande", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_cdi_demande_reglage", "vie_pratique", Portee::Etablissement),
@@ -852,6 +853,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_cdt_acces_inspection_historique", "cahier_textes", Portee::Etablissement).perso().export(),
     t("ent_cdt_affichage", "cahier_textes", Portee::Etablissement).perso().export(),
     t("ent_cdt_alerte_charge", "cahier_textes", Portee::Etablissement),
+    t("ent_cdt_amenagement_leve", "cahier_textes", Portee::Etablissement).perso().export(),
     t("ent_cdt_amenagement_simule", "cahier_textes", Portee::Etablissement).perso(),
     t("ent_cdt_archive", "cahier_textes", Portee::Etablissement).perso().fichiers(Fichiers::Reference).export(),
     t("ent_cdt_choix", "cahier_textes", Portee::Etablissement).perso().export()
@@ -1830,6 +1832,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_inc_reprise", "dossier_eleve", Portee::Etablissement).perso().sante().export(),
     t("ent_inc_retour_eleve", "dossier_eleve", Portee::Etablissement).perso().sante().export(),
     t("ent_inc_reunion", "dossier_eleve", Portee::Etablissement).perso().sante().export(),
+    t("ent_inc_reunion_accuse", "dossier_eleve", Portee::Etablissement).perso().sante().export(),
     t("ent_inc_reunion_bilan", "dossier_eleve", Portee::Etablissement).perso().sante().export(),
     t("ent_inc_reunion_compte_rendu", "dossier_eleve", Portee::Etablissement).perso().sante().export(),
     t("ent_inc_reunion_decision", "dossier_eleve", Portee::Etablissement).perso().sante().export(),
@@ -2728,6 +2731,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_san_gel", "sante", Portee::Etablissement).perso().sante(),
     // Socle 34, lot S4 (6415) : inaptitudes à l'EPS.
     t("ent_san_inaptitude", "sante", Portee::Etablissement).perso().sante().export(),
+    // SAN-110 : réglage des avis aux familles (aucune donnée d'élève).
+    t("ent_san_info_famille", "sante", Portee::Etablissement),
     // Socle 34, lot S9 (7500) : trace des dossiers de liaison préparés avec accord.
     t("ent_san_liaison", "sante", Portee::Etablissement).perso().sante(),
     t("ent_san_mouvement", "sante", Portee::Etablissement).perso().sante().export(),

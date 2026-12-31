@@ -195,6 +195,16 @@ fn Sondage(salle: Salle, occupe: RwSignal<bool>) -> impl IntoView {
 pub(super) fn Conversation(salle: Salle) -> impl IntoView {
     let occupe = RwSignal::new(false);
     let texte = RwSignal::new(String::new());
+    let a_l_hote = RwSignal::new(false);
+    // L'hôte à qui écrire en privé, pour qui n'est pas lui-même hôte.
+    let hote = Memo::new(move |_| {
+        salle.classe.with(|c| {
+            (c.role != "hote")
+                .then(|| c.participants.iter().find(|p| p.role == "hote" && p.admis))
+                .flatten()
+                .map(|p| p.personne_id)
+        })
+    });
     let envoyer = move |_| {
         let Some(s) = salle.session.get_untracked() else {
             return;
@@ -203,9 +213,13 @@ pub(super) fn Conversation(salle: Salle) -> impl IntoView {
         if t.is_empty() {
             return;
         }
+        let prive = a_l_hote
+            .get_untracked()
+            .then(|| hote.get_untracked())
+            .flatten();
         geste(salle, occupe, async move {
             session::client()
-                .visio_ecrire(s, "message", &t, None)
+                .visio_ecrire(s, "message", &t, prive)
                 .await?;
             let _ = texte.try_set(String::new());
             Ok(())
@@ -224,7 +238,10 @@ pub(super) fn Conversation(salle: Salle) -> impl IntoView {
             </ul>
             {move || if salle.classe.with(|c| c.chat_ouvert) {
                 view! {
-                    <ChampTexte id="visio-message" libelle="Votre message à toute la salle" valeur=texte/>
+                    <ChampTexte id="visio-message" libelle="Votre message" valeur=texte/>
+                    {move || hote.get().map(|_| view! {
+                        <Case id="visio-message-hote" libelle="Envoyer à l'hôte seulement" coche=a_l_hote/>
+                    })}
                     <Bouton variante=Variante::Secondaire en_cours=occupe
                         desactive=Signal::derive(move || texte.with(|t| t.trim().is_empty()))
                         on_click=Callback::new(envoyer)>

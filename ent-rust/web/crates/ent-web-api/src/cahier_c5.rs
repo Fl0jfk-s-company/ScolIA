@@ -53,6 +53,38 @@ impl ApiClient {
         .await
     }
 
+    /// `POST .../depot-au-nom` : le professeur dépose pour un élève qui ne peut pas le faire.
+    pub async fn cdt_deposer_au_nom(
+        &self,
+        travail: Uuid,
+        b: &DepotAuNomBody,
+    ) -> Result<AccuseDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cahier/c5/travaux/{travail}/depot-au-nom"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `POST /cahier/c5/remises/{id}/signalement-copie` : transmet à la CPE, la direction ou la protection.
+    pub async fn cdt_copie_signaler(&self, remise: Uuid, vers: &str) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cahier/c5/remises/{remise}/signalement-copie"),
+            corps(&SignalementCopieBody {
+                vers: vers.to_string(),
+            })?,
+        )
+        .await
+    }
+
+    /// `POST /cahier/c5/pannes` : une panne du service prolonge les rendus en ligne touchés.
+    pub async fn cdt_panne_declarer(&self, b: &PanneBody) -> Result<PanneDto, ApiError> {
+        self.appel(Methode::Post, "/cahier/c5/pannes", corps(b)?)
+            .await
+    }
+
     /// `POST .../signalement` : « je n'arrive pas à déposer ».
     pub async fn cdt_depot_signaler(
         &self,

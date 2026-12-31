@@ -115,6 +115,8 @@ mod tests {
             statut: "planifiee".into(),
             qualite: "famille".into(),
             releve: None,
+            accuse_convocation: false,
+            accuse_releve: false,
             modele_traduit: None,
         }
     }

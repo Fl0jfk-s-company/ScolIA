@@ -190,6 +190,7 @@ pub fn PagePilotage() -> impl IntoView {
             Some((p, _)) if moteur.get().a_etablissement("pilotage.concordance") => Some(view! { <Concordance periode=p/> }),
             _ => None,
         }}
+        {move || moteur.get().a_etablissement("suivi.statistiques.lire").then(|| view! { <crate::modules::suivi_protection::StatistiquesSuivi/> })}
         {move || moteur.get().a_etablissement("pilotage.parametrer").then(|| view! { <Reglages apres=apres_reglage/> })}
     }
 }

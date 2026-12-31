@@ -238,6 +238,20 @@ impl ApiClient {
         Ok(())
     }
 
+    /// `POST /inclusion/mes-convocations/{reunion}/accuse` : `convocation` ou `releve`.
+    pub async fn inclusion_convocation_accuser(
+        &self,
+        reunion: Uuid,
+        objet: &str,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inclusion/mes-convocations/{reunion}/accuse"),
+            Some(serde_json::json!({ "objet": objet })),
+        )
+        .await
+    }
+
     /// `GET /inclusion/mes-convocations[?langue=xx]` : mes convocations ; avec `langue`, la famille et l'élève
     /// reçoivent en plus le modèle validé dans cette langue. **L'appelant ne passe qu'une langue déjà contrôlée**
     /// (2 ou 3 lettres ASCII minuscules) : elle est insérée telle quelle dans l'adresse.

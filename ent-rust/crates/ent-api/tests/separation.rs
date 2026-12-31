@@ -1237,6 +1237,8 @@ fn specs_domaine_cours() -> Vec<Spec> {
         ecrire_sur_b("cahier-c7-variante-retirer-B", "DELETE", "/cahier/c7/variantes/{cours}/eleves", Some(r#"{"eleve_ids":["{eleve}"]}"#)),
         ecrire_sur_b("cahier-c7-pastilles-B", "GET", "/cahier/c7/cours/{cours}/pastilles", None),
         ecrire_sur_b("cahier-c7-amenagements-B", "POST", "/cahier/c7/travaux/{cours}/amenagements?confirmer=true", None),
+        ecrire_sur_b("cahier-c7-leves-B", "GET", "/cahier/c7/travaux/{cours}/amenagements/levee", None),
+        ecrire_sur_b("cahier-c7-lever-B", "POST", "/cahier/c7/travaux/{cours}/amenagements/levee", Some(r#"{"eleve_id":"{eleve}","leve":true}"#)),
         ecrire_sur_b("cahier-c7-notes-travail-B", "GET", "/cahier/c7/travaux/{cours}/notes-accompagnement", None),
         ecrire_sur_b("cahier-c7-notes-entree-B", "GET", "/cahier/c7/entrees/{cours}/notes-accompagnement", None),
         ecrire_sur_b("cahier-c7-aesh-agenda-B", "GET", "/cahier/c7/aesh/agenda?eleve_id={eleve}&du=2026-01-05&au=2026-01-30", None),
@@ -1394,6 +1396,8 @@ fn routes_sans_identifiant_bornees_a_l_etablissement_de_la_session() {
         borne_a("cahier-c9-progression-creer-B", "POST", "/cahier/c9/progressions", Some(r#"{"titre":"x","etapes":[{"titre":"e","duree_seances":1}]}"#), interdits),
         borne_a("cahier-c10-banque-B", "GET", "/cahier/c10/exercices", None, interdits),
         borne_a("cahier-c10-exercice-creer-B", "POST", "/cahier/c10/exercices", Some(r#"{"titre":"x","questions":[{"type":"courte","enonce":"q","reponses":[{"valeur":"a"}]}]}"#), interdits),
+        borne_a("cahier-c7-amenagements-auto-B", "GET", "/cahier/c7/amenagements-auto", None, interdits),
+        borne_a("cahier-c7-amenagements-auto-regler-B", "PUT", "/cahier/c7/amenagements-auto", Some(r#"{"actif":true}"#), interdits),
         borne_a("cahier-c7-affichage-regler-B", "PUT", "/cahier/c7/affichage", Some(r#"{"taille_police":"grande","interligne":"large","lecture_audio":false,"animations_reduites":false}"#), interdits),
     ];
     jouer("cahier : routes sans identifiant, session de A", &specs);

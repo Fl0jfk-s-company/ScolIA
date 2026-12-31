@@ -26,6 +26,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import fr.scolia.mobile.app.ui.DIALOGUE_SECURISE
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -206,6 +210,80 @@ private fun OngletSignaler(modele: AppModele) {
         },
         enabled = !envoi, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("suivi-envoyer"),
     ) { Text("Transmettre") }
+}
+
+/**
+ * Raccourci depuis une ligne d'appel (SO3) : l'élève et l'origine suivent, le texte part aux seuls destinataires choisis
+ * et ne reste ni dans l'appel ni sur le téléphone.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BoutonPreoccupation(modele: AppModele, eleveId: String, nom: String) {
+    var ouvert by remember(eleveId) { mutableStateOf(false) }
+    var cercle by remember(eleveId) { mutableStateOf("protection") }
+    var danger by remember(eleveId) { mutableStateOf(false) }
+    var texte by remember(eleveId) { mutableStateOf("") }
+    var envoi by remember(eleveId) { mutableStateOf(false) }
+    var tente by remember(eleveId) { mutableStateOf(false) }
+    var parti by remember(eleveId) { mutableStateOf(false) }
+    var erreur by remember(eleveId) { mutableStateOf<String?>(null) }
+    val portee = rememberCoroutineScope()
+
+    TextButton(onClick = { ouvert = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("preoccupation-$eleveId")) { Text("Signaler une inquiétude") }
+    if (!ouvert) return
+    fun fermer() { ouvert = false; cercle = "protection"; danger = false; texte = ""; tente = false; parti = false; erreur = null }
+    val manque = SuiviPersonnel.erreurSignalement(true, texte)
+
+    AlertDialog(
+        properties = DIALOGUE_SECURISE,
+        onDismissRequest = { if (!envoi) fermer() },
+        title = { Text(if (parti) "C'est transmis" else "Inquiétude : $nom") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (parti) {
+                    Text("Seuls les destinataires choisis le liront.")
+                } else {
+                    Text(SuiviPersonnel.RAPPEL, style = MaterialTheme.typography.bodySmall)
+                    SuiviPersonnel.DESTINATAIRES.forEach { (code, libelle) ->
+                        FilterChip(selected = cercle == code, onClick = { cercle = code }, label = { Text(libelle) }, modifier = Modifier.heightIn(min = 48.dp))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(danger, { danger = it })
+                        Text("Danger immédiat (j'ai aussi appelé le 15 ou le 17)")
+                    }
+                    OutlinedTextField(
+                        texte, { texte = it }, label = { Text("Ce que j'ai vu ou entendu") },
+                        isError = tente && manque != null, supportingText = { if (tente && manque != null) Text(manque) },
+                        minLines = 4, modifier = Modifier.fillMaxWidth().testTag("preoccupation-texte"),
+                    )
+                    erreur?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            }
+        },
+        confirmButton = {
+            if (parti) {
+                TextButton(onClick = { fermer() }) { Text("Fermer") }
+            } else {
+                TextButton(
+                    enabled = !envoi,
+                    onClick = {
+                        tente = true
+                        if (manque != null) return@TextButton
+                        val corps = SuiviPersonnel.corpsSignalement(eleveId, "appel", cercle, danger, texte)
+                        envoi = true
+                        portee.launch {
+                            erreur = null
+                            try {
+                                modele.cles.executer(SuiviPersonnel.intention(corps)) { k -> modele.client!!.signalerPreoccupation(corps, k) }
+                                parti = true
+                            } catch (x: CancellationException) { throw x } catch (x: Exception) { gererErreur(modele, x) { erreur = it } } finally { envoi = false }
+                        }
+                    },
+                ) { Text("Transmettre") }
+            }
+        },
+        dismissButton = { if (!parti) TextButton(enabled = !envoi, onClick = { fermer() }) { Text("Annuler") } },
+    )
 }
 
 @Composable
