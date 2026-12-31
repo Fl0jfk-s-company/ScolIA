@@ -309,7 +309,8 @@ impl PgEnt {
         activites.dedup();
         for id in activites {
             let a = activite_tx(&mut tx, etab, id, true).await?;
-            proposer_suivante_tx(&mut tx, etab, &a, delai, None).await?;
+            // Plusieurs propositions échues libèrent autant de places : proposer jusqu'à ce qu'il n'y en ait plus.
+            while proposer_suivante_tx(&mut tx, etab, &a, delai, None).await?.is_some() {}
         }
         tx.commit().await.map_err(db)?;
         Ok(echues.len())
