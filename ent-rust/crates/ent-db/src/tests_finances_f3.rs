@@ -9104,4 +9104,31 @@ async fn p6_courriers_papier_et_orientation() {
     .unwrap();
     assert_eq!(avis, personnes, "un seul avis par mois et par payeur");
     assert!(ent.orienter_vers_aide_for_actor(etab, Uuid::new_v4(), Role::Eleve.as_str(), foyer).await.is_err());
+    // Relance envoyée : le courrier sort, mais jamais au nom d'un payeur décédé.
+    crate::tests_finances::exec_corrige(
+        &ent,
+        "UPDATE ent_fac_echeance SET date_echeance = (now() - interval '40 days')::date WHERE facture_id = $1",
+        &[facture],
+    )
+    .await;
+    let rel = ent.proposer_relances_for_actor(etab, u, r).await.unwrap();
+    crate::tests_finances::exec_corrige(
+        &ent,
+        "UPDATE ent_fin_relance SET statut = 'envoyee', decide_le = now() WHERE id = $1",
+        &[rel.proposees[0].id],
+    )
+    .await;
+    assert!(ent.courriers_relance_pdf_for_actor(etab, u, r, 1, None).await.unwrap().starts_with(b"%PDF"));
+    sqlx::query(
+        "INSERT INTO ent_pay_cosignataire_deces (etablissement_id, personne_id, date_deces, constate_par)
+         SELECT DISTINCT $1::uuid, personne_id, ent_aujourdhui_etab($1), $3::uuid FROM ent_fin_payeur_compte
+          WHERE etablissement_id = $1 AND foyer_id = $2",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .bind(u)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(ent.courriers_relance_pdf_for_actor(etab, u, r, 1, None).await.is_err());
 }
