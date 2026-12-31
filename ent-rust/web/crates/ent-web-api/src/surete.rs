@@ -323,8 +323,12 @@ impl ApiClient {
         &self,
         b: &ControleApresCoupDto,
     ) -> Result<ControlePortailDto, ApiError> {
-        self.appel(Methode::Post, "/vs/sorties/controle-apres-coup", Some(json!(b)))
-            .await
+        self.appel(
+            Methode::Post,
+            "/vs/sorties/controle-apres-coup",
+            Some(json!(b)),
+        )
+        .await
     }
 
     pub async fn controles_sortie(

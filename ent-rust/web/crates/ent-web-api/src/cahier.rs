@@ -7,9 +7,9 @@
 
 use chrono::NaiveDate;
 use ent_types::cahier::{
-    AgendaItemDto, RepriseEtatDto, ChargeDto, ContenuSeanceBody, CreerTravailBody, FaitBody, FichierDepotBody,
-    LienCahierDto, RemiseBody, RemiseDto, RetourBody, SeanceCahierDto, SeanceContenuDto,
-    SuiviTravailDto, TravailCreeDto, TravailDto,
+    AgendaItemDto, ChargeDto, ContenuSeanceBody, CreerTravailBody, FaitBody, FichierDepotBody,
+    LienCahierDto, RemiseBody, RemiseDto, RepriseEtatDto, RetourBody, SeanceCahierDto,
+    SeanceContenuDto, SuiviTravailDto, TravailCreeDto, TravailDto,
 };
 use uuid::Uuid;
 
@@ -242,7 +242,11 @@ impl ApiClient {
     }
 
     pub async fn cdt_reprise_classer(&self, id: Uuid) -> Result<serde_json::Value, ApiError> {
-        self.appel(Methode::Post, &format!("/cahier/reprise/{id}/classer"), Some(serde_json::json!({})))
-            .await
+        self.appel(
+            Methode::Post,
+            &format!("/cahier/reprise/{id}/classer"),
+            Some(serde_json::json!({})),
+        )
+        .await
     }
 }

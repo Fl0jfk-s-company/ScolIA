@@ -546,7 +546,11 @@ fn RapportARendre(r: RapportAttenduDto, version: RwSignal<u32>) -> impl IntoView
 #[component]
 fn Report() -> impl IntoView {
     let auj = crate::noyau::temps::aujourdhui();
-    let du = RwSignal::new(auj.checked_sub_days(chrono::Days::new(7)).unwrap_or(auj).to_string());
+    let du = RwSignal::new(
+        auj.checked_sub_days(chrono::Days::new(7))
+            .unwrap_or(auj)
+            .to_string(),
+    );
     let au = RwSignal::new(auj.to_string());
     view! {
         <details>

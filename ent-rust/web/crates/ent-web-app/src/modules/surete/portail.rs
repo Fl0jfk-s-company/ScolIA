@@ -92,7 +92,9 @@ fn Controle() -> impl IntoView {
             return;
         };
         let Ok(jour) = jour_passe.get_untracked().parse() else {
-            ecriture.erreur.set(Some("Indiquez le jour du passage.".into()));
+            ecriture
+                .erreur
+                .set(Some("Indiquez le jour du passage.".into()));
             return;
         };
         let b = ControleApresCoupDto {

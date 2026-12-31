@@ -29,9 +29,18 @@ pub const CATEGORIES: [(&str, &str); 18] = [
         "Décisions de justice (autorité parentale)",
     ),
     ("fin.piece", "Factures et paiements"),
-    ("fin.iban_mandat_actif", "Coordonnées bancaires (mandat actif)"),
-    ("fin.iban_mandat_revoque", "Coordonnées bancaires (mandat révoqué)"),
-    ("fin.iban_sans_mandat", "Coordonnées bancaires (sans mandat)"),
+    (
+        "fin.iban_mandat_actif",
+        "Coordonnées bancaires (mandat actif)",
+    ),
+    (
+        "fin.iban_mandat_revoque",
+        "Coordonnées bancaires (mandat révoqué)",
+    ),
+    (
+        "fin.iban_sans_mandat",
+        "Coordonnées bancaires (sans mandat)",
+    ),
     ("fin.bourse", "Dossiers de bourse"),
     ("msg.conversation", "Messagerie"),
     ("cpt.securite", "Comptes : connexions et sessions"),
