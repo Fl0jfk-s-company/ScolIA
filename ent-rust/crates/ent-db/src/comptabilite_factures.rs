@@ -498,6 +498,8 @@ async fn comptabiliser_facture(
         .execute(&mut *conn)
         .await
         .map_err(db)?;
+        // VOY-232 : facture rattachée à une sortie, charge imputée en analytique « séjour » tant que l'écriture est en brouillard.
+        crate::voyages_factures::imputer_sejour(conn, etab, entite, f.id, e.id, le).await?;
         valider_une(conn, etab, actor, e.id, le).await?;
         ids.push(e.id);
     }

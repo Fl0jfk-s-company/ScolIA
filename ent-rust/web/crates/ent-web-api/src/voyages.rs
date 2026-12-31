@@ -5,11 +5,11 @@ use ent_types::voyages::{
     AlerteRemiseDto, AppelDepartSaisieDto, AppelEtapeResultatDto, AppelEtapeSaisieDto,
     AppelEtapeVueDto, BilanDecisionSaisieDto, BilanDto, BilanPedagogiqueSaisieDto, BudgetDto,
     CandidatsClasseDto, CirculaireDto, DocumentDto, EncadrantDto, EtapeDto, EtapeSaisieDto,
-    JournalDto, LigneBudgetSaisieDto, ParamsBudgetDto, ParamsCommandeDto, ParticipantDto,
-    ParticipantsAcceptesDto, RappelDto, RemiseSaisieDto, RepercussionDto, ResultatAjoutDto,
-    ResultatDepartDto, ResultatRetourDto, SortieDetailDto, SortieDto, SortieModifDto,
-    SortieResumeDto, SortieSaisieDto, TableauDirectionDto, TerrainSaisieDto, TerrainVueDto,
-    VoyageFamilleDto,
+    FacturesSortieDto, JournalDto, LigneBudgetSaisieDto, ParamsBudgetDto, ParamsCommandeDto,
+    ParticipantDto, ParticipantsAcceptesDto, RappelDto, RemiseSaisieDto, RepercussionDto,
+    ResultatAjoutDto, ResultatDepartDto, ResultatRetourDto, SortieDetailDto, SortieDto,
+    SortieModifDto, SortieResumeDto, SortieSaisieDto, TableauDirectionDto, TerrainSaisieDto,
+    TerrainVueDto, VoyageFamilleDto,
 };
 use ent_types::voyages::{
     ArianeDto, ArianeSaisieDto, ConservationEcheanceDto, ConservationPurgeDto,
@@ -566,6 +566,39 @@ impl ApiClient {
 
 impl ApiClient {
     /// `GET /voyages/{id}/bilan`.
+    /// Factures fournisseurs de la sortie (comptabilité, direction).
+    pub async fn voyage_factures(&self, id: Uuid) -> Result<FacturesSortieDto, ApiError> {
+        self.appel(Methode::Get, &format!("/voyages/{id}/factures"), None)
+            .await
+    }
+
+    pub async fn voyage_facture_rattacher(
+        &self,
+        id: Uuid,
+        facture_id: Uuid,
+    ) -> Result<FacturesSortieDto, ApiError> {
+        let corps = serde_json::json!({ "facture_id": facture_id });
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/factures"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn voyage_facture_retirer(
+        &self,
+        id: Uuid,
+        facture_id: Uuid,
+    ) -> Result<FacturesSortieDto, ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/voyages/{id}/factures/{facture_id}"),
+            None,
+        )
+        .await
+    }
+
     pub async fn voyage_bilan(&self, id: Uuid) -> Result<BilanDto, ApiError> {
         self.appel(Methode::Get, &format!("/voyages/{id}/bilan"), None)
             .await

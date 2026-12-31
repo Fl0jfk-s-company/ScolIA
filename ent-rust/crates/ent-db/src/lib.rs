@@ -1562,6 +1562,7 @@ pub mod voyages_fijais;
 pub mod voyages_terrain;
 pub mod voyages_bilan;
 pub mod voyages_bilan_pieces;
+pub mod voyages_factures;
 pub mod voyages_tiers;
 pub mod voyages_conservation;
 pub mod voyages_ia;
@@ -2706,6 +2707,8 @@ mod tests_voyages_v9_etranger;
 mod tests_voyages_v5;
 #[cfg(test)]
 mod tests_voyages_v11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_voyages_factures;
 #[cfg(test)]
 mod tests_voyages_v15;
 #[cfg(test)]

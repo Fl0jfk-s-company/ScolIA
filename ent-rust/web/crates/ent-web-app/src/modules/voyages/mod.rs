@@ -23,6 +23,7 @@ mod edition;
 mod engagement;
 mod espace_famille;
 mod etranger;
+mod factures_sortie;
 mod famille;
 mod fijais;
 mod fil;
@@ -593,6 +594,7 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         <terrain::Terrain d=d.clone() ecriture=ecriture/>
         <sante_sortie::SanteSortie d=d.clone() ecriture=ecriture/>
         <urgence::ContactsUrgence d=d.clone() ecriture=ecriture/>
+        <factures_sortie::FacturesSortie d=d.clone() ecriture=ecriture/>
         <bilan_sortie::Bilan d=d.clone() ecriture=ecriture/>
         <bilan_pieces::PiecesBilan d=d.clone()/>
         <espace_famille::EspaceFamille id=id/>

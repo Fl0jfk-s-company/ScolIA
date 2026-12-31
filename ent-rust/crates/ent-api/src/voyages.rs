@@ -98,6 +98,8 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/{id}/alerte-remise", get(alerte_remise))
         .route("/voyages/{id}/reunion", get(reunion).post(reunion_planifier))
         // Lot V11a : bilan (pédagogique, coût réel, décision du solde) et clôture.
+        .route("/voyages/{id}/factures", get(factures).post(facture_rattacher))
+        .route("/voyages/{id}/factures/{facture}", axum::routing::delete(facture_retirer))
         .route("/voyages/{id}/bilan", get(bilan))
         .route("/voyages/{id}/bilan/pedagogique", post(bilan_pedagogique))
         .route("/voyages/{id}/bilan/cout-reel", post(bilan_cout_reel))
@@ -1185,6 +1187,31 @@ async fn bilan_pedagogique(
     Json(b): Json<ent_db::voyages_bilan::BilanPedagogiqueSaisie>,
 ) -> Res<Json<ent_db::voyages_bilan::BilanVue>> {
     Ok(Json(s.ent.voyage_bilan_pedagogique(&acteur(&session), id, b).await.map_err(map_db)?))
+}
+
+async fn factures(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ent_db::voyages_factures::FacturesSortieVue>> {
+    Ok(Json(s.ent.voyage_factures(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+async fn facture_rattacher(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_db::voyages_factures::RattachementFacture>,
+) -> Res<Json<ent_db::voyages_factures::FacturesSortieVue>> {
+    Ok(Json(s.ent.voyage_facture_rattacher(&acteur(&session), id, b).await.map_err(map_db)?))
+}
+
+async fn facture_retirer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path((id, facture)): Path<(Uuid, Uuid)>,
+) -> Res<Json<ent_db::voyages_factures::FacturesSortieVue>> {
+    Ok(Json(s.ent.voyage_facture_retirer(&acteur(&session), id, facture).await.map_err(map_db)?))
 }
 
 async fn bilan_cout_reel(

@@ -814,6 +814,27 @@ pub struct BilanDto {
     pub pret_a_clore: bool,
 }
 
+/// Facture fournisseur d'une sortie (`GET /voyages/{id}/factures`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FactureSortieDto {
+    pub id: Uuid,
+    pub numero: String,
+    pub fournisseur: String,
+    pub reference_fournisseur: String,
+    pub date_facture: String,
+    /// Toutes taxes comprises ; négatif pour un avoir.
+    pub ttc_centimes: i64,
+    pub etat: String,
+    pub imputee: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FacturesSortieDto {
+    pub rattachees: Vec<FactureSortieDto>,
+    pub disponibles: Vec<FactureSortieDto>,
+    pub total_centimes: i64,
+}
+
 // ───────────────────────── Lot V7a : répercussions du cœur sur la sortie ─────────────────────────
 
 /// `GET /voyages/{id}/repercussions` : ni nom ni motif ; `participant_id` se résout dans la liste des participants.
