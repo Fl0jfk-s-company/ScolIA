@@ -243,6 +243,7 @@ pub struct SaisieReglages {
     pub impression: bool,
     pub majeur: String,
     pub familles_absence: bool,
+    pub recap_hebdo: bool,
 }
 
 impl SaisieReglages {
@@ -260,6 +261,7 @@ impl SaisieReglages {
             impression: p.impression_presents,
             majeur: p.majeur_info_parents.clone(),
             familles_absence: p.informer_familles_absence_nuit,
+            recap_hebdo: p.recap_hebdo_familles,
         }
     }
 }
@@ -309,6 +311,7 @@ pub fn composer_reglages(
         impression_presents: Some(s.impression),
         majeur_info_parents: Some(s.majeur.clone()),
         informer_familles_absence_nuit: Some(s.familles_absence),
+        recap_hebdo_familles: Some(s.recap_hebdo),
         rythme_defaut: None,
     })
 }
@@ -360,6 +363,7 @@ mod tests {
             impression_presents: true,
             majeur_info_parents: "si_a_charge".into(),
             informer_familles_absence_nuit: true,
+            recap_hebdo_familles: true,
             rythme_defaut: JoursRythmeDto {
                 dimanche: true,
                 lundi: true,

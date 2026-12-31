@@ -46,6 +46,7 @@ pub(crate) mod avis;
 mod groupes;
 pub(crate) mod suites;
 mod tiers;
+mod recap;
 mod vie;
 use actes::{
     actes_qui_tombent_tx, appliquer_absence_tx, appliquer_sortie_tx, comptes_vises_tx, deciders_annuel_tx,
