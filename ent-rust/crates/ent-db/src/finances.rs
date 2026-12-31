@@ -211,6 +211,8 @@ pub(crate) struct Params {
     pub mois_debut: i16,
     pub nb_mois: i16,
     pub jour_echeance: i16,
+    /// Jour du mois des prélèvements (0 : le jour de l'échéance).
+    pub jour_prelevement: i16,
     pub jours_prenotification: i16,
     pub frais_rejet_centimes: i64,
     pub rejets_avant_manuel: i16,
@@ -236,6 +238,7 @@ impl Default for Params {
             mois_debut: 9,
             nb_mois: 10,
             jour_echeance: 5,
+            jour_prelevement: 0,
             jours_prenotification: 14,
             frais_rejet_centimes: 0,
             rejets_avant_manuel: 2,
@@ -267,6 +270,7 @@ struct ParamsRow {
     mois_debut: i16,
     nb_mois: i16,
     jour_echeance: i16,
+    jour_prelevement: i16,
     jours_prenotification: i16,
     frais_rejet_centimes: i64,
     rejets_avant_manuel: i16,
@@ -291,7 +295,7 @@ pub(crate) async fn params_tx(conn: &mut PgConnection, etab: Uuid) -> Result<Par
         "SELECT id, mois_debut, nb_mois, jour_echeance, jours_prenotification, frais_rejet_centimes,
                 rejets_avant_manuel, seuil_absence_jours, delai_echeance_famille_jours, crediteur_nom, crediteur_iban, crediteur_bic,
                 crediteur_ics, compte_clients, compte_banque, compte_cheques, compte_caisse,
-                journal_ventes, journal_banque
+                journal_ventes, journal_banque, jour_prelevement
            FROM ent_fin_parametres WHERE etablissement_id = $1",
     )
     .bind(etab)
@@ -310,6 +314,7 @@ pub(crate) async fn params_tx(conn: &mut PgConnection, etab: Uuid) -> Result<Par
             mois_debut: r.mois_debut,
             nb_mois: r.nb_mois,
             jour_echeance: r.jour_echeance,
+            jour_prelevement: r.jour_prelevement,
             jours_prenotification: r.jours_prenotification,
             frais_rejet_centimes: r.frais_rejet_centimes,
             rejets_avant_manuel: r.rejets_avant_manuel,
@@ -447,7 +452,7 @@ async fn recalculer_total(
 }
 
 /// Avoir en brouillon sur une facture émise, dans la transaction de l'appelant (droit déjà vérifié).
-async fn creer_avoir_tx(
+pub(crate) async fn creer_avoir_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     actor: Uuid,
@@ -4189,6 +4194,7 @@ impl PgEnt {
         maj!(mois_debut);
         maj!(nb_mois);
         maj!(jour_echeance);
+        maj!(jour_prelevement);
         maj!(jours_prenotification);
         maj!(frais_rejet_centimes);
         maj!(rejets_avant_manuel);
@@ -4199,6 +4205,9 @@ impl PgEnt {
         }
         if !(1..=28).contains(&p.jour_echeance) {
             return Err(invalide("jour d'échéance entre 1 et 28"));
+        }
+        if !(0..=28).contains(&p.jour_prelevement) {
+            return Err(invalide("jour de prélèvement entre 1 et 28, ou 0 pour le jour de l'échéance"));
         }
         if !(1..=60).contains(&p.jours_prenotification) {
             return Err(invalide("pré-notification entre 1 et 60 jours"));
@@ -4282,13 +4291,14 @@ impl PgEnt {
             "INSERT INTO ent_fin_parametres (etablissement_id, mois_debut, nb_mois, jour_echeance,
                     jours_prenotification, frais_rejet_centimes, rejets_avant_manuel, seuil_absence_jours,
                     crediteur_nom, crediteur_iban, crediteur_bic, crediteur_ics, compte_clients, compte_banque,
-                    journal_ventes, journal_banque, updated_by, updated_at, id, delai_echeance_famille_jours)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, now(), $18, $19)
+                    journal_ventes, journal_banque, updated_by, updated_at, id, delai_echeance_famille_jours, jour_prelevement)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, now(), $18, $19, $20)
              ON CONFLICT (etablissement_id) DO UPDATE SET mois_debut = $2, nb_mois = $3, jour_echeance = $4,
                     jours_prenotification = $5, frais_rejet_centimes = $6, rejets_avant_manuel = $7,
                     seuil_absence_jours = $8, crediteur_nom = $9, crediteur_iban = $10, crediteur_bic = $11,
                     crediteur_ics = $12, compte_clients = $13, compte_banque = $14, journal_ventes = $15,
-                    journal_banque = $16, updated_by = $17, updated_at = now(), delai_echeance_famille_jours = $19",
+                    journal_banque = $16, updated_by = $17, updated_at = now(), delai_echeance_famille_jours = $19,
+                    jour_prelevement = $20",
         )
         .bind(etab)
         .bind(p.mois_debut)
@@ -4309,6 +4319,7 @@ impl PgEnt {
         .bind(actor)
         .bind(param_id)
         .bind(p.delai_echeance_famille_jours)
+        .bind(p.jour_prelevement)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -6186,6 +6197,7 @@ fn params_dto(p: &Params, paliers: Vec<PalierRelanceDto>) -> ParametresFinancesD
         mois_debut: p.mois_debut,
         nb_mois: p.nb_mois,
         jour_echeance: p.jour_echeance,
+        jour_prelevement: p.jour_prelevement,
         jours_prenotification: p.jours_prenotification,
         frais_rejet_centimes: p.frais_rejet_centimes,
         rejets_avant_manuel: p.rejets_avant_manuel,
@@ -6364,6 +6376,30 @@ async fn dates_echeancier_saisies(
 /// Échéancier d'une facture annuelle : dates à venir du calendrier de l'année
 /// (`ent_fin_echeancier_type`), sinon le jour paramétré de chaque mois restant ;
 /// autres factures : une échéance après le délai de l'établissement (30 jours par défaut). Parts égales, reste sur la première.
+/// Premier « `jour` du mois » à partir de `d` (1 à 28).
+fn au_jour_de_prelevement(d: NaiveDate, jour: u32) -> NaiveDate {
+    let mois = if d.day() <= jour {
+        d
+    } else {
+        d.with_day(1).and_then(|p| p.checked_add_months(chrono::Months::new(1))).unwrap_or(d)
+    };
+    mois.with_day(jour).unwrap_or(d)
+}
+
+#[cfg(test)]
+mod tests_jour_prelevement {
+    use super::au_jour_de_prelevement;
+    use chrono::NaiveDate;
+
+    #[test]
+    fn jamais_avant_l_echeance() {
+        let d = |a, m, j| NaiveDate::from_ymd_opt(a, m, j).unwrap();
+        assert_eq!(au_jour_de_prelevement(d(2030, 1, 3), 5), d(2030, 1, 5));
+        assert_eq!(au_jour_de_prelevement(d(2030, 1, 5), 5), d(2030, 1, 5));
+        assert_eq!(au_jour_de_prelevement(d(2030, 12, 20), 5), d(2031, 1, 5));
+    }
+}
+
 pub(crate) async fn emettre_piece_tx(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -6417,6 +6453,13 @@ pub(crate) async fn emettre_piece_tx(
         };
         if dates.is_empty() {
             dates.push(today + Duration::days(p.delai_echeance_famille_jours.into()));
+        }
+        // Jour de prélèvement de l'établissement : l'échéance d'une famille prélevée est reportée à ce jour, jamais avancée,
+        // ce qui ne raccourcit pas le délai de pré-notification.
+        if p.jour_prelevement > 0 && mode_paiement(conn, etab, f.foyer_id).await? == "prelevement" {
+            for d in &mut dates {
+                *d = au_jour_de_prelevement(*d, p.jour_prelevement as u32);
+            }
         }
         let n = (dates.len() as i64).min(f.total_centimes).max(1) as usize;
         for (i, (d, m)) in dates[..n]

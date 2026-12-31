@@ -666,6 +666,26 @@ impl ApiClient {
         .await
     }
 
+    pub async fn apercu_avoirs_lot(
+        &self,
+        c: &CriteresAvoirsLot,
+    ) -> Result<ApercuAvoirsLotDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/avoirs-lot/apercu",
+            Some(corps(c)?),
+        )
+        .await
+    }
+
+    pub async fn appliquer_avoirs_lot(
+        &self,
+        b: &AppliquerAvoirsLotBody,
+    ) -> Result<ResultatAvoirsLotDto, ApiError> {
+        self.appel(Methode::Post, "/finances/avoirs-lot", Some(corps(b)?))
+            .await
+    }
+
     pub async fn lignes_en_attente(&self) -> Result<Vec<LigneEnAttenteDto>, ApiError> {
         self.appel(Methode::Get, "/finances/lignes-en-attente", None)
             .await

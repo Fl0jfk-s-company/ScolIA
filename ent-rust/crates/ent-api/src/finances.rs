@@ -57,6 +57,8 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/factures", get(factures))
         .route("/finances/factures/emettre", post(emettre))
         .route("/finances/lignes-en-attente", get(lignes_en_attente))
+        .route("/finances/avoirs-lot/apercu", post(apercu_avoirs_lot))
+        .route("/finances/avoirs-lot", post(appliquer_avoirs_lot))
         .route("/finances/factures/echantillon", post(echantillon))
         .route("/finances/remises", get(remises).post(remise_periode))
         .route("/finances/remises/refus", post(refuser_remise))
@@ -504,6 +506,32 @@ async fn lignes_en_attente(
             .await
             .map_err(map_db)?,
     ))
+}
+
+async fn apercu_avoirs_lot(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(c): Json<CriteresAvoirsLot>,
+) -> Res<Json<ApercuAvoirsLotDto>> {
+    Ok(Json(
+        st.ent
+            .apercu_avoirs_lot_for_actor(s.etablissement_id, s.user_id, &s.role, &c)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn appliquer_avoirs_lot(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<AppliquerAvoirsLotBody>,
+) -> Res<(StatusCode, Json<ResultatAvoirsLotDto>)> {
+    let d = st
+        .ent
+        .appliquer_avoirs_lot_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(d)))
 }
 
 async fn avoir(

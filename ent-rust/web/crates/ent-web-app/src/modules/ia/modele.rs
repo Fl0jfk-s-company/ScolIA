@@ -66,6 +66,23 @@ const LIBELLES_METIERS: &[(&str, &str)] = &[
         "Finances : factures d'organismes à déposer",
     ),
     (
+        "finances.expliquer_ligne",
+        "Finances : expliquer les lignes d'une facture",
+    ),
+    ("finances.solde", "Finances : reste dû pour un élève"),
+    (
+        "finances.simuler_grille",
+        "Finances : coût d'une grille pour les familles types",
+    ),
+    (
+        "finances.etat_contributions",
+        "Finances : état des contributions de l'année",
+    ),
+    (
+        "finances.avoirs_lot",
+        "Finances : préparer des avoirs en lot",
+    ),
+    (
         "finances.reponse_contestation",
         "Finances : préparer la réponse à une famille",
     ),

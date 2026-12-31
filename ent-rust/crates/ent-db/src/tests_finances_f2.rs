@@ -2534,3 +2534,49 @@ async fn lignes_en_attente_puis_prenotification_a_l_emission() {
         .unwrap();
     assert!(annonces >= 1, "PAY-127 : l'annuelle part avec la facture");
 }
+
+/// F12 : avoirs en lot vérifiés puis créés en brouillon (la pièce émise ne change pas), et jour de prélèvement.
+#[tokio::test]
+async fn avoirs_en_lot_verifies_puis_brouillons_et_jour_de_prelevement() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    grille(&ent, &c).await;
+    let (cu, cr) = compta(&c);
+    let el = eleve(&ent, etab, "Lou", d(2018, 3, 1), "demi_pension").await;
+    let fm = foyer(&ent, etab, "Foyer Lot").await;
+    payeur_compte(&ent, etab, el, c.parent_lea.user_id, fm, 100).await;
+    ent.modifier_parametres_finances_for_actor(etab, cu, cr, &ParametresFinancesBody { jour_prelevement: Some(17), ..Default::default() })
+        .await
+        .unwrap();
+    facturer(&ent, etab, el).await.unwrap();
+    let (brouillon,): (Uuid,) = sqlx::query_as("SELECT id FROM ent_fac_facture WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'brouillon'")
+        .bind(etab).bind(fm).fetch_one(ent.pool_verif()).await.unwrap();
+    ent.emettre_for_actor(etab, cu, cr, &EmissionBody { factures: vec![brouillon] }).await.unwrap();
+    let (hors, total): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE extract(day FROM date_echeance) <> 17), count(*) FROM ent_fac_echeance WHERE facture_id = $1",
+    )
+    .bind(brouillon).fetch_one(ent.pool_verif()).await.unwrap();
+    assert!(total > 0 && hors == 0, "toutes les échéances sont au jour de prélèvement");
+    let (categorie, annee): (String, String) = sqlx::query_as(
+        "SELECT l.categorie, f.annee_scolaire FROM ent_fac_ligne l JOIN ent_fac_facture f ON f.id = l.facture_id
+          WHERE l.facture_id = $1 AND l.montant_unitaire_centimes > 0 AND l.categorie IS NOT NULL ORDER BY l.id LIMIT 1",
+    )
+    .bind(brouillon).fetch_one(ent.pool_verif()).await.unwrap();
+    let criteres = CriteresAvoirsLot { annee_scolaire: annee, categorie, debut: None, fin: None, taux_bps: 1_000 };
+    let vu = ent.apercu_avoirs_lot_for_actor(etab, cu, cr, &criteres).await.unwrap();
+    assert!(vu.lignes.iter().any(|l| l.facture_id == brouillon));
+    let perime = AppliquerAvoirsLotBody { criteres: criteres.clone(), motif: "Geste".into(), empreinte: "x".into() };
+    assert!(ent.appliquer_avoirs_lot_for_actor(etab, cu, cr, &perime).await.is_err(), "liste non vérifiée : rien");
+    let avant: (i64, String) = sqlx::query_as("SELECT total_centimes, statut FROM ent_fac_facture WHERE id = $1")
+        .bind(brouillon).fetch_one(ent.pool_verif()).await.unwrap();
+    let ok = AppliquerAvoirsLotBody { criteres, motif: "Geste".into(), empreinte: vu.empreinte.clone() };
+    let fait = ent.appliquer_avoirs_lot_for_actor(etab, cu, cr, &ok).await.unwrap();
+    assert_eq!((fait.nb_avoirs, fait.total_centimes), (vu.nb_pieces, vu.total_centimes));
+    let apres: (i64, String) = sqlx::query_as("SELECT total_centimes, statut FROM ent_fac_facture WHERE id = $1")
+        .bind(brouillon).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(avant, apres, "la pièce émise n'est pas modifiée");
+    let (statut,): (String,) = sqlx::query_as("SELECT statut FROM ent_fac_facture WHERE facture_origine_id = $1 AND type_piece = 'avoir'")
+        .bind(brouillon).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(statut, "brouillon");
+    assert!(ent.appliquer_avoirs_lot_for_actor(etab, cu, cr, &ok).await.is_err(), "rejouer la même confirmation : refusé");
+}
