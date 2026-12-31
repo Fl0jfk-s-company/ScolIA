@@ -139,6 +139,8 @@ pub fn libelle_probleme(p: &ProblemeDiagnosticDto, noms: &[(Uuid, String)]) -> S
         "cours_sans_volume" => "Cours sans volume horaire",
         "cours_vacant" => "Cours sans professeur",
         "cours_sans_public" => "Cours sans élèves",
+        "barrette_meme_professeur" => "Barrette avec deux fois le même professeur",
+        "barrette_volumes_differents" => "Barrette aux séances différentes",
         "intervenant_surcharge" => "Professeur avec plus d'heures que de créneaux libres",
         "service_charge_elevee" => "Service très chargé",
         "public_surcharge" => "Classe avec plus d'heures que la grille n'en contient",
