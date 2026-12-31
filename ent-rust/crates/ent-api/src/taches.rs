@@ -1213,6 +1213,27 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         });
     }
 
+    // Comptabilité (CG1) : les faits des finances passent en brouillard, les oublis sont signalés.
+    if std::env::var("ENT_TACHES_COMPTABILITE").as_deref() != Ok("0") {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(180)).await;
+            loop {
+                let _ = ent
+                    .tache_de_fond("comptabilite.faits", &instance_id(), || async {
+                        let mut echec = false;
+                        if let Err(e) = ent.cg_comptabilisation_planifiee_tous().await {
+                            echec = true;
+                            tracing::warn!("comptabilisation planifiée : {e}");
+                        }
+                        etapes(echec)
+                    })
+                    .await;
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+
     // Socle 36 (SO3, R-SOC35) : une préoccupation non prise en charge dans le délai de l'établissement devient
     // visible de la cellule de protection. Idempotent.
     {

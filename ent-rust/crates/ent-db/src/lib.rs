@@ -1087,6 +1087,7 @@ mod orientation_fiches;
 mod orientation_preuve;
 mod orientation_commission;
 mod conseils_pv_document;
+mod comptabilite_auto;
 mod orientation_liens;
 mod orientation_courriers;
 mod orientation_modeles;
