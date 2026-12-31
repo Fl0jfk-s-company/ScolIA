@@ -847,6 +847,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_cdt_acces_inspection_historique", "cahier_textes", Portee::Etablissement).perso().export(),
     t("ent_cdt_affichage", "cahier_textes", Portee::Etablissement).perso().export(),
     t("ent_cdt_alerte_charge", "cahier_textes", Portee::Etablissement),
+    t("ent_cdt_amenagement_leve", "cahier_textes", Portee::Etablissement).perso().export(),
     t("ent_cdt_amenagement_simule", "cahier_textes", Portee::Etablissement).perso(),
     t("ent_cdt_archive", "cahier_textes", Portee::Etablissement).perso().fichiers(Fichiers::Reference).export(),
     t("ent_cdt_choix", "cahier_textes", Portee::Etablissement).perso().export()
