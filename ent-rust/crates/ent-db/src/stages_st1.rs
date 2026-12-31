@@ -12,6 +12,7 @@
 //! * **Verrou optimiste** : toute modification porte la `version` lue ; sinon refus `ConflitDeVersion`.
 
 use chrono::NaiveDate;
+use crate::service::RefusMetier;
 use domain_eleve::{
     periode_stage, valider_contact, valider_etat_organisme, valider_organisme, valider_parametres,
     valider_periode, valider_publics, valider_site, ContactSaisie, DomainError, ModifierOrganisme,
@@ -850,6 +851,76 @@ impl PgEnt {
         let p = lire_periode(&mut tx, etab, id).await?.ok_or_else(introuvable)?;
         fin(tx).await?;
         Ok(p)
+    }
+
+    /// STG-127 : reprend une période collective dans l'année qui contient ses dates décalées de 52 semaines (mêmes jours
+    /// de la semaine), avec les classes de même code. La copie est « prévue » : rien n'est envoyé.
+    pub async fn dupliquer_periode_stage_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> R<PeriodeStageDto> {
+        self.exiger_stage(etab, acteur, role, Action::StagesPeriodesGerer).await?;
+        let mut tx = tenant(self.pool(), etab).await?;
+        let source = lire_periode(&mut tx, etab, id).await?.ok_or_else(introuvable)?;
+        let conflit = |m: &'static str| EntDbError::Refus(RefusMetier::Conflit, m);
+        if source.type_periode != "collective" {
+            return Err(conflit("Seule une période collective se duplique."));
+        }
+        let (du, au) = (source.du + chrono::Days::new(364), source.au + chrono::Days::new(364));
+        let annee: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND date_debut <= $2 AND date_fin >= $3
+              ORDER BY date_debut LIMIT 1",
+        )
+        .bind(etab)
+        .bind(du)
+        .bind(au)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(ecriture)?;
+        let annee = annee.ok_or_else(|| conflit("Créez d'abord l'année scolaire suivante."))?;
+        let deja: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_stage_periode WHERE etablissement_id = $1 AND annee_id = $2
+                             AND dispositif_code = $3 AND libelle = $4)",
+        )
+        .bind(etab)
+        .bind(annee)
+        .bind(&source.dispositif_code)
+        .bind(&source.libelle)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(ecriture)?;
+        if deja {
+            return Err(conflit("Cette période existe déjà dans l'année suivante."));
+        }
+        let classes: Vec<Uuid> = source.publics.iter().filter_map(|p| p.classe_id).collect();
+        let reprises: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT n.id FROM ent_classe a
+               JOIN ent_classe n ON n.etablissement_id = a.etablissement_id AND n.annee_id = $2 AND n.code = a.code
+              WHERE a.etablissement_id = $1 AND a.id = ANY($3)",
+        )
+        .bind(etab)
+        .bind(annee)
+        .bind(&classes)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(ecriture)?;
+        fin(tx).await?;
+        if reprises.len() != classes.len() || reprises.is_empty() {
+            return Err(conflit("Toutes les classes de la période n'existent pas encore dans l'année suivante."));
+        }
+        self.creer_periode_stage_for_actor(
+            etab,
+            acteur,
+            role,
+            CreerPeriodeStageBody {
+                annee_id: annee,
+                dispositif_code: source.dispositif_code,
+                libelle: source.libelle,
+                du,
+                au,
+                individuelle: false,
+                motif: source.motif,
+                publics: reprises.into_iter().map(|c| PublicPeriodeDto { classe_id: Some(c), groupe_id: None, eleve_id: None }).collect(),
+            },
+        )
+        .await
     }
 
     /// STG-122 : modifie une période non close (libellé, dates, motif, publics remplacés).

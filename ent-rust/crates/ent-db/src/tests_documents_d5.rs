@@ -23,6 +23,7 @@
 
 use super::*;
 use crate::demandes_reprise::{PieceSource, PortPiecesReprise};
+use crate::outbox::ConfigDistribution;
 use crate::documents_pieces::*;
 use crate::ref_commun::Acteur;
 use crate::service::{EntDbError, RefusMetier};
@@ -36,6 +37,17 @@ use uuid::Uuid;
 // ───────────────────────── Doublures et fichiers de test ─────────────────────────
 
 const EICAR: &[u8] = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
+
+fn config(etab: Uuid) -> ConfigDistribution {
+    ConfigDistribution {
+        taille_lot: 100,
+        max_tentatives: 3,
+        delai_base: std::time::Duration::ZERO,
+        delai_max: std::time::Duration::ZERO,
+        intervalle: std::time::Duration::from_millis(20),
+        etablissement: Some(etab),
+    }
+}
 
 /// Antivirus de test : reconnaît EICAR comme le vrai, et peut être « arrêté ».
 struct Av {
@@ -2839,4 +2851,92 @@ mod d5b {
             "{r:?}"
         );
     }
+}
+
+// ───────────────────────── La famille est prévenue, relancée, et voit ce qu'on attend ─────────────────────────
+
+#[tokio::test]
+async fn t_famille_prevenue_et_relancee() {
+    let Some(w) = W::nouveau().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let eleve = w.eleve("Avis").await;
+    w.lier(eleve, &w.lily, true, None).await;
+    let s = SujetPiece::Eleve(eleve);
+    let avis = |titre: &'static str| {
+        let (ent, etab, user) = (&w.ent, w.m.etab, w.lily.user);
+        async move {
+            let (n,): (i64,) = sqlx::query_as(
+                "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2
+                    AND kind = 'documents.piece' AND titre = $3",
+            )
+            .bind(etab)
+            .bind(user)
+            .bind(titre)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+            n
+        }
+    };
+    let mut d = w.demande("justificatif_domicile", s);
+    d.brique = "documents".into();
+    let dem = w.ent.demander_piece_for_actor(&w.adm(), d).await.unwrap();
+    w.ent.distributeur(config(w.m.etab)).distribuer_tout().await.unwrap();
+    assert_eq!(avis("Une pièce vous est demandée").await, 1);
+
+    let miennes = w.ent.mes_pieces_demandees_for_actor(&w.lily_a()).await.unwrap();
+    assert!(miennes.iter().any(|p| p.sujet == s && p.lignes.iter().any(|l| l.demande_id == dem.demande_id)));
+    let autres = w.ent.mes_pieces_demandees_for_actor(&w.tom_a()).await.unwrap();
+    assert!(autres.iter().all(|p| p.sujet != s), "rien de l'enfant d'un autre");
+
+    // Une seule relance par jour ; une famille ne relance pas.
+    assert!(w.ent.relancer_demande_piece_for_actor(&w.adm(), dem.demande_id).await.unwrap() > 0);
+    w.ent.relancer_demande_piece_for_actor(&w.adm(), dem.demande_id).await.unwrap();
+    assert_eq!(avis("Rappel : une pièce est attendue").await, 1);
+    assert!(w.ent.relancer_demande_piece_for_actor(&w.lily_a(), dem.demande_id).await.is_err());
+
+    let piece = w
+        .deposer_et_analyser(&w.lily_a(), w.depot("justificatif_domicile", s, Some(dem.demande_id), vec![pdf_simple()]))
+        .await;
+    w.ent
+        .controler_piece_for_actor(&w.adm(), piece, ControleDecision::Refuser { motif: "illisible".into(), commentaire: None })
+        .await
+        .unwrap();
+    w.ent.distributeur(config(w.m.etab)).distribuer_tout().await.unwrap();
+    assert_eq!(avis("Une pièce est à déposer de nouveau").await, 1);
+}
+
+// ───────────────────────── Tableau de bord (DCT-126) ─────────────────────────
+
+#[tokio::test]
+async fn t_tableau_de_bord_selon_les_droits() {
+    let Some(w) = W::nouveau().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let eleve = w.eleve("Bord").await;
+    w.lier(eleve, &w.lily, true, None).await;
+    let s = SujetPiece::Eleve(eleve);
+    let mut en_retard = w.demande("acte_naissance", s);
+    en_retard.echeance = Some(w.jour - chrono::Duration::days(3));
+    w.ent.demander_piece_for_actor(&w.adm(), en_retard).await.unwrap();
+    w.deposer_et_analyser(
+        &w.lily_a(),
+        w.depot("justificatif_domicile", s, None, vec![pdf_simple()]),
+    )
+    .await;
+    let bord = w.ent.documents_bord_for_actor(&w.adm()).await.unwrap();
+    let nombre = |c: &str| bord.iter().find(|l| l.code == c).map(|l| l.nombre);
+    assert_eq!(nombre("pieces_a_controler"), Some(1));
+    assert_eq!(nombre("demandes_en_retard"), Some(1));
+    // Un bloc vide ne s'affiche pas.
+    assert_eq!(nombre("pieces_ecartees"), None);
+    assert!(matches!(
+        w.ent.documents_bord_for_actor(&w.lily_a()).await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(matches!(
+        w.ent.documents_bord_for_actor(&w.prof()).await,
+        Err(EntDbError::Forbidden)
+    ));
 }

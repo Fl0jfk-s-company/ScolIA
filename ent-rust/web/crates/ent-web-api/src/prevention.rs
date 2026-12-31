@@ -15,6 +15,21 @@ fn corps<T: serde::Serialize>(valeur: &T) -> Result<serde_json::Value, ApiError>
     serde_json::to_value(valeur).map_err(|e| ApiError::Decodage(e.to_string()))
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct SourceFaitApi {
+    pub source_type: String,
+    pub source_id: Uuid,
+    pub date_faits: chrono::NaiveDate,
+    pub libelle: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct TypeIncidentFaitApi {
+    pub id: Uuid,
+    pub libelle: String,
+    pub a_verifier: bool,
+}
+
 impl ApiClient {
     pub async fn prevention_reglages(&self) -> Result<ReglagesPreventionDto, ApiError> {
         self.appel(Methode::Get, "/prevention/reglages", None).await
@@ -193,6 +208,44 @@ impl ApiClient {
         self.prevention_envoyer(
             &format!("/prevention/faits-graves/{fait}/transmission"),
             Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn prevention_sources_faits(&self) -> Result<Vec<SourceFaitApi>, ApiError> {
+        self.appel(Methode::Get, "/prevention/faits-graves/sources", None)
+            .await
+    }
+
+    pub async fn prevention_noter_depuis_source(
+        &self,
+        source: &SourceFaitApi,
+        categorie: &str,
+        resume: &str,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            "/prevention/faits-graves/sources",
+            Some(serde_json::json!({ "source_type": source.source_type, "source_id": source.source_id,
+                "categorie": categorie, "resume": resume })),
+        )
+        .await
+    }
+
+    pub async fn prevention_types_incident(&self) -> Result<Vec<TypeIncidentFaitApi>, ApiError> {
+        self.appel(Methode::Get, "/prevention/faits-graves/types", None)
+            .await
+    }
+
+    pub async fn prevention_regler_type_incident(
+        &self,
+        id: Uuid,
+        a_verifier: bool,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/prevention/faits-graves/types/{id}"),
+            Some(serde_json::json!({ "a_verifier": a_verifier })),
         )
         .await
     }

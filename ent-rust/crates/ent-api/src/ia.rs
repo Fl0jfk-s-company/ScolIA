@@ -79,6 +79,7 @@ pub fn routes() -> Router<AppState> {
             post(consommation_reconstruire),
         )
         .route("/ia/taches/{tache}", post(lancer_tache))
+        .route("/ia/comprendre", post(comprendre_demande))
         .route("/ia/messages/preparer", post(message_preparer))
         .route("/ia/documents", post(document_creer).get(documents_lister))
         .route("/ia/documents/rechercher", post(document_rechercher))
@@ -368,10 +369,59 @@ pub(crate) fn refus_http(r: Refus) -> (StatusCode, String) {
     }
 }
 
+/// La consigne selon l'intention demandée sur un texte collé.
+fn consigne_texte(intention: Option<&str>) -> Option<&'static str> {
+    Some(match intention.unwrap_or("reformuler") {
+        "reformuler" => CONSIGNE_REFORMULER,
+        "corriger" => "Corrige seulement l'orthographe, la grammaire et la ponctuation du texte français fourni, sans changer le style ni le sens. \
+N'ajoute rien. Recopie tels quels les repères comme ELEVE_1 ou PROF_2. Réponds par le texte corrigé seulement.",
+        "simplifier" => "Réécris le texte fourni en français simple : phrases courtes, mots courants, mêmes faits, dates et chiffres. \
+N'ajoute rien. Recopie tels quels les repères comme ELEVE_1 ou PROF_2. Réponds par le texte simplifié seulement.",
+        "raccourcir" => "Raccourcis le texte français fourni à l'essentiel, en gardant tous les faits, dates, chiffres et demandes. \
+N'ajoute rien. Recopie tels quels les repères comme ELEVE_1 ou PROF_2. Réponds par le texte raccourci seulement.",
+        "expliquer" => "Explique en français simple le texte fourni (courrier, circulaire, règlement) à un membre du personnel : de quoi il \
+s'agit, ce qui est demandé, les dates à retenir. N'invente rien : si le texte ne dit pas quelque chose, dis-le. Recopie tels quels les \
+repères comme ELEVE_1 ou PROF_2.",
+        _ => return None,
+    })
+}
+
 const CONSIGNE_REFORMULER: &str = "Tu es un assistant de rédaction pour le personnel d'un établissement scolaire français. \
 Reformule le texte fourni dans un français clair, courtois et professionnel, en gardant le sens, \
 les faits, les dates et les chiffres exacts. N'ajoute aucune information, aucun nom, aucune promesse. Recopie tels quels les repères comme \
 ELEVE_1 ou PROF_2. Réponds par le texte reformulé seulement.";
+
+fn suivie(mut r: Json<ReponseTacheIaDto>, journal: uuid::Uuid) -> Json<ReponseTacheIaDto> {
+    r.journal_id = Some(journal);
+    r
+}
+
+/// Compréhension déterministe (lot CH6a) : rien n'est exécuté ni envoyé à un modèle ; le client ouvre l'écran reconnu ou
+/// lance la tâche sans modèle, qui relit les droits.
+async fn comprendre_demande(se: EntSession, Json(b): Json<DemandeComprisBody>) -> Res<Json<ComprisDto>> {
+    use ent_ia::comprehension::{comprendre, CritereEleves, Intention};
+    profil_de(&se)?;
+    let compris = |genre: &str, code: Option<&str>, classe: Option<String>| {
+        Json(ComprisDto { genre: genre.into(), code: code.map(Into::into), classe })
+    };
+    Ok(match comprendre(&b.demande) {
+        Intention::Navigation { destination } => compris("navigation", Some(destination), None),
+        Intention::QuestionFrequente { tache } => compris("question", Some(tache), None),
+        Intention::CommandeDirecte { commande } => compris("commande", Some(commande), None),
+        Intention::CommandeReserveeEcran { commande } => compris("commande_ecran", Some(commande), None),
+        Intention::Filtre(f) => {
+            let code = match f.critere {
+                CritereEleves::AbsentsAujourdhui => "absents_aujourdhui",
+                CritereEleves::AbsencesNonJustifiees => "absences_non_justifiees",
+                CritereEleves::Retards => "retards",
+                CritereEleves::SansCompte => "sans_compte",
+                CritereEleves::ImpayesFamille => "impayes_famille",
+            };
+            compris("liste", Some(code), f.classe)
+        }
+        Intention::Modele => compris("modele", None, None),
+    })
+}
 
 async fn lancer_tache(
     State(s): State<AppState>,
@@ -387,6 +437,7 @@ async fn lancer_tache(
             mode: mode.to_string(),
             texte,
             mention: MENTION.to_string(),
+            journal_id: None,
         })
     };
     // Tâches déterministes du cœur : décision, lectures et journal (refus compris) sont faits par le service.
@@ -411,8 +462,10 @@ async fn lancer_tache(
             "Cette fonction n'est pas encore disponible.".into(),
         ));
     }
-    let saisie = corps.map(|c| c.0.texte).unwrap_or_default();
-    let saisie = saisie.trim();
+    let corps = corps.map(|c| c.0).unwrap_or_default();
+    let consigne = consigne_texte(corps.intention.as_deref())
+        .ok_or((StatusCode::UNPROCESSABLE_ENTITY, "Demande inconnue sur ce texte.".to_string()))?;
+    let saisie = corps.texte.trim();
     if saisie.is_empty() {
         return Err((
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -436,13 +489,13 @@ async fn lancer_tache(
     }
     let demande = Demande {
         tache: t.code,
-        consigne: CONSIGNE_REFORMULER,
+        consigne,
         historique: &[],
         extraits: &[],
         demande: saisie,
     };
     match envoyer_au_modele(&s, &se, &demande).await? {
-        Issue::Texte(texte) => Ok(reponse("avec_modele", texte)),
+        Issue::Texte(texte, journal) => Ok(suivie(reponse("avec_modele", texte), journal)),
         Issue::Indisponible => Err(refus_http(Refus::ModeleIndisponible)),
         Issue::Refus(m) => Err((StatusCode::UNPROCESSABLE_ENTITY, m.to_string())),
     }
@@ -758,7 +811,7 @@ async fn conversation_ajouter(
             demande: m.texte.trim(),
         };
         match envoyer_au_modele(&s, &se, &demande).await? {
-            Issue::Texte(texte) => (texte, "avec_modele"),
+            Issue::Texte(texte, _) => (texte, "avec_modele"),
             Issue::Indisponible => return Ok(sans_reponse(MENTION)),
             Issue::Refus(motif) => (motif.to_string(), "sans_modele"),
         }
@@ -1010,7 +1063,8 @@ async fn resumer_fil(
         demande: "Résume ce fil.",
     };
     match envoyer_au_modele(&s, &se, &demande).await? {
-        Issue::Texte(texte) => Ok(Json(ReponseTacheIaDto {
+        Issue::Texte(texte, journal) => Ok(Json(ReponseTacheIaDto {
+            journal_id: Some(journal),
             tache: t.code.to_string(),
             mode: "avec_modele".to_string(),
             texte: if omis {
@@ -1760,7 +1814,7 @@ async fn message_preparer(
         demande: consigne,
     };
     let texte = match envoyer_au_modele(&s, &se, &demande).await? {
-        Issue::Texte(t) => t,
+        Issue::Texte(t, _) => t,
         Issue::Indisponible => return Err(refus_http(Refus::ModeleIndisponible)),
         Issue::Refus(m) => return Err((StatusCode::UNPROCESSABLE_ENTITY, m.to_string())),
     };
@@ -2092,7 +2146,7 @@ async fn document_question(
         demande: question,
     };
     match envoyer_au_modele(&s, &se, &demande).await? {
-        Issue::Texte(texte) => Ok(Json(ReponseDocumentIaDto {
+        Issue::Texte(texte, _) => Ok(Json(ReponseDocumentIaDto {
             reponse: Some(texte),
             sources,
             mention: MENTION.to_string(),

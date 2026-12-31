@@ -52,6 +52,7 @@ struct EcranRelancesFamilles: View {
             Chargeur(modele: modele, cle: "sans-reponse#\(rechargement)", charger: {
                 direct(RelancesFamilles.ordonner(try await modele.client!.lignesSansReponse()))
             }) { lignes, _ in
+                SectionQualification(modele: modele)
                 Section("Absences sans réponse") {
                     if lignes.isEmpty { Text("Aucune absence sans réponse.") }
                     ForEach(lignes) { l in

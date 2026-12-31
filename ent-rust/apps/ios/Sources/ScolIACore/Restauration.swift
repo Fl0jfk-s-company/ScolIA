@@ -156,7 +156,36 @@ public struct AllergenesMenu: Decodable, Equatable, Sendable {
     }
 }
 
+/// RES-122 : jours de repas d'un élève pour un service (lundi à dimanche) et demande de changement en attente.
+public struct JoursRepasEleve: Codable, Sendable, Equatable {
+    public struct Demande: Codable, Sendable, Equatable {
+        public let id: String
+        public let jours: [Bool]
+        public let aPartirDe: String
+    }
+    public let activiteId: String
+    public let service: String
+    public let ouverts: [Bool]
+    public let jours: [Bool]
+    public let demande: Demande?
+}
+
+public struct DemandeJoursBody: Encodable, Sendable {
+    public let activiteId: String
+    public let jours: [Bool]
+    public let aPartirDe: String
+    public init(activiteId: String, jours: [Bool], aPartirDe: String) {
+        self.activiteId = activiteId; self.jours = jours; self.aPartirDe = aPartirDe
+    }
+}
+
 public extension ApiClient {
+    func joursRepas(_ eleveId: String) async throws -> [JoursRepasEleve] { try await get("/eleves/\(seg(eleveId))/repas/jours") }
+
+    func demanderJoursRepas(_ eleveId: String, _ corps: DemandeJoursBody, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/eleves/\(seg(eleveId))/repas/jours", corps: try Self.encodeur.encode(corps), cle: cle)
+    }
+
     func allergenesMenus(debut: String, fin: String) async throws -> [AllergenesMenu] {
         try await get("/menus-cantine/allergenes?debut=\(q(debut))&fin=\(q(fin))")
     }

@@ -929,6 +929,62 @@ impl PgEnt {
         Ok(r)
     }
 
+    /// Dossier de réinscription d'un enfant dont le responsable connecté a l'autorité.
+    async fn dossier_reinscription_du_responsable(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        dossier_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        let d = self.dossier_row(etab, dossier_id).await?;
+        if d.nature != "reinscription" {
+            return Err(introuvable());
+        }
+        self.exiger_lien_famille(etab, actor, role, d.eleve_id)
+            .await
+    }
+
+    /// Pièces d'une réinscription, pour le responsable connecté (web et mobile).
+    pub async fn pieces_reinscription_famille(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        dossier_id: Uuid,
+    ) -> Result<Vec<PieceAttendueDto>, EntDbError> {
+        self.dossier_reinscription_du_responsable(etab, actor, role, dossier_id)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let r = pieces_dossier_tx(&mut tx, etab, dossier_id).await?;
+        commit(tx).await?;
+        Ok(r)
+    }
+
+    /// Le responsable connecté dépose un PDF ou des photos pour une pièce de la réinscription.
+    pub async fn deposer_fichiers_reinscription_famille(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        dossier_id: Uuid,
+        code: &str,
+        fichiers: Vec<Vec<u8>>,
+    ) -> Result<DepotPieceDto, EntDbError> {
+        self.dossier_reinscription_du_responsable(etab, actor, role, dossier_id)
+            .await?;
+        self.deposer_core(
+            etab,
+            dossier_id,
+            code,
+            fichiers,
+            (actor, "famille"),
+            None,
+            true,
+        )
+        .await
+    }
+
     // ───────────── Dépôt ─────────────
 
     /// La famille dépose un PDF ou des photos pour une pièce attendue. Le déposant doit avoir l'adresse vérifiée

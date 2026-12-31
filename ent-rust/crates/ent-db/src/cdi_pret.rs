@@ -91,8 +91,12 @@ pub struct PretVue {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct OuvrirPret {
-    /// Jeton lu sur la carte.
+    /// Jeton lu sur la carte ; vide quand l'emprunteur a été retrouvé par son nom (`personne_id`).
+    #[serde(default)]
     pub jeton: String,
+    /// CDI-147 : emprunteur choisi dans la recherche par nom (sa carte active fait foi pour la catégorie).
+    #[serde(default)]
+    pub personne_id: Option<Uuid>,
     pub code_barres: String,
     /// Dérogation (retard, maximum atteint) : motif obligatoire.
     pub derogation_motif: Option<String>,
@@ -363,6 +367,25 @@ impl PgEnt {
         Ok((r.get("personne_id"), categorie_depuis(&r)))
     }
 
+    /// L'emprunteur au comptoir : par la carte lue, ou par la personne retrouvée au nom (CDI-147), qui doit avoir une carte.
+    pub(crate) async fn porteur(c: &mut PgConnection, etab: Uuid, jeton: &str, personne: Option<Uuid>) -> Result<(Uuid, CategorieVue), EntDbError> {
+        let Some(personne) = personne else {
+            return Self::carte_active(c, etab, jeton).await;
+        };
+        let r = sqlx::query(
+            "SELECT k.personne_id, c.* FROM ent_pret_carte k
+               JOIN ent_pret_categorie c ON c.etablissement_id = k.etablissement_id AND c.id = k.categorie_id
+              WHERE k.etablissement_id = $1 AND k.personne_id = $2 AND k.revoquee_le IS NULL",
+        )
+        .bind(etab)
+        .bind(personne)
+        .fetch_optional(&mut *c)
+        .await
+        .map_err(db)?
+        .ok_or_else(|| refus(RefusMetier::Invalide, "cette personne n'a pas de carte : émettez-en une"))?;
+        Ok((r.get("personne_id"), categorie_depuis(&r)))
+    }
+
     pub(crate) async fn comptes(c: &mut PgConnection, etab: Uuid, personne: Uuid, aujourdhui: NaiveDate) -> Result<(i64, i64), EntDbError> {
         let r = sqlx::query(
             "SELECT count(*) AS en_cours, count(*) FILTER (WHERE echeance < $3) AS en_retard FROM ent_pret
@@ -379,9 +402,14 @@ impl PgEnt {
 
     /// Scan de la carte au comptoir : identité minimale et comptes (R-CDI21).
     pub async fn cdi_emprunteur_par_carte_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, jeton: &str) -> Result<EmprunteurVue, EntDbError> {
+        self.cdi_emprunteur_for_actor(etab, acteur, role, jeton, None).await
+    }
+
+    /// Comme par la carte, ou par la personne choisie dans la recherche par nom.
+    pub async fn cdi_emprunteur_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, jeton: &str, personne: Option<Uuid>) -> Result<EmprunteurVue, EntDbError> {
         self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (personne, cat) = Self::carte_active(&mut tx, etab, jeton).await?;
+        let (personne, cat) = Self::porteur(&mut tx, etab, jeton, personne).await?;
         let ident = sqlx::query("SELECT nom, prenom FROM ent_personne WHERE id = $1 AND etablissement_id = $2").bind(personne).bind(etab).fetch_one(&mut *tx).await.map_err(db)?;
         let (en_cours, en_retard) = Self::comptes(&mut tx, etab, personne, domain_eleve::horloge::jour_paris()).await?;
         tx.commit().await.map_err(db)?;
@@ -390,9 +418,13 @@ impl PgEnt {
 
     /// Prêts en cours d'un emprunteur (avec titres) : comptoir seulement, jamais une liste de classe (R-CDI4).
     pub async fn cdi_prets_en_cours_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, jeton: &str) -> Result<Vec<PretVue>, EntDbError> {
+        self.cdi_prets_de_for_actor(etab, acteur, role, jeton, None).await
+    }
+
+    pub async fn cdi_prets_de_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, jeton: &str, personne: Option<Uuid>) -> Result<Vec<PretVue>, EntDbError> {
         self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (personne, _) = Self::carte_active(&mut tx, etab, jeton).await?;
+        let (personne, _) = Self::porteur(&mut tx, etab, jeton, personne).await?;
         let aujourdhui = domain_eleve::horloge::jour_paris();
         let rows = sqlx::query(
             "SELECT p.id, p.exemplaire_id, e.code_barres, n.titre, p.ouvert_le, p.echeance, p.prolongations
@@ -442,7 +474,7 @@ impl PgEnt {
         };
         let aujourdhui = domain_eleve::horloge::jour_paris();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (personne, cat) = Self::carte_active(&mut tx, etab, &o.jeton).await?;
+        let (personne, cat) = Self::porteur(&mut tx, etab, &o.jeton, o.personne_id).await?;
         if origine == "internat" && cat.code != CategorieEmprunteur::EleveInterne.code() {
             return Err(conflit("prêt à l'internat : carte d'élève interne requise"));
         }
@@ -476,7 +508,7 @@ impl PgEnt {
             return Err(conflit(m));
         }
         let pret = Uuid::new_v4();
-        let echeance = echeance_pret(aujourdhui, duree);
+        let echeance = crate::cdi_calendrier::echeance_ouverte(&mut tx, etab, echeance_pret(aujourdhui, duree)).await?;
         sqlx::query(
             "INSERT INTO ent_pret (id, etablissement_id, exemplaire_id, emprunteur_personne_id, categorie_id, echeance, derogation_motif, ouvert_par, origine)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
@@ -644,7 +676,7 @@ impl PgEnt {
         let nature = p.get::<Option<String>, _>("nature_code").and_then(|n| NatureNotice::parse(&n));
         let (_, duree) = regle_effective(&mut tx, etab, p.get("cat_id"), p.get("duree_jours"), nature).await?;
         let base = p.get::<NaiveDate, _>("echeance").max(aujourdhui);
-        let nouvelle = echeance_pret(base, duree);
+        let nouvelle = crate::cdi_calendrier::echeance_ouverte(&mut tx, etab, echeance_pret(base, duree)).await?;
         let prol = p.get::<i32, _>("prolongations") + 1;
         let exemplaire: Uuid = p.get("exemplaire_id");
         sqlx::query("UPDATE ent_pret SET echeance = $3, prolongations = $4, version = version + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")

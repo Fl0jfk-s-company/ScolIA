@@ -213,7 +213,19 @@ async fn d4_exclusion_effets_executes_et_retires() {
     let dir = (cast.direction.user_id, "direction");
     let cpe = (cast.cpe.user_id, "cpe");
     let demain = ent.aujourdhui_etablissement(etab).await.unwrap() + Duration::days(1);
+    // Un service de midi existe : l'exclusion doit en retirer les repas.
+    sqlx::query(
+        "INSERT INTO ent_repas_activite (id, etablissement_id, code, libelle, kind)
+         VALUES (gen_random_uuid(), $1, 'D4-MIDI', 'Déjeuner', 'midi')",
+    )
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
     let (p, s) = sanction_notifiee(&ent, &cast, lea, decision(CategorieSanction::ExclusionEtablissement, Some(3), Some(demain))).await;
+    const REPAS_RETIRES: &str = "SELECT count(*) FROM ent_repas_non_repas
+          WHERE eleve_id = $1 AND source_socle = 'discipline' AND cause = 'exclusion' AND annule_le IS NULL";
+    assert!(compter(&ent, REPAS_RETIRES, lea).await >= 3, "les jours d'exclusion ne sont pas servis");
 
     // Trois jours de classe programmés, un état attendu « exclu de l'établissement » sans motif.
     let v = ent.discipline_execution_for_actor(etab, cpe.0, cpe.1, s).await.expect("suivi de la vie scolaire");
@@ -258,6 +270,7 @@ async fn d4_exclusion_effets_executes_et_retires() {
     let v = ent.discipline_execution_for_actor(etab, dir.0, dir.1, s).await.unwrap();
     assert_eq!(v.jours.iter().filter(|j| !j.annule).count(), 1, "le jour exécuté reste : {:?}", v.jours);
     assert!(v.etats_attendus.is_empty(), "{:?}", v.etats_attendus);
+    assert_eq!(compter(&ent, REPAS_RETIRES, lea).await, 0, "les repas reviennent avec l'annulation");
     assert_eq!(
         compter(&ent, "SELECT count(*) FROM ent_asd_situation WHERE eleve_id = $1 AND nature = 'exclusion_temporaire' AND etat = 'active'", lea).await,
         0

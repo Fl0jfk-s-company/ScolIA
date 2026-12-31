@@ -2,14 +2,19 @@
 //! La lecture ne fait confiance à rien : chaque longueur et chaque adresse est vérifiée, une notice illisible est
 //! écartée et dite. L'écriture passe par le même tronc que l'import CSV (aperçu, erreurs, doublons jamais forcés).
 
+use std::collections::HashMap;
+
 use base64::Engine as _;
 use ent_auth::Action;
 use ent_types::cdi_stock::*;
+use sqlx::Row;
 use uuid::Uuid;
 
 use crate::cdi::NoticeSaisie;
 use crate::cdi_stock::{FicheImport, LotImport, VusImport, LIGNES_IMPORT_MAX};
+use crate::ref_commun::db;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
+use crate::tenant_tx::TenantTx;
 
 const FIN_NOTICE: u8 = 0x1D;
 const FIN_ZONE: u8 = 0x1E;
@@ -357,7 +362,202 @@ fn fiche(n: NoticeLue) -> FicheImport {
     }
 }
 
+/// Une notice ISO 2709 en UTF-8. Les valeurs vides sont omises ; les caractères de contrôle ne passent jamais.
+fn ecrire_notice(type_document: u8, niveau: u8, zones: &[(&str, Vec<(u8, String)>)]) -> Vec<u8> {
+    let mut repertoire = String::new();
+    let mut donnees: Vec<u8> = Vec::new();
+    for (etiquette, sous) in zones {
+        let mut zone = b"  ".to_vec();
+        for (code, valeur) in sous {
+            let propre: String = valeur
+                .chars()
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .take(2000)
+                .collect();
+            if propre.trim().is_empty() {
+                continue;
+            }
+            zone.push(SOUS_ZONE);
+            zone.push(*code);
+            zone.extend_from_slice(propre.trim().as_bytes());
+        }
+        if zone.len() == 2 {
+            continue;
+        }
+        zone.push(FIN_ZONE);
+        // Au-delà, la notice ne tient plus dans ses cinq chiffres : on garde ce qui précède.
+        if zone.len() > 9999 || 24 + repertoire.len() + donnees.len() + zone.len() + 14 > NOTICE_MAX
+        {
+            continue;
+        }
+        repertoire.push_str(&format!("{etiquette}{:04}{:05}", zone.len(), donnees.len()));
+        donnees.extend_from_slice(&zone);
+    }
+    let base = 24 + repertoire.len() + 1;
+    let total = base + donnees.len() + 1;
+    let mut n = format!(
+        "{total:05}n{}{}  22{base:05}   450 ",
+        char::from(type_document),
+        char::from(niveau)
+    )
+    .into_bytes();
+    n.extend_from_slice(repertoire.as_bytes());
+    n.push(FIN_ZONE);
+    n.extend_from_slice(&donnees);
+    n.push(FIN_NOTICE);
+    n
+}
+
+fn guide_de(nature: &str) -> (u8, u8) {
+    match nature {
+        "periodique" => (b'a', b's'),
+        "article" => (b'a', b'a'),
+        "dvd" => (b'g', b'm'),
+        "livre_audio" => (b'i', b'm'),
+        "cd" => (b'j', b'm'),
+        "ressource_numerique" => (b'l', b'm'),
+        "kit" => (b'm', b'm'),
+        "jeu" => (b'r', b'm'),
+        _ => (b'a', b'm'),
+    }
+}
+
+fn code_de_role(role: &str) -> &'static str {
+    match role {
+        "illustrateur" | "dessinateur" => "440",
+        "traducteur" => "730",
+        "scenariste" => "690",
+        "preface" => "080",
+        "directeur" => "340",
+        "interprete" => "590",
+        _ => "070",
+    }
+}
+
 impl PgEnt {
+    /// CDI-130 : le catalogue actif et ses exemplaires en inventaire, sans aucun prêt ni lecteur. Fichier en base64.
+    pub async fn cdi_exporter_unimarc_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<String, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiCataloguer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let notices = sqlx::query(
+            "SELECT id, nature_code, titre, sous_titre, isbn13, issn, langue, editeur, annee, pages, collection, resume, cote
+               FROM ent_cdi_notice WHERE etablissement_id = $1 AND etat = 'active' ORDER BY titre_normalise, id",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut auteurs: HashMap<Uuid, Vec<(String, Option<String>, String)>> = HashMap::new();
+        for r in sqlx::query(
+            "SELECT a.notice_id, au.nom, au.prenom, a.role_code FROM ent_cdi_notice_auteur a
+               JOIN ent_cdi_autorite au ON au.etablissement_id = a.etablissement_id AND au.id = a.autorite_id
+              WHERE a.etablissement_id = $1 ORDER BY a.ordre, au.nom",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?
+        {
+            auteurs.entry(r.get(0)).or_default().push((r.get(1), r.get(2), r.get(3)));
+        }
+        let mut exemplaires: HashMap<Uuid, Vec<(String, Option<String>)>> = HashMap::new();
+        for r in sqlx::query(
+            "SELECT notice_id, code_barres, cote FROM ent_exemplaire
+              WHERE etablissement_id = $1 AND notice_id IS NOT NULL AND statut <> 'retire' ORDER BY code_barres",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?
+        {
+            exemplaires.entry(r.get(0)).or_default().push((r.get(1), r.get(2)));
+        }
+        tx.commit().await.map_err(db)?;
+        let mut fichier = Vec::new();
+        for n in &notices {
+            let id: Uuid = n.get("id");
+            let t = |c: &str| n.get::<Option<String>, _>(c).unwrap_or_default();
+            let nombre = |c: &str| {
+                n.get::<Option<i32>, _>(c)
+                    .map(|x| x.to_string())
+                    .unwrap_or_default()
+            };
+            let pages = nombre("pages");
+            let mut z: Vec<(&str, Vec<(u8, String)>)> = vec![
+                ("010", vec![(b'a', t("isbn13"))]),
+                ("011", vec![(b'a', t("issn"))]),
+                (
+                    "100",
+                    vec![(
+                        b'a',
+                        format!(
+                            "{}d{:4}    m  y0frey50      ba",
+                            domain_eleve::horloge::jour_paris().format("%Y%m%d"),
+                            nombre("annee")
+                        ),
+                    )],
+                ),
+                ("101", vec![(b'a', t("langue"))]),
+                ("200", vec![(b'a', t("titre")), (b'e', t("sous_titre"))]),
+                ("214", vec![(b'c', t("editeur")), (b'd', nombre("annee"))]),
+                (
+                    "215",
+                    vec![(
+                        b'a',
+                        if pages.is_empty() {
+                            pages
+                        } else {
+                            format!("{pages} p.")
+                        },
+                    )],
+                ),
+                ("225", vec![(b'a', t("collection"))]),
+                ("330", vec![(b'a', t("resume"))]),
+                ("676", vec![(b'a', t("cote"))]),
+            ];
+            for (i, (nom, prenom, role_auteur)) in auteurs
+                .get(&id)
+                .into_iter()
+                .flatten()
+                .take(AUTEURS_MAX)
+                .enumerate()
+            {
+                let etiquette = if i == 0 { "700" } else { "701" };
+                z.push((
+                    etiquette,
+                    vec![
+                        (b'a', nom.clone()),
+                        (b'b', prenom.clone().unwrap_or_default()),
+                        (b'4', code_de_role(role_auteur).into()),
+                    ],
+                ));
+            }
+            for (code, cote) in exemplaires
+                .get(&id)
+                .into_iter()
+                .flatten()
+                .take(EXEMPLAIRES_MAX)
+            {
+                z.push((
+                    "995",
+                    vec![
+                        (b'f', code.clone()),
+                        (b'k', cote.clone().unwrap_or_default()),
+                    ],
+                ));
+            }
+            let (type_document, niveau) = guide_de(&n.get::<String, _>("nature_code"));
+            fichier.extend(ecrire_notice(type_document, niveau, &z));
+        }
+        Ok(base64::engine::general_purpose::STANDARD.encode(fichier))
+    }
+
     /// Import d'un export UNIMARC : notices et exemplaires (zones 995), jamais de prêts ni de lecteurs (R-CDI18).
     pub async fn cdi_importer_unimarc_for_actor(
         &self,
@@ -430,6 +630,50 @@ pub(crate) mod tests {
             ("700", &[(b'a', b"Saint-Exup\xc3\xa9ry"), (b'b', b"Antoine de"), (b'4', b"070")]),
             ("995", &[(b'f', b"0001234"), (b'k', b"R SAI")]),
         ])
+    }
+
+    #[test]
+    fn l_export_se_relit_tel_quel() {
+        let n = ecrire_notice(
+            b'g',
+            b'm',
+            &[
+                (
+                    "100",
+                    vec![(b'a', "20261230d2007    m  y0frey50      ba".into())],
+                ),
+                (
+                    "200",
+                    vec![(b'a', "Élève\u{1f}x".into()), (b'e', String::new())],
+                ),
+                (
+                    "700",
+                    vec![
+                        (b'a', "Saint-Exupéry".into()),
+                        (b'b', "Antoine de".into()),
+                        (b'4', "440".into()),
+                    ],
+                ),
+                (
+                    "995",
+                    vec![(b'f', "0001234".into()), (b'k', "R SAI".into())],
+                ),
+            ],
+        );
+        let lue = lire_unimarc(&n).unwrap().remove(0).unwrap();
+        assert_eq!((lue.titre.as_str(), lue.nature), ("Élève x", "dvd"));
+        assert_eq!(
+            lue.auteurs,
+            [(
+                "Saint-Exupéry".to_string(),
+                Some("Antoine de".to_string()),
+                "illustrateur"
+            )]
+        );
+        assert_eq!(
+            lue.exemplaires,
+            [(Some("0001234".to_string()), Some("R SAI".to_string()))]
+        );
     }
 
     #[test]

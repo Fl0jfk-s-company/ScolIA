@@ -14,6 +14,7 @@ import fr.scolia.mobile.app.securite.CoffreKeystore
 import fr.scolia.mobile.app.securite.MemoirePushPrefs
 import fr.scolia.mobile.app.securite.PasskeyAndroid
 import fr.scolia.mobile.app.securite.SignataireKeystore
+import fr.scolia.mobile.core.passerEnPostePartage
 import fr.scolia.mobile.core.ApiClient
 import fr.scolia.mobile.core.AppelsVoyage
 import fr.scolia.mobile.core.Dictionnaire
@@ -29,6 +30,7 @@ import fr.scolia.mobile.core.ClesIntention
 import fr.scolia.mobile.core.CoffreFichesSecours
 import fr.scolia.mobile.core.fichesSecours
 import fr.scolia.mobile.core.EntreeCache
+import fr.scolia.mobile.core.AppelHorsLigne
 import fr.scolia.mobile.core.JournalAppelHorsLigne
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.EtatConnexion
@@ -85,6 +87,10 @@ private class Preferences(context: Context) {
         get() = p.getString("actif", null)
         set(v) = p.edit().putString("actif", v).apply()
 
+    var postePartage: Boolean
+        get() = p.getBoolean("poste_partage", false)
+        set(v) = p.edit().putBoolean("poste_partage", v).apply()
+
     var dernierEmail: String?
         get() = p.getString("email", null)
         set(v) = p.edit().putString("email", v).apply()
@@ -121,10 +127,56 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     var appareilSansVerrou by mutableStateOf(false)
     val dernierEmail: String? get() = prefs.dernierEmail
 
+    /** MB12 : appareil partagé entre agents (session courte, adresse non retenue). */
+    var postePartage by mutableStateOf(prefs.postePartage)
+        private set
+
+    fun reglerPostePartage(v: Boolean) = action {
+        if (v) client!!.passerEnPostePartage()
+        prefs.postePartage = v
+        postePartage = v
+    }
+
+    private suspend fun appliquerPostePartage() {
+        if (prefs.postePartage && etat is EtatConnexion.Connecte) client!!.passerEnPostePartage()
+    }
+
     var client: ApiClient? = null
         private set
     /** Clés d'idempotence gardées par intention pour les nouveaux essais (§5.5). */
     val cles = ClesIntention()
+
+    /** M12 : brouillon d'une réponse, gardé chiffré sur le téléphone (24 h au plus, effacé à la déconnexion). */
+    private fun cleBrouillon(filId: String) =
+        "brouillon-msg:${(etat as? EtatConnexion.Connecte)?.me?.userId ?: ""}:$filId"
+
+    fun brouillonMessage(filId: String): String =
+        cache.lire(cleBrouillon(filId))?.takeUnless { it.echue(System.currentTimeMillis()) }?.json ?: ""
+
+    fun garderBrouillonMessage(filId: String, texte: String) {
+        if (texte.isBlank()) {
+            cache.effacer(cleBrouillon(filId))
+        } else {
+            val maintenant = System.currentTimeMillis()
+            cache.ecrire(cleBrouillon(filId), EntreeCache(texte, maintenant, maintenant + DureeCache.MAX_MS))
+        }
+    }
+
+    /** SOC-303 : brouillon d'un signalement non envoyé, chiffré, 24 h au plus, effacé à l'envoi et à la déconnexion. */
+    private fun cleBrouillonPreoccupation() =
+        fr.scolia.mobile.core.SuiviPersonnel.cleBrouillon((etat as? EtatConnexion.Connecte)?.me?.userId ?: "")
+
+    fun brouillonPreoccupation(): String =
+        cache.lire(cleBrouillonPreoccupation())?.takeUnless { it.echue(System.currentTimeMillis()) }?.json ?: ""
+
+    fun garderBrouillonPreoccupation(texte: String) {
+        if (texte.isBlank()) {
+            cache.effacer(cleBrouillonPreoccupation())
+        } else {
+            val maintenant = System.currentTimeMillis()
+            cache.ecrire(cleBrouillonPreoccupation(), EntreeCache(texte, maintenant, maintenant + DureeCache.MAX_MS))
+        }
+    }
 
     /**
      * AS10 : gestes d'appel pris sans réseau, gardés chiffrés sur le téléphone jusqu'à minuit, effacés à la fin de la session
@@ -150,6 +202,18 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     private fun relireJournalRetenue() {
         val e = cache.lire(CLE_JOURNAL_RETENUE) ?: return
         if (e.echue(System.currentTimeMillis()) || runCatching { journalRetenue.importer(e.json) }.isFailure) cache.effacer(CLE_JOURNAL_RETENUE)
+    }
+
+    /** Garde les listes d'appel du jour (chiffrées, jusqu'à minuit) ; sans réseau ou sans droit, rien ne change. */
+    suspend fun preparerAppels() {
+        val l = lecteur ?: return
+        try {
+            l.lire(AppelHorsLigne.CHEMIN_PREPARATION, AppelHorsLigne.listePreparee)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Préparation de confort : l'écran d'appel dit lui-même ce qui ne marche pas.
+        }
     }
 
     fun enregistrerJournalAppel() {
@@ -479,7 +543,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         lecteur = LecteurHorsLigne(c, cache, {
             val me = (etat as? EtatConnexion.Connecte)?.me
             "${r.baseUrl}|${me?.userId}"
-        })
+        }, baux = fr.scolia.mobile.core.Baux(c))
     }
 
     /** Signature d'un défi passkey du serveur (mandat SEPA) avec la passkey de l'appareil. */
@@ -566,6 +630,30 @@ class AppModele(app: Application) : AndroidViewModel(app) {
 
     private var reprise: kotlinx.coroutines.Job? = null
 
+    /** Gestes et lectures gardés sur le téléphone et non envoyés (écran « Sur ce téléphone »). */
+    fun gestesNonEnvoyes(): Int = journalAppel.nbEnAttente() + journalRetenue.nbEnAttente() + journalAppelsVoyage.nbEnAttente()
+
+    /** MB7 : tout effacer (ordre à distance, ou geste de la personne) : lectures, journaux et fiches de secours. */
+    fun effacerHorsLigne() {
+        effacerJournalAppel()
+        cache.toutEffacer()
+    }
+
+    /** MB7 : la direction a ordonné d'effacer ce téléphone. */
+    private suspend fun executerPurgesEnFond() {
+        val c = client ?: return
+        if (etat !is EtatConnexion.Connecte) return
+        try {
+            if (fr.scolia.mobile.core.Baux.executerPurges(c, ::effacerHorsLigne) > 0) {
+                erreur = "Les données hors ligne de ce téléphone ont été effacées à la demande de l'établissement."
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: ErreurApi) {
+            // Réseau ou serveur indisponible : l'ordre reste en attente, il sera repris à la prochaine ouverture.
+        }
+    }
+
     /** Reprise de session ; annule une reprise en cours pour un autre établissement. */
     fun reprendre() {
         reprise?.cancel()
@@ -576,6 +664,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
             try {
                 val e = s?.reprendre() ?: EtatConnexion.Deconnecte
                 if (actif?.baseUrl == cible) etat = e
+                executerPurgesEnFond()
                 envoyerAppelsVoyageEnFond()
                 verifierFichesEnFond()
             } catch (e: ErreurApi.HorsLigne) {
@@ -650,17 +739,20 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     fun connexionPasskey(email: String) = action {
         prefs.dernierEmail = email.trim()
         etat = service!!.connexionPasskey(email)
+        appliquerPostePartage()
         verrouille = false // connexion à l'instant : pas de second déverrouillage
     }
 
     fun connexionMotDePasse(email: String, mdp: String) = action {
         prefs.dernierEmail = email.trim()
         etat = service!!.connexionMotDePasse(email, mdp)
+        appliquerPostePartage()
         verrouille = false
     }
 
     fun secondFacteur(defi: PasskeyChallenge) = action {
         etat = service!!.terminerPasskey(defi)
+        appliquerPostePartage()
         verrouille = false
     }
 
@@ -674,6 +766,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         oublierPortail()
         service?.deconnexion()
         etat = EtatConnexion.Deconnecte
+        if (prefs.postePartage) prefs.dernierEmail = null
     }
 
     /** Session refusée par le serveur (révocation à distance, expiration). */

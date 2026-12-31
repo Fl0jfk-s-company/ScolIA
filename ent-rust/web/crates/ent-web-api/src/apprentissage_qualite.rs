@@ -173,6 +173,19 @@ impl ApiClient {
         .await
     }
 
+    pub async fn taxe_rappel(
+        &self,
+        campagne: i16,
+        rappel_le: chrono::NaiveDate,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/taxe/campagnes/{campagne}/rappel"),
+            Some(serde_json::json!({ "rappel_le": rappel_le })),
+        )
+        .await
+    }
+
     pub async fn conseil_reunions(&self) -> Result<Vec<ReunionPerfectionnementApi>, ApiError> {
         self.appel(Methode::Get, "/apprentissage/conseil/reunions", None)
             .await
@@ -273,4 +286,20 @@ impl ApiClient {
         )
         .await
     }
+}
+
+/// Publipostage des entreprises partenaires (CSV, sans donnée d'apprenant).
+pub fn lien_campagne_entreprises(campagne: i16) -> String {
+    format!(
+        "{}/apprentissage/taxe/campagnes/{campagne}/entreprises",
+        crate::PREFIXE_RELAIS
+    )
+}
+
+/// Lettre de remerciement d'un versement reçu (PDF).
+pub fn lien_remerciement_taxe(versement: Uuid) -> String {
+    format!(
+        "{}/apprentissage/taxe/versements/{versement}/remerciement",
+        crate::PREFIXE_RELAIS
+    )
 }

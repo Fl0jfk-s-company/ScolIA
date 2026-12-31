@@ -122,7 +122,7 @@ fn Reponse(reponse: ReponseCopiloteDto) -> impl IntoView {
 
 /// « Utile » ou « pas utile » avec un motif. La direction n'en voit que des comptes par fonction.
 #[component]
-fn Avis(journal_id: uuid::Uuid) -> impl IntoView {
+pub(crate) fn Avis(journal_id: uuid::Uuid) -> impl IntoView {
     let preciser = RwSignal::new(false);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| preciser.set(false)));
     let poser = move |utile: bool, motif: Option<&'static str>| {

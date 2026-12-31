@@ -176,6 +176,11 @@ pub struct ScrutinDetailApi {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PvScrutinApi {
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct DelegueApi {
     pub mandat_id: Uuid,
     pub nom: String,
@@ -321,6 +326,11 @@ impl ApiClient {
 
     pub async fn scrutin_detail(&self, scrutin: Uuid) -> Result<ScrutinDetailApi, ApiError> {
         self.appel(Methode::Get, &format!("/scrutins/{scrutin}"), None)
+            .await
+    }
+
+    pub async fn scrutin_pv(&self, scrutin: Uuid) -> Result<PvScrutinApi, ApiError> {
+        self.appel(Methode::Get, &format!("/scrutins/{scrutin}/pv"), None)
             .await
     }
 

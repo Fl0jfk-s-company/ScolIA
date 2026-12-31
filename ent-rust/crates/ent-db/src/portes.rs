@@ -90,19 +90,21 @@ pub(crate) const COMPTE_ACTIVE: &str = "(NOT u.activation_attendue
     OR EXISTS (SELECT 1 FROM ent_session s WHERE s.user_id = u.id))";
 
 pub(crate) async fn reglage(conn: &mut PgConnection, etab: Uuid) -> Result<ReglageMiseEnService, EntDbError> {
-    let l: Option<(Option<Uuid>, Option<Uuid>, i16, bool, i16)> = sqlx::query_as(
-        "SELECT referent_numerique, referent_support, seuil_personnels, relances_auto, invitations_jours FROM mes_reglage WHERE etablissement_id = $1",
+    let l: Option<(Option<Uuid>, Option<Uuid>, i16, bool, i16, i16, i16)> = sqlx::query_as(
+        "SELECT referent_numerique, referent_support, seuil_personnels, relances_auto, invitations_jours, relance_premiere_jours, relance_seconde_jours FROM mes_reglage WHERE etablissement_id = $1",
     )
     .bind(etab)
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(l.map_or_else(ReglageMiseEnService::default, |(a, b, c, d, e)| ReglageMiseEnService {
+    Ok(l.map_or_else(ReglageMiseEnService::default, |(a, b, c, d, e, f, g)| ReglageMiseEnService {
         referent_numerique: a,
         referent_support: b,
         seuil_personnels: c,
         relances_auto: d,
         invitations_jours: e,
+        relance_premiere_jours: f,
+        relance_seconde_jours: g,
     }))
 }
 
@@ -648,6 +650,12 @@ impl PgEnt {
         if b.invitations_jours != 0 && !(15..=365).contains(&b.invitations_jours) {
             return Err(refus("une invitation se ferme après 15 à 365 jours, ou jamais"));
         }
+        if !(1..=30).contains(&b.relance_premiere_jours)
+            || b.relance_seconde_jours <= b.relance_premiere_jours
+            || b.relance_seconde_jours > 60
+        {
+            return Err(refus("la première relance part 1 à 30 jours après l'invitation, la seconde plus tard et au plus 60 jours après"));
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         for r in [b.referent_numerique, b.referent_support].into_iter().flatten() {
             let ok: bool = sqlx::query_scalar(
@@ -664,10 +672,11 @@ impl PgEnt {
             }
         }
         sqlx::query(
-            "INSERT INTO mes_reglage (etablissement_id, referent_numerique, referent_support, seuil_personnels, relances_auto, modifie_par, invitations_jours)
-             VALUES ($1,$2,$3,$4,$5,$6,$7)
+            "INSERT INTO mes_reglage (etablissement_id, referent_numerique, referent_support, seuil_personnels, relances_auto, modifie_par, invitations_jours, relance_premiere_jours, relance_seconde_jours)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
              ON CONFLICT (etablissement_id) DO UPDATE SET referent_numerique = $2, referent_support = $3, seuil_personnels = $4,
-                 relances_auto = $5, modifie_par = $6, invitations_jours = $7, modifie_le = now()",
+                 relances_auto = $5, modifie_par = $6, invitations_jours = $7,
+                 relance_premiere_jours = $8, relance_seconde_jours = $9, modifie_le = now()",
         )
         .bind(etab)
         .bind(b.referent_numerique)
@@ -676,6 +685,8 @@ impl PgEnt {
         .bind(b.relances_auto)
         .bind(acteur)
         .bind(b.invitations_jours)
+        .bind(b.relance_premiere_jours)
+        .bind(b.relance_seconde_jours)
         .execute(&mut *tx)
         .await
         .map_err(db)?;

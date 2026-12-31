@@ -1397,3 +1397,27 @@ Plage de migrations (registre `MIGRATIONS.md`) : 330 correctifs d'état et garde
 13. *Aucune revue de sécurité indépendante* ; points à relire : `exiger_composition` (responsable d'atelier : nature, date, portée), déclencheur d'archive (motif transmis par la transaction), lecture de `ouvre_droits` dans les quatre lecteurs de portée.
 14. *Provenance d'une affectation = `motif_code`, pas `source`* : la contrainte `ent_affectation_source_chk` est reposée par la migration 110 à chaque rejeu complet des migrations (test `reprise_des_scolarisations_existantes`) et refuserait toute valeur nouvelle déjà en base ; les affectations de S6 gardent donc `source = 'saisie'` et portent leur origine dans `motif_code` (`composition`, `regle`, `changement_classe`, `dedoublement`, `demi_groupes`, `correction` ou le code saisi). Un `motif_code` est un code court (minuscules, chiffres, `_`) : jamais de texte libre.
 15. *Revue indépendante (`review-sonnet`, statique, 2026-11-15), traitée* : (a) **escalade de visibilité** — un groupe qui ouvre des droits (`ouvre_droits`) ne se compose que par la gestion ; une activité créée par un non-gestionnaire a `ouvre_droits` faux ; (b) le changement de classe contrôle la **capacité bloquante** et verrouille les groupes rejoints (ordre stable) ; au plus un groupe par enseignement ou demi-groupe ; (c) année clôturée = composition refusée ; (d) la file de travail exclut les groupes `liste` ; (e) verrou du groupe avant sa lecture. **Non traités, à décider** : correction rétroactive qui vise la dernière affectation du groupe (un `affectation_id` explicite serait plus sûr) ; `changer_classe_sur` réécrit en place l'affectation de classe qui commence ce jour-là (comportement d'ELV-09 conservé) ; les groupes d'activité ou de dispositif liés à l'ancienne classe sont quittés comme ceux d'enseignement ; `structure_groupes_liste` montre libellé et effectif des groupes `liste` à tout le personnel ; gel d'année clôturée non porté par la base pour les affectations (contrôle applicatif seulement).
+
+---
+
+## 25. Avancement du code — compléments année, cours, listes, reprise (2026-12-30, branche `claude/project-thread-h1jd1n`)
+
+**Niveau : implémenté et testé en local (PostgreSQL 16) ; non validé par la CI ni par Florian ; contre-relecture à faire.** Migrations `8130_structure_annee_cycle`, `8131_structure_alignements`.
+
+**Fait** :
+- *STR-16, 17, 95* : ouverture d'année programmée (un échec est signalé et ne change rien), annulable ; annulation d'une ouverture tant que rien n'a été saisi (appel, évaluation) et avant la rentrée.
+- *STR-20* : réouverture d'une année clôturée, 30 jours au plus, motif obligatoire, droit propre `annee.rouvrir` (direction et administration), refermée seule.
+- *STR-96* : informations de rentrée (date, heure, message, par niveau) lues par les seules familles concernées, sans la future classe.
+- *STR-56, 58* : cours créés depuis l'offre et la maquette (aperçu, rejouable) ; barrettes.
+- *STR-109* : écran des lieux extérieurs. *STR-111, 112* : listes par classe, groupe, cours, offre ou régime, dont une version affichable (prénom et initiale). *STR-113* : reprise datée en cours d'année, rejets listés, rejouable.
+- *Socle 2, E4* : depuis la fiche élève, scolarisation, réintégration, site, options, mobilité, modalités, capacité (`GET /eleves/{id}/scolarite/situations`).
+- *Correctif* : ouverture et clôture d'année lisent l'état réel des périodes de notes (`ent_note_periode_v`), plus la colonne gelée.
+
+**Seconde tranche** (migrations `8132_structure_matiere_fusion`, `8133_structure_scenarios`) :
+- *STR-38* : fusion de deux matières avec aperçu, lignes conservées nommées avec leur raison, défusion pendant 30 jours ; droit `matieres.fusionner` (direction et administration). Les archives et les années clôturées ne sont pas réécrites. Un test échoue si une colonne de matière nouvelle n'est ni déplacée ni déclarée figée.
+- *STR-99* : tableau des combinaisons de choix, élèves bloqués nommés, simulation d'une barrette sans écriture.
+- *STR-98* : scénarios (classes par niveau, classes ou groupes et heures dédoublées par offre), besoins calculés comme la maquette, un seul retenu par année, date de présentation ; droit `structure.scenarios` (direction).
+
+**Non fait** : STR-37 (nomenclature nationale absente) ; la trame de présentation aux instances de STR-98 (socle 46).
+
+**Limites** : les barrettes ne sont pas encore lues par le calcul d'emploi du temps ; les informations de rentrée sont sur le web seulement ; les listes ne s'enregistrent pas en favoris. Les combinaisons lisent les enseignements choisis ou acceptés, pas un brouillon de vœux d'orientation. La fusion, les combinaisons et les scénarios sont sur le web seulement.

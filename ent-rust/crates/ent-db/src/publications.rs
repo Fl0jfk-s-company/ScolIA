@@ -129,6 +129,8 @@ pub struct PublicationFil {
     pub prise_requise: bool,
     pub prise_faite: bool,
     pub prise_echeance: Option<NaiveDate>,
+    /// ANN-175 : note de service parue pendant une absence de la personne.
+    pub pendant_absence: bool,
 }
 
 pub(crate) struct Audience {
@@ -201,6 +203,7 @@ struct LigneFil {
     prise_requise: bool,
     prise_faite: bool,
     prise_echeance: Option<NaiveDate>,
+    pendant_absence: bool,
 }
 
 /// Lien « communicant » (PD-03) pour un responsable : sans lui, la ligne n'est pas lisible.
@@ -255,8 +258,9 @@ pub(crate) async fn criteres_de(
     etab: Uuid,
     publication: Uuid,
 ) -> Result<Vec<CritereAudience>, EntDbError> {
-    let rows: Vec<(String, String, Option<Uuid>, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
-        "SELECT sens, type, niveau_id, classe_id, groupe_id FROM ent_pub_audience_critere
+    let rows: Vec<(String, String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT sens, type, COALESCE(niveau_id, classe_id, groupe_id, mission_type_id, equipe_id)
+           FROM ent_pub_audience_critere
           WHERE etablissement_id = $1 AND publication_id = $2 ORDER BY type, cree_le, id",
     )
     .bind(etab)
@@ -265,11 +269,11 @@ pub(crate) async fn criteres_de(
     .await?;
     Ok(rows
         .into_iter()
-        .filter_map(|(sens, type_, n, c, g)| {
+        .filter_map(|(sens, type_, cible_id)| {
             Some(CritereAudience {
                 sens: SensCritere::parse(&sens)?,
                 type_: TypeCritere::parse(&type_)?,
-                cible_id: n.or(c).or(g),
+                cible_id,
             })
         })
         .collect())
@@ -287,10 +291,13 @@ pub(crate) async fn ecrire_criteres(
         .execute(&mut *conn)
         .await?;
     for c in criteres {
+        let mission = c.cible_id.filter(|_| c.type_ == TypeCritere::Mission);
+        let equipe = c.cible_id.filter(|_| c.type_ == TypeCritere::Equipe);
         let (niveau, classe, groupe) = match c.type_ {
             TypeCritere::Niveau => (c.cible_id, None, None),
             TypeCritere::Classe => (None, c.cible_id, None),
             TypeCritere::Groupe => (None, None, c.cible_id),
+            TypeCritere::Mission | TypeCritere::Equipe => (None, None, None),
             TypeCritere::Etablissement
             | TypeCritere::DemiPensionnaires
             | TypeCritere::Internes
@@ -303,8 +310,9 @@ pub(crate) async fn ecrire_criteres(
             | TypeCritere::AutresPersonnels => (None, None, None),
         };
         sqlx::query(
-            "INSERT INTO ent_pub_audience_critere (id, etablissement_id, publication_id, sens, type, niveau_id, classe_id, groupe_id)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+            "INSERT INTO ent_pub_audience_critere (id, etablissement_id, publication_id, sens, type, niveau_id, classe_id, groupe_id,
+                                                   mission_type_id, equipe_id)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
         )
         .bind(Uuid::new_v4())
         .bind(etab)
@@ -314,6 +322,8 @@ pub(crate) async fn ecrire_criteres(
         .bind(niveau)
         .bind(classe)
         .bind(groupe)
+        .bind(mission)
+        .bind(equipe)
         .execute(&mut *conn)
         .await?;
     }
@@ -353,6 +363,24 @@ pub(crate) async fn verifier_criteres(
             }
             TypeCritere::Classe => "ent_classe",
             TypeCritere::Groupe => "ent_groupe",
+            TypeCritere::Mission | TypeCritere::Equipe => {
+                if limite.is_some() {
+                    return Err(EntDbError::Forbidden);
+                }
+                // Types de mission : ceux de l'établissement ou du catalogue commun. Équipes : jamais les
+                // confidentielles (viser une équipe en révélerait l'existence).
+                let sql = if c.type_ == TypeCritere::Mission {
+                    "SELECT count(*) FROM ent_mission_type
+                      WHERE (etablissement_id = $1 OR etablissement_id IS NULL) AND id = $2"
+                } else {
+                    "SELECT count(*) FROM ent_equipe WHERE etablissement_id = $1 AND id = $2 AND NOT confidentielle"
+                };
+                let (n,): (i64,) = sqlx::query_as(sql).bind(etab).bind(c.cible_id).fetch_one(&mut *conn).await?;
+                if n == 0 {
+                    return Err(EntDbError::SaisieInvalide("cible inconnue dans cet établissement"));
+                }
+                continue;
+            }
         };
         let (n,): (i64,) =
             sqlx::query_as(&format!("SELECT count(*) FROM {table} WHERE etablissement_id = $1 AND id = $2"))
@@ -471,14 +499,36 @@ async fn audience_personnels(
             .bind(etab)
             .fetch_all(&mut *conn)
             .await?;
-    let vise = |role: &str, sens: SensCritere| {
-        criteres
-            .iter()
-            .any(|c| c.sens == sens && c.type_.couvre_profil(role))
+    // Membres des missions et équipes visées, au jour de la résolution.
+    let mut membres: HashSet<(bool, Uuid)> = HashSet::new();
+    for c in criteres.iter().filter(|c| c.type_.est_cible_personnel()) {
+        let sql = if c.type_ == TypeCritere::Mission {
+            "SELECT p.user_id FROM ent_mission m
+               JOIN ent_agent a ON a.etablissement_id = m.etablissement_id AND a.id = m.agent_id
+               JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+              WHERE m.etablissement_id = $1 AND m.type_id = $2 AND m.annule_le IS NULL AND p.user_id IS NOT NULL
+                AND m.du <= ent_aujourdhui_etab($1) AND (m.au IS NULL OR m.au >= ent_aujourdhui_etab($1))"
+        } else {
+            "SELECT p.user_id FROM ent_equipe_membre m
+               JOIN ent_agent a ON a.etablissement_id = m.etablissement_id AND a.id = m.agent_id
+               JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+              WHERE m.etablissement_id = $1 AND m.equipe_id = $2 AND p.user_id IS NOT NULL
+                AND m.du <= ent_aujourdhui_etab($1) AND (m.au IS NULL OR m.au >= ent_aujourdhui_etab($1))"
+        };
+        let ids: Vec<(Uuid,)> = sqlx::query_as(sql).bind(etab).bind(c.cible_id).fetch_all(&mut *conn).await?;
+        membres.extend(ids.into_iter().map(|(u,)| (c.sens == SensCritere::Inclure, u)));
+    }
+    let vise = |user: Uuid, role: &str, sens: SensCritere| {
+        membres.contains(&(sens == SensCritere::Inclure, user))
+            || criteres.iter().any(|c| c.sens == sens && c.type_.couvre_profil(role))
     };
     let destinataires: BTreeSet<(Uuid, Option<Uuid>)> = comptes
         .into_iter()
-        .filter(|(_, role)| vise(role, SensCritere::Inclure) && !vise(role, SensCritere::Exclure))
+        .filter(|(u, role)| {
+            !matches!(role.as_str(), "parent" | "eleve")
+                && vise(*u, role, SensCritere::Inclure)
+                && !vise(*u, role, SensCritere::Exclure)
+        })
         .map(|(u, _)| (u, None))
         .collect();
     Ok(Audience {
@@ -1103,6 +1153,8 @@ impl PgEnt {
         .execute(&mut *tx)
         .await?;
         journal_pub(&mut tx, etab, id, "retiree", user, Some(&motif)).await?;
+        // AN1c : une publication reprise d'une ancienne annonce la retire aussi (lecture et avis en attente).
+        crate::publications_jour::retirer_annonce_reprise(&mut tx, etab, id, user, &motif).await?;
         if actuel == StatutPublication::Publiee {
             let evt = crate::accords_service::publier_evt(
                 &mut tx,
@@ -1138,7 +1190,14 @@ impl PgEnt {
                     {LU_A_JOUR} AS lue,
                     p.prise_connaissance_requise AS prise_requise,
                     {PRISE_A_JOUR} AS prise_faite,
-                    p.prise_connaissance_echeance AS prise_echeance
+                    p.prise_connaissance_echeance AS prise_echeance,
+                    (p.nature = 'note_service' AND EXISTS (
+                        SELECT 1 FROM ent_personne pe
+                          JOIN ent_agent ag ON ag.etablissement_id = pe.etablissement_id AND ag.personne_id = pe.id
+                          JOIN ent_absp_absence ab ON ab.etablissement_id = ag.etablissement_id AND ab.agent_id = ag.id
+                         WHERE pe.etablissement_id = d.etablissement_id AND pe.user_id = d.user_id
+                           AND ab.etat NOT IN ('signalee', 'annulee', 'refusee')
+                           AND ab.debut <= p.publiee_le AND ab.fin > p.publiee_le)) AS pendant_absence
                FROM ent_pub_destinataire d
                JOIN ent_pub_publication p ON p.etablissement_id = d.etablissement_id AND p.id = d.publication_id
                                          AND p.statut = 'publiee'
@@ -1177,6 +1236,7 @@ impl PgEnt {
                 prise_requise: r.prise_requise,
                 prise_faite: r.prise_faite,
                 prise_echeance: r.prise_echeance,
+                pendant_absence: r.pendant_absence,
             })
             .collect())
     }
@@ -1199,7 +1259,15 @@ impl PgEnt {
                 .map(|x| x.eleve.id)
                 .collect(),
             Some(ent_auth::Role::Eleve) => self.eleve_id_for_compte(etab, user).await?.into_iter().collect(),
-            _ => return Ok(fil),
+            _ => {
+                for a in self.list_annonces_for_actor(etab, user, role, 100).await? {
+                    if a.statut == domain_eleve::StatutAnnonce::Publiee {
+                        fil.push(fil_d_une_annonce(a));
+                    }
+                }
+                fil.sort_by_key(|p| (!p.epinglee, p.importance != "importante", std::cmp::Reverse(p.publiee_le)));
+                return Ok(fil);
+            }
         };
         let mut vus: HashSet<Uuid> = HashSet::new();
         for eleve in eleves {
@@ -1207,23 +1275,7 @@ impl PgEnt {
                 if !vus.insert(a.id) {
                     continue;
                 }
-                fil.push(PublicationFil {
-                    id: a.id,
-                    nature: "annonce".into(),
-                    statut: "publiee".into(),
-                    version: 1,
-                    epinglee: false,
-                    importance: "normale".into(),
-                    titre: a.titre,
-                    chapeau: None,
-                    corps: a.corps,
-                    publiee_le: Some(a.created_at),
-                    eleve_id: None,
-                    lue: true,
-                    prise_requise: false,
-                    prise_faite: false,
-                    prise_echeance: None,
-                });
+                fil.push(fil_d_une_annonce(a));
             }
         }
         fil.sort_by_key(|p| {
@@ -1273,6 +1325,28 @@ impl PgEnt {
         .await?;
         tx.commit().await?;
         Ok(())
+    }
+}
+
+/// Une annonce de l'ancien module, telle qu'elle paraît dans la liste unique (sans suivi de lecture : « lue »).
+fn fil_d_une_annonce(a: domain_eleve::Annonce) -> PublicationFil {
+    PublicationFil {
+        id: a.id,
+        nature: "annonce".into(),
+        statut: "publiee".into(),
+        version: 1,
+        epinglee: false,
+        importance: "normale".into(),
+        titre: a.titre,
+        chapeau: None,
+        corps: a.corps,
+        publiee_le: Some(a.created_at),
+        eleve_id: None,
+        lue: true,
+        prise_requise: false,
+        prise_faite: false,
+        prise_echeance: None,
+        pendant_absence: false,
     }
 }
 

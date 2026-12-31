@@ -26,6 +26,7 @@ use uuid::Uuid;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::date_complete;
 use modele::{
     choix_initial, libelle_enfants, libelle_etat, libelle_etat_secretariat, libelle_section,
     modifiable, peut_envoyer, reponse_a_envoyer, resume_restant, saisie_non_enregistree,
@@ -89,6 +90,7 @@ pub fn PageFicheRentree() -> impl IntoView {
             sous_titre="Vérifiez ce que l'établissement sait de vous. Si rien n'a changé, un geste suffit.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
+        <RentreeProchaine/>
         {move || match fiches.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement de votre fiche…"/> }.into_any(),
             Some(Err(e)) => view! {
@@ -104,6 +106,38 @@ pub fn PageFicheRentree() -> impl IntoView {
                 </div>
             }.into_any(),
         }}
+    }
+}
+
+/// STR-96 : date et heure de la prochaine rentrée, quand l'établissement les a publiées.
+#[component]
+fn RentreeProchaine() -> impl IntoView {
+    let infos = LocalResource::new(|| async {
+        session::client()
+            .rentree_des_miens()
+            .await
+            .unwrap_or_default()
+    });
+    move || {
+        infos.get().filter(|l| !l.is_empty()).map(|l| {
+            view! {
+                <section class="ra-section" aria-labelledby="fr-rentree">
+                    <h2 id="fr-rentree" class="vs-section-titre">"La prochaine rentrée"</h2>
+                    <ul>
+                        {l.into_iter().map(|i| {
+                            let heure = i.heure.map(|h| format!(" à {}", h.format("%H:%M"))).unwrap_or_default();
+                            view! {
+                                <li>
+                                    <strong>{i.eleve_prenom}</strong>
+                                    {format!(" ({}) : {}{heure}", i.annee_libelle, date_complete(i.date_rentree))}
+                                    {i.message.map(|m| view! { <p>{m}</p> })}
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                </section>
+            }
+        })
     }
 }
 

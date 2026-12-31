@@ -91,11 +91,28 @@ pub fn PageCahierJournalEcole() -> impl IntoView {
                 }.into_any()
             }
         }}
+        <PdfPeriode classe=classe/>
         {move || match page.get() {
             None | Some(None) => ().into_any(),
             Some(Some(Err(e))) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| page.refetch())/> }.into_any(),
             Some(Some(Ok((cl, j, p)))) => view! { <EditionPage classe=cl jour=j page=p recharger=Callback::new(move |_| page.refetch())/> }.into_any(),
         }}
+    }
+}
+
+/// PDF d'une période, à remettre à l'inspection (lecture seule).
+#[component]
+fn PdfPeriode(classe: RwSignal<String>) -> impl IntoView {
+    let du = RwSignal::new(debut_annee_scolaire(aujourdhui()).to_string());
+    let au = RwSignal::new(aujourdhui().to_string());
+    view! {
+        <div class="ui-barre-filtres">
+            <ChampTexte id="cj-pdf-du" libelle="Du" valeur=du genre="date"/>
+            <ChampTexte id="cj-pdf-au" libelle="Au" valeur=au genre="date"/>
+            {move || Uuid::parse_str(&classe.get()).ok().map(|c| view! {
+                <a href=ent_web_api::lien_cahier_journal_pdf(c, &du.get(), &au.get()) target="_blank" rel="external noopener noreferrer">"Période en PDF (inspection, nouvel onglet)"</a>
+            })}
+        </div>
     }
 }
 
@@ -118,6 +135,8 @@ fn EditionPage(
     let notifications = ent_web_ui::use_notifications();
     let visee = page.as_ref().is_some_and(|p| p.visee);
     let page_id = page.as_ref().map(|p| p.id);
+    // Viser et rouvrir : seuls ceux que le serveur autorise (direction, directeur de l'école).
+    let peut_viser = page.as_ref().is_some_and(|p| p.peut_viser);
     let departs: Vec<EntreeVue> = page
         .map(|p| p.entrees)
         .unwrap_or_default()
@@ -286,7 +305,7 @@ fn EditionPage(
                 <Bouton variante=Variante::Discret en_cours=en_cours on_click=reprendre>"Reprendre la semaine précédente"</Bouton>
                 <Bouton en_cours=en_cours on_click=enregistrer>"Enregistrer"</Bouton>
             })}
-            {page_id.map(|_| if visee {
+            {page_id.filter(|_| peut_viser).map(|_| if visee {
                 view! { <Bouton variante=Variante::Secondaire en_cours=en_cours on_click=Callback::new(move |_| geste(false))>"Rouvrir la page"</Bouton> }.into_any()
             } else {
                 view! { <Bouton variante=Variante::Secondaire en_cours=en_cours on_click=Callback::new(move |_| geste(true))>"Viser la page"</Bouton> }.into_any()
@@ -402,6 +421,7 @@ pub fn PageLivretEcole() -> impl IntoView {
 fn FicheLivret(annee: Uuid, livret: LivretPeriodeApi, recharger: Callback<()>) -> impl IntoView {
     let notifications = ent_web_ui::use_notifications();
     let vise = livret.vise;
+    let peut_viser = livret.peut_viser;
     let eleve = livret.eleve_id;
     let periode = livret.periode.clone();
     let choix: Vec<(String, RwSignal<String>)> = livret
@@ -505,9 +525,11 @@ fn FicheLivret(annee: Uuid, livret: LivretPeriodeApi, recharger: Callback<()>) -
         <ZoneTexte id="lv-appreciation" libelle="Appréciation de la période" valeur=appreciation desactive=vise/>
         <div class="ui-barre-filtres">
             {(!vise).then(|| view! { <Bouton en_cours=en_cours on_click=enregistrer>"Enregistrer"</Bouton> })}
-            <Bouton variante=Variante::Secondaire en_cours=en_cours on_click=geste>
-                {if vise { "Rouvrir le livret" } else { "Viser le livret" }}
-            </Bouton>
+            {peut_viser.then(|| view! {
+                <Bouton variante=Variante::Secondaire en_cours=en_cours on_click=geste>
+                    {if vise { "Rouvrir le livret" } else { "Viser le livret" }}
+                </Bouton>
+            })}
         </div>
         {vise.then(|| view! {
             <p><a href=ent_web_api::lien_livret_ecole_pdf(annee, eleve, &periode) target="_blank" rel="external noopener noreferrer">"Cette période en PDF (nouvel onglet)"</a></p>
@@ -598,6 +620,7 @@ pub fn PageCommuneOnde() -> impl IntoView {
             Err(m) => view! { <Alerte niveau=Niveau::Erreur titre=m/> }.into_any(),
             Ok(e) => view! {
                 <h2 class="ui-titre-section">{format!("ONDE — {} ({} ligne{})", libelle_nature_onde(&e.nature), e.nb_lignes, if e.nb_lignes > 1 { "s" } else { "" })}</h2>
+                <p>{format!("Effectifs par niveau : {}", e.effectifs_niveaux.iter().map(|(n, k)| format!("{n} : {k}")).collect::<Vec<_>>().join(", "))}</p>
                 {if e.anomalies.is_empty() {
                     view! { <Badge libelle="Aucune anomalie" ton=TonEtat::Ok/> }.into_any()
                 } else {
@@ -638,6 +661,8 @@ fn Convention(site: RwSignal<String>) -> impl IntoView {
     let libelle = RwSignal::new(String::new());
     let naissance = RwSignal::new(false);
     let regime = RwSignal::new(false);
+    let cantine = RwSignal::new(false);
+    let periscolaire = RwSignal::new(false);
     let actif = RwSignal::new(true);
     let erreur = RwSignal::new(None::<String>);
     let en_cours = RwSignal::new(false);
@@ -649,6 +674,8 @@ fn Convention(site: RwSignal<String>) -> impl IntoView {
                 libelle.set(c.as_ref().map(|c| c.libelle.clone()).unwrap_or_default());
                 naissance.set(c.as_ref().is_some_and(|c| c.avec_naissance));
                 regime.set(c.as_ref().is_some_and(|c| c.avec_regime));
+                cantine.set(c.as_ref().is_some_and(|c| c.avec_cantine));
+                periscolaire.set(c.as_ref().is_some_and(|c| c.avec_periscolaire));
                 actif.set(c.as_ref().is_none_or(|c| c.actif));
                 let posee = c.is_some();
                 let enregistrer = Callback::new(move |_| {
@@ -665,6 +692,8 @@ fn Convention(site: RwSignal<String>) -> impl IntoView {
                         libelle: texte,
                         avec_naissance: naissance.get_untracked(),
                         avec_regime: regime.get_untracked(),
+                        avec_cantine: cantine.get_untracked(),
+                        avec_periscolaire: periscolaire.get_untracked(),
                         actif: actif.get_untracked(),
                     };
                     spawn_local(async move {
@@ -686,6 +715,8 @@ fn Convention(site: RwSignal<String>) -> impl IntoView {
                         <ChampTexte id="co-libelle" libelle="Libellé (commune, date)" valeur=libelle/>
                         <Case id="co-naissance" libelle="Transmettre la date de naissance" coche=naissance/>
                         <Case id="co-regime" libelle="Transmettre le régime (cantine)" coche=regime/>
+                        <Case id="co-cantine" libelle="Transmettre les jours de cantine" coche=cantine/>
+                        <Case id="co-peri" libelle="Transmettre les activités périscolaires" coche=periscolaire/>
                         <Case id="co-actif" libelle="Convention en cours" coche=actif/>
                         <Bouton en_cours=en_cours on_click=enregistrer>"Enregistrer la convention"</Bouton>
                     </section>

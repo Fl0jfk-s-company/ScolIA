@@ -606,6 +606,11 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    // Pilotage : le calcul que le passage de nuit fait chaque soir, pour que la démo ne s'ouvre pas sur « Pas encore calculé ».
+                    match ent.pilotage_calcul_nuit_systeme(etab, domain_eleve::horloge::jour_paris()).await {
+                        Ok(n) => println!("pilotage : {n} calcul(s)"),
+                        Err(e) => println!("pilotage : calcul non fait ({e})"),
+                    }
                 }
                 ExitCode::SUCCESS
             }

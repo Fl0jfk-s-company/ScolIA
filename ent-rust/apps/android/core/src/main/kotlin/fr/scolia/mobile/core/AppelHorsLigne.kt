@@ -40,6 +40,22 @@ data class ResultatOperationAppel(
 @Serializable
 data class ReponseLotAppel(val resultats: List<ResultatOperationAppel> = emptyList(), val valide: Boolean = false)
 
+/** Une séance du jour gardée sur le téléphone, avec les noms seuls, pour ouvrir l'appel sans réseau. */
+@Serializable
+data class ElevePrepare(@SerialName("eleve_id") val eleveId: String, @SerialName("eleve_label") val eleveLabel: String)
+
+@Serializable
+data class AppelPrepare(
+    @SerialName("creneau_id") val creneauId: String,
+    val jour: String,
+    @SerialName("heure_debut") val heureDebut: String,
+    @SerialName("heure_fin") val heureFin: String,
+    val classe: String,
+    @SerialName("matiere_libelle") val matiereLibelle: String,
+    val salle: String? = null,
+    val eleves: List<ElevePrepare> = emptyList(),
+)
+
 /** Bilan d'un envoi, dit à l'écran : ce qui est parti, ce qui demande la vie scolaire, ce qui est refusé. */
 data class BilanLot(val envoyees: Int, val conflits: Int, val refusees: Int, val valide: Boolean)
 
@@ -53,6 +69,9 @@ class JournalAppelHorsLigne(
 ) {
     private val ops = LinkedHashMap<String, MutableList<OperationAppel>>()
 
+    /** Appels dont la validation a été demandée sans réseau (identifiant → « non pointés confirmés »). */
+    private val aValider = LinkedHashMap<String, Boolean>()
+
     /** Note un geste : « enregistré sur le téléphone, non envoyé ». Un geste identique au précédent du même élève n'est pas doublé. */
     fun noter(appelId: String, eleveId: String, etat: String, versionBase: Int?, minutes: Int? = null, lieuCode: String? = null): OperationAppel {
         val liste = ops.getOrPut(appelId) { mutableListOf() }
@@ -65,15 +84,30 @@ class JournalAppelHorsLigne(
 
     fun enAttente(appelId: String): List<OperationAppel> = ops[appelId].orEmpty().toList()
 
-    fun nbEnAttente(): Int = ops.values.sumOf { it.size }
+    /** Gestes et validations non envoyés. */
+    fun nbEnAttente(): Int = ops.values.sumOf { it.size } + aValider.size
 
-    fun appelsEnAttente(): List<String> = ops.filterValues { it.isNotEmpty() }.keys.toList()
+    fun appelsEnAttente(): List<String> = (ops.filterValues { it.isNotEmpty() }.keys + aValider.keys).distinct()
+
+    fun demanderValidation(appelId: String, confirmeNonPointes: Boolean = false) {
+        aValider[appelId] = confirmeNonPointes
+    }
+
+    fun validationDemandee(appelId: String): Boolean = appelId in aValider
+
+    /** L'appel préparé hors ligne vient d'être ouvert au serveur : ses gestes passent sous son identifiant. */
+    fun renommer(ancien: String, nouveau: String) {
+        ops.remove(ancien)?.let { ops.getOrPut(nouveau) { mutableListOf() }.addAll(it) }
+        aValider.remove(ancien)?.let { aValider[nouveau] = it }
+    }
 
     /** Corps du lot à envoyer ; `null` s'il n'y a rien. L'ordre est celui de la saisie. */
     fun corps(appelId: String, valider: Boolean = false, confirmeNonPointes: Boolean = false): LotAppelBody? {
         val l = enAttente(appelId)
-        if (l.isEmpty()) return null
-        return LotAppelBody(l, if (valider) ValiderLotBody(confirmeNonPointes) else null)
+        val demande = aValider[appelId]
+        if (l.isEmpty() && !valider && demande == null) return null
+        val validation = if (valider || demande != null) ValiderLotBody(confirmeNonPointes || demande == true) else null
+        return LotAppelBody(l, validation)
     }
 
     /** Retire du journal les opérations dont le serveur a rendu un résultat (tous les résultats sont définitifs). */
@@ -81,6 +115,8 @@ class JournalAppelHorsLigne(
         val recus = r.resultats.map { it.operationId }.toSet()
         ops[appelId]?.removeAll { it.operationId in recus }
         if (ops[appelId]?.isEmpty() == true) ops.remove(appelId)
+        // Le serveur a traité la demande de validation avec le lot (accordée ou non) : elle ne se rejoue pas seule.
+        aValider.remove(appelId)
         return BilanLot(
             envoyees = r.resultats.size,
             conflits = r.resultats.count { it.resultat == "conflit" },
@@ -90,22 +126,48 @@ class JournalAppelHorsLigne(
     }
 
     /** Effacement (minuit, révocation de la session). */
-    fun toutEffacer() = ops.clear()
+    fun toutEffacer() {
+        ops.clear()
+        aValider.clear()
+    }
 
-    fun exporter(): String = json.encodeToString(MapSerializer, ops.mapValues { it.value.toList() })
+    fun exporter(): String = json.encodeToString(JournalExporte.serializer(), JournalExporte(ops.mapValues { it.value.toList() }, aValider.toMap()))
 
     fun importer(texte: String) {
-        ops.clear()
-        json.decodeFromString(MapSerializer, texte).forEach { (k, v) -> if (v.isNotEmpty()) ops[k] = v.toMutableList() }
+        toutEffacer()
+        val e = json.decodeFromString(JournalExporte.serializer(), texte)
+        e.operations.forEach { (k, v) -> if (v.isNotEmpty()) ops[k] = v.toMutableList() }
+        aValider.putAll(e.aValider)
     }
+
+    @Serializable
+    private data class JournalExporte(val operations: Map<String, List<OperationAppel>>, val aValider: Map<String, Boolean> = emptyMap())
 
     private companion object {
         val json = Json { ignoreUnknownKeys = true }
-        val MapSerializer = kotlinx.serialization.builtins.MapSerializer(kotlinx.serialization.serializer<String>(), ListSerializer(OperationAppel.serializer()))
     }
 }
 
 object AppelHorsLigne {
+    const val CHEMIN_PREPARATION = "/appels/preparation"
+    val listePreparee = ListSerializer(AppelPrepare.serializer())
+
+    const val MESSAGE_VALIDATION_DIFFEREE = "Sans réseau : la validation est gardée sur le téléphone et partira avec vos gestes."
+
+    fun idLocal(creneauId: String, jour: String) = "local:$creneauId:$jour"
+
+    fun estLocal(appelId: String) = appelId.startsWith("local:")
+
+    /** Feuille d'appel reconstruite sans réseau : tout le monde présent, sauf les gestes déjà gardés sur le téléphone. */
+    fun appelLocal(p: AppelPrepare, journal: JournalAppelHorsLigne): Appel {
+        val id = idLocal(p.creneauId, p.jour)
+        val dernier = journal.enAttente(id).associate { it.eleveId to it.etat }
+        return Appel(
+            id = id, classe = p.classe, jour = p.jour, statut = "ouvert", creneauId = p.creneauId, matiereLibelle = p.matiereLibelle,
+            lignes = p.eleves.map { AppelLigne(it.eleveId, it.eleveLabel, dernier[it.eleveId] ?: EtatAppel.PRESENT.code) },
+        )
+    }
+
     const val MESSAGE_COUPURE = "Le réseau a coupé pendant l'envoi : vos gestes restent sur le téléphone et repartiront sans être comptés deux fois."
 
     fun libelleBilan(b: BilanLot): String {

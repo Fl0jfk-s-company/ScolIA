@@ -37,6 +37,15 @@ pub fn routes() -> Router<AppState> {
         .route("/structure/matieres/{id}", put(matiere_modifier))
         .route("/structure/matieres/{id}/archiver", post(matiere_archiver))
         .route(
+            "/structure/matieres/{id}/fusionner",
+            post(matiere_fusionner),
+        )
+        .route("/structure/matieres/fusions", get(matiere_fusions))
+        .route(
+            "/structure/matieres/fusions/{id}/annuler",
+            post(matiere_defusionner),
+        )
+        .route(
             "/structure/matieres/{id}/desarchiver",
             post(matiere_desarchiver),
         )
@@ -155,6 +164,48 @@ async fn matiere_archiver(
             .await
             .map_err(map_db)?,
     ))
+}
+
+async fn matiere_fusionner(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::structure_offre::FusionnerMatiereDto>,
+) -> Res<Json<ent_types::structure_offre::RapportFusionDto>> {
+    Ok(Json(
+        s.ent
+            .structure_matiere_fusionner(&acteur(&session), id, b.cible_id, b.apercu)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn matiere_fusions(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<ent_types::structure_offre::FusionDto>>> {
+    Ok(Json(
+        s.ent
+            .structure_matiere_fusions(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn matiere_defusionner(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ent_types::structure_offre::DefusionDto>> {
+    let (rendues, changees) = s
+        .ent
+        .structure_matiere_defusionner(&acteur(&session), id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(ent_types::structure_offre::DefusionDto {
+        rendues,
+        changees,
+    }))
 }
 
 async fn matiere_desarchiver(

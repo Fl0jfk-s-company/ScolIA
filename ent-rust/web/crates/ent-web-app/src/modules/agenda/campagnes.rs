@@ -4,7 +4,8 @@
 
 use chrono::{NaiveDate, NaiveTime};
 use ent_types::agenda::{
-    AjouterHoteCampagne, CampagneVue, CreneauCampagneVue, GenererCreneaux, NouvelleCampagne,
+    AjouterHoteCampagne, AjouterHotesClasse, CampagneVue, CreneauCampagneVue, GenererCreneaux,
+    NouvelleCampagne,
 };
 use ent_web_ui::{
     Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection, Squelette, Taille,
@@ -14,10 +15,11 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::soiree::SuitesCampagne;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use crate::noyau::temps::{date_heure_paris, lire_heure};
+use crate::noyau::temps::{aujourdhui, date_heure_paris, lire_heure};
 
 pub fn libelle_statut_campagne(statut: &str) -> &'static str {
     match statut {
@@ -84,6 +86,7 @@ pub fn composer_generation(jour: &str, debut: &str, fin: &str) -> Result<Generer
         jour,
         heure_debut: debut,
         heure_fin: fin,
+        eviter_occupations: None,
     })
 }
 
@@ -177,6 +180,7 @@ fn Campagne(campagne: CampagneVue, ecriture: Ecriture) -> impl IntoView {
             </ul>
             {(!close).then(|| view! {
                 <AjouterHote campagne=id ecriture=ecriture/>
+                <AjouterClasse campagne=id ecriture=ecriture/>
                 <Generer campagne=id ecriture=ecriture/>
             })}
             {actions.iter().map(|(action, libelle)| {
@@ -188,6 +192,8 @@ fn Campagne(campagne: CampagneVue, ecriture: Ecriture) -> impl IntoView {
                         })>{libelle}</Bouton>
                 }
             }).collect_view()}
+            <SansRendezVous campagne=id ouverte={campagne.statut == "ouverte"} ecriture=ecriture/>
+            <SuitesCampagne campagne=id nom=campagne.nom.clone() ecriture=ecriture/>
             <Confirmation ouvert=fermer id=format!("camp-{id}-fermer") titre="Fermer la campagne ?"
                 message="Une campagne fermée ne se rouvre pas. Les rendez-vous déjà pris sont conservés. Pour une pause, choisissez Suspendre."
                 libelle_confirmer="Fermer définitivement" danger=true
@@ -231,6 +237,80 @@ fn AjouterHote(campagne: Uuid, ecriture: Ecriture) -> impl IntoView {
             }).collect_view().into_any(),
             None => ().into_any(),
         }}
+    }
+}
+
+#[component]
+fn AjouterClasse(campagne: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let classe = RwSignal::new(String::new());
+    let classes = LocalResource::new(|| async { session::client().classes(aujourdhui()).await });
+    view! {
+        {move || match classes.get() {
+            Some(Ok(l)) if !l.is_empty() => {
+                let mut o = vec![(String::new(), "— Classe —".to_string())];
+                o.extend(l.iter().map(|c| (c.id.to_string(), c.libelle.clone())));
+                view! {
+                    <Selection id=format!("camp-{campagne}-classe") libelle="Ajouter tous les professeurs d'une classe" valeur=classe options=o/>
+                    <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours
+                        on_click=Callback::new(move |_| {
+                            let Ok(classe_id) = Uuid::parse_str(&classe.get_untracked()) else { return };
+                            ecriture.lancer(async move {
+                                let h = AjouterHotesClasse { classe_id, modalite: None };
+                                let v = session::client().agenda_campagne_hotes_classe(campagne, &h).await?;
+                                Ok(format!("La campagne compte {} hôte(s).", v.hotes.len()))
+                            });
+                        })>"Ajouter les professeurs"</Bouton>
+                }.into_any()
+            }
+            _ => ().into_any(),
+        }}
+    }
+}
+
+/// Familles qui n'ont encore rien pris : liste à la demande, puis relance écrite (campagne ouverte).
+#[component]
+fn SansRendezVous(campagne: Uuid, ouverte: bool, ecriture: Ecriture) -> impl IntoView {
+    let voir = RwSignal::new(false);
+    let confirmer = RwSignal::new(false);
+    let liste = LocalResource::new(move || {
+        let v = voir.get();
+        async move {
+            if v {
+                session::client().agenda_campagne_sans_rdv(campagne).await
+            } else {
+                Ok(Vec::new())
+            }
+        }
+    });
+    view! {
+        <Bouton variante=Variante::Secondaire taille=Taille::Compacte
+            on_click=Callback::new(move |_| { if voir.get_untracked() { liste.refetch() } else { voir.set(true) } })>
+            "Familles sans rendez-vous"
+        </Bouton>
+        {move || voir.get().then(|| match liste.get() {
+            None => view! { <Squelette lignes=2 libelle="Recherche des familles…"/> }.into_any(),
+            Some(Err(e)) => view! {
+                <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/>
+            }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <p class="ui-aide">"Toutes les familles concernées ont un rendez-vous."</p> }.into_any(),
+            Some(Ok(l)) => view! {
+                <p>{format!("{} élève(s) des classes des hôtes sans aucun rendez-vous :", l.len())}</p>
+                <ul>{l.into_iter().map(|e| view! { <li>{format!("{} ({})", e.nom, e.classe)}</li> }).collect_view()}</ul>
+                {ouverte.then(|| view! {
+                    <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours
+                        on_click=Callback::new(move |_| confirmer.set(true))>"Écrire à ces familles"</Bouton>
+                })}
+            }.into_any(),
+        })}
+        <Confirmation ouvert=confirmer id=format!("camp-{campagne}-relance") titre="Écrire aux familles sans rendez-vous ?"
+            message="Les responsables reçoivent une notification et un message. Une seule relance par jour est envoyée."
+            libelle_confirmer="Envoyer"
+            on_confirmer=Callback::new(move |_| {
+                ecriture.lancer(async move {
+                    let n = session::client().agenda_campagne_relancer(campagne).await?;
+                    Ok(format!("{n} personne(s) prévenue(s)."))
+                });
+            })/>
     }
 }
 

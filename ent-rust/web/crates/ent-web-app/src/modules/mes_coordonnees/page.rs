@@ -62,6 +62,7 @@ pub fn PageMesCoordonnees() -> impl IntoView {
             titre="Mes coordonnées".to_string()
             sous_titre="Les coordonnées par lesquelles l'établissement vous joint. Vous les gardez à jour vous-même.".to_string()
         />
+        <LienMesParents/>
         <Annonce message=Signal::derive(move || ecriture.annonce.get())/>
         {move || ecriture.erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
         {move || match liste.get() {
@@ -398,5 +399,16 @@ fn ChoixLangue(p: PreferencesDto, ecriture: Ecriture) -> impl IntoView {
                 aide="Les messages de l'établissement peuvent vous être traduits. Le message d'origine reste visible et fait foi."/>
             <Bouton variante=Variante::Secondaire en_cours=occupe on_click=Callback::new(enregistrer)>"Enregistrer la langue"</Bouton>
         </section>
+    }
+}
+
+/// Visible du seul élève majeur : le serveur refuse les autres.
+#[component]
+fn LienMesParents() -> impl IntoView {
+    let parents = LocalResource::new(|| async { session::client().mes_parents().await });
+    view! {
+        {move || matches!(parents.get(), Some(Ok(_))).then(|| view! {
+            <p><a href="/web/moi/parents">"Choisir ce que mes parents voient"</a></p>
+        })}
     }
 }

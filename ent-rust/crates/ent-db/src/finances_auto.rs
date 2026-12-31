@@ -1157,6 +1157,12 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
+        if let Err(e) = self.figer_documents_manquants(etab).await {
+            tracing::warn!(%etab, "documents des pièces émises : {e}");
+        }
+        if let Err(e) = self.alerter_integrite_comptable(etab, jour).await {
+            tracing::warn!(%etab, "contrôle d'intégrité comptable : {e}");
+        }
         // Hors de la passe : l'aperçu verrouille les foyers et s'annule lui-même.
         // La passe est déjà enregistrée : une annonce en échec se note sans la faire échouer.
         if let Err(e) = self.annoncer_lot_prelevement(etab, jour).await {
@@ -1256,7 +1262,13 @@ impl PgEnt {
         let direction = self
             .a_action_etablissement(etab, actor, role, Action::FacturationVoter)
             .await?;
+        if let Some(e) = b.eleve_id {
+            self.exiger_pas_de_conflit(etab, actor, role, e).await?;
+        }
         let mut tx = self.fin_tx(etab).await?;
+        if let Some(f) = b.foyer_id {
+            crate::facturation_service::exiger_pas_son_foyer(&mut tx, etab, actor, role, f).await?;
+        }
         if let Some(e) = b.eleve_id {
             crate::finances::eleve_facturable(&mut tx, etab, e)
                 .await?
@@ -1396,6 +1408,22 @@ impl PgEnt {
         };
         self.fin_exiger(etab, actor, role, droit).await?;
         let mut tx = self.fin_tx(etab).await?;
+        let cible: Option<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+            "SELECT eleve_id, foyer_id FROM ent_fin_exception WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        if let (Some((eleve, foyer)), "valider") = (cible, decision) {
+            if let Some(e) = eleve {
+                self.exiger_pas_de_conflit(etab, actor, role, e).await?;
+            }
+            if let Some(f) = foyer {
+                crate::facturation_service::exiger_pas_son_foyer(&mut tx, etab, actor, role, f).await?;
+            }
+        }
         // Un geste d'un autre établissement est introuvable, pas « dans un autre état ».
         let _: (i32,) = sqlx::query_as(
             "SELECT 1 FROM ent_fin_exception WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -1688,6 +1716,7 @@ impl PgEnt {
         .map_err(db)?;
         for foyer in foyers {
             verrou_foyer(&mut tx, etab, foyer).await?;
+            crate::facturation_service::exiger_pas_son_foyer(&mut tx, etab, actor, role, foyer).await?;
         }
         let proposees = credits_tx(&mut tx, etab).await?;
         let mut total = 0;

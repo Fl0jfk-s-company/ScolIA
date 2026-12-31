@@ -13,7 +13,7 @@ use axum::{Json, Router};
 use chrono::Utc;
 use ent_types::evaluations_v15::{
     AnnulerProgrammationBody, ControleBulletinsDto, ControlerBulletinsBody, DuplicataBody, EleveArchiveDto,
-    GuichetEleveDto, LotImpressionDto, ProduireLotBody, ProgrammationDto, ProgrammerPublicationBody,
+    GuichetEleveDto, LotImpressionDto, ProduireLotBody, ProduireRelevesBody, ProgrammationDto, ProgrammerPublicationBody,
     RechercheArchivesBody, RegistreBody, RegistreDto,
     AjoutDestinatairesDto, NonOuvertsBulletinsDto, RelanceBulletinsDto, RemiseBulletinBody,
 };
@@ -36,6 +36,7 @@ pub fn routes() -> Router<AppState> {
         .route("/eva/v15/non-ouverts/relancer", post(relancer))
         .route("/eva/v15/bulletins/{id}/remise", post(remise))
         .route("/eva/v15/bulletins/{id}/destinataires", post(destinataires))
+        .route("/eva/v15/releves", post(releves))
         .route("/eva/v15/duplicata", post(duplicata))
         .route("/eva/v15/eleves/{id}/guichet", get(guichet))
         .route("/eva/v15/archives/recherche", post(rechercher))
@@ -170,6 +171,19 @@ async fn rechercher(
         .await
         .map(Json)
         .map_err(map_db)
+}
+
+async fn releves(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<ProduireRelevesBody>,
+) -> Res<Response> {
+    let (nom, octets) = s
+        .ent
+        .eva_v15_releves_lot_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .await
+        .map_err(map_db)?;
+    attachment_response(octets, &nom, "application/pdf")
 }
 
 async fn registre(

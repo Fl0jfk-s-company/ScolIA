@@ -127,6 +127,11 @@ public struct ChargeJour: Decodable, Equatable, Sendable {
     }
 }
 
+/// `GET /cahier/charge` : seuls les totaux du jour servent ici.
+public struct ChargeClasse: Decodable, Equatable, Sendable {
+    public let jours: [ChargeJour]
+}
+
 /// Réponse de `POST /cahier/travaux` (201).
 public struct TravailCree: Decodable, Equatable, Sendable {
     public let travail: TravailDonne
@@ -303,6 +308,12 @@ public enum FinSeance {
         return c.surcharge ? "\(base). Cette journée est chargée pour la classe : pensez à déplacer l'échéance." : "\(base)."
     }
 
+    /// Avant l'envoi : ce que la classe a déjà ce jour-là.
+    public static func libelleDejaPrevu(_ c: ChargeJour?) -> String {
+        guard let c, c.nbTravaux > 0 || c.nbControles > 0 else { return "Rien n'est encore prévu pour la classe ce jour-là." }
+        return "Déjà prévu. \(libelleCharge(c))"
+    }
+
     public static func libelleResultatTravail(_ r: TravailCree) -> String {
         "« \(r.travail.titre) » est ajouté au cahier de textes de \(r.travail.cible.isEmpty ? "la classe" : r.travail.cible)."
     }
@@ -317,6 +328,12 @@ public extension ApiClient {
     /// `cle` : même clé pour le même contenu tant que l'issue est incertaine (voir `ClesIntention`).
     func renseignerSeance(_ seanceId: String, _ corps: ContenuSeanceBody, cle: String? = nil) async throws -> SeanceContenu {
         try decoder(try await envoyer("PUT", "/cahier/seances/\(seg(seanceId))/contenu", corps: try Self.encodeur.encode(corps), cle: cle))
+    }
+
+    /// Charge de la classe le jour d'échéance, avant de donner le travail.
+    func chargeClasse(classeId: String, jour: String) async throws -> ChargeJour? {
+        let r: ChargeClasse = try await get("/cahier/charge?classe_id=\(seg(classeId))&du=\(seg(jour))&au=\(seg(jour))")
+        return r.jours.first { $0.jour == jour }
     }
 
     func donnerTravail(_ corps: NouveauTravailBody, cle: String? = nil) async throws -> TravailCree {

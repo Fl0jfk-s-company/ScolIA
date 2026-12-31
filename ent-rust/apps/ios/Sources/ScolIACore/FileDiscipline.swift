@@ -124,3 +124,84 @@ public extension ApiClient {
         _ = try await envoyer("POST", "/discipline/incidents/\(seg(id))/prise-en-charge", corps: Data("{}".utf8), cle: cle)
     }
 }
+
+// MARK: Alertes de vigilance (lot D10, DIS-238), miroir de `FileDiscipline.kt`
+
+public struct AlerteVigilance: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let regle: String
+    public let raisons: String
+    /// `ouverte`, `prise_en_charge` ou `close` (liste ouverte).
+    public let etat: String
+    public let prisEnChargePar: String?
+    /// Donnés par le serveur seulement à qui voit l'élève.
+    public let eleveNom: String?
+    public let eleveClasse: String?
+
+    public init(id: String, regle: String = "", raisons: String = "", etat: String, prisEnChargePar: String? = nil, eleveNom: String? = nil, eleveClasse: String? = nil) {
+        self.id = id; self.regle = regle; self.raisons = raisons; self.etat = etat
+        self.prisEnChargePar = prisEnChargePar; self.eleveNom = eleveNom; self.eleveClasse = eleveClasse
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        regle = try c.decodeIfPresent(String.self, forKey: .regle) ?? ""
+        raisons = try c.decodeIfPresent(String.self, forKey: .raisons) ?? ""
+        etat = try c.decode(String.self, forKey: .etat)
+        prisEnChargePar = try c.decodeIfPresent(String.self, forKey: .prisEnChargePar)
+        eleveNom = try c.decodeIfPresent(String.self, forKey: .eleveNom)
+        eleveClasse = try c.decodeIfPresent(String.self, forKey: .eleveClasse)
+    }
+}
+
+public enum Vigilance {
+    /// Liste fermée des suites d'une clôture (serveur : `ClotureAlerte`).
+    public static let suites: [(code: String, libelle: String)] = [
+        ("entretien_eleve", "Entretien avec l'élève"),
+        ("contact_famille", "Contact avec la famille"),
+        ("suivi_educatif", "Suivi éducatif ouvert ou en cours"),
+        ("mesure_educative", "Mesure éducative"),
+        ("deja_connu", "Situation déjà connue et suivie"),
+        ("sans_suite", "Sans suite"),
+    ]
+
+    public static func titre(_ a: AlerteVigilance) -> String {
+        let nom = a.eleveNom ?? "Un élève"
+        return a.eleveClasse.map { "\(nom) (\($0))" } ?? nom
+    }
+
+    public static func detail(_ a: AlerteVigilance) -> String {
+        [a.regle, a.raisons, a.prisEnChargePar == nil ? "à prendre en charge" : "prise en charge"]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    public static func prenable(_ a: AlerteVigilance) -> Bool { a.prisEnChargePar == nil && a.etat != "close" }
+
+    public static func resume(_ l: [AlerteVigilance]) -> String {
+        l.isEmpty ? "Aucune alerte de vigilance." : "\(l.count) alerte(s) de vigilance, dont \(l.filter(prenable).count) à prendre en charge."
+    }
+
+    public static func intentionPrise(_ id: String) -> String { "vigilance-prise:\(id)" }
+    public static func intentionCloture(_ id: String) -> String { "vigilance-cloture:\(id)" }
+}
+
+public extension ApiClient {
+    /// Les alertes ouvertes ; un compte sans ce droit n'a simplement pas de section.
+    func alertesVigilance() async throws -> [AlerteVigilance] {
+        do {
+            return try await get("/discipline/alertes")
+        } catch ErreurApi.interdit {
+            return []
+        }
+    }
+
+    func prendreEnChargeAlerte(_ id: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/discipline/alertes/\(seg(id))/prise-en-charge", corps: Data("{}".utf8), cle: cle)
+    }
+
+    func cloreAlerte(_ id: String, suite: String, cle: String? = nil) async throws {
+        precondition(Vigilance.suites.contains { $0.code == suite })
+        _ = try await envoyer("POST", "/discipline/alertes/\(seg(id))/cloture", corps: Data("{\"cloture\":\"\(suite)\"}".utf8), cle: cle)
+    }
+}

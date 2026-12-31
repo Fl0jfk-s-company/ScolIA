@@ -162,12 +162,18 @@ pub fn composer_mouvement(
     };
     match nature {
         "encaissement" => {
-            let id = Uuid::parse_str(reglement.trim())
+            // « recharge:<id> » désigne une recharge de porte-monnaie, sinon un règlement.
+            let (recharge, brut) = match reglement.trim().strip_prefix("recharge:") {
+                Some(r) => (true, r),
+                None => (false, reglement.trim()),
+            };
+            let id = Uuid::parse_str(brut)
                 .map_err(|_| "Choisissez le règlement en espèces à faire entrer.".to_string())?;
             Ok(MouvementBody {
                 nature: nature.into(),
                 montant_centimes: None,
-                reglement_id: Some(id),
+                reglement_id: (!recharge).then_some(id),
+                recharge_id: recharge.then_some(id),
                 reference: None,
                 motif: None,
             })
@@ -186,6 +192,7 @@ pub fn composer_mouvement(
                 nature: nature.into(),
                 montant_centimes: Some(m),
                 reglement_id: None,
+                recharge_id: None,
                 reference: texte(reference),
                 motif: texte(motif),
             })
@@ -509,6 +516,8 @@ mod tests {
         );
         assert!(composer_mouvement("encaissement", "", "pas-un-id", "", "").is_err());
         let id = Uuid::from_u128(7);
+        let r = composer_mouvement("encaissement", "", &format!("recharge:{id}"), "", "").unwrap();
+        assert_eq!((r.reglement_id, r.recharge_id), (None, Some(id)));
         let b = composer_mouvement("encaissement", "", &id.to_string(), "", "").unwrap();
         assert_eq!(b.reglement_id, Some(id));
         assert!(composer_mouvement("autre", "1", "", "", "").is_err());

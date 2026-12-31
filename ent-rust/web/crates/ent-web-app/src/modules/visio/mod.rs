@@ -3,8 +3,13 @@
 //!
 //! Le serveur décide de tout. Le jeton du serveur média va de la réponse à l'îlot média sans passer par un signal.
 
+mod charte;
+mod continuite;
+pub mod continuite_modele;
+mod exploitation;
 pub mod media;
 pub mod modele;
+mod outils;
 mod salle;
 
 use ent_web_api::{AppelEntrantVisio, SalleDuJourVisio};
@@ -22,6 +27,8 @@ use crate::noyau::ecriture::message_echec;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::{a_paris, aujourdhui, date_heure_paris};
+pub use continuite::PageContinuite;
+pub use exploitation::PageExploitationVisio;
 use modele::{
     avec_qui, libelle_contexte, lire_invitation, mien_a_venir, page_contexte, page_decrocher,
     page_salle, Source, CONTEXTES,
@@ -48,8 +55,11 @@ pub fn PageVisio() -> impl IntoView {
             sous_titre="Cours à distance, rendez-vous, réunions et conseils du jour. La salle ouvre quelques minutes avant l'heure.".to_string()
         />
         {move || personnel.get().then(|| view! { <AppelsEntrants/> })}
+        <charte::CharteVisio/>
         <SallesDuJour/>
         {move || famille.get().then(|| view! { <RendezVousFamille/> })}
+        <p><a href="/web/visio/continuite">"Continuité pédagogique"</a></p>
+        <p><a href="/web/visio/exploitation">"Mes connexions et usage de la visio"</a></p>
         {move || personnel.get().then(|| view! {
             <p><a href="/web/collegues">"Appeler des collègues : ouvrez une conversation entre collègues"</a></p>
         })}
@@ -57,7 +67,6 @@ pub fn PageVisio() -> impl IntoView {
             <h2 id="visio-manque" class="vs-section-titre">"Pas encore disponible"</h2>
             <ul>
                 <li>"Voir ou entendre quelqu'un tant que le serveur de visioconférence n'est pas installé."</li>
-                <li>"Partager l'écran, écrire dans la salle, lever la main, former des sous-groupes."</li>
                 <li>"Être prévenu d'un appel en dehors de cette page."</li>
                 <li>"Enregistrer une séance : rien n'est enregistré."</li>
             </ul>
@@ -292,7 +301,47 @@ pub fn PageSalleContexte() -> impl IntoView {
         }
         id().map(|id| Source::Salle { contexte, id })
     });
-    view! { <PageDeSalle titre="Salle en visio" source=source/> }
+    let seance = Memo::new(move |_| {
+        (params.get().get("contexte").as_deref() == Some("seance"))
+            .then(id)
+            .flatten()
+    });
+    let droits = use_droits();
+    view! {
+        <PageDeSalle titre="Salle en visio" source=source/>
+        {move || seance.get().filter(|_| droits.get().personnel).map(|s| view! { <PresenceProposee seance=s/> })}
+    }
+}
+
+/// Après le cours : qui s'est connecté, et combien de temps. Une proposition pour l'appel, jamais l'appel lui-même.
+#[component]
+fn PresenceProposee(seance: Uuid) -> impl IntoView {
+    let presence =
+        LocalResource::new(
+            move || async move { session::client().visio_presence_seance(seance).await },
+        );
+    view! {
+        <section class="ra-section" aria-labelledby="visio-presence">
+            <h2 id="visio-presence" class="vs-section-titre">"Présence constatée"</h2>
+            <p class="texte-attenue">"Disponible quand la salle est fermée. Elle aide à faire l'appel, qu'elle ne remplit pas."</p>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| presence.refetch())>"Actualiser"</Bouton>
+            {move || match presence.get() {
+                None => view! { <Squelette lignes=3 libelle="Chargement de la présence…"/> }.into_any(),
+                // Ce n'est pas votre cours : rien à montrer.
+                Some(Err(e)) => view! { <p class="texte-attenue">{message_echec(e)}</p> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Pas encore de visio terminée pour ce cours."</p> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="jvs-liste">
+                        {l.into_iter().map(|p| view! {
+                            <li class="jvs-ligne">
+                                <span><strong>{p.nom}</strong>{format!(" · {} · {} min", modele::libelle_presence(&p.statut), p.minutes)}</span>
+                            </li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </section>
+    }
 }
 
 #[component]

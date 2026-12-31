@@ -12,6 +12,22 @@ private struct ConfirmationRdv {
     let action: @MainActor () async throws -> Void
 }
 
+/// « Ma soirée » (socle 19, AG5) : les rendez-vous de campagne à venir de la personne qui reçoit.
+private struct MaSoiree: View {
+    let modele: AppModele
+
+    var body: some View {
+        Form {
+            Chargeur(modele: modele, cle: "rdv-soiree", charger: {
+                Lecture(valeur: try await modele.client!.maSoiree(), horsLigne: false, horodatage: Date())
+            }) { lignes, _ in
+                if lignes.isEmpty { Text("Aucun rendez-vous de campagne à venir.") }
+                ForEach(Array(lignes.enumerated()), id: \.offset) { Text(CampagnesRdv.libelleSoiree($0.element)) }
+            }
+        }
+    }
+}
+
 /// Mes rendez-vous (socle 19, AG4), miroir de `MesRendezVous.kt`. Lecture directe, rien sur l'appareil ; gestes confirmés.
 struct EcranMesRendezVous: View {
     let modele: AppModele
@@ -37,6 +53,11 @@ struct EcranMesRendezVous: View {
                         }
                         .navigationTitle("Campagnes ouvertes")
                         .masqueSiCapture()
+                    }
+                }
+                if !famille {
+                    NavigationLink("Ma soirée de rendez-vous") {
+                        MaSoiree(modele: modele).navigationTitle("Ma soirée").masqueSiCapture()
                     }
                 }
                 Button("Actualiser") { version += 1 }.disabled(envoi)

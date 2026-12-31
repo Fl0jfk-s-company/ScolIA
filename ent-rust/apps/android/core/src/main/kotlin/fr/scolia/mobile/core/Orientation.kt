@@ -45,6 +45,7 @@ data class EntreeCarnetOrientation(
     /** `privee`, `partagee_equipe` ou `partagee_famille`. */
     val visibilite: String,
     @SerialName("modifie_le") val modifieLe: String,
+    val version: Int = 1,
     val commentaires: List<CommentaireCarnetOrientation> = emptyList(),
 )
 
@@ -63,8 +64,11 @@ data class ReponseRencontreBody(val accepte: Boolean, val motif: String? = null)
 object Orientation {
     val MODULE = Module("ORIENTATION", "Orientation", 197, "liste")
 
-    /** Visible de l'élève et de la famille ; le serveur reste seul juge de chaque appel. */
-    val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.ELEVE || c.profil == Profil.FAMILLE }
+    /** Visible de l'élève, de la famille et des personnels qui peuvent encadrer une activité (pointage) ; le serveur juge. */
+    val DECLARATION: DeclarationModule = declarer(MODULE) { c ->
+        c.profil == Profil.ELEVE || c.profil == Profil.FAMILLE ||
+            (c.profil == Profil.PERSONNEL && (c.enseigne || c.droits.any { it.action == "orientation.gerer" || it.action == "orientation.suivre" }))
+    }
 
     fun libelleRencontre(etat: String) = when (etat) {
         "attendue" -> "À proposer"

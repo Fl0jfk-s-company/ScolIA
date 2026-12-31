@@ -175,6 +175,10 @@ suspend fun ApiClient.signalerMateriel(corps: SignalementMaterielBody, cle: Stri
         cle = cle,
     )
 
+/** « Toujours en panne » : rouvre une demande résolue (le serveur refuse au-delà de 30 jours). */
+suspend fun ApiClient.rouvrirDemandeMateriel(id: String): DemandeMateriel =
+    post("/materiel/interventions/$id/reouverture", "{}", DemandeMateriel.serializer())
+
 /** Mes demandes (le serveur ne rend que celles du compte pour le personnel sans droit de gestion). */
 suspend fun ApiClient.mesDemandesMateriel(): List<DemandeMateriel> =
     get("/materiel/interventions", ListSerializer(DemandeMateriel.serializer()))

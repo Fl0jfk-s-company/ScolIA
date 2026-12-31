@@ -27,6 +27,8 @@ pub fn PageMesConvocationsExamens() -> impl IntoView {
             " · "
             <a href="/web/examens/mes-certifications">"Mes certifications (Pix, ASSR, PSC1…)"</a>
             " · "
+            <a href="/web/examens/mes-demandes-amenagement">"Demandes d'aménagement"</a>
+            " · "
             <a href="/web/examens/mes-invitations">"Cérémonie de remise"</a>
         </nav>
         <SujetsPublies/>

@@ -6,8 +6,9 @@
 //!   préavis entrent au bulletin. **Sans saisie, le calcul est refusé** : un départ ne se paie jamais comme un mois ordinaire.
 //! * Valeurs légales lues au référentiel validé (R-RH53). Indemnité de licenciement ou de rupture conventionnelle : montant légal
 //!   ou conventionnel, sans cotisations (art. 80 duodecies du CGI ; service-public F987) ; départ volontaire à la retraite : soumise
-//!   (service-public F36804). Ce qui dépasse le légal ou conventionnel, et la contribution patronale sur la rupture
-//!   conventionnelle, ne sont pas calculés ici.
+//!   (service-public F36804). La part supra-légale est ventilée (`ventiler_rupture`) : CSG et CRDS seules, ou cotisations et
+//!   impôt au-delà de l'exonération ; la contribution patronale sur la rupture conventionnelle et la mise à la retraite est
+//!   calculée au bulletin de sortie (RH19, règles à confirmer [NV]).
 
 use crate::internat_nuit::{conflit, db, refus};
 use crate::paie_rh1::journaliser_detail;
@@ -93,34 +94,43 @@ pub(crate) fn compensatrice_periode(
     dixieme.max(maintien)
 }
 
-type LigneSolde = (
-    Uuid,
-    Uuid,
-    Uuid,
-    NaiveDate,
-    String,
-    bool,
-    i32,
-    i64,
-    i64,
-    i64,
-    bool,
-    i64,
-    i64,
-    i64,
-);
+#[derive(sqlx::FromRow)]
+struct LigneSolde {
+    id: Uuid,
+    salarie_id: Uuid,
+    contrat_id: Uuid,
+    fin_le: NaiveDate,
+    motif: String,
+    precarite_due: bool,
+    anciennete_mois: i32,
+    salaire_reference_centimes: i64,
+    minimum_legal_centimes: i64,
+    indemnite_rupture_centimes: i64,
+    indemnite_rupture_soumise: bool,
+    preavis_centimes: i64,
+    cp_jours_precedents_milli: i64,
+    cp_jours_en_cours_milli: i64,
+    part_csg_seule_centimes: i64,
+    part_soumise_centimes: i64,
+    contribution_assiette_centimes: i64,
+}
 
 const COLONNES: &str = "id, salarie_id, contrat_id, fin_le, motif, precarite_due, anciennete_mois, salaire_reference_centimes, \
     minimum_legal_centimes, indemnite_rupture_centimes, indemnite_rupture_soumise, preavis_centimes, cp_jours_precedents_milli, \
-    cp_jours_en_cours_milli";
+    cp_jours_en_cours_milli, part_csg_seule_centimes, part_soumise_centimes, contribution_assiette_centimes";
 
-fn avertissements(motif: &str, rupture: i64, soumise: bool) -> Vec<String> {
+fn avertissements(l: &LigneSolde) -> Vec<String> {
     let mut v = Vec::new();
-    if motif == "rupture_conventionnelle" && rupture > 0 {
-        v.push("contribution patronale spécifique sur la rupture conventionnelle non calculée : à déclarer et payer hors de ScolIA".into());
-    }
-    if rupture > 0 && !soumise {
-        v.push("indemnité traitée comme légale ou conventionnelle (sans cotisations ni impôt) : toute part au-delà se traite hors de ScolIA".into());
+    if l.indemnite_rupture_centimes > 0 && !l.indemnite_rupture_soumise {
+        if l.part_csg_seule_centimes > 0 {
+            v.push("part supra-légale : exonérée de cotisations, soumise à la CSG et à la CRDS au bulletin (règle à confirmer par l'expert paie)".into());
+        }
+        if l.part_soumise_centimes > 0 {
+            v.push("part de l'indemnité au-delà de l'exonération : soumise à cotisations et à l'impôt au bulletin".into());
+        }
+        if l.contribution_assiette_centimes > 0 {
+            v.push("contribution patronale sur la rupture calculée au bulletin de sortie : taux à valider au référentiel".into());
+        }
     }
     v.push("attestation France Travail : hors de ScolIA (transmise par la déclaration sociale nominative)".into());
     v
@@ -128,22 +138,45 @@ fn avertissements(motif: &str, rupture: i64, soumise: bool) -> Vec<String> {
 
 fn solde_dto(l: LigneSolde) -> SoldeSortieDto {
     SoldeSortieDto {
-        avertissements: avertissements(&l.4, l.9, l.10),
-        id: l.0,
-        salarie_id: l.1,
-        contrat_id: l.2,
-        fin_le: l.3,
-        motif: l.4,
-        precarite_due: l.5,
-        anciennete_mois: l.6,
-        salaire_reference_centimes: l.7,
-        minimum_legal_centimes: l.8,
-        indemnite_rupture_centimes: l.9,
-        indemnite_rupture_soumise: l.10,
-        preavis_centimes: l.11,
-        cp_jours_precedents_milli: l.12,
-        cp_jours_en_cours_milli: l.13,
+        avertissements: avertissements(&l),
+        id: l.id,
+        salarie_id: l.salarie_id,
+        contrat_id: l.contrat_id,
+        fin_le: l.fin_le,
+        motif: l.motif,
+        precarite_due: l.precarite_due,
+        anciennete_mois: l.anciennete_mois,
+        salaire_reference_centimes: l.salaire_reference_centimes,
+        minimum_legal_centimes: l.minimum_legal_centimes,
+        indemnite_rupture_centimes: l.indemnite_rupture_centimes,
+        indemnite_rupture_soumise: l.indemnite_rupture_soumise,
+        preavis_centimes: l.preavis_centimes,
+        cp_jours_precedents_milli: l.cp_jours_precedents_milli,
+        cp_jours_en_cours_milli: l.cp_jours_en_cours_milli,
+        part_csg_seule_centimes: l.part_csg_seule_centimes,
+        part_soumise_centimes: l.part_soumise_centimes,
+        contribution_assiette_centimes: l.contribution_assiette_centimes,
     }
+}
+
+/// Ventilation d'une indemnité de rupture (CGI, art. 80 duodecies ; CSS, art. L242-1 et L136-1-1) : (part soumise à la seule CSG,
+/// part soumise à cotisations, part exonérée de cotisations). `exempt_impot` : la plus élevée de la part légale ou
+/// conventionnelle, du double de la rémunération annuelle précédente et de la moitié de l'indemnité (ces deux dernières limitées
+/// à six plafonds annuels). L'exonération de CSG se limite à la part légale ou conventionnelle. Règle à confirmer [NV].
+pub(crate) fn ventiler_rupture(
+    indemnite: i64,
+    legale_ou_conventionnelle: i64,
+    remuneration_annuelle: i64,
+    six_pass: i64,
+) -> (i64, i64, i64) {
+    let large = remuneration_annuelle
+        .max(0)
+        .saturating_mul(2)
+        .max(indemnite / 2)
+        .min(six_pass);
+    let exonere = indemnite.min(legale_ou_conventionnelle.max(large));
+    let sans_csg = exonere.min(legale_ou_conventionnelle);
+    (exonere - sans_csg, indemnite - exonere, exonere)
 }
 
 /// Vrai si un calcul vivant (calculé ou validé) du mois de `jour` contient déjà ce salarié.
@@ -200,6 +233,8 @@ impl PgEnt {
             s.brut_hors_scolia_centimes,
             s.brut_hors_scolia_en_cours_centimes,
             s.brut_hors_scolia_precedent_centimes,
+            s.indemnite_conventionnelle_centimes.unwrap_or(0),
+            s.remuneration_annuelle_precedente_centimes.unwrap_or(0),
         ];
         if montants.iter().any(|m| !(0..=1_000_000_000).contains(m)) {
             return Err(refus("montant hors bornes"));
@@ -330,10 +365,18 @@ impl PgEnt {
                 "aucun bulletin validé : saisir le salaire de référence",
             ));
         }
+        let conventionnelle = s.indemnite_conventionnelle_centimes.unwrap_or(0);
+        let plancher = if licenciement || depart_volontaire {
+            minimum.max(conventionnelle)
+        } else {
+            minimum
+        };
         let indemnite = match s.indemnite_rupture_centimes {
-            None => minimum,
-            Some(x) if x < minimum => {
-                return Err(refus("indemnité inférieure au minimum légal"));
+            None => plancher,
+            Some(x) if x < plancher => {
+                return Err(refus(
+                    "indemnité inférieure au minimum légal ou conventionnel",
+                ));
             }
             Some(x) if x > 0 && !(licenciement || depart_volontaire) => {
                 return Err(refus(
@@ -343,10 +386,49 @@ impl PgEnt {
             Some(x) => x,
         };
         let soumise = depart_volontaire;
-        if !soumise && indemnite > 0 && indemnite > v("indemnite_rupture_exoneration_max", "")? {
-            return Err(refus(
-                "indemnité au-delà du plafond d'exonération : à traiter hors de ScolIA",
-            ));
+        // Rupture conventionnelle d'un salarié qui a droit à une pension : indemnité entièrement soumise.
+        let tout_soumis =
+            !soumise && motif == "rupture_conventionnelle" && s.droit_pension_retraite;
+        let (mut csg_seule, mut part_soumise, mut assiette_contribution) = (0i64, 0i64, 0i64);
+        if tout_soumis {
+            part_soumise = indemnite;
+        } else if !soumise && indemnite > 0 {
+            let deux_pass = v("indemnite_rupture_exoneration_max", "")?;
+            if indemnite > deux_pass {
+                return Err(refus(
+                    "indemnité au-delà du plafond d'exonération : à traiter hors de ScolIA",
+                ));
+            }
+            let annuelle = match s.remuneration_annuelle_precedente_centimes {
+                Some(x) => x,
+                None => {
+                    let (somme, nb): (i64, i64) = sqlx::query_as(
+                        "SELECT COALESCE(sum(b.brut_centimes), 0)::BIGINT, count(*)::BIGINT FROM ent_paie_bulletin b \
+                           JOIN ent_paie_calcul k ON k.etablissement_id = b.etablissement_id AND k.id = b.calcul_id \
+                          WHERE b.etablissement_id = $1 AND b.salarie_id = $2 AND k.etat = 'valide' AND k.annee = $3",
+                    )
+                    .bind(etab)
+                    .bind(salarie)
+                    .bind(fin.year() - 1)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(db)?;
+                    if nb >= 12 {
+                        somme
+                    } else {
+                        somme.max(reference.saturating_mul(12))
+                    }
+                }
+            };
+            let (c, p, exonere) =
+                ventiler_rupture(indemnite, plancher, annuelle, deux_pass.saturating_mul(3));
+            csg_seule = c;
+            part_soumise = p;
+            if motif == "rupture_conventionnelle"
+                || (motif == "depart_retraite" && s.mise_a_la_retraite)
+            {
+                assiette_contribution = exonere;
+            }
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -354,8 +436,10 @@ impl PgEnt {
              anciennete_mois, salaire_reference_centimes, minimum_legal_centimes, indemnite_rupture_centimes, \
              indemnite_rupture_soumise, preavis_centimes, cp_jours_precedents_milli, cp_jours_en_cours_milli, \
              cp_jours_acquis_en_cours_milli, brut_hors_scolia_centimes, brut_hors_scolia_en_cours_centimes, \
-             brut_hors_scolia_precedent_centimes, cree_par, cree_le) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)",
+             brut_hors_scolia_precedent_centimes, cree_par, cree_le, indemnite_conventionnelle_centimes, \
+             part_csg_seule_centimes, part_soumise_centimes, contribution_assiette_centimes, droit_pension_retraite) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, \
+             $23, $24, $25, $26)",
         )
         .bind(id)
         .bind(etab)
@@ -378,6 +462,11 @@ impl PgEnt {
         .bind(s.brut_hors_scolia_precedent_centimes)
         .bind(actor)
         .bind(maintenant)
+        .bind(conventionnelle)
+        .bind(csg_seule)
+        .bind(part_soumise)
+        .bind(assiette_contribution)
+        .bind(s.droit_pension_retraite)
         .execute(&mut *tx)
         .await
         .map_err(|e| {
@@ -399,22 +488,25 @@ impl PgEnt {
         )
         .await?;
         tx.commit().await.map_err(db)?;
-        Ok(solde_dto((
+        Ok(solde_dto(LigneSolde {
             id,
-            salarie,
-            contrat,
-            fin,
+            salarie_id: salarie,
+            contrat_id: contrat,
+            fin_le: fin,
             motif,
             precarite_due,
-            anciennete,
-            reference,
-            minimum,
-            indemnite,
-            soumise,
-            s.preavis_centimes,
-            s.cp_jours_precedents_milli,
-            s.cp_jours_en_cours_milli,
-        )))
+            anciennete_mois: anciennete,
+            salaire_reference_centimes: reference,
+            minimum_legal_centimes: minimum,
+            indemnite_rupture_centimes: indemnite,
+            indemnite_rupture_soumise: soumise,
+            preavis_centimes: s.preavis_centimes,
+            cp_jours_precedents_milli: s.cp_jours_precedents_milli,
+            cp_jours_en_cours_milli: s.cp_jours_en_cours_milli,
+            part_csg_seule_centimes: csg_seule,
+            part_soumise_centimes: part_soumise,
+            contribution_assiette_centimes: assiette_contribution,
+        }))
     }
 
     /// Les soldes en vigueur d'un salarié (`paie.bulletins.lire`) ; jamais pour soi.
@@ -660,6 +752,20 @@ pub(crate) async fn lignes_de_sortie(
             .max(0);
 
     let v = |code: &str| r.get(code, "").map(|x| x.valeur);
+    let (csg_seule, part_soumise, assiette_contribution): (i64, i64, i64) = sqlx::query_as(
+        "SELECT part_csg_seule_centimes, part_soumise_centimes, contribution_assiette_centimes FROM ent_paie_solde_sortie \
+          WHERE etablissement_id = $1 AND contrat_id = $2 AND annule_le IS NULL",
+    )
+    .bind(etab)
+    .bind(charge.contrat)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    if assiette_contribution > 0 && v("contribution_rupture_taux").is_none() {
+        return Ok(Err(format!(
+            "salarié {matricule} : valeur à valider au référentiel : contribution_rupture_taux"
+        )));
+    }
     let mut lignes = Vec::new();
     let mut precarite = 0i64;
     if precarite_due {
@@ -715,7 +821,18 @@ pub(crate) async fn lignes_de_sortie(
             ) + compensatrice_periode(base_cours, taux, j_cours, j_acquis, salaire, diviseur);
         lignes.push(("indemnite_conges_payes", montant, true));
     }
-    lignes.push(("indemnite_rupture", rupture, soumise));
+    lignes.push((
+        "indemnite_rupture",
+        rupture - csg_seule - part_soumise,
+        soumise,
+    ));
+    lignes.push((paie::catalogue::PRIME_RUPTURE_CSG_SEULE, csg_seule, false));
+    lignes.push(("indemnite_rupture_imposable", part_soumise, true));
+    lignes.push((
+        paie::catalogue::PRIME_ASSIETTE_CONTRIBUTION_RUPTURE,
+        assiette_contribution,
+        false,
+    ));
     lignes.push(("indemnite_preavis", preavis, true));
     Ok(Ok(lignes
         .into_iter()
@@ -754,6 +871,25 @@ mod tests_purs {
         assert_eq!(
             indemnite_licenciement(200_000, 8, 250_000, 333_333, 10),
             33_333
+        );
+    }
+
+    #[test]
+    fn rupture_supra_legale_ventilee() {
+        // 30 000 € dont 10 000 € légaux, 25 000 € de rémunération annuelle : tout est exonéré de cotisations, 20 000 € de CSG.
+        assert_eq!(
+            ventiler_rupture(3_000_000, 1_000_000, 2_500_000, 28_836_000),
+            (2_000_000, 0, 3_000_000)
+        );
+        // 90 000 € avec 10 000 € annuels : exonéré jusqu'à la moitié (45 000 €).
+        assert_eq!(
+            ventiler_rupture(9_000_000, 1_000_000, 1_000_000, 28_836_000),
+            (3_500_000, 4_500_000, 4_500_000)
+        );
+        // Au minimum légal : rien à ventiler.
+        assert_eq!(
+            ventiler_rupture(1_000_000, 1_000_000, 0, 28_836_000),
+            (0, 0, 1_000_000)
         );
     }
 

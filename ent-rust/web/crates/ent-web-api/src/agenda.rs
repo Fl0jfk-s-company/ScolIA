@@ -5,15 +5,16 @@ use chrono::NaiveDate;
 use ent_types::agenda::{
     AjouterHoteCampagne, AnnulationEvenement, AnnulationReservation, ApercuPublication, AttenteVue,
     CampagneOuverteVue, CampagneVue, ChoixCreneau, CreneauCampagneVue, CreneauSemaine,
-    DemandePublication, DemanderRdv, EvenementCree, EvenementDetail, GenererCreneaux, HoteRdvVue,
-    InscrireAttente, MarquerRdv, ModifEvenement, MotifRdv, NouvelEvenement, NouvelleCampagne,
-    NouvelleReservation, PlanningSalle, ProposerCreneaux, ProposerRdv, RapportReservation, RdvVue,
-    RechercheSalle, ReponseCoupon, ReponseInvitation, ReservationVue, ReserverCreneau, SalleDispo,
-    VueAgenda,
+    DemandePublication, DemanderRdv, ElementAgenda, EvenementCree, EvenementDetail, FaitJournal,
+    GenererCreneaux, HoteRdvVue, InscrireAttente, MarquerRdv, ModifEvenement, MotifRdv,
+    NouvelEvenement, NouvelleCampagne, NouvelleReservation, NouvelleSerie, PlanningSalle,
+    ProposerCreneaux, ProposerRdv, RapportReservation, RdvVue, RechercheSalle, ReponseCoupon,
+    ReponseInvitation, ReservationVue, ReserverCreneau, SalleDispo, TypeAgenda, VueAgenda,
 };
 use ent_types::agenda::{
     ContexteLieux, DecisionReservation, LieuResume, ModificationReservation, RegleLieu,
 };
+use ent_types::agenda::{DupliquerCampagne, FicheRdv, LigneSoiree};
 use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode};
@@ -138,6 +139,63 @@ impl ApiClient {
             Some(corps(r)?),
         )
         .await
+    }
+
+    /// `GET /agenda/recherche?q=` : mes événements d'un an autour d'aujourd'hui, par titre ou lieu.
+    pub async fn agenda_rechercher(&self, q: &str) -> Result<Vec<ElementAgenda>, ApiError> {
+        let q = crate::encoder_requete(q);
+        self.appel(Methode::Get, &format!("/agenda/recherche?q={q}"), None)
+            .await
+    }
+
+    /// `POST /agenda/series` : crée les occurrences en brouillon.
+    pub async fn agenda_creer_serie(&self, s: &NouvelleSerie) -> Result<EvenementCree, ApiError> {
+        self.appel(Methode::Post, "/agenda/series", Some(corps(s)?))
+            .await
+    }
+
+    /// `POST /agenda/evenements/{id}/dupliquer` : un brouillon à une autre date.
+    pub async fn agenda_dupliquer(
+        &self,
+        id: Uuid,
+        jour: NaiveDate,
+    ) -> Result<EvenementCree, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/evenements/{id}/dupliquer"),
+            Some(serde_json::json!({ "jour": jour })),
+        )
+        .await
+    }
+
+    pub async fn agenda_historique(&self, id: Uuid) -> Result<Vec<FaitJournal>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/agenda/evenements/{id}/historique"),
+            None,
+        )
+        .await
+    }
+
+    /// Les types d'événements : intégrés et locaux de l'établissement.
+    pub async fn agenda_types(&self) -> Result<Vec<TypeAgenda>, ApiError> {
+        self.appel(Methode::Get, "/agenda/types", None).await
+    }
+
+    /// Ajouter un type local (réglage d'établissement).
+    pub async fn agenda_creer_type(
+        &self,
+        code: &str,
+        libelle: &str,
+        famille: &str,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            "/agenda/types",
+            Some(serde_json::json!({ "code": code, "libelle": libelle, "famille": famille })),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// `POST /agenda/semaine` : ajoute un créneau à la feuille de semaine (`agenda.semaine.gerer`).
@@ -320,9 +378,65 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /agenda/rdv/{id}/fiche` : la fiche de l'hôte (historique, rendez-vous précédents, suite).
+    pub async fn agenda_rdv_fiche(&self, id: Uuid) -> Result<FicheRdv, ApiError> {
+        self.appel(Methode::Get, &format!("/agenda/rdv/{id}/fiche"), None)
+            .await
+    }
+
+    /// `POST /agenda/rdv/{id}/suite` (204) : note interne de l'hôte, jamais montrée aux familles.
+    pub async fn agenda_rdv_suite(&self, id: Uuid, texte: &str) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/agenda/rdv/{id}/suite"),
+            Some(serde_json::json!({ "texte": texte })),
+        )
+        .await
+    }
+
+    /// `POST /agenda/rdv/{id}/participants` : ajouter un collègue ou un responsable.
+    pub async fn agenda_rdv_participant(&self, id: Uuid, user: Uuid) -> Result<RdvVue, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/rdv/{id}/participants"),
+            Some(serde_json::json!({ "user_id": user })),
+        )
+        .await
+    }
+
     /// `GET /agenda/campagnes` : les campagnes de l'organisateur.
     pub async fn agenda_campagnes(&self) -> Result<Vec<CampagneVue>, ApiError> {
         self.appel(Methode::Get, "/agenda/campagnes", None).await
+    }
+
+    pub async fn agenda_campagne_ma_soiree(&self) -> Result<Vec<LigneSoiree>, ApiError> {
+        self.appel(Methode::Get, "/agenda/campagnes-ma-soiree", None)
+            .await
+    }
+
+    pub async fn agenda_campagne_planning(&self, id: Uuid) -> Result<Vec<LigneSoiree>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/agenda/campagnes/{id}/planning"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn agenda_campagne_dupliquer(
+        &self,
+        id: Uuid,
+        nom: &str,
+    ) -> Result<CampagneVue, ApiError> {
+        let n = DupliquerCampagne {
+            nom: nom.to_string(),
+        };
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/campagnes/{id}/dupliquer"),
+            Some(corps(&n)?),
+        )
+        .await
     }
 
     pub async fn agenda_campagne_creer(
@@ -347,6 +461,43 @@ impl ApiClient {
     }
 
     /// Rend le nombre de créneaux créés.
+    /// `POST /agenda/campagnes/{id}/hotes-classe` : tous les professeurs d'une classe deviennent hôtes.
+    pub async fn agenda_campagne_hotes_classe(
+        &self,
+        id: Uuid,
+        h: &ent_types::agenda::AjouterHotesClasse,
+    ) -> Result<CampagneVue, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/campagnes/{id}/hotes-classe"),
+            Some(corps(h)?),
+        )
+        .await
+    }
+
+    /// `GET /agenda/campagnes/{id}/sans-rdv` : élèves dont la famille n'a rien pris.
+    pub async fn agenda_campagne_sans_rdv(
+        &self,
+        id: Uuid,
+    ) -> Result<Vec<ent_types::agenda::EleveSansRdv>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/agenda/campagnes/{id}/sans-rdv"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /agenda/campagnes/{id}/relancer` : écrit aux responsables ; rend le nombre de personnes prévenues.
+    pub async fn agenda_campagne_relancer(&self, id: Uuid) -> Result<usize, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/campagnes/{id}/relancer"),
+            None,
+        )
+        .await
+    }
+
     pub async fn agenda_campagne_generer(
         &self,
         id: Uuid,

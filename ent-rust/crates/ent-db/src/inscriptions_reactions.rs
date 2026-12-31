@@ -33,7 +33,11 @@ pub const CONSOMMATEUR_INVITATIONS: &str = "d2.invitations_responsables";
 pub const CONSOMMATEUR_ACCUEIL: &str = "d8.accueil_inscription";
 pub const CONSOMMATEUR_FICHE_RENTREE: &str = "d9.fiche_rentree_inscription";
 
+pub const CONSOMMATEUR_PAIEMENT: &str = "i7.frais_inscription_regles";
+
 const TYPES: &[&str] = &[types::INSCRIPTION_VALIDEE];
+/// Le type historique et son nom canonique (D-010).
+const TYPES_SOLDE: &[&str] = &[types::FAC_FACTURE_SOLDEE, types::FACTURATION_PIECE_SOLDEE];
 
 /// Consommateurs du lot S2-3 (installés par `PgEnt::distributeur`).
 pub fn consommateurs_inscriptions(
@@ -47,6 +51,7 @@ pub fn consommateurs_inscriptions(
         Arc::new(Invitations),
         Arc::new(Accueil),
         Arc::new(FicheRentree),
+        Arc::new(Paiement),
     ]
 }
 
@@ -363,6 +368,36 @@ impl Consommateur for Affectation {
         evt: &'a EvenementDistribue,
     ) -> FutureTraitement<'a> {
         Box::pin(affecter(tx, evt))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// I7 — frais et acompte réglés : la condition du dossier se remplit
+// ---------------------------------------------------------------------------
+
+struct Paiement;
+
+impl Consommateur for Paiement {
+    fn nom(&self) -> &'static str {
+        CONSOMMATEUR_PAIEMENT
+    }
+    fn types(&self) -> &'static [&'static str] {
+        TYPES_SOLDE
+    }
+    fn traiter<'a>(
+        &'a self,
+        tx: &'a mut PgConnection,
+        evt: &'a EvenementDistribue,
+    ) -> FutureTraitement<'a> {
+        Box::pin(async move {
+            crate::inscriptions_frais::facture_soldee_tx(
+                tx,
+                evt.etablissement_id(),
+                evt.event().aggregate_id,
+            )
+            .await
+            .map_err(|e| e.to_string())
+        })
     }
 }
 

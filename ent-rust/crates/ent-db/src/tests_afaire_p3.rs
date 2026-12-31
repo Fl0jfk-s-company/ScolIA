@@ -26,7 +26,7 @@ fn eleve<'a>(c: &'a LaboCast, prenom: &str) -> &'a LaboEleve {
 }
 
 /// Lève le délai de visibilité (R-PO31, testé à part) : ces scénarios ne dépendent pas de l'heure de la CI.
-async fn sans_plage(ent: &PgEnt, etab: Uuid) {
+pub(crate) async fn sans_plage(ent: &PgEnt, etab: Uuid) {
     sqlx::query("UPDATE ent_afaire SET visible_a_partir_de = LEAST(visible_a_partir_de, now()) WHERE etablissement_id = $1")
         .bind(etab)
         .execute(ent.pool_verif())

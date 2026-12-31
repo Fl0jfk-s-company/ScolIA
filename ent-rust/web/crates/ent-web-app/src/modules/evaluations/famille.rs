@@ -61,12 +61,49 @@ fn Eleve(eleve: Uuid) -> impl IntoView {
         {move || Uuid::parse_str(&choix.get()).ok().map(|p| view! { <Releve eleve=eleve periode=p/> })}
         <Bulletins eleve=eleve/>
         <BilansFamille eleve=eleve/>
+        <SignatureContrats/>
+        <AppelEcole eleve=eleve/>
         <Livret eleve=eleve/>
         <Photos eleve=eleve/>
         <Orientation eleve=eleve/>
         <VenuDAilleurs eleve=eleve/>
         <MesCompetences eleve=eleve/>
         <MesAttestations eleve=eleve/>
+    }
+}
+
+/// PBA-192 : contrats d'apprentissage à signer par le titulaire d'un apprenti mineur (masqué s'il n'y en a pas).
+#[component]
+fn SignatureContrats() -> impl IntoView {
+    let liste = LocalResource::new(|| async { session::client().apprentissage_a_signer().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match liste.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section class="carte pile">
+                    <h2>"Contrat d'apprentissage à signer"</h2>
+                    <ul>
+                        {l.into_iter().map(|c| {
+                            let id = c.contrat_id;
+                            view! {
+                                <li>
+                                    {format!("{} {}, {} (du {} au {}) ", c.prenom, c.nom, c.diplome_code,
+                                        c.debut.format("%d/%m/%Y"), c.fin.format("%d/%m/%Y"))}
+                                    <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                        ecriture.lancer(async move {
+                                            session::client().apprentissage_signer(id).await?;
+                                            Ok("Accord enregistré avec sa date.".to_string())
+                                        });
+                                    })>"Je signe en tant que titulaire"</Bouton>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                </section>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
     }
 }
 
@@ -115,7 +152,7 @@ fn MesAttestations(eleve: Uuid) -> impl IntoView {
                 <section class="ra-section" aria-labelledby="fam-attestations">
                     <h2 id="fam-attestations" class="vs-section-titre">"Attestations"</h2>
                     <ul class="eva-notes">
-                        {l.into_iter().map(|a| view! { <li>{crate::modules::competences_attestations::modele::ligne(&a)}</li> }).collect_view()}
+                        {l.into_iter().map(|a| view! { <li>{crate::modules::competences_attestations::modele::ligne(&a)}" "<a href=format!("/web/api/competences/attestations/{}/document", a.id) download>"Document (PDF)"</a></li> }).collect_view()}
                     </ul>
                 </section>
             }.into_any(),
@@ -270,6 +307,45 @@ fn Photos(eleve: Uuid) -> impl IntoView {
                     }).collect_view()}
                 </section>
             }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+/// Appel du premier degré vu par la famille : les trente derniers jours, demi-journée par demi-journée.
+/// La section est absente sans appel d'école. Une absence à venir se déclare à la rubrique « Absences ».
+#[component]
+fn AppelEcole(eleve: Uuid) -> impl IntoView {
+    let appels = LocalResource::new(move || async move {
+        let au = crate::noyau::temps::aujourdhui();
+        let du = au.checked_sub_days(chrono::Days::new(30)).unwrap_or(au);
+        session::client().appels_famille_ecole(eleve, du, au).await
+    });
+    view! {
+        {move || match appels.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section class="ra-section" aria-labelledby="fam-appel-ecole">
+                    <h2 id="fam-appel-ecole" class="vs-section-titre">"Appel à l'école"</h2>
+                    <table class="ui-tableau">
+                        <caption class="ui-sr">"Appel des trente derniers jours"</caption>
+                        <thead>
+                            <tr><th scope="col">"Demi-journée"</th><th scope="col">"Présence"</th></tr>
+                        </thead>
+                        <tbody>
+                            {l.into_iter().map(|a| {
+                                let quand = format!("{} {}", a.jour.format("%d/%m"), if a.demi_journee == "matin" { "matin" } else { "après-midi" });
+                                let statut = match a.statut.as_str() {
+                                    "absent" => "Absent".to_string(),
+                                    "retard" => a.heure_arrivee.map_or_else(|| "Retard".to_string(), |h| format!("Retard, arrivé à {}", h.format("%H:%M"))),
+                                    _ => "Présent".to_string(),
+                                };
+                                view! { <tr><th scope="row">{quand}</th><td>{statut}</td></tr> }
+                            }).collect_view()}
+                        </tbody>
+                    </table>
+                </section>
+            }
+            .into_any(),
             _ => ().into_any(),
         }}
     }

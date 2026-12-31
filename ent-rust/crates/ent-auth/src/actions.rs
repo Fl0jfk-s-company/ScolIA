@@ -209,6 +209,9 @@ pub enum Action {
     /// d'administration, indicateurs sous secret statistique, bilan des situations de harcèlement) et signalements
     /// externes tracés (« Faits établissement », RG-17 ; DIS-259, DIS-264, DIS-286). Direction.
     DisciplinePilotageLire,
+    /// Socle 13, D10 (DIS-263) : sortir la liste **nominative** des punitions (fichier). Aucun rôle ne l'a par défaut : la
+    /// direction l'attribue par un rôle D-017 ; chaque ligne sortie est journalisée ; jamais un professeur.
+    DisciplineExporter,
     /// Consulter le journal d'audit de l'établissement (dont les consultations sensibles).
     AuditLire,
     // ── R2 (D-017) : domaines de gestion — actions d'établissement entier ──
@@ -253,6 +256,8 @@ pub enum Action {
     AccueilVisiteurs,
     /// Socle 14, lot AC0 : relire le registre des visiteurs (noms d'adultes ; lecture journalisée).
     AccueilRegistre,
+    /// Socle 11, lot MB7 : parc des téléphones : déclarer une perte, ordonner un effacement, régler le hors ligne.
+    MobileParcGerer,
     /// Socle 23, lot B1 : planifier les conseils de classe (séries, dates, salles, secrétaire, participants, report, annulation).
     ConseilsPlanifier,
     /// Socle 23, lot B1 : déléguer la présidence d'un conseil ou d'une série (chef d'établissement).
@@ -643,6 +648,12 @@ pub enum Action {
     CahierEcrire,
     /// Viser le cahier de textes d'une classe ou d'un professeur (inspection, direction).
     CahierViser,
+    /// Socle 5 (STR-20) : rouvrir temporairement une année clôturée ; jamais couverte par `referentiel.gerer`.
+    AnneeRouvrir,
+    /// Socle 5 (STR-38) : fusionner deux matières (et défaire) ; direction.
+    MatieresFusionner,
+    /// Socle 5 (STR-98) : scénarios de structure prévisionnelle ; direction.
+    ScenariosStructureGerer,
     /// Produire les exports officiels (LSL, LSU/LSUN, Notanet, Parcoursup, ONDE…) — D-022.
     ExportsOfficiels,
     /// Sortir les données métier de l'établissement pour les reprendre ailleurs (socle 9, ITP-57) ★.
@@ -1374,6 +1385,9 @@ impl Action {
         CahierLire,
         CahierEcrire,
         CahierViser,
+        AnneeRouvrir,
+        MatieresFusionner,
+        ScenariosStructureGerer,
         // Socle 22, lot C0 : hors des 53 historiques et hors de la fin du tableau (positions testées).
         CompetencesReferentielsGerer,
         // Socle 38, lot EX1.
@@ -1391,6 +1405,7 @@ impl Action {
         CdiExemplaires,
         CdiPreter,
         // Socle 31.
+        DisciplineExporter,
         AutomatismesLire,
         AutomatismesRegler,
         AutomatismesCreer,
@@ -1663,6 +1678,7 @@ impl Action {
         InternatSecurite,
         AccueilVisiteurs,
         AccueilRegistre,
+        MobileParcGerer,
         ConseilsPlanifier,
         ConseilsDeleguer,
         ConseilsParametrer,
@@ -2026,6 +2042,7 @@ impl Action {
             Self::DisciplineHarcelementGerer => "discipline.harcelement.gerer",
             Self::PreventionGerer => "prevention.gerer",
             Self::DisciplinePilotageLire => "discipline.pilotage.lire",
+            Self::DisciplineExporter => "discipline.exporter",
             Self::AuditLire => "audit.lire",
             Self::FacturationGerer => "facturation.gerer",
             Self::FacturationLire => "facturation.lire",
@@ -2046,6 +2063,7 @@ impl Action {
             Self::InternatSecurite => "internat.securite",
             Self::AccueilVisiteurs => "accueil.visiteurs",
             Self::AccueilRegistre => "accueil.registre",
+            Self::MobileParcGerer => "mobile.parc.gerer",
             Self::ConseilsPlanifier => "conseils.planifier",
             Self::ConseilsDeleguer => "conseils.deleguer",
             Self::ConseilsParametrer => "conseils.parametrer",
@@ -2220,6 +2238,9 @@ impl Action {
             Self::DocsSignerPublier => "docs_a_signer.publier",
             Self::ReferentielLire => "referentiel.lire",
             Self::ReferentielGerer => "referentiel.gerer",
+            Self::AnneeRouvrir => "annee.rouvrir",
+            Self::MatieresFusionner => "matieres.fusionner",
+            Self::ScenariosStructureGerer => "structure.scenarios",
             Self::BatimentLire => "batiment.lire",
             Self::BatimentGerer => "batiment.gerer",
             Self::PersonnesGerer => "personnes.gerer",
@@ -2603,6 +2624,7 @@ impl Action {
             Self::DisciplineHarcelementGerer => "Situations de harcèlement : ouvrir, référents, étapes, éloignements, transmissions",
             Self::PreventionGerer => "Prévention : questionnaires annuels, personnes désignées, faits graves à transmettre",
             Self::DisciplinePilotageLire => "Pilotage de la discipline sans nom (registre, bilan au CA, indicateurs) et signalements externes",
+            Self::DisciplineExporter => "Exporter la liste nominative des punitions (journalisé)",
             Self::AuditLire => "Consulter le journal d'audit et des consultations sensibles",
             Self::FacturationGerer => "Facturation : créer, émettre, encaisser",
             Self::FacturationLire => "Facturation : consulter sans émettre",
@@ -2623,6 +2645,7 @@ impl Action {
             Self::InternatSecurite => "Produire les présents de nuit, tracer les exercices d'évacuation de l'internat",
             Self::AccueilVisiteurs => "Enregistrer l'arrivée et le départ des visiteurs, voir qui est dans l'établissement",
             Self::AccueilRegistre => "Relire le registre des visiteurs",
+            Self::MobileParcGerer => "Gérer les téléphones : déclarer une perte, ordonner un effacement, régler le hors ligne",
             Self::ConseilsPlanifier => "Planifier les conseils de classe (séries, dates, salles, participants)",
             Self::ConseilsDeleguer => "Déléguer la présidence d'un conseil de classe",
             Self::ConseilsParametrer => "Paramétrer les mentions des conseils de classe",
@@ -2797,6 +2820,9 @@ impl Action {
             Self::DocsSignerPublier => "Publier et annuler les documents à signer",
             Self::ReferentielLire => "Consulter le référentiel scolaire",
             Self::ReferentielGerer => "Gérer le référentiel scolaire (années, classes, périodes…)",
+            Self::AnneeRouvrir => "Rouvrir temporairement une année scolaire clôturée",
+            Self::MatieresFusionner => "Fusionner deux matières en doublon (défaisable 30 jours)",
+            Self::ScenariosStructureGerer => "Préparer et retenir les scénarios de structure prévisionnelle",
             Self::PersonnesGerer => "Gérer les responsables, contacts et liens d'un élève",
             Self::PersonnesIndividuRelier => "Relier deux fiches d'un même individu (deux comptes, agent et parent), propositions",
             Self::PersonnesIndividuLever => "Lever un lien d'individu (jamais le sien)",
@@ -3087,6 +3113,12 @@ impl Action {
             || self == Self::DocumentsLireSante
     }
 
+    /// Droit que la direction **habilite sans le détenir** (CDI-111, R-CDI1) : elle ne lit pas les prêts d'un élève, mais
+    /// elle doit pouvoir confier le comptoir au documentaliste ou à un assistant d'éducation. Jamais à elle-même.
+    pub fn est_habilitable_par_la_direction(self) -> bool {
+        self == Self::CdiPreter
+    }
+
     /// Actions de SAISIE de l'enseignant (lot P4) : avec la portée « mes élèves par l'enseignement »,
     /// seule une intervention qui saisit EFFECTIVEMENT (titulaire hors suppléance, co-enseignant,
     /// suppléant) ouvre le droit ; un assistant ou un intervenant lit sans saisir.
@@ -3178,7 +3210,8 @@ impl Action {
             | Self::DisciplineSuiviGerer
             | Self::DisciplineHarcelementGerer
             | Self::PreventionGerer
-            | Self::DisciplinePilotageLire => {
+            | Self::DisciplinePilotageLire
+            | Self::DisciplineExporter => {
                 &[Portee::Etablissement]
             }
             Self::RolesGerer
@@ -3186,6 +3219,9 @@ impl Action {
             | Self::AuditLire
             | Self::ReferentielLire
             | Self::ReferentielGerer
+            | Self::AnneeRouvrir
+            | Self::MatieresFusionner
+            | Self::ScenariosStructureGerer
             | Self::CahierViser
             | Self::AgendaEvenementsCreer
             | Self::AgendaLireStructure
@@ -3326,7 +3362,7 @@ impl Action {
                 &[Portee::Etablissement, Portee::Designes]
             }
             // Socle 14, lot AC0 : le registre des visiteurs est celui de l'établissement entier.
-            Self::AccueilVisiteurs | Self::AccueilRegistre | Self::AccueilRemise | Self::AccueilAlerte | Self::AccueilSecuriteValider | Self::AccueilMainCourante | Self::AccueilMainCouranteSuivre => &[Portee::Etablissement],
+            Self::AccueilVisiteurs | Self::AccueilRegistre | Self::MobileParcGerer | Self::AccueilRemise | Self::AccueilAlerte | Self::AccueilSecuriteValider | Self::AccueilMainCourante | Self::AccueilMainCouranteSuivre => &[Portee::Etablissement],
             // Socle 43 : activités et transports, établissement seulement.
             Self::PeriscolaireGerer | Self::PeriscolaireLire | Self::TransportGerer | Self::TransportLire | Self::PlanningGerer | Self::PlanningLire => &[Portee::Etablissement],
             // Socle 49, lot RH0 : établissement seulement (employeur unique par établissement).
@@ -3826,6 +3862,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_42_voyages(role, &mut d);
     socle_41_internat(role, &mut d);
     socle_14_accueil(role, &mut d);
+    socle_11_mobile(role, &mut d);
     socle_33_visio(role, &mut d);
     socle_30_ia(role, &mut d);
     socle_23_conseils_b1(role, &mut d);
@@ -4541,6 +4578,11 @@ fn socle_05_structure(role: Role, d: &mut Vec<(Action, Portee)>) {
         d.push((StructureGerer, Portee::Etablissement));
         d.push((AffectationsGerer, Portee::Etablissement));
     }
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push((AnneeRouvrir, Portee::Etablissement));
+        d.push((MatieresFusionner, Portee::Etablissement));
+        d.push((ScenariosStructureGerer, Portee::Etablissement));
+    }
 }
 
 /// Socle 16 (messagerie), lots M3 et M4 (règle 21 : une fonction par socle). `messagerie.boites.gerer` : direction
@@ -5014,6 +5056,14 @@ fn socle_14_accueil(role: Role, d: &mut Vec<(Action, Portee)>) {
     if matches!(role, Role::Admin | Role::Direction) {
         d.push((AccueilRegistre, Portee::Etablissement));
         d.push((AccueilSecuriteValider, Portee::Etablissement));
+    }
+}
+
+/// Socle 11, lot MB7 : le parc des téléphones est piloté par l'administration et la direction.
+fn socle_11_mobile(role: Role, d: &mut Vec<(Action, Portee)>) {
+    use Action::*;
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push((MobileParcGerer, Portee::Etablissement));
     }
 }
 

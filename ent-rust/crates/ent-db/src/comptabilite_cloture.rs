@@ -58,17 +58,18 @@ impl LigneAn {
 }
 
 /// Lignes de tiers à reporter une à une : les non lettrées, et celles lettrées avec une ligne d'un exercice postérieur.
+/// S'y ajoutent les lignes de classe 4 **sans tiers** lettrées avec un exercice postérieur (sinon non-lettré fantôme).
 /// Clé : (compte, tiers). La pièce passe dans le libellé, l'échéance est conservée (à défaut, la date du document).
 async fn lignes_ouvertes(
     conn: &mut PgConnection,
     etab: Uuid,
     exercice: Uuid,
     du: NaiveDate,
-) -> Result<BTreeMap<(Uuid, Uuid), Vec<LigneAn>>, EntDbError> {
+) -> Result<BTreeMap<(Uuid, Option<Uuid>), Vec<LigneAn>>, EntDbError> {
     #[derive(sqlx::FromRow)]
     struct L {
         compte_id: Uuid,
-        tiers_id: Uuid,
+        tiers_id: Option<Uuid>,
         debit_centimes: i64,
         credit_centimes: i64,
         libelle: String,
@@ -87,9 +88,9 @@ async fn lignes_ouvertes(
            LEFT JOIN LATERAL (SELECT g.id FROM ent_cg_lettrage_ligne m \
                   JOIN ent_cg_lettrage g ON g.etablissement_id = m.etablissement_id AND g.id = m.lettrage_id AND g.delettre_le IS NULL \
                  WHERE m.etablissement_id = l.etablissement_id AND m.ligne_id = l.id LIMIT 1) g ON true \
-          WHERE l.etablissement_id = $1 AND e.exercice_id = $2 AND e.etat = 'validee' AND l.tiers_id IS NOT NULL \
+          WHERE l.etablissement_id = $1 AND e.exercice_id = $2 AND e.etat = 'validee' \
             AND c.classe BETWEEN 1 AND 5 AND (c.nature = 'tiers_collectif' OR c.classe = 4) \
-            AND (l.lettrage_code IS NULL OR EXISTS (SELECT 1 FROM ent_cg_lettrage_ligne m \
+            AND ((l.tiers_id IS NOT NULL AND l.lettrage_code IS NULL) OR EXISTS (SELECT 1 FROM ent_cg_lettrage_ligne m \
                   JOIN ent_cg_ecriture_ligne ml ON ml.etablissement_id = m.etablissement_id AND ml.id = m.ligne_id \
                   JOIN ent_cg_ecriture me ON me.etablissement_id = ml.etablissement_id AND me.id = ml.ecriture_id \
                   JOIN ent_cg_exercice mx ON mx.etablissement_id = me.etablissement_id AND mx.id = me.exercice_id AND mx.du > $3 \
@@ -102,7 +103,7 @@ async fn lignes_ouvertes(
     .fetch_all(conn)
     .await
     .map_err(db)?;
-    let mut par_tiers: BTreeMap<(Uuid, Uuid), Vec<LigneAn>> = BTreeMap::new();
+    let mut par_tiers: BTreeMap<(Uuid, Option<Uuid>), Vec<LigneAn>> = BTreeMap::new();
     for l in lignes {
         let libelle = match l.piece_ref.as_deref().map(str::trim) {
             Some(p) if !p.is_empty() && !l.libelle.contains(p) => format!("{p} · {}", l.libelle),
@@ -114,7 +115,7 @@ async fn lignes_ouvertes(
             .or_default()
             .push(LigneAn {
                 compte: l.compte_id,
-                tiers: Some(l.tiers_id),
+                tiers: l.tiers_id,
                 debit: l.debit_centimes,
                 credit: l.credit_centimes,
                 libelle: Some(libelle.trim().to_string()),
@@ -267,6 +268,48 @@ async fn evaluer(
         !deja,
         deja.then(|| "déjà générés".to_string()),
     ));
+    // Une balance d'ouverture reprise dans l'exercice suivant porte déjà les soldes : la clôture l'ajouterait une seconde fois.
+    if let Some((id, _)) = &prochain {
+        let reprise: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_cg_ecriture e WHERE e.etablissement_id = $1 AND e.exercice_id = $2 \
+                  AND e.origine_type = 'cg_reprise' AND NOT EXISTS (SELECT 1 FROM ent_cg_ecriture c \
+                      WHERE c.etablissement_id = e.etablissement_id AND c.contrepasse_ecriture_id = e.id \
+                        AND c.exercice_id = e.exercice_id AND c.etat = 'validee'))",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+        controles.push(controle(
+            "reprise_absente",
+            "Pas de balance d'ouverture reprise dans l'exercice suivant",
+            !reprise,
+            reprise.then(|| {
+                "contrepasser la reprise de balance de l'exercice suivant (à une date de cet exercice) avant de clore".to_string()
+            }),
+        ));
+    }
+    // Exhaustivité (CGA-227) : aucune pièce ni règlement de l'exercice ne reste sans écriture.
+    let manquantes = crate::comptabilite_faits::pieces_sans_ecriture(&mut *conn, etab, du, au).await?;
+    controles.push(controle(
+        "pieces_comptabilisees",
+        "Factures, règlements et rejets tous comptabilisés",
+        manquantes.is_empty(),
+        (!manquantes.is_empty()).then(|| {
+            let debut: Vec<&str> = manquantes.iter().take(10).map(String::as_str).collect();
+            format!("{} pièce(s) sans écriture : {}{}", manquantes.len(), debut.join(", "), if manquantes.len() > 10 { "…" } else { "" })
+        }),
+    ));
+    if crate::comptabilite_inventaire::reglages_cloture(&mut *conn, etab).await?.cloture_exige_inventaire {
+        let restantes = crate::comptabilite_inventaire::propositions_fnp(&mut *conn, etab, exercice, au).await?;
+        controles.push(controle(
+            "factures_non_parvenues",
+            "Livraisons sans facture rattachées",
+            restantes.is_empty(),
+            (!restantes.is_empty()).then(|| format!("{} commande(s) à rattacher en facture non parvenue", restantes.len())),
+        ));
+    }
     // Les à-nouveaux se datent du premier jour de la première période ouverte de l'exercice suivant (une période close ne se rouvre pas).
     let date_an: Option<NaiveDate> = match &prochain {
         Some((id, _)) => sqlx::query_scalar(
@@ -353,6 +396,9 @@ impl PgEnt {
                 "periodes_closes" => "clôture refusée : toutes les périodes doivent être closes",
                 "aucun_brouillard" => "clôture refusée : des écritures sont encore en brouillard",
                 "balance_equilibree" => "clôture refusée : débits et crédits diffèrent",
+                "reprise_absente" => "clôture refusée : une balance d'ouverture est déjà reprise dans l'exercice suivant",
+                "factures_non_parvenues" => "clôture refusée : des livraisons sans facture ne sont pas rattachées",
+                "pieces_comptabilisees" => "clôture refusée : des pièces de l'exercice n'ont pas d'écriture",
                 "exercice_suivant" => "clôture refusée : l'exercice suivant doit être ouvert et contigu",
                 "periode_suivante_ouverte" => "clôture refusée : aucune période ouverte dans l'exercice suivant pour les à-nouveaux",
                 _ => "clôture refusée : à-nouveaux déjà générés",
@@ -378,7 +424,7 @@ impl PgEnt {
         let mut ouvertes = lignes_ouvertes(&mut tx, etab, exercice, e.du).await?;
         let mut lignes: Vec<LigneAn> = Vec::new();
         for (compte, tiers, solde) in soldes {
-            let detail = tiers.and_then(|t| ouvertes.remove(&(compte, t)));
+            let detail = ouvertes.remove(&(compte, tiers));
             let reporte: i64 = detail
                 .iter()
                 .flatten()
@@ -389,6 +435,8 @@ impl PgEnt {
                 lignes.push(LigneAn::solde(compte, tiers, solde - reporte));
             }
         }
+        // Livre d'inventaire scellé puis extournes, tant que l'exercice est ouvert.
+        crate::comptabilite_inventaire::a_la_cloture(&mut tx, etab, actor, exercice, date_an, maintenant).await?;
         let mut ecriture_id = None;
         let mut nb_lignes = 0_i64;
         if !lignes.is_empty() || e.resultat != 0 {

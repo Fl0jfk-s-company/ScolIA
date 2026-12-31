@@ -72,7 +72,7 @@ fun EcranRetards(modele: AppModele) {
     var eleve by remember { mutableStateOf<EleveLigne?>(null) }
     var heure by rememberSaveable { mutableStateOf("") }
     var minutes by rememberSaveable { mutableStateOf("") }
-    var motif by rememberSaveable { mutableStateOf("transport") }
+    var motif by rememberSaveable { mutableStateOf("") }
     var tente by remember { mutableStateOf(false) }
     var confirmer by remember { mutableStateOf(false) }
     var envoi by remember { mutableStateOf(false) }
@@ -176,7 +176,8 @@ fun EcranRetards(modele: AppModele) {
             Button(
                 onClick = {
                     tente = true
-                    if (erreurHeure == null && erreurMinutes == null) confirmer = true
+                    if (motif.isEmpty()) erreur = "Choisissez le motif."
+                    else if (erreurHeure == null && erreurMinutes == null) { erreur = null; confirmer = true }
                 },
                 enabled = !envoi,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("retards-enregistrer"),

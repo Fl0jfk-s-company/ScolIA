@@ -1,0 +1,2 @@
+# Campagnes à attentes (socle 17, AN4) : la famille voit ce qui est attendu de chaque enfant ; la réponse se fait dans l'écran propriétaire.
+GET /publications/mes-attentes

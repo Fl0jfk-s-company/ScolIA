@@ -7,6 +7,8 @@
 pub mod actions;
 pub mod an6;
 pub mod apercu;
+pub mod attentes;
+pub mod complements;
 pub mod ecran;
 pub mod medias;
 pub mod modele;
@@ -73,6 +75,8 @@ pub fn PagePublications() -> impl IntoView {
         <an6::Lettre ecriture=ecriture classes=classes/>
         <an6::Delegations ecriture=ecriture/>
         <SectionFamillesNonTouchees/>
+        <complements::TableauBudget/>
+        <complements::PersonnelsSansCompte/>
         <medias::SectionSignalements/>
         <section class="ra-section" aria-labelledby="pub-liste">
             <h2 id="pub-liste" class="vs-section-titre">"Mes publications"</h2>
@@ -182,9 +186,34 @@ fn FormulairePublication(
             public_vise.set("personnels".to_string());
         }
     });
+    // Missions et équipes visables (personnels) : absentes sans bruit pour qui n'y a pas droit.
+    let cibles_socle6 =
+        LocalResource::new(|| async { session::client().cibles_personnels().await });
+    let options_cibles = move |public: &str| {
+        let mut o = cibles_pour(public);
+        if public == "personnels" {
+            if let Some(Ok(l)) = cibles_socle6.get() {
+                o.extend(l.into_iter().map(|c| {
+                    let genre = if c.type_ == "mission" {
+                        "Mission"
+                    } else {
+                        "Équipe"
+                    };
+                    (
+                        format!("{}:{}", c.type_, c.id),
+                        format!("{genre} : {}", c.libelle),
+                    )
+                }));
+            }
+        }
+        o
+    };
     Effect::new(move |_| {
         let choix = cibles_pour(&public_vise.get());
-        if !choix.iter().any(|(v, _)| *v == cible.get_untracked()) {
+        let actuelle = cible.get_untracked();
+        if !actuelle.contains(':') && !choix.iter().any(|(v, _)| *v == actuelle)
+            || actuelle.contains(':') && public_vise.get() != "personnels"
+        {
             cible.set(choix[0].0.clone());
         }
     });
@@ -245,7 +274,7 @@ fn FormulairePublication(
             <ZoneTexte id="pub-corps" libelle="Texte" valeur=corps requis=true/>
             <Selection id="pub-public" libelle="Qui est informé" valeur=public_vise options=publics_ouverts()/>
             {move || view! {
-                <Selection id="pub-cible" libelle="Destinataires" valeur=cible options=cibles_pour(&public_vise.get())/>
+                <Selection id="pub-cible" libelle="Destinataires" valeur=cible options=options_cibles(&public_vise.get())/>
             }}
             {move || (cible.get() == "classe").then(|| match classes.get() {
                 Some(Ok(l)) => {
@@ -405,6 +434,9 @@ fn LignePublication(
                 })}
                 {historique.then(|| view! { <Historique id=id/> })}
                 {suivre.then(|| view! { <SuiviPublication p=p.clone() ecriture=ecriture/> })}
+                {(p.nature == "campagne" && p.public_vise != "personnels" && (mienne || suivre)).then(|| view! {
+                    <attentes::AttentesCampagne p=p.clone() ecriture=ecriture/>
+                })}
             </div>
             {modifier.then(|| view! { <ModifierTexte p=p.clone() ecriture=ecriture/> })}
             <medias::MediasAuteur
@@ -436,6 +468,9 @@ pub fn PageInformations() -> impl IntoView {
         <RetourEcriture ecriture=ecriture/>
         <an6::PreferenceResume ecriture=ecriture/>
         <LienRepresentant/>
+        <attentes::SectionMesAttentes/>
+        <complements::InfosDuJour/>
+        <complements::Apparitions/>
         {move || match fil.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des informations…"/> }.into_any(),
             Some(Err(e)) => view! {
@@ -474,6 +509,7 @@ fn ListeFil(lignes: Vec<PublicationFilDto>, ecriture: Ecriture) -> impl IntoView
                 let lue = p.lue;
                 let prise = etat_prise_fil(&p);
                 let prise_a_faire = p.prise_requise && !p.prise_faite;
+                let pendant_absence = p.pendant_absence;
                 view! {
                     <li class="jvs-ligne">
                         <article>
@@ -485,6 +521,7 @@ fn ListeFil(lignes: Vec<PublicationFilDto>, ecriture: Ecriture) -> impl IntoView
                         <medias::MediasFil id=id/>
                         {etiquettes_fil(importante, epinglee, version).into_iter().map(|(l, t)| view! { <Badge libelle=l ton=t/> }).collect_view()}
                         {prise.map(|(l, t)| view! { <Badge libelle=l ton=t/> })}
+                        {pendant_absence.then(|| view! { <p class="texte-attenue">"Publiée pendant votre absence."</p> })}
                         {prise_a_faire.then(|| view! {
                             <Bouton
                                 variante=Variante::Primaire

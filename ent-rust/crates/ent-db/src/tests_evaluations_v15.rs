@@ -133,8 +133,7 @@ async fn periode_prete(ent: &PgEnt, cast: &LaboCast, m: &Monde) -> Uuid {
         .generer_bulletins_for_actor(etab, cast.direction.user_id, DIR, &GenererBulletinsBody {
             classe_id: m.classe,
             periode_id: m.periode,
-            motif: None,
-        })
+            motif: None, sans_conseil: false })
         .await
         .unwrap();
     assert_eq!(gen.bulletins.len(), 3);
@@ -320,6 +319,25 @@ async fn du_controle_au_lot_d_impression_sans_fuite() {
     assert!(g.personnes.iter().find(|p| p.personne_id == fam.mere).unwrap().peut_recevoir);
     assert!(matches!(ent.eva_v15_guichet_for_actor(etab, cast.prof.user_id, "prof", michael, maintenant_t()).await, Err(EntDbError::Forbidden)));
 
+    // EVA-250 : relevés de la classe en un PDF, un élève par page ; le professeur n'y a pas accès.
+    let releves = ProduireRelevesBody {
+        classe_id: m.classe,
+        periode_id: m.periode,
+    };
+    let (_, pdf) = ent
+        .eva_v15_releves_lot_for_actor(etab, adf, ADF, &releves)
+        .await
+        .unwrap();
+    assert!(pdf.starts_with(b"%PDF"));
+    assert!(
+        crate::evaluations_v15::pages_pdf(&pdf) >= 3,
+        "un élève par page au moins"
+    );
+    assert!(matches!(
+        ent.eva_v15_releves_lot_for_actor(etab, cast.prof.user_id, "prof", &releves)
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
     // Duplicata (EVA-251) : la mère l'obtient ; le père (interdit) et M. Corner (sans lien avec Susan) : refus neutre.
     let (b_s, _) = bulletin_publie(&ent, etab, susan, m.periode).await;
     let dup = |p: Option<Uuid>, q: &str| DuplicataBody { bulletin_id: b_s, demandeur_qualite: q.into(), demandeur_personne_id: p };
@@ -356,6 +374,9 @@ async fn du_controle_au_lot_d_impression_sans_fuite() {
     assert!(introuvable_ou_interdit(ent.bulletins_eleve_for_actor(etab, cast.parent_lea.user_id, "parent", hannah).await));
     assert!(introuvable_ou_interdit(ent.bulletin_pdf_for_actor(etab, cast.parent_lea.user_id, "parent", b_h).await));
     assert!(introuvable_ou_interdit(ent.bulletin_detail_for_actor(etab, cast.parent_lea.user_id, "parent", b_h).await));
+    // Les anciennes routes (appréciations, compétences) se ferment avec le bulletin.
+    assert!(introuvable_ou_interdit(ent.list_appreciations_for_actor(etab, lea, "parent", hannah, None).await));
+    assert!(introuvable_ou_interdit(ent.list_evaluations_eleve_for_actor(lea, etab, "parent", hannah, None).await));
     // Le personnel, lui, lit toujours.
     ent.bulletin_detail_for_actor(etab, dir, DIR, b_h).await.unwrap();
 }
@@ -413,7 +434,7 @@ async fn rectificatif_archives_registre_et_transfert() {
     ent.saisir_grille_for_actor(etab, prof, "prof", d1, &SaisieGrilleBody { resultats: vec![r(susan, "note", Some(13.0))] }).await.unwrap();
     ent.publier_devoir_for_actor(etab, prof, "prof", d1).await.ok();
     statut(&ent, &cast, &m, "fermee").await;
-    ent.generer_bulletins_for_actor(etab, dir, DIR, &GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: Some("Correction d'une note".into()) }).await.unwrap();
+    ent.generer_bulletins_for_actor(etab, dir, DIR, &GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: Some("Correction d'une note".into()), sans_conseil: false }).await.unwrap();
     ent.publier_bulletins_for_actor(etab, dir, DIR, &PublierBulletinsBody { classe_id: m.classe, periode_id: m.periode }).await.unwrap();
     let (b_s2, v2) = bulletin_publie(&ent, etab, susan, m.periode).await;
     assert_eq!(v2, 2);

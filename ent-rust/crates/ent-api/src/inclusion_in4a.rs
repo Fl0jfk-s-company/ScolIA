@@ -10,7 +10,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use ent_db::inclusion_in4a::{
     AccompagnementVue, AffecterAccompagnant, DefinirPlages, MonAccompagne, NoteVue, NouvelleNote, PlagesDefinies,
-    SyntheseAccompagnement, TerminerAccompagnement,
+    SyntheseAccompagnement, Remplacer, TerminerAccompagnement,
 };
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,7 @@ pub fn routes() -> Router<AppState> {
         .route("/inclusion/accompagnements", get(liste).post(affecter))
         .route("/inclusion/accompagnements/{id}/plages", post(plages))
         .route("/inclusion/accompagnements/{id}/fin", post(terminer))
+        .route("/inclusion/accompagnements/{id}/remplacement", post(remplacer))
         .route("/inclusion/accompagnements/{id}/notes", get(notes).post(noter))
         .route("/inclusion/accompagnement-synthese", get(synthese))
         .route("/inclusion/mes-accompagnes", get(mes_accompagnes))
@@ -72,6 +73,10 @@ async fn terminer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid
     st.ent.inclusion_accompagnement_terminer_for_actor(s.etablissement_id, s.user_id, &s.role, id, t).await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
+}
+
+async fn remplacer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(r): Json<Remplacer>) -> Res<Json<AccompagnementVue>> {
+    json(st.ent.inclusion_accompagnement_remplacer_for_actor(s.etablissement_id, s.user_id, &s.role, id, r).await)
 }
 
 async fn notes(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<NoteVue>>> {

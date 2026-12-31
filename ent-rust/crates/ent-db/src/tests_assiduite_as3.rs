@@ -574,6 +574,7 @@ async fn as3_nj30_le_professeur_ne_qualifie_pas_et_ne_voit_que_la_regularisation
     // Sa vue : l'état de régularisation, rien d'autre.
     let vue = ent.episodes_de_mes_seances_for_actor(etab, prof, "prof", jour).await.unwrap();
     assert_eq!(vue.len(), 1);
+    assert!(!vue[0].eleve_nom.is_empty(), "le professeur voit de qui il s'agit");
     assert_eq!(vue[0].regularisation, "a_regulariser");
     ent.qualifier_episode_for_actor(etab, cpe, "cpe", ep.id, qualifier("non_valable", ep.version)).await.unwrap();
     let vue = ent.episodes_de_mes_seances_for_actor(etab, prof, "prof", jour).await.unwrap();
@@ -746,6 +747,9 @@ async fn as3_justificatif_texte_vu_non_conserve_et_retrait() {
     let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
     let (etab, parent, cpe) = (cast.etablissement_id, cast.parent_lea.user_id, cast.cpe.user_id);
     let ep = episode_ouvert_de_lea(&ent, &cast).await;
+    // Le jeu de labo a déjà justifié cette absence par l'ancienne voie : la famille n'est pas relancée pour ce motif.
+    let avec = ent.episodes_famille_for_actor(etab, parent, "parent", cast.eleve_lea_id).await.unwrap();
+    assert!(avec.iter().any(|e| e.id == ep.id && !e.a_justifier), "{avec:?}");
     // Un motif envoyé par l'ancienne voie arrive dans l'onglet des justificatifs du CPE ; sans motif, l'absence n'y est plus.
     let dans_l_onglet = async || {
         let f = FiltreEpisodes { etat: Some("tous".into()), avec_justificatif: Some(true), limite: Some(500), ..Default::default() };
@@ -767,6 +771,8 @@ async fn as3_justificatif_texte_vu_non_conserve_et_retrait() {
     sqlx::query("UPDATE ent_absence SET motif_justif = NULL WHERE etablissement_id = $1 AND eleve_id = $2")
         .bind(etab).bind(cast.eleve_lea_id).execute(ent.pool_verif()).await.unwrap();
     assert!(!dans_l_onglet().await, "plus de motif : plus dans l'onglet");
+    let sans = ent.episodes_famille_for_actor(etab, parent, "parent", cast.eleve_lea_id).await.unwrap();
+    assert!(sans.iter().any(|e| e.id == ep.id && e.a_justifier), "{sans:?}");
     // Rien déposé : refusé. Texte seul : accepté, texte lu du personnel habilité seulement.
     assert!(invalide(ent.deposer_justificatif_for_actor(etab, parent, "parent", ep.id, DepotJustificatif::default(), None).await));
     let dep = DepotJustificatif { texte: Some("Rendez-vous chez l'orthodontiste".into()), medical: Some(false), vu_non_conserve: false };
@@ -995,4 +1001,130 @@ async fn as3_reprise_des_absences_anciennes_est_fidele_et_idempotente() {
     assert_eq!(r.qualification, "excuse_valable");
     let (st,): (String,) = sqlx::query_as("SELECT statut FROM ent_absence WHERE id = $1").bind(anciennes[0]).fetch_one(pool).await.unwrap();
     assert_eq!(st, "justifiee");
+}
+
+#[tokio::test]
+async fn as3_cpe_referent_voit_d_abord_ses_classes() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, cpe) = (cast.etablissement_id, cast.cpe.user_id);
+    let jour = aujourdhui(&ent, &cast).await;
+    appel(&ent, &cast, jour, (8, 0), (9, 0), &[hermione(&cast)]).await;
+    let file = |tous| FiltreEpisodes { tous_niveaux: tous, ..Default::default() };
+    let a_hermione = |l: &[EpisodeAsd]| l.iter().any(|e| e.eleve_id == hermione(&cast));
+    // Sans mission de référent : toute la file, aucune « vos classes ».
+    assert!(ent.perimetre_cpe_for_actor(etab, cpe, "cpe").await.unwrap().is_empty());
+    assert!(a_hermione(&ent.episodes_for_actor(etab, cpe, "cpe", file(None)).await.unwrap()));
+
+    // Référent d'une autre classe : la sienne d'abord, tout l'établissement sur demande, l'élève toujours joignable.
+    let autre: Uuid = sqlx::query_scalar(
+        "SELECT c.id FROM ent_classe c WHERE c.etablissement_id = $1
+            AND NOT EXISTS (SELECT 1 FROM ent_eleve e WHERE e.etablissement_id = c.etablissement_id AND e.id = $2 AND e.classe IN (c.code, c.libelle))
+          ORDER BY c.code LIMIT 1",
+    )
+    .bind(etab)
+    .bind(hermione(&cast))
+    .fetch_one(ent.pool_verif())
+    .await
+    .expect("une autre classe au labo");
+    let mission = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_mission (id, etablissement_id, type_id, agent_id, du)
+         SELECT $1, $2, t.id, a.id, ent_aujourdhui_etab($2, now()) - 30
+           FROM ent_mission_type t, ent_agent a JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+          WHERE t.code = 'cpe_referent' AND t.etablissement_id IS NULL AND a.etablissement_id = $2 AND p.user_id = $3 AND a.fusionne_dans_agent_id IS NULL",
+    )
+    .bind(mission)
+    .bind(etab)
+    .bind(cpe)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO ent_mission_perimetre (id, etablissement_id, mission_id, nature, cible_id) VALUES (gen_random_uuid(), $1, $2, 'classe', $3)")
+        .bind(etab)
+        .bind(mission)
+        .bind(autre)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(!ent.perimetre_cpe_for_actor(etab, cpe, "cpe").await.unwrap().is_empty());
+    assert!(!a_hermione(&ent.episodes_for_actor(etab, cpe, "cpe", file(None)).await.unwrap()));
+    assert!(a_hermione(&ent.episodes_for_actor(etab, cpe, "cpe", file(Some(true))).await.unwrap()));
+    assert!(!episodes(&ent, &cast, hermione(&cast)).await.is_empty());
+}
+
+#[tokio::test]
+async fn as3_le_professeur_principal_voit_les_comptes_de_sa_classe() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, prof) = (cast.etablissement_id, cast.prof.user_id);
+    let jour = aujourdhui(&ent, &cast).await;
+    appel(&ent, &cast, jour, (8, 0), (9, 0), &[hermione(&cast)]).await;
+    assert!(ent.assiduite_ma_classe_for_actor(etab, prof, "prof").await.unwrap().is_empty(), "sans mission, rien");
+    assert!(interdit(ent.assiduite_ma_classe_for_actor(etab, cast.parent_lea.user_id, "parent").await));
+
+    let classe: Uuid = sqlx::query_scalar(
+        "SELECT c.id FROM ent_classe c JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.classe IN (c.code, c.libelle)
+           JOIN ent_annee_scolaire y ON y.etablissement_id = c.etablissement_id AND y.id = c.annee_id
+                AND y.date_debut <= ent_aujourdhui_etab($1, now()) AND y.date_fin >= ent_aujourdhui_etab($1, now())
+          WHERE c.etablissement_id = $1 AND e.id = $2 LIMIT 1",
+    )
+    .bind(etab)
+    .bind(hermione(&cast))
+    .fetch_one(ent.pool_verif())
+    .await
+    .expect("la classe de l'élève au labo");
+    let mission = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_mission (id, etablissement_id, type_id, agent_id, du)
+         SELECT $1, $2, t.id, a.id, ent_aujourdhui_etab($2, now()) - 30
+           FROM ent_mission_type t, ent_agent a JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+          WHERE t.code = 'professeur_principal' AND t.etablissement_id IS NULL AND a.etablissement_id = $2 AND p.user_id = $3
+            AND a.fusionne_dans_agent_id IS NULL",
+    )
+    .bind(mission)
+    .bind(etab)
+    .bind(prof)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO ent_mission_perimetre (id, etablissement_id, mission_id, nature, cible_id) VALUES (gen_random_uuid(), $1, $2, 'classe', $3)")
+        .bind(etab)
+        .bind(mission)
+        .bind(classe)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let vue = ent.assiduite_ma_classe_for_actor(etab, prof, "prof").await.unwrap();
+    let h = vue.iter().find(|l| l.eleve_id == hermione(&cast)).expect("l'élève de la classe");
+    assert!(!h.nom.is_empty());
+    assert!(h.demi_journees >= 1 && h.recentes >= 1 && h.non_justifiees >= 1);
+}
+
+#[tokio::test]
+async fn as3_mission_de_delegue_declaree_par_la_vie_scolaire_et_vue_de_l_eleve_sans_detail() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, eleve) = (cast.etablissement_id, hermione(&cast));
+    let jour = aujourdhui(&ent, &cast).await;
+    let corps = ent_types::assiduite::DeclarerMissionBody {
+        eleve_id: eleve, jour, heure_debut: Some(t(10, 0)), heure_fin: Some(t(11, 0)), instance: Some("CVL".into()),
+    };
+    assert!(interdit(ent.declarer_mission_for_actor(etab, cast.parent_lea.user_id, "parent", corps.clone()).await));
+    assert!(interdit(ent.declarer_mission_for_actor(etab, cast.prof.user_id, "prof", corps.clone()).await));
+    let mut trop_loin = corps.clone();
+    trop_loin.jour = jour + chrono::Duration::days(200);
+    assert!(ent.declarer_mission_for_actor(etab, cast.cpe.user_id, "cpe", trop_loin).await.is_err());
+    let s = ent.declarer_mission_for_actor(etab, cast.cpe.user_id, "cpe", corps).await.unwrap();
+    assert_eq!(s.nature, "mission");
+    let vue = ent.missions_eleve_for_actor(etab, cast.cpe.user_id, "cpe", eleve).await.unwrap();
+    assert_eq!(vue.len(), 1);
+    assert_eq!((vue[0].jour, vue[0].heure_debut), (jour, Some(t(10, 0))));
+}
+
+#[tokio::test]
+async fn as3_feuille_de_secours_pour_qui_verifie_l_appel_seulement() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let jour = aujourdhui(&ent, &cast).await;
+    assert!(interdit(ent.assiduite_feuille_secours_for_actor(etab, cast.parent_lea.user_id, "parent", jour).await));
+    let f = ent.assiduite_feuille_secours_for_actor(etab, cast.cpe.user_id, "cpe", jour).await.unwrap();
+    assert!(f.iter().all(|c| !c.seances.is_empty()));
 }

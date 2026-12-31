@@ -136,6 +136,20 @@ impl ApiClient {
             .await
     }
 
+    /// La même liste pour les seuls élèves d'une feuille d'appel.
+    pub async fn inclusion_amenages_parmi(
+        &self,
+        eleves: &[Uuid],
+    ) -> Result<Vec<EleveAmenageDto>, ApiError> {
+        let ids: Vec<String> = eleves.iter().map(Uuid::to_string).collect();
+        self.appel(
+            Methode::Get,
+            &format!("/inclusion/mes-eleves-amenages?eleves={}", ids.join(",")),
+            None,
+        )
+        .await
+    }
+
     /// `POST /inclusion/mesures/lecture` : accuse lecture des mesures de l'élève et les renvoie.
     pub async fn inclusion_accuser_lecture(
         &self,

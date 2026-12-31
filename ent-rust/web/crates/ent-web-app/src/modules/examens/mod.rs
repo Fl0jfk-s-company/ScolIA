@@ -10,6 +10,7 @@
 pub mod calendrier;
 pub mod commun;
 pub mod conformite;
+mod cours_touches;
 pub mod gestes;
 pub mod gestes_modele;
 pub mod inscriptions;
@@ -77,6 +78,7 @@ fn Contenu() -> impl IntoView {
         <nav aria-label="Écrans des examens">
             <ul class="exa-liens">
                 <li><a href="/web/examens/amenagements">"Aménagements d'examen"</a></li>
+                <li><a href="/web/examens/demandes-amenagement">"Demandes d'aménagement (campagne)"</a></li>
                 <li><a href="/web/examens/inscriptions">"Inscriptions aux examens"</a></li>
                 <li><a href="/web/examens/donnees">"Données des examens"</a></li>
                 <li><a href=navigation::EXAMENS_CALENDRIER>"Calendrier national"</a></li>

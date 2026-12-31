@@ -1347,6 +1347,36 @@ mod tests_contrat_mobile {
             "POST /inscriptions/famille/reinscriptions/{id}/depart",
             serde_json::to_value(dossier(1, "non_reinscription_famille", &[])).unwrap(),
         );
+        verifier(
+            "pieces",
+            "GET /inscriptions/famille/reinscriptions/{id}/pieces",
+            serde_json::to_value(vec![crate::inscriptions_pieces::PieceAttendueDto {
+                code: "assurance".into(),
+                libelle: "Attestation d'assurance".into(),
+                consigne: Some("Année scolaire en cours".into()),
+                moment: "depot".into(),
+                bloquante: true,
+                portee: "eleve".into(),
+                statut: "refusee".into(),
+                fichier_etat: Some("refusee".into()),
+                nb_pages: Some(1),
+                motif_refus: Some("Document illisible".into()),
+                proposition_dossier_id: None,
+                dispense_motif: None,
+                conseil: String::new(),
+            }])
+            .unwrap(),
+        );
+        verifier(
+            "deposer",
+            "POST /inscriptions/famille/reinscriptions/{id}/pieces/{code}/fichiers",
+            serde_json::to_value(crate::inscriptions_pieces::DepotPieceDto {
+                code: "assurance".into(),
+                statut: "deposee".into(),
+                fichier_etat: "en_quarantaine".into(),
+            })
+            .unwrap(),
+        );
     }
 
     /// Les corps envoyés par les applis se lisent avec les types du serveur.

@@ -22,3 +22,11 @@ Statut : implémenté et testé en local ; non validé en pilote.
 
 ## Vérifications locales
 `ent-bank` (17 tests), `tests_paiements_p5` (6 tests DB), `ent-web-app` (rapprochement, check natif et wasm), clippy `-D warnings` sur ent-db/ent-api/ent-bank/ent-types, fmt.
+
+## Complément du 2026-12-30 (migrations 8585 et 8586)
+- Un crédit unique égal au total d'un bordereau de chèques est rapproché seul (une seule ligne et aucun règlement isolé
+  de ce montant ; sinon file d'exceptions, avec le bordereau proposé).
+- P9 : la famille est avisée quand le solde de cantine franchit le seuil bas puis le plancher ; une recharge en espèces
+  s'encaisse en caisse (choix dans « Enregistrer un mouvement »).
+- Reste : versements du prestataire de paiement (non choisi) ; P13 recours contre un co-signataire et décès d'un
+  co-signataire, qui attendent l'enregistrement des signataires et de la clause de solidarité (FAC-215, lot F4).

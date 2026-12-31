@@ -21,6 +21,8 @@ pub fn routes() -> Router<AppState> {
         .route("/agenda/reunions/{id}/ordre-du-jour", put(ordre_du_jour))
         .route("/agenda/reunions/{id}/convoquer", post(convoquer))
         .route("/agenda/reunions/{id}/emarger", post(emarger))
+        .route("/agenda/reunions/{id}/relancer", post(relancer))
+        .route("/agenda/reunion-delais", get(delais).put(regler_delai))
         .route("/agenda/reunions/{id}/presences", put(presences))
         .route("/agenda/reunions/{id}/compte-rendu", put(compte_rendu))
         .route(
@@ -46,6 +48,38 @@ async fn creer(
 ) -> Res<ReunionDetail> {
     s.ent
         .reunion_creer(se.etablissement_id, se.user_id, &se.role, n)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn relancer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<ReunionDetail> {
+    s.ent
+        .reunion_relancer(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn delais(State(s): State<AppState>, se: EntSession) -> Res<Vec<DelaiReunion>> {
+    s.ent
+        .reunion_delais(se.etablissement_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn regler_delai(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(d): Json<DelaiReunion>,
+) -> Res<Vec<DelaiReunion>> {
+    s.ent
+        .reunion_delai_regler(se.etablissement_id, se.user_id, &se.role, d)
         .await
         .map(Json)
         .map_err(map_db)

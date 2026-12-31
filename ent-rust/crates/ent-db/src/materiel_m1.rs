@@ -3,7 +3,7 @@
 //! - **Droits** (catalogue existant, pas de nouvelle action) : gérer = `agenda.lieux.gerer` (direction, administrateur,
 //!   secrétariat) ; signaler et suivre ses demandes = `agenda.lieux.lire` (tout le personnel) [H, conception §9].
 //! - R-M2 un seul prêt ouvert par bien ; R-M3 on ne prête que ce qui est en service ; R-M5 emprunteur élève OU agent ;
-//!   R-M7 les retards sont listés, jamais notifiés ; R-M8 aucune facturation ; R-M10 un bien se réforme, il ne se supprime pas.
+//!   R-M7 les retards sont listés ; ils sont rappelés au seul emprunteur (RSM-133, `materiel_retards.rs`) ; R-M8 aucune facturation ; R-M10 un bien se réforme, il ne se supprime pas.
 //! - Aucune donnée d'élève au-delà de l'identifiant de l'élève dans le prêt ; aucun motif.
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -107,7 +107,7 @@ pub struct PretVue {
     pub retour_le: Option<NaiveDate>,
     pub etat_depart: Option<String>,
     pub etat_retour: Option<String>,
-    /// Ouvert et en retard à la date du jour de l'établissement (R-M7 : listé, jamais notifié).
+    /// Ouvert et en retard à la date du jour de l'établissement (listé ; rappel à l'emprunteur par le passage quotidien).
     pub en_retard: bool,
 }
 
@@ -580,7 +580,7 @@ impl PgEnt {
         Ok(v)
     }
 
-    /// Prêts ouverts (ou tous), les retards en tête (gestionnaire). R-M7 : on liste, on n'envoie rien.
+    /// Prêts ouverts (ou tous), les retards en tête (gestionnaire). Les rappels partent du passage quotidien, pas d'ici.
     pub async fn materiel_prets(
         &self,
         a: &Acteur<'_>,
@@ -617,6 +617,52 @@ impl PgEnt {
             .map_err(db)?;
         t.commit().await.map_err(db)?;
         Ok(l)
+    }
+
+    /// « Mon matériel » de tout compte (RSM-136) : les prêts à mon nom (agent), ceux de mon compte élève, ou ceux de mes
+    /// enfants (liens ouverts : un responsable écarté par une interdiction n'y voit rien).
+    pub async fn materiel_mon_materiel_for_user(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<Vec<ent_types::materiel::MonPretDto>, EntDbError> {
+        let enfants: Vec<Uuid> = if role == "parent" {
+            self.foyers
+                .eleves_de("ent_eleve_lien_famille", etab, user)
+                .await?
+                .into_iter()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        type Ligne = (Uuid, String, String, NaiveDate, NaiveDate, bool, Option<String>);
+        let lignes: Vec<Ligne> = sqlx::query_as(
+            "SELECT p.id, b.etiquette, b.libelle, p.debut, p.retour_prevu,
+                    p.retour_prevu < ent_aujourdhui_etab($1),
+                    CASE WHEN p.eleve_id = ANY($3) THEN e.prenom END
+               FROM ent_materiel_pret p
+               JOIN ent_materiel_bien b ON b.etablissement_id = p.etablissement_id AND b.id = p.bien_id
+               LEFT JOIN ent_eleve e ON e.etablissement_id = p.etablissement_id AND e.id = p.eleve_id
+              WHERE p.etablissement_id = $1 AND p.retour_le IS NULL
+                AND (p.user_id = $2 OR p.responsable_user_id = $2 OR p.eleve_id = ANY($3)
+                     OR p.eleve_id IN (SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2))
+              ORDER BY p.retour_prevu, p.id LIMIT 500",
+        )
+        .bind(etab)
+        .bind(user)
+        .bind(&enfants)
+        .fetch_all(&mut *t)
+        .await
+        .map_err(db)?;
+        t.commit().await.map_err(db)?;
+        Ok(lignes
+            .into_iter()
+            .map(|(id, etiquette, libelle, debut, retour_prevu, en_retard, enfant)| {
+                ent_types::materiel::MonPretDto { id, etiquette, libelle, debut, retour_prevu, en_retard, enfant }
+            })
+            .collect())
     }
 
     /// Signale une panne, un besoin ou un risque (tout le personnel). Une demande ouverte sur le même bien n'est pas doublée.
@@ -741,6 +787,56 @@ impl PgEnt {
             .await
             .map_err(db)?;
         suivre(&mut t, a, id, &s.etat, note.as_deref()).await?;
+        let v = intervention(&mut t, a, id).await?;
+        t.commit().await.map_err(db)?;
+        Ok(v)
+    }
+
+    /// RSM-175 : « toujours en panne ». Le demandeur (ou un gestionnaire) rouvre une demande résolue depuis 30 jours au plus.
+    pub async fn materiel_intervention_rouvrir(&self, a: &Acteur<'_>, id: Uuid) -> Result<InterventionVue, EntDbError> {
+        let gerer = self.materiel_signaler(a).await?;
+        let mut t = tx(self, a).await?;
+        let (etat, demandeur, bien): (String, Uuid, Option<Uuid>) = sqlx::query_as(
+            "SELECT etat, demandeur_user_id, bien_id FROM ent_materiel_intervention WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        // La demande d'un autre n'existe pas pour qui ne gère pas.
+        if !gerer && demandeur != a.user_id {
+            return Err(introuvable());
+        }
+        let recente: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_materiel_intervention_suivi WHERE etablissement_id = $1 AND intervention_id = $2
+                AND vers_etat = 'resolue' AND cree_le > now() - interval '30 days')",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
+        let deja_ouverte: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_materiel_intervention WHERE etablissement_id = $1 AND bien_id = $2 AND etat IN ('ouverte','en_cours'))",
+        )
+        .bind(a.etablissement_id)
+        .bind(bien)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
+        if etat != "resolue" || !recente || deja_ouverte {
+            return Err(conflit());
+        }
+        sqlx::query("UPDATE ent_materiel_intervention SET etat = 'ouverte', version = version + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
+            .bind(a.etablissement_id)
+            .bind(id)
+            .execute(&mut *t)
+            .await
+            .map_err(db)?;
+        suivre(&mut t, a, id, "ouverte", Some("Rouverte : le problème persiste.")).await?;
+        crate::materiel_astreinte::alerter(&mut t, a.etablissement_id, id, Utc::now()).await?;
         let v = intervention(&mut t, a, id).await?;
         t.commit().await.map_err(db)?;
         Ok(v)

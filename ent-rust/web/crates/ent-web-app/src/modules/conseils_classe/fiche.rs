@@ -166,6 +166,16 @@ fn Gestes(f: FicheConseilDto, ecriture: Ecriture) -> impl IntoView {
             {(etat == "prepare" && seance).then(|| view! {
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=ouvrir_seance>"Ouvrir la séance"</Bouton>
             })}
+            {(etat == "tenu" && f.peut_deleguer && !f.eleves.is_empty()).then(|| view! { <Reouvrir f=f.clone() ecriture=ecriture/> })}
+            {(etat == "reouvert").then(|| view! {
+                <p>{format!("Conseil rouvert jusqu'au {} : {} élève(s) concerné(s).", f.rouvert_jusqu_au.clone().unwrap_or_default(), f.rouvert_eleves.len())}</p>
+                {f.peut_deleguer.then(|| view! {
+                    <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                        session::client().conseil_refermer(id).await?;
+                        Ok("Conseil refermé ; les bulletins déjà générés sont à refaire.".into())
+                    }))>"Refermer le conseil"</Bouton>
+                })}
+            })}
             {(etat == "en_seance" && f.preside).then(|| view! {
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| confirmer.set(true))>"Clôturer le conseil"</Bouton>
                 <Confirmation
@@ -178,6 +188,53 @@ fn Gestes(f: FicheConseilDto, ecriture: Ecriture) -> impl IntoView {
                 />
             })}
         </div>
+    }
+}
+
+/// BUL-170 : rouvrir un conseil tenu pour quelques élèves, avec motif et délai.
+#[component]
+fn Reouvrir(f: FicheConseilDto, ecriture: Ecriture) -> impl IntoView {
+    let id = f.conseil.id;
+    let motif = RwSignal::new(String::new());
+    let heures = RwSignal::new("48".to_string());
+    let choix: Vec<(Uuid, String, RwSignal<bool>)> = f
+        .eleves
+        .iter()
+        .map(|e| (e.eleve_id, e.nom.clone(), RwSignal::new(false)))
+        .collect();
+    let memoire = StoredValue::new(choix.clone());
+    let rouvrir = Callback::new(move |_| {
+        let body = ReouvertureDto {
+            motif: motif.get_untracked(),
+            heures: heures.get_untracked().trim().parse().ok(),
+            eleve_ids: memoire
+                .get_value()
+                .into_iter()
+                .filter(|c| c.2.get_untracked())
+                .map(|c| c.0)
+                .collect(),
+        };
+        ecriture.lancer(async move {
+            session::client().conseil_rouvrir(id, &body).await?;
+            Ok(
+                "Conseil rouvert : corrigez les examens des élèves choisis, puis refermez-le."
+                    .into(),
+            )
+        });
+    });
+    view! {
+        <details class="eva-details">
+            <summary>"Rouvrir le conseil"</summary>
+            <ChampTexte id="cc-reouv-motif" libelle="Motif" valeur=motif/>
+            <ChampTexte id="cc-reouv-heures" libelle="Délai en heures" genre="number" valeur=heures/>
+            <fieldset class="pile">
+                <legend>"Élèves concernés"</legend>
+                {choix.into_iter().map(|(_, nom, coche)| view! {
+                    <label><input type="checkbox" on:change=move |ev| coche.set(event_target_checked(&ev))/>" "{nom}</label>
+                }).collect_view()}
+            </fieldset>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=rouvrir>"Rouvrir"</Bouton>
+        </details>
     }
 }
 
@@ -267,7 +324,17 @@ fn Organisation(f: FicheConseilDto, ecriture: Ecriture) -> impl IntoView {
         .iter()
         .map(|(a, b)| (a.to_string(), b.to_string()))
         .collect();
+    let id_conseil = f.conseil.id;
+    let envoyer_convocations = Callback::new(move |_| {
+        ecriture.lancer(async move {
+            let c = session::client()
+                .conseil_classe_convoquer(id_conseil)
+                .await?;
+            Ok(format!("{} personne(s) convoquée(s).", c.personnes))
+        });
+    });
     view! {
+        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=envoyer_convocations>"Envoyer les convocations"</Bouton>
         <details class="eva-details">
             <summary>"Organisation : convoquer, déléguer, reporter, annuler"</summary>
             <div class="eva-formulaire">
@@ -370,8 +437,14 @@ fn Eleves(d: Donnees, ecriture: Ecriture) -> impl IntoView {
     let mut eleves = f.eleves.clone();
     eleves.sort_by_key(|e| !d.a_discuter.iter().any(|m| m.eleve_id == e.eleve_id));
     let seance_lisible = f.preside || f.secretaire_de_seance;
+    let projetee = RwSignal::new(false);
     view! {
         <h2>"Élèves"</h2>
+        {(en_seance && f.preside).then(|| view! {
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| projetee.update(|p| *p = !*p))>
+                {move || if projetee.get() { "Revenir à la vue complète" } else { "Vue projetée (masque les avis et les absences)" }}
+            </Bouton>
+        })}
         {(seance_lisible && etat != "prepare").then(|| view! { <p>{format!("{examines} élève(s) examiné(s) sur {total}.")}</p> })}
         {(en_seance && f.preside && nb_restants > 0).then(|| view! {
             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| lot_ouvert.set(true))>
@@ -379,7 +452,7 @@ fn Eleves(d: Donnees, ecriture: Ecriture) -> impl IntoView {
             </Bouton>
             <Confirmation ouvert=lot_ouvert id="cc-lot" titre="Examiner sans remarque ?" message="Ces élèves n'auront ni appréciation du conseil ni mention. Vous pourrez encore les reprendre un par un avant la clôture." libelle_confirmer="Examiner" on_confirmer=en_lot/>
         })}
-        <ul class="jvs-liste eva-conseil">
+        <ul class="jvs-liste eva-conseil" class:eva-conseil--projetee=move || projetee.get()>
             {eleves.into_iter().map(|e| {
                 let examen = d.examens.iter().find(|x| x.eleve_id == e.eleve_id).cloned();
                 let marque = d.a_discuter.iter().find(|x| x.eleve_id == e.eleve_id).cloned();
@@ -404,7 +477,9 @@ fn Eleve(
     let prefixe = eleve_id.simple().to_string();
     let etat = f.conseil.etat.clone();
     let preparation = etat == "prepare" && f.peut_preparer;
-    let examinable = etat == "en_seance" && f.preside;
+    let examinable = (etat == "en_seance"
+        || (etat == "reouvert" && f.rouvert_eleves.contains(&eleve_id)))
+        && f.preside;
     let nom_auteur = {
         let participants = f.participants.clone();
         move |u: Uuid| {
@@ -421,6 +496,12 @@ fn Eleve(
         .cloned()
         .collect();
     let examine = examen.as_ref().is_some_and(|x| x.etat == "arrete");
+    let proposees: Vec<String> = f
+        .mentions
+        .iter()
+        .filter(|m| e.mentions_proposees.contains(&m.id))
+        .map(|m| m.libelle.clone())
+        .collect();
     let noms_mentions: Vec<String> = examen
         .as_ref()
         .map(|x| {
@@ -442,7 +523,7 @@ fn Eleve(
         <li class="jvs-ligne jvs-ligne--bloc eva-eleve">
             <div class="eva-eleve__tete">
                 <strong>{e.nom.clone()}</strong>
-                <span class="texte-attenue">{resume}</span>
+                <span class="texte-attenue eva-prive">{resume}</span>
                 {marque.map(|m| view! {
                     <Badge libelle=format!("À discuter : {}", m.motifs.iter().map(|x| libelle(&MOTIFS, x)).collect::<Vec<_>>().join(", ")) ton=TonEtat::Avertissement/>
                 })}
@@ -454,6 +535,10 @@ fn Eleve(
             {examen.as_ref().and_then(|x| x.proposition_nature.clone()).map(|p| view! {
                 <p class="texte-attenue">{format!("Proposition du conseil : {}", libelle(&PROPOSITIONS, &p))}</p>
             })}
+            {(!proposees.is_empty() && !examine).then(|| view! {
+                <p class="texte-attenue">{format!("Proposé par vos règles : {}", proposees.join(", "))}</p>
+            })}
+            {f.peut_preparer.then(|| view! { <Dossier conseil=id eleve=eleve_id nom=e.nom.clone()/> })}
             {(preparation || examinable || !avis.is_empty()).then(|| view! {
                 <details class="eva-details">
                     <summary>{if examinable { format!("Examiner {}", e.nom) } else { format!("Avis sur {}", e.nom) }}</summary>
@@ -471,6 +556,65 @@ fn Eleve(
                 </details>
             })}
         </li>
+    }
+}
+
+/// BUL-120 : le dossier d'un élève, chargé seulement quand on l'ouvre.
+#[component]
+fn Dossier(conseil: Uuid, eleve: Uuid, nom: String) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let donnees = LocalResource::new(move || async move {
+        if ouvert.get() {
+            Some(session::client().conseil_dossier(conseil, eleve).await)
+        } else {
+            None
+        }
+    });
+    view! {
+        <details class="eva-details" on:toggle=move |_| ouvert.set(true)>
+            <summary>{format!("Dossier de {nom}")}</summary>
+            {move || match donnees.get().flatten() {
+                None => view! { <Squelette libelle="Chargement du dossier"/> }.into_any(),
+                Some(Err(e)) => view! { <p class="ui-erreur">{e.to_string()}</p> }.into_any(),
+                Some(Ok(d)) => view! { <ContenuDossier d=d/> }.into_any(),
+            }}
+        </details>
+    }
+}
+
+#[component]
+fn ContenuDossier(d: DossierEleveDto) -> impl IntoView {
+    let chiffre = |v: Option<f64>| moyenne(v);
+    view! {
+        {(!d.alertes.is_empty()).then(|| view! {
+            <p>{d.alertes.iter().map(|a| view! { <Badge libelle=a.clone() ton=TonEtat::Avertissement/> }).collect_view()}</p>
+        })}
+        <p>{format!("Moyenne générale : {} (période précédente : {}).", chiffre(d.moyenne_generale), chiffre(d.moyenne_precedente))}</p>
+        {(d.sans_appreciation > 0).then(|| view! {
+            <p class="texte-attenue">{format!("{} appréciation(s) pas encore validée(s).", d.sans_appreciation)}</p>
+        })}
+        <ul class="jvs-liste">
+            {d.matieres.iter().map(|m| view! {
+                <li class="jvs-ligne jvs-ligne--bloc">
+                    <strong>{m.matiere.clone()}</strong>
+                    <span class="texte-attenue">{format!("{} (avant : {}) · classe {}, de {} à {}", chiffre(m.moyenne), chiffre(m.precedente), chiffre(m.classe), chiffre(m.min), chiffre(m.max))}</span>
+                    {m.synthese.clone().map(|s| view! { <span>{format!("Compétences : {s}")}</span> })}
+                    {m.appreciation.clone().map(|a| view! { <span class="eva-citation">{a}</span> })}
+                </li>
+            }).collect_view()}
+        </ul>
+        {(!d.mentions_passees.is_empty()).then(|| view! {
+            <p><strong>"Conseils précédents"</strong></p>
+            <ul class="jvs-liste">
+                {d.mentions_passees.iter().map(|p| view! {
+                    <li class="jvs-ligne jvs-ligne--bloc">
+                        <strong>{p.periode.clone()}</strong>
+                        <span>{if p.mentions.is_empty() { "Aucune mention".to_string() } else { p.mentions.join(", ") }}</span>
+                        {p.appreciation.clone().map(|a| view! { <span class="eva-citation">{a}</span> })}
+                    </li>
+                }).collect_view()}
+            </ul>
+        })}
     }
 }
 

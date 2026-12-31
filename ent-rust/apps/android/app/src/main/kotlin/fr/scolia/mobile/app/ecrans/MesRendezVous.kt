@@ -38,6 +38,7 @@ import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.core.ActionRdv
 import fr.scolia.mobile.core.CampagnesRdv
 import fr.scolia.mobile.core.campagnesOuvertes
+import fr.scolia.mobile.core.maSoiree
 import fr.scolia.mobile.core.creneauxCampagne
 import fr.scolia.mobile.core.inscrireAttenteCampagne
 import fr.scolia.mobile.core.reserverCreneauCampagne
@@ -73,6 +74,7 @@ fun EcranMesRendezVous(modele: AppModele, famille: Boolean) {
     var demandes by remember { mutableIntStateOf(0) }
     var demander by remember { mutableStateOf(false) }
     var campagnes by remember { mutableStateOf(false) }
+    var soiree by remember { mutableStateOf(false) }
     // Survit au rechargement qui suit une réservation.
     var campagne by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
@@ -137,6 +139,21 @@ fun EcranMesRendezVous(modele: AppModele, famille: Boolean) {
                 AvecEnfants(modele) { enfant ->
                     key(enfant.id) {
                         CampagnesOuvertes(modele, enfant, version, envoi, campagne, { campagne = it }) { aConfirmer = it }
+                    }
+                }
+            }
+        }
+        if (!famille) {
+            OutlinedButton(onClick = { soiree = !soiree }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("rdv-soiree")) {
+                Text(if (soiree) "Fermer ma soirée" else "Ma soirée de rendez-vous")
+            }
+            if (soiree) {
+                Chargeur("rdv-soiree-$version", modele::sessionPerdue, {
+                    Lecture(client.maSoiree(), false, System.currentTimeMillis())
+                }) { lignes, _ ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (lignes.isEmpty()) Text("Aucun rendez-vous de campagne à venir.")
+                        lignes.forEach { Text(CampagnesRdv.libelleSoiree(it)) }
                     }
                 }
             }

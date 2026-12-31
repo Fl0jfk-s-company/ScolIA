@@ -167,6 +167,8 @@ async fn parcours_deux_tours_double_saisie_tirage_proclamation_et_delegues() {
 
     // Proclamation : sièges et mandats créés ; A et le gagnant du tirage titulaires ; l'autre ex æquo suppléant n° 1.
     let p = ent.scrutin_proclamer_for_actor(etab, cpe, "cpe", s2.id).await.unwrap();
+    let pv = ent.scrutin_pv_for_actor(etab, cpe, "cpe", s2.id).await.unwrap();
+    assert!(pv.contains("PROCÈS-VERBAL") && pv.contains("Titulaire"), "{pv}");
     assert_eq!(p.etat, "proclame");
     assert!(ent.scrutin_proclamer_for_actor(etab, cpe, "cpe", s2.id).await.is_err(), "une seule proclamation");
     assert!(sqlx::query("UPDATE ent_scrutin SET etat = 'calcule' WHERE id = $1").bind(s2.id).execute(ent.pool_verif()).await.is_err(), "proclamé = figé");

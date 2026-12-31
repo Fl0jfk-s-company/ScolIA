@@ -102,7 +102,7 @@ async fn fonds(ent: &PgEnt, etab: Uuid, dir: Uuid, n: i32, nature: &str) -> Vec<
 
 fn pret(jeton: &str, code: &str, motif: Option<&str>) -> OuvrirPret {
     OuvrirPret {
-        jeton: jeton.into(),
+        jeton: jeton.into(), personne_id: None,
         code_barres: code.into(),
         derogation_motif: motif.map(str::to_string),
     }
@@ -290,4 +290,211 @@ async fn pret_internat() {
     ent.cdi_pret_prolonger_for_actor(etab, adm, "admin", p.id).await.unwrap();
     let r = ent.cdi_pret_retour_for_actor(etab, adm, "admin", EnregistrerRetour { code_barres: codes[0].clone(), etat: None }).await.unwrap();
     assert_eq!(r.resultat, "rendu");
+}
+
+/// Série confiée à un autre professeur, constat de perte chiffré au barème, doublons réunis et catalogue exporté.
+#[tokio::test]
+async fn confier_une_serie_chiffrer_une_perte_reunir_et_exporter() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, adm, dir, prof) = (
+        cast.etablissement_id,
+        cast.admin.user_id,
+        cast.direction.user_id,
+        cast.prof.user_id,
+    );
+    ouvrir_cdi(&ent, etab, dir).await;
+    let codes = fonds(&ent, etab, dir, 2, "livre").await;
+    let autre = fonds(&ent, etab, dir, 1, "livre").await;
+    let p_prof = personne_de_user(&ent, etab, prof).await;
+    let p_cpe = personne_de_user(&ent, etab, cast.cpe.user_id).await;
+    let carte = ent
+        .cdi_carte_emettre_for_actor(etab, adm, "admin", p_prof, "personnel")
+        .await
+        .unwrap();
+    let carte_cpe = ent
+        .cdi_carte_emettre_for_actor(etab, adm, "admin", p_cpe, "personnel")
+        .await
+        .unwrap();
+    let p = PreterSerie {
+        jeton: carte.jeton.clone(),
+        codes_barres: codes.clone(),
+        derogation_motif: None,
+    };
+    let serie = ent
+        .cdi_serie_preter_for_actor(etab, adm, "admin", p)
+        .await
+        .unwrap();
+    assert!(est_refus(
+        &ent.cdi_serie_transferer_for_actor(etab, adm, "admin", serie.id, &carte.jeton)
+            .await,
+        RefusMetier::Conflit
+    ));
+    let neuve = ent
+        .cdi_serie_transferer_for_actor(etab, adm, "admin", serie.id, &carte_cpe.jeton)
+        .await
+        .unwrap();
+    assert_eq!((neuve.total, neuve.a_rendre), (2, 2));
+    assert!(est_refus(
+        &ent.cdi_serie_transferer_for_actor(etab, adm, "admin", serie.id, &carte_cpe.jeton)
+            .await,
+        RefusMetier::Conflit
+    ));
+
+    // Barème par défaut : forfait de 15 euros, moitié pour une dégradation.
+    let abime = ent_types::cdi_lieu::NouvellePerteCdi {
+        code_barres: autre[0].clone(),
+        nature: "degradation".into(),
+        note: String::new(),
+    };
+    let perte = ent
+        .cdi_perte_constater_for_actor(etab, adm, "admin", abime)
+        .await
+        .unwrap();
+    assert_eq!(perte.montant_centimes, Some(750));
+    let somme = ent_types::cdi_lieu::SommePerteCdiDto {
+        montant_centimes: 900,
+        reference_externe: "T-12".into(),
+    };
+    ent.cdi_perte_somme_for_actor(etab, adm, "admin", perte.id, somme)
+        .await
+        .unwrap();
+
+    let export = ent
+        .cdi_exporter_unimarc_for_actor(etab, adm, "admin")
+        .await
+        .unwrap();
+    let fichier =
+        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, export).unwrap();
+    assert!(String::from_utf8_lossy(&fichier).contains(&codes[0]));
+
+    let notice_de = |code: String| {
+        let pool = ent.pool_verif().clone();
+        async move {
+            sqlx::query_scalar::<_, Uuid>("SELECT notice_id FROM ent_exemplaire WHERE etablissement_id = $1 AND code_barres = $2")
+                .bind(etab)
+                .bind(code)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    let (a, b) = (
+        notice_de(codes[0].clone()).await,
+        notice_de(autre[0].clone()).await,
+    );
+    // Série encore dehors sur la notice en double : refus.
+    assert!(est_refus(
+        &ent.cdi_notices_fusionner_for_actor(etab, adm, "admin", b, a)
+            .await,
+        RefusMetier::Conflit
+    ));
+    ent.cdi_notices_fusionner_for_actor(etab, adm, "admin", a, b)
+        .await
+        .unwrap();
+    assert_eq!(notice_de(autre[0].clone()).await, a);
+    assert!(est_refus(
+        &ent.cdi_notices_fusionner_for_actor(etab, adm, "admin", a, b)
+            .await,
+        RefusMetier::Conflit
+    ));
+}
+
+/// Prêt demandé par téléphone : fermé par défaut, rien n'est prêté avant la validation du comptoir.
+#[tokio::test]
+async fn pret_demande_au_telephone_puis_valide() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, adm, dir, prof) = (
+        cast.etablissement_id,
+        cast.admin.user_id,
+        cast.direction.user_id,
+        cast.prof.user_id,
+    );
+    ouvrir_cdi(&ent, etab, dir).await;
+    let codes = fonds(&ent, etab, dir, 1, "livre").await;
+    let p_prof = personne_de_user(&ent, etab, prof).await;
+    ent.cdi_carte_emettre_for_actor(etab, adm, "admin", p_prof, "personnel")
+        .await
+        .unwrap();
+    let demande = || ent_types::cdi_demande::DemanderPretDto {
+        code_barres: codes[0].clone(),
+    };
+    let regler = |v| {
+        ent.cdi_pret_mobile_regler_for_actor(
+            etab,
+            dir,
+            "direction",
+            ent_types::cdi_demande::ReglagePretMobileDto { pret_mobile: v },
+        )
+    };
+    regler(false).await.unwrap();
+    assert!(est_refus(
+        &ent.cdi_demander_pret_for_actor(etab, prof, "prof", demande())
+            .await,
+        RefusMetier::Conflit
+    ));
+    regler(true).await.unwrap();
+    let d = ent
+        .cdi_demander_pret_for_actor(etab, prof, "prof", demande())
+        .await
+        .unwrap();
+    assert_eq!((d.etat.as_str(), d.emprunteur), ("en_attente", None));
+    assert!(est_refus(
+        &ent.cdi_demander_pret_for_actor(etab, prof, "prof", demande())
+            .await,
+        RefusMetier::Conflit
+    ));
+    assert!(matches!(
+        ent.cdi_demandes_for_actor(etab, prof, "prof").await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert_eq!(statut_exemplaire(&ent, etab, &codes[0]).await, "disponible");
+    assert!(ent
+        .cdi_demandes_for_actor(etab, adm, "admin")
+        .await
+        .unwrap()
+        .iter()
+        .any(|x| x.id == d.id && x.emprunteur.is_some()));
+    ent.cdi_demande_valider_for_actor(etab, adm, "admin", d.id)
+        .await
+        .unwrap();
+    assert_eq!(statut_exemplaire(&ent, etab, &codes[0]).await, "en_pret");
+    assert!(ent
+        .cdi_demandes_for_actor(etab, adm, "admin")
+        .await
+        .unwrap()
+        .iter()
+        .all(|x| x.id != d.id));
+    regler(false).await.unwrap();
+}
+
+/// Règlement et liens lus par tous et tenus par le documentaliste, bilan en nombres, contrôle de conservation.
+#[tokio::test]
+async fn informations_bilan_et_conservation() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, adm, dir, prof, parent) = (cast.etablissement_id, cast.admin.user_id, cast.direction.user_id, cast.prof.user_id, cast.parent_lea.user_id);
+    ouvrir_cdi(&ent, etab, dir).await;
+    fonds(&ent, etab, dir, 1, "livre").await;
+    let lien = |adresse: &str| ent_types::cdi_vie::NouvelleRessourceCdiDto { titre: "Sitothèque".into(), adresse: adresse.into(), rubrique: String::new() };
+    assert!(matches!(ent.cdi_ressource_ajouter_for_actor(etab, prof, "prof", lien("https://exemple.org")).await, Err(EntDbError::Forbidden)));
+    assert!(est_refus(&ent.cdi_ressource_ajouter_for_actor(etab, adm, "admin", lien("javascript:alert(1)")).await, RefusMetier::Invalide));
+    ent.cdi_ressource_ajouter_for_actor(etab, adm, "admin", lien("https://exemple.org")).await.unwrap();
+    ent.cdi_reglement_poser_for_actor(etab, adm, "admin", "Silence.").await.unwrap();
+    let infos = ent.cdi_infos_for_actor(etab, prof, "prof").await.unwrap();
+    assert_eq!(infos.reglement, "Silence.");
+    let id = infos.ressources.iter().find(|r| r.titre == "Sitothèque").unwrap().id;
+    ent.cdi_ressource_retirer_for_actor(etab, adm, "admin", id).await.unwrap();
+    assert!(ent.cdi_ressource_retirer_for_actor(etab, adm, "admin", id).await.is_err());
+
+    assert!(ent.cdi_bilan_annuel_for_actor(etab, adm, "admin").await.unwrap().exemplaires_entres >= 1);
+    assert!(matches!(ent.cdi_bilan_annuel_for_actor(etab, parent, "parent").await, Err(EntDbError::Forbidden)));
+    let c = ent.cdi_controle_conservation_for_actor(etab, dir, "direction").await.unwrap();
+    assert_eq!(c.en_retard_de_deliement, 0);
+    assert!(matches!(ent.cdi_appeler_adulte_for_actor(etab, prof, "prof").await, Err(EntDbError::Forbidden)));
+    ent.cdi_appeler_adulte_for_actor(etab, adm, "admin").await.unwrap();
 }

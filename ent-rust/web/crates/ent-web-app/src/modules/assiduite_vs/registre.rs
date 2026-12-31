@@ -127,6 +127,7 @@ pub fn PageRegistreAppel() -> impl IntoView {
         }}
         <h2 class="vs-section-titre">"Absences d'un apprenti pour son employeur"</h2>
         <ExportEmployeur/>
+        <super::gestes::FeuilleSecours/>
         <super::gestes::TracesExport/>
         <Alerte niveau=Niveau::Info titre="À savoir">
             <p>"Le registre d'appel se conserve dix ans. L'export pour l'employeur ne contient ni motif ni texte libre : seulement les demi-journées (justifiées ou non) et les retards, pour un élève sous contrat d'apprentissage."</p>

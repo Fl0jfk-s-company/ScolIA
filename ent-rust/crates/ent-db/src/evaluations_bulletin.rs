@@ -228,6 +228,8 @@ struct Complements {
 struct Rubriques {
     /// Éléments travaillés, par matière.
     elements: HashMap<Uuid, String>,
+    /// Synthèses de compétences validées, par (élève, matière).
+    syntheses: HashMap<(Uuid, Uuid), String>,
     par_eleve: HashMap<Uuid, RubriquesBulletinDto>,
 }
 
@@ -262,7 +264,7 @@ type Compteurs = HashMap<Uuid, (i64, i64, i64)>;
 /// Appréciations imprimées au bulletin ($1 établissement, $2 période de notes, $3 élèves, $4 classe) : celles que les
 /// professeurs ont **validées** à l'écran actuel (`eva_appreciation`, par cours, rattaché à sa matière ; la générale n'a
 /// pas de matière), puis, pour ce qu'il ne couvre pas, celles de l'ancien écran du conseil (`ent_note_appreciation`).
-const APPRECIATIONS_DU_BULLETIN: &str = "
+pub(crate) const APPRECIATIONS_DU_BULLETIN: &str = "
     WITH nouvelles AS (
         SELECT a.eleve_id, co.matiere_id, string_agg(a.texte, ' ' ORDER BY a.cree_le, a.id) AS texte
           FROM eva_appreciation a
@@ -449,6 +451,20 @@ impl PgEnt {
                 (m, t.join(" ; "))
             })
             .collect();
+        // Seules les synthèses validées s'impriment : « non évalué » laisse la ligne sans mention (R-C5).
+        let syntheses: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
+            "SELECT s.eleve_id, s.matiere_id, n.libelle
+               FROM cmp_synthese s
+               JOIN ref_cmp_echelle_niveau n ON n.id = s.niveau_id
+              WHERE s.etablissement_id = $1 AND s.periode_id = $2 AND s.eleve_id = ANY($3) AND s.statut = 'valide'",
+        )
+        .bind(etab)
+        .bind(calc.periode.id)
+        .bind(eleves)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        out.syntheses = syntheses.into_iter().map(|(e, m, l)| ((e, m), l)).collect();
         let projets: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT DISTINCT r.eleve_id, p.nature, p.intitule
                FROM cmp_projet_eleve r
@@ -722,6 +738,7 @@ impl PgEnt {
                             .cloned()
                             .into_iter()
                             .collect(),
+                        synthese: rubriques.syntheses.get(&(*id, *m)).filter(|_| r.competences).cloned(),
                         regroupement: Some(crate::bulletin_reglages::groupe_de(
                             r.regrouper_par_pole,
                             &choisi.and_then(|c| c.pole.clone()),
@@ -921,7 +938,7 @@ impl PgEnt {
             let periodes: Vec<Uuid> = bulletins_de_classe_tx(&mut tx, etab, *classe, *periode).await?.into_iter().map(|(p, _)| p).collect();
             tx.rollback().await.map_err(db)?;
             for p in periodes {
-                let body = GenererBulletinsBody { classe_id: *classe, periode_id: p, motif: Some(motif.chars().take(500).collect()) };
+                let body = GenererBulletinsBody { classe_id: *classe, periode_id: p, motif: Some(motif.chars().take(500).collect()), sans_conseil: true };
                 self.generer_bulletins_for_actor(etab, acteur, role, &body).await?;
             }
         }
@@ -940,6 +957,25 @@ impl PgEnt {
         let periode = self.eva_periode(etab, body.periode_id).await?;
         if periode.statut != NotePeriodeStatut::Fermee {
             return Err(conflit("période non fermée : bulletin impossible"));
+        }
+        if !body.sans_conseil {
+            let (attendu,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM cns_conseil WHERE etablissement_id = $1 AND classe_id = $3 \
+                       AND periode_id = ent_periode_de_note_pour_classe($1, $2, $3) AND etat IN ('planifie', 'prepare', 'en_seance', 'reouvert')) \
+                   AND NOT EXISTS (SELECT 1 FROM cns_conseil WHERE etablissement_id = $1 AND classe_id = $3 \
+                       AND periode_id = ent_periode_de_note_pour_classe($1, $2, $3) AND etat IN ('tenu', 'clos'))",
+            )
+            .bind(etab)
+            .bind(body.periode_id)
+            .bind(body.classe_id)
+            .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+            .await
+            .map_err(db)?;
+            if attendu {
+                return Err(conflit(
+                    "le conseil de cette classe n'est pas encore tenu : tenez-le, ou confirmez la génération sans ses avis",
+                ));
+            }
         }
         let motif = match body.motif.as_deref() {
             Some(m) => Some(texte_borne(m, 500)?).filter(|m| !m.is_empty()),
@@ -1967,6 +2003,7 @@ mod tests {
             lignes: (0..n)
                 .map(|i| BulletinLigneDto {
                     professeur: None,
+                    synthese: None,
                     elements: vec![],
                     regroupement: None,
                     evolution: None,

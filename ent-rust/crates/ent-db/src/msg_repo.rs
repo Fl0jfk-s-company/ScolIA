@@ -190,14 +190,15 @@ pub fn curseur_borne(apres: &PositionFlux, maintenant: DateTime<Utc>, xmin: u64,
 ///
 /// M1 (R-M1) : **lire = participer**. Le premier terme est la participation
 /// (`ent_msg_fil_lisible`, l'unique vue de lecture) ; elle couvre l'ouvreur et tout personnel qui a
-/// écrit. Les trois termes suivants sont le **pont des rôles réservés**, provisoire jusqu'à M3
+/// écrit. `$4` vaut NULL pour la direction et l'administration : elles ne lisent un fil sans en être
+/// membres que par la supervision motivée et journalisée (M10). Les trois termes suivants sont le **pont des rôles réservés**, provisoire jusqu'à M3
 /// (boîtes de service) : un personnel qui détient le droit lit encore, sans être participant, les
 /// fils de vie scolaire, les relances (`foyer_ok`) et les fils réservés (`reserve_ok`). Dès qu'il y
 /// écrit, il devient participant. M3 : **jamais** un fil de boîte (`nature = 'boite'`) ni un fil C3 par ce
 /// pont : un fil de boîte n'est lu que par ses membres (R-M1, R-M11), la supervision motivée est M10.
 const PREDICAT_LISIBLE_PERSONNEL: &str = "(
        f.id IN (SELECT l.fil_id FROM ent_msg_fil_lisible($1, $3) l)
-    OR (f.nature <> 'boite' AND f.sensibilite <> 'C3' AND (
+    OR ($4::boolean IS NOT NULL AND f.nature <> 'boite' AND f.sensibilite <> 'C3' AND (
            (f.foyer_id IS NULL AND f.vie_scolaire)
         OR (f.foyer_id IS NOT NULL AND $5)
         OR (f.foyer_id IS NULL AND NOT f.vie_scolaire AND $4))))";
@@ -485,7 +486,7 @@ impl PgMsgRepo {
         &self,
         etablissement_id: Uuid,
         user_id: Uuid,
-        reserve_ok: bool,
+        reserve_ok: Option<bool>,
         foyer_ok: bool,
         fil_ids: &[Uuid],
     ) -> Result<Vec<Uuid>, DomainError> {
@@ -516,7 +517,7 @@ impl PgMsgRepo {
         &self,
         etablissement_id: Uuid,
         user_id: Uuid,
-        reserve_ok: bool,
+        reserve_ok: Option<bool>,
         foyer_ok: bool,
         filtre: &FiltreFils<'_>,
     ) -> Result<Vec<MsgFil>, DomainError> {
@@ -589,14 +590,17 @@ impl PgMsgRepo {
                    d.created_at AS en_attente_depuis
               FROM ent_msg_fil f
               JOIN LATERAL (
-                    SELECT m.auteur_user_id, m.created_at
+                    SELECT m.auteur_user_id, m.created_at, m.type
                       FROM ent_msg m
                      WHERE m.etablissement_id = f.etablissement_id AND m.fil_id = f.id
+                       AND NOT (m.type = 'systeme' AND EXISTS (SELECT 1 FROM ent_membership s
+                                 WHERE s.etablissement_id = m.etablissement_id AND s.user_id = m.auteur_user_id
+                                   AND s.role NOT IN ('parent', 'eleve')))
                        AND (m.remise_prevue_le IS NULL OR m.remise_prevue_le <= now())
                      ORDER BY m.created_at DESC, m.id DESC LIMIT 1) d ON true
              WHERE f.etablissement_id = $1
                AND NOT f.archive AND f.foyer_id IS NULL AND NOT f.vie_scolaire
-               AND f.nature <> 'boite' AND f.sensibilite <> 'C3'
+               AND f.nature <> 'boite' AND f.sensibilite <> 'C3' AND d.type <> 'systeme'
                AND (f.prive_user_id IS NOT NULL OR f.foyer_lecteur_id IS NOT NULL
                     OR f.audience = 'eleve')
                AND EXISTS (SELECT 1 FROM ent_membership mb
@@ -1123,7 +1127,8 @@ impl PgMsgRepo {
         let rows = sqlx::query_as::<_, MsgRow>(
             r#"
             SELECT id, etablissement_id, fil_id, auteur_user_id,
-                   CASE WHEN retire_le IS NOT NULL THEN 'Message retiré par son auteur.' ELSE corps END AS corps,
+                   CASE WHEN retire_le IS NULL THEN corps WHEN retrait_par = 'etablissement'
+                        THEN 'Message retiré par l''établissement.' ELSE 'Message retiré par son auteur.' END AS corps,
                    created_at
             FROM ent_msg
             WHERE etablissement_id = $1 AND fil_id = $2
@@ -1804,7 +1809,8 @@ impl PgMsgRepo {
         let row = sqlx::query_as::<_, MsgRow>(
             r#"
             SELECT id, etablissement_id, fil_id, auteur_user_id,
-                   CASE WHEN retire_le IS NOT NULL THEN 'Message retiré par son auteur.' ELSE corps END AS corps,
+                   CASE WHEN retire_le IS NULL THEN corps WHEN retrait_par = 'etablissement'
+                        THEN 'Message retiré par l''établissement.' ELSE 'Message retiré par son auteur.' END AS corps,
                    created_at
             FROM ent_msg
             WHERE etablissement_id = $1 AND id = $2

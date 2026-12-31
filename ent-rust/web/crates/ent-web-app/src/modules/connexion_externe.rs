@@ -315,6 +315,7 @@ fn Reglage() -> impl IntoView {
                 }.into_any(),
             }}
         </section>
+        <Rattachements/>
         <section class="fgc-section" aria-labelledby="sso-ajout">
             <h2 id="sso-ajout" class="vs-section-titre">"Ajouter ou modifier un fournisseur"</h2>
             <p>{format!("Chez le fournisseur, déclarez l'adresse de retour : votre adresse ScolIA suivie de {CHEMIN_RETOUR}.")}</p>
@@ -326,6 +327,89 @@ fn Reglage() -> impl IntoView {
                 <ChampTexte id="sso-secret" libelle="Secret client" valeur=secret genre="password" autocomplete="off"/>
                 <div class="fgc-actions"><Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer"</Bouton></div>
             </form>
+        </section>
+    }
+}
+
+fn libelle_refus(motif: &str) -> &'static str {
+    match motif {
+        "inconnu" => "compte externe non lié",
+        "suspendu" => "rattachement suspendu",
+        "non_permis" => "compte non autorisé à se connecter ainsi",
+        _ => "réponse du fournisseur refusée",
+    }
+}
+
+/// ITP-77, ITP-81, ITP-135 : comptes liés et connexions refusées.
+#[component]
+fn Rattachements() -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let liens = LocalResource::new(move || {
+        version.get();
+        async { session::client().sso_liens().await }
+    });
+    let refus = LocalResource::new(move || {
+        version.get();
+        async { session::client().sso_refus().await }
+    });
+    let motif = RwSignal::new(String::new());
+    view! {
+        <section class="fgc-section" aria-labelledby="sso-liens">
+            <h2 id="sso-liens" class="vs-section-titre">"Comptes liés"</h2>
+            <p>"Suspendre, révoquer ou couper ferme les sessions de la personne. Ces gestes demandent une connexion par passkey de moins de 15 minutes. Un rattachement suspendu ne peut pas être relié à nouveau par la personne ; un rattachement révoqué le peut."</p>
+            <ChampTexte id="sso-motif" libelle="Motif (pour suspendre, révoquer ou couper)" valeur=motif/>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match liens.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liens.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun compte lié.".to_string()/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul>
+                        {l.into_iter().map(|c| {
+                            let (lien, compte) = (c.id, c.user_id);
+                            let suspendu = c.suspendu_le.is_some();
+                            let geste = move |g: &'static str| Callback::new(move |_| ecriture.lancer(async move {
+                                let m = motif.get_untracked();
+                                if g == "couper" {
+                                    session::client().sso_couper(compte, &m).await?;
+                                } else {
+                                    session::client().sso_lien_geste(lien, g, &m).await?;
+                                }
+                                Ok("Fait.".to_string())
+                            }));
+                            view! {
+                                <li>
+                                    <span>{format!("{} : {}{} ", c.personne, c.fournisseur,
+                                        c.motif.map(|m| format!(" (suspendu : {m})")).unwrap_or_default())}</span>
+                                    <Bouton variante=Variante::Discret en_cours=ecriture.en_cours
+                                        on_click=geste(if suspendu { "reactiver" } else { "suspendre" })>
+                                        {if suspendu { "Réactiver" } else { "Suspendre" }}
+                                    </Bouton>
+                                    <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=geste("revoquer")>"Révoquer"</Bouton>
+                                    <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=geste("couper")>"Couper tous ses comptes externes"</Bouton>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </section>
+        <section class="fgc-section" aria-labelledby="sso-refus">
+            <h2 id="sso-refus" class="vs-section-titre">"Connexions refusées"</h2>
+            {move || match refus.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| refus.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune connexion refusée.".to_string()/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul>
+                        {l.into_iter().map(|r| view! {
+                            <li>{format!("{} : {}, {}{}.", r.le.format("%d/%m/%Y %H:%M"), r.fournisseur, libelle_refus(&r.motif),
+                                r.personne.map(|p| format!(" ({p})")).unwrap_or_default())}</li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
         </section>
     }
 }

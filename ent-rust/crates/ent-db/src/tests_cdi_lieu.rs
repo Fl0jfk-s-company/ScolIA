@@ -191,7 +191,7 @@ async fn perte_constat_issue_et_deliement() {
         .unwrap();
     let carte = ent.cdi_carte_emettre_for_actor(etab, adm, "admin", personne, "personnel").await.unwrap();
     let pret = ent
-        .cdi_pret_ouvrir_for_actor(etab, adm, "admin", OuvrirPret { jeton: carte.jeton, code_barres: code.clone(), derogation_motif: None })
+        .cdi_pret_ouvrir_for_actor(etab, adm, "admin", OuvrirPret { jeton: carte.jeton, personne_id: None, code_barres: code.clone(), derogation_motif: None })
         .await
         .unwrap();
 

@@ -341,13 +341,19 @@ pub fn calculer(
         }
     }
     let mut primes_non_soumises = 0i64;
+    // Indemnité de rupture supra-légale exonérée de cotisations mais pas de CSG, et assiette de la contribution patronale.
+    let mut csg_seule = 0i64;
+    let mut assiette_contribution = 0i64;
     let mut primes: Vec<&Prime> = e.primes.iter().collect();
     primes.sort_by(|a, b| a.code.cmp(&b.code));
     for (i, p) in primes.iter().enumerate() {
         if p.montant_centimes == 0 {
             continue;
         }
-        if p.soumise {
+        if p.code == rub::PRIME_ASSIETTE_CONTRIBUTION_RUPTURE {
+            // Ce n'est pas une somme versée : seulement la base de la contribution.
+            assiette_contribution = p.montant_centimes;
+        } else if p.soumise {
             s.gain(
                 &format!("{}{}", rub::PRIME_PREFIXE, p.code),
                 i as u32,
@@ -357,6 +363,9 @@ pub fn calculer(
             );
         } else {
             primes_non_soumises += p.montant_centimes;
+            if p.code == rub::PRIME_RUPTURE_CSG_SEULE {
+                csg_seule = p.montant_centimes;
+            }
         }
     }
     let mut hs_total = 0i64; // montant des heures supplémentaires et complémentaires
@@ -765,6 +774,17 @@ pub fn calculer(
         );
     }
 
+    if assiette_contribution > 0 {
+        s.ligne(
+            rub::CONTRIBUTION_RUPTURE,
+            Nature::Cotisation,
+            0,
+            assiette_contribution,
+            None,
+            Some(l.val("contribution_rupture_taux", "")),
+        );
+    }
+
     // ---- 5. CSG et CRDS -----------------------------------------------------------------------------------------------------
     let reintegre_csg = s.pat(&[rub::PREVOYANCE, rub::MUTUELLE]);
     // Impôt : la santé est un complément de rémunération imposable, la prévoyance non.
@@ -775,7 +795,10 @@ pub fn calculer(
     let assiette_csg = if ancien_apprenti {
         0
     } else {
-        pm_de(abattue, UN - l.val("abattement_csg_crds", "")) + (brut_sal - abattue) + reintegre_csg
+        pm_de(abattue, UN - l.val("abattement_csg_crds", ""))
+            + (brut_sal - abattue)
+            + reintegre_csg
+            + csg_seule
     };
     s.ligne(
         rub::CSG_DEDUCTIBLE,
@@ -829,7 +852,13 @@ pub fn calculer(
     } else {
         0
     };
-    let imposable = net_social + csg_nd_crds + reintegre_ir - exo_ir;
+    // La CSG déductible payée sur une somme exonérée d'impôt ne vient pas en déduction [NV].
+    let csg_ded_exonere = if csg_seule > 0 && !ancien_apprenti {
+        pm_de(csg_seule, l.val("taux_csg_deductible", ""))
+    } else {
+        0
+    };
+    let imposable = net_social + csg_nd_crds + reintegre_ir - exo_ir + csg_ded_exonere;
     let exo_apprenti = if (apprenti || stagiaire) && imposable > 0 {
         let reste =
             l.val("exoneration_ir_apprenti_plafond", "") - cumuls.get("exoneration_ir_apprenti");

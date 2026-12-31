@@ -518,7 +518,7 @@ fn ligne_dto(l: LigneRow) -> LigneImportDto {
     }
 }
 
-fn donnees_map(v: &Value) -> BTreeMap<String, String> {
+pub(crate) fn donnees_map(v: &Value) -> BTreeMap<String, String> {
     v.as_object()
         .map(|o| {
             o.iter()
@@ -587,9 +587,13 @@ impl PgEnt {
                 });
             }
         }
+        let (confirme, distincts) = crate::echanges_moteur::memoire_ligne_tx(conn, etab, l).await?;
+        if let Some(id) = confirme {
+            return Ok(("existant".into(), Vec::new(), Some(id)));
+        }
         let r: Option<(Uuid, Option<String>)> = sqlx::query_as(
             "SELECT id, ine FROM ent_eleve
-              WHERE etablissement_id = $1 AND date_naissance IS NOT DISTINCT FROM $4
+              WHERE etablissement_id = $1 AND date_naissance IS NOT DISTINCT FROM $4 AND NOT (id = ANY($5))
                 AND ent_cle_recherche(nom) = ent_cle_recherche($2)
                 AND ent_cle_recherche(prenom) = ent_cle_recherche($3)
                 AND NOT EXISTS (SELECT 1 FROM ent_journal_modif j WHERE j.etablissement_id = $1
@@ -600,6 +604,7 @@ impl PgEnt {
         .bind(&l.nom)
         .bind(&l.prenom)
         .bind(l.date_naissance)
+        .bind(&distincts)
         .fetch_optional(&mut *conn)
         .await
         .map_err(db)?;
@@ -713,6 +718,7 @@ impl PgEnt {
                 "nom de fichier obligatoire (200 caractères au plus)",
             ));
         }
+        self.analyser_echange(nom, b.contenu.as_bytes())?;
         let lignes = lire_csv(&b.contenu)?;
         let classes = self.classes_courantes(etab).await?;
         // PA-10 : un responsable nommé sans colonne « responsable légal » prend le choix de la
@@ -806,6 +812,25 @@ impl PgEnt {
                 .await?;
             }
         }
+        let (nb, rejets): (i64, i64) = sqlx::query_as(
+            "SELECT count(*), count(*) FILTER (WHERE statut = 'rejet') FROM ent_import_ligne WHERE etablissement_id = $1 AND lot_id = $2",
+        )
+        .bind(etab)
+        .bind(lot_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        crate::echanges_moteur::recevoir_tx(
+            &mut tx,
+            etab,
+            actor,
+            lot_id,
+            nom,
+            b.contenu.as_bytes(),
+            i32::try_from(nb).unwrap_or(i32::MAX),
+            i32::try_from(rejets).unwrap_or(i32::MAX),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.lot_import(etab, lot_id).await
     }
@@ -893,6 +918,12 @@ impl PgEnt {
             ],
             _ => Vec::new(),
         };
+        if let Some(le) = crate::echanges_moteur::deja_recu_tx(&mut tx, etab, lot_id).await? {
+            avertissements.push(format!(
+                "Ce même fichier a déjà été déposé le {}. Vérifiez qu'il s'agit bien du plus récent.",
+                le.format("%d/%m/%Y")
+            ));
+        }
         let reunis = lignes
             .iter()
             .filter(|l| {
@@ -1183,6 +1214,13 @@ impl PgEnt {
             }
             Some((_, c)) => c,
         };
+        let complet: bool = sqlx::query_scalar("SELECT lower(nom_fichier) LIKE '%.xml' FROM ent_import_lot WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(lot_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        crate::echanges_moteur::garde_fou_volume_tx(&mut tx, etab, lot_id, complet).await?;
         let lignes = sqlx::query_as::<_, LigneRow>(
             "SELECT id, numero, ent_import_ligne_donnees(l) AS donnees, statut, motifs, eleve_id,
                     resp_separes
@@ -1251,6 +1289,7 @@ impl PgEnt {
                 eleve_ports::completer_regime_tx(&mut tx, etab, eleve, &regime).await?;
             }
         }
+        crate::echanges_moteur::clore_tx(&mut tx, etab, actor, lot_id, "applique").await?;
         crate::echanges_memoire::memoriser_lot_tx(&mut tx, etab, lot_id).await?;
         sqlx::query(
             "UPDATE ent_import_lot SET statut = 'applique', applique_par = $3, applique_le = $4
@@ -1525,6 +1564,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        crate::echanges_moteur::clore_tx(&mut tx, etab, actor, lot_id, "abandonne").await?;
         tx.publier(MetierEventDraft {
             etablissement_id: etab,
             type_name: types::IMPORT_LOT_ANNULE.into(),
@@ -1609,6 +1649,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        crate::echanges_moteur::clore_tx(&mut tx, etab, actor, lot_id, "annule").await?;
         }
         tx.publier(MetierEventDraft {
             etablissement_id: etab,

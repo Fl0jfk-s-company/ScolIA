@@ -231,6 +231,15 @@ pub const AUTOMATISMES: &[AutomatismeDeclare] = &[
         None,
     ),
     a(
+        "structure.annees_scolaires",
+        5,
+        "Ouverture et clôture d'année",
+        "Ouvre une année à la date programmée et referme une année rouverte temporairement.",
+        false,
+        Mode::Obligatoire,
+        Some("structure.annees_scolaires"),
+    ),
+    a(
         "structure.fermetures_levees",
         5,
         "Levée des fermetures programmées",

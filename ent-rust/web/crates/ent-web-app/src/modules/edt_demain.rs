@@ -40,7 +40,7 @@ pub fn PageDemainEdt() -> impl IntoView {
             titre="Préparer demain".to_string()
             sous_titre="Absences, remplacements, changements et élèves à accueillir en permanence.".to_string()
         />
-        <p><LienBouton href="/web/edt/remplacements".to_string() variante=Variante::Secondaire>"Gérer les remplacements"</LienBouton></p>
+        <p><LienBouton href="/web/edt/remplacements".to_string() variante=Variante::Secondaire>"Gérer les remplacements"</LienBouton>" "<LienBouton href="/web/edt/localiser".to_string() variante=Variante::Secondaire>"Où est… ?"</LienBouton></p>
         {move || match ctx.moi.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),

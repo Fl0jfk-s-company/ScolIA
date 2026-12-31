@@ -60,6 +60,9 @@ async fn in3b_lecture_application_et_non_application_des_mesures() {
     let mes = ent.inclusion_mes_eleves_amenages_for_actor(etab, prof, "prof").await.unwrap();
     assert!(mes.iter().any(|e| e.eleve_id == lea && e.lu && e.mesures.len() == 2), "Léa figure, lue, avec ses deux mesures");
     assert!(interdit(ent.inclusion_mes_eleves_amenages_for_actor(etab, par, "parent").await));
+    // INC-162 : la feuille d'appel ne demande que ses élèves.
+    assert!(ent.inclusion_amenages_parmi_for_actor(etab, prof, "prof", Some(&[lea])).await.unwrap().iter().all(|e| e.eleve_id == lea));
+    assert!(ent.inclusion_amenages_parmi_for_actor(etab, prof, "prof", Some(&[])).await.unwrap().is_empty());
     assert!(interdit(ent.inclusion_mes_eleves_amenages_for_actor(etab, compta, "compta").await));
     assert_eq!(evenements(&ent, etab, "inclusion.mesures_lues").await, 2);
     assert!(sqlx::query("DELETE FROM ent_inc_lecture_mesures WHERE user_id = $1").bind(prof).execute(pool).await.is_err());

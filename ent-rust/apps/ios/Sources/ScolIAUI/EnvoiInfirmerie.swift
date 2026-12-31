@@ -21,11 +21,13 @@ struct EcranEnvoiInfirmerie: View {
     @State private var envoi = false
     @State private var erreur: String?
     @State private var info: String?
+    @State private var infirmerie: [String] = []
 
     var body: some View {
         List {
             if let i = info { Section { Text(i).accessibilityAddTraits(.updatesFrequently) } }
             if let e = erreur { Section { MessageErreur(texte: e) } }
+            if !infirmerie.isEmpty { Section { CarteInfirmerie(lignes: infirmerie) } }
             Section {
                 TextField("Nom ou prénom de l'élève", text: $saisie)
                     .textInputAutocapitalization(.words)
@@ -67,6 +69,7 @@ struct EcranEnvoiInfirmerie: View {
             }
         }
         .navigationTitle("Envoyer à l'infirmerie")
+        .task { infirmerie = await lignesInfirmerie(modele) }
         .masqueSiCapture()
         .sheet(isPresented: $confirmer) {
             NavigationStack {

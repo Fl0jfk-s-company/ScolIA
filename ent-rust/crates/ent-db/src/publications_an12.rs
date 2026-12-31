@@ -241,6 +241,20 @@ impl PgEnt {
         } else {
             Vec::new()
         };
-        Ok(FluxEcranDto { emplacement, ouvert, publications })
+        // Informations du jour (§18) : seulement pendant les heures ; l'alerte, toujours.
+        let alerte = crate::publications_jour::alerte_publique(&mut tx, etab).await?;
+        let (mut menus, mut cours_annules) = (Vec::new(), Vec::new());
+        if ouvert {
+            use crate::structure_etab::structure;
+            let (jour,): (chrono::NaiveDate,) =
+                sqlx::query_as("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(&mut *tx).await?;
+            if structure::booleen(&mut tx, etab, "publications.ecran_menus").await? {
+                menus = crate::publications_jour::menus_du_jour(&mut tx, etab, jour).await?;
+            }
+            if structure::booleen(&mut tx, etab, "publications.ecran_cours").await? {
+                cours_annules = crate::publications_jour::cours_annules_du_jour(&mut tx, etab, jour, None).await?;
+            }
+        }
+        Ok(FluxEcranDto { emplacement, ouvert, publications, alerte, menus, cours_annules })
     }
 }

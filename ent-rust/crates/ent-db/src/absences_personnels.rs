@@ -68,6 +68,7 @@ pub mod mission;
 
 /// Lot A4 : réponse et sollicitation (migration 2305).
 pub mod reponse;
+pub(crate) use reponse::prevenir_remplacement_leve;
 
 /// Lot A5 : absence longue et suppléance (migration 2306).
 pub mod suppleance;
@@ -83,6 +84,9 @@ pub mod rattrapage;
 
 /// Lot A9 : absences collectives (grève), tableau de crise, retenue signalée, fermeture (pas de migration).
 pub mod greve;
+
+/// Transmission au rectorat des absences des agents de l'État : à transmettre, export, bordereau (pas de migration).
+pub mod rectorat;
 
 // ---------------------------------------------------------------------------------------------
 // Événements (identifiants et dates seulement : jamais la nature, jamais un texte libre — R-AP2)
@@ -1742,6 +1746,29 @@ impl PgEnt {
                     .await?,
                 );
             }
+        }
+        // ABP-233 : l'agent apprend la suite donnée à son absence, sans motif ni note dans le message.
+        let avis = match cmd {
+            Cmd::Valider => Some(("Votre absence est prise en compte", "Ouvrez « Mes absences » pour le détail.")),
+            Cmd::Refuser => Some(("Votre absence n'est pas accordée", "Ouvrez « Mes absences » pour le détail.")),
+            Cmd::Instruction => Some((
+                "Une précision est demandée sur votre absence",
+                "Ouvrez « Mes absences » pour répondre ou joindre une pièce.",
+            )),
+            Cmd::Annuler => Some(("Votre absence a été annulée", "Ouvrez « Mes absences » pour le détail.")),
+            Cmd::Traiter | Cmd::Clore | Cmd::Rouvrir => None,
+        };
+        if let (Some((titre, corps)), Some(u), false) = (avis, a.agent_user_id, absent_individu || retrait) {
+            let avis = crate::notif_modules::Avis {
+                etablissement_id: etab,
+                kind: "absence_personnel.decision",
+                titre,
+                corps,
+                eleve_id: None,
+                objet_id: id,
+                cle: format!("absp-decision:{id}:{}", Uuid::new_v4()),
+            };
+            crate::notif_modules::notifier_comptes(&mut tx, &avis, &[u]).await?;
         }
         let vue = vue_absence(&mut tx, etab, id, lire_nature || suis_absent).await?;
         // Impact : une validation, un refus, une réouverture ou une annulation changent ce que l'absence touche.

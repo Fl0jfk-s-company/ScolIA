@@ -1550,6 +1550,7 @@ async fn f3_simulation_effectifs_familles_types_comparaison_et_export() {
         c.direction.user_id,
         Role::Direction.as_str(),
         &ReductionBody {
+            montant_centimes: None,
             annee_scolaire: ANNEE.into(),
             code: "FRAT2".into(),
             libelle: "Fratrie".into(),
@@ -5129,6 +5130,7 @@ async fn f3s3_troncature_par_troncon_reductions_et_deux_foyers() {
             u,
             r,
             &ReductionBody {
+                montant_centimes: None,
                 annee_scolaire: ANNEE.into(),
                 code: "REM75".into(),
                 libelle: "Remise 7,5 %".into(),
@@ -5142,7 +5144,7 @@ async fn f3s3_troncature_par_troncon_reductions_et_deux_foyers() {
         .unwrap();
     let el = eleve(&ent, etab, "Impair", "demi_pension").await;
     let _ = foyer_payeur(&ent, etab, el, c.parent_lea.user_id, "Foyer impair").await;
-    ent.accorder_reduction_for_actor(etab, u, r, red.id, el)
+    ent.accorder_reduction_for_actor(etab, u, r, red.id, el, None, None)
         .await
         .unwrap();
     facturer(&ent, etab, el).await;
@@ -6251,6 +6253,7 @@ async fn f3s5_m4_taux_de_remise_modifie_motif_distinct() {
             u,
             r,
             &ReductionBody {
+                montant_centimes: None,
                 annee_scolaire: ANNEE.into(),
                 code: "REMX".into(),
                 libelle: "Remise test".into(),
@@ -6264,7 +6267,7 @@ async fn f3s5_m4_taux_de_remise_modifie_motif_distinct() {
         .unwrap();
     let el = eleve(&ent, etab, "Remise", "demi_pension").await;
     let _ = foyer_payeur(&ent, etab, el, c.parent_lea.user_id, "Foyer remise").await;
-    ent.accorder_reduction_for_actor(etab, u, r, red.id, el)
+    ent.accorder_reduction_for_actor(etab, u, r, red.id, el, None, None)
         .await
         .unwrap();
     facturer(&ent, etab, el).await;
@@ -8155,8 +8158,8 @@ async fn faibles_fac_c1_avoir_manuel_partiel_libere_le_plafond_par_le_vrai_chemi
         ids[0],
         &AvoirBody {
             motif: "contestation de l'employeur".into(),
-            montant_centimes: Some(20_000),
-        },
+            montant_centimes: Some(20_000), ..Default::default()
+},
     )
     .await
     .unwrap();
@@ -8300,4 +8303,574 @@ async fn absences_qui_se_suivent_comptent_comme_une_seule_periode() {
     justifiee(d(2030, 9, 19), d(2030, 9, 20)).await;
     assert!(net_art(&ent, dp, el).await < apres);
     assert_eq!(lignes_de(&ent, el).await.len(), lignes.len());
+}
+
+/// F5 (R-F16) et FAC-173 : le PDF d'une pièce émise est conservé et toujours le même, sans état de paiement ; un avoir
+/// se prépare ligne par ligne, jamais au-delà de ce qui reste.
+#[tokio::test]
+async fn f5_document_conserve_et_avoir_par_ligne() {
+    let Some((ent, c)) = labo().await else { return };
+    etablissement_anterieur(&ent, c.etablissement_id).await;
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let art = ent
+        .enregistrer_article_for_actor(
+            etab,
+            u,
+            r,
+            None,
+            &ArticleBody {
+                code: "SCOL5".into(),
+                libelle: "Scolarité".into(),
+                categorie: "scolarite".into(),
+                compte_produit: None,
+                actif: None,
+            },
+        )
+        .await
+        .unwrap();
+    ent.creer_tarif_for_actor(
+        etab,
+        u,
+        r,
+        &TarifBody {
+            annee_scolaire: ANNEE.into(),
+            article_id: art.id,
+            niveau: None,
+            regime: None,
+            qf_min_centimes: None,
+            qf_max_centimes: None,
+            montant_annuel_centimes: 900_000,
+        },
+    )
+    .await
+    .unwrap();
+    let el = eleve(&ent, etab, "Nino", "externe").await;
+    let f = foyer_payeur(&ent, etab, el, c.parent_lea.user_id, "Foyer F5").await;
+    facturer(&ent, etab, el).await;
+    let (id,): (Uuid,) = sqlx::query_as("SELECT id FROM ent_fac_facture WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'brouillon'")
+        .bind(etab).bind(f).fetch_one(ent.pool_verif()).await.unwrap();
+    let emises = ent
+        .emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![id] })
+        .await
+        .unwrap();
+    assert_eq!(emises.emises.len(), 1);
+    assert!(ent.figer_documents_manquants(etab).await.unwrap() >= 1);
+    let lire = || async {
+        let (facture, lignes, ..) = ent.get_facture_for_actor(etab, u, r, id).await.unwrap();
+        ent.pdf_facture_original(&facture, &lignes).await.unwrap()
+    };
+    let avant = lire().await;
+    let (ligne, total): (Uuid, i64) = sqlx::query_as(
+        "SELECT id, quantite::bigint * montant_unitaire_centimes FROM ent_fac_ligne WHERE facture_id = $1 LIMIT 1",
+    )
+    .bind(id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let corps = |montant| AvoirBody {
+        motif: "geste".into(),
+        montant_centimes: None,
+        lignes: vec![AvoirLigneBody { ligne_id: ligne, montant_centimes: montant }],
+    };
+    assert!(invalide(ent.creer_avoir_for_actor(etab, u, r, id, &corps(total + 1)).await));
+    let avoir = ent.creer_avoir_for_actor(etab, u, r, id, &corps(1_000)).await.unwrap();
+    assert_eq!(avoir.facture.total_centimes, -1_000);
+    assert_eq!(lire().await, avant, "le document ne change pas");
+    let efface = sqlx::query("DELETE FROM ent_fin_document WHERE facture_id = $1")
+        .bind(id)
+        .execute(ent.pool_verif())
+        .await;
+    assert!(efface.is_err(), "un document conservé ne s'efface pas");
+    assert_eq!(ent.alerter_integrite_comptable(etab, jour_test()).await.unwrap(), 0);
+}
+
+/// F14 (FAC-220 à 223, CF-77) : une facture externe ne va qu'au payeur de l'élève, sinon rien n'est remis et l'écart entre
+/// en file ; les exports disent ce qui a changé ; le solde lu ne se voit que de son payeur et n'écrit aucune pièce.
+#[tokio::test]
+async fn f14_cohabitation_seul_le_payeur_recoit() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let el = eleve(&ent, etab, "Zoé", "externe").await;
+    foyer_payeur(&ent, etab, el, c.parent_lea.user_id, "Foyer F14").await;
+    let (nom, prenom): (String, String) = sqlx::query_as(
+        "SELECT p.nom, coalesce(p.prenom, '') FROM ent_eleve_lien l JOIN ent_personne p ON p.id = l.personne_id
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let corps = |payeur_nom: &str, payeur_prenom: &str| DepotFactureExterneBody {
+        eleve_nom: "Testf3".into(),
+        eleve_prenom: "Zoé".into(),
+        eleve_naissance: NaiveDate::from_ymd_opt(2018, 3, 1),
+        payeur_nom: payeur_nom.into(),
+        payeur_prenom: payeur_prenom.into(),
+        libelle: "Facture de septembre".into(),
+        nom_fichier: "f.pdf".into(),
+        ..Default::default()
+    };
+    let pdf = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n".to_vec();
+    let documents = || async {
+        let (n,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM ent_doc_document WHERE etablissement_id = $1 AND nature_code = 'financier.facture_externe'",
+        )
+        .bind(etab)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+        n
+    };
+    // Un parent ne dépose rien.
+    assert!(ent
+        .deposer_facture_externe_for_actor(etab, c.parent_tom.user_id, "parent", &corps(&nom, &prenom), pdf.clone())
+        .await
+        .is_err());
+    // La facture vise quelqu'un qui n'est pas payeur : rien n'est remis, l'écart est en file.
+    let ecart = ent
+        .deposer_facture_externe_for_actor(etab, u, r, &corps("Inconnu", "Victor"), pdf.clone())
+        .await
+        .unwrap();
+    assert_eq!(ecart.issue, "ecart");
+    assert_eq!(documents().await, 0);
+    assert_eq!(ent.ecarts_payeur_for_actor(etab, u, r).await.unwrap().len(), 1);
+    // Au bon payeur : remise une seule fois, et l'écart du même fichier est levé.
+    let ok = ent
+        .deposer_facture_externe_for_actor(etab, u, r, &corps(&nom, &prenom), pdf.clone())
+        .await
+        .unwrap();
+    assert_eq!(ok.issue, "depose");
+    let encore = ent
+        .deposer_facture_externe_for_actor(etab, u, r, &corps(&nom, &prenom), pdf.clone())
+        .await
+        .unwrap();
+    assert_eq!(encore.issue, "deja_depose");
+    assert_eq!(documents().await, 1);
+    assert!(ent.ecarts_payeur_for_actor(etab, u, r).await.unwrap().is_empty());
+    let coffre = |user: Uuid| {
+        let ent = &ent;
+        async move {
+            let a = crate::Acteur { etablissement_id: etab, user_id: user, role: "parent" };
+            ent.coffre_for_actor(&a, &Default::default())
+                .await
+                .unwrap()
+                .into_iter()
+                .filter(|l| l.nature_code == "financier.facture_externe")
+                .count()
+        }
+    };
+    assert_eq!(coffre(c.parent_lea.user_id).await, 1);
+    assert_eq!(coffre(c.parent_tom.user_id).await, 0);
+
+    // Exports : la première fois sans comparaison, la seconde sans changement.
+    let body = ExportCohabitationBody { type_export: "payeurs".into(), mois: None };
+    let premier = ent.exporter_cohabitation_for_actor(etab, u, r, &body).await.unwrap();
+    assert!(premier.premier_export && premier.contenu_csv.contains(&nom), "{}", premier.contenu_csv);
+    let second = ent.exporter_cohabitation_for_actor(etab, u, r, &body).await.unwrap();
+    assert!(!second.premier_export && second.ajouts.is_empty() && second.retraits.is_empty());
+    sqlx::query("UPDATE ent_eleve SET date_entree = '2026-09-02' WHERE id = $1")
+        .bind(el)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let faits = ent
+        .exporter_cohabitation_for_actor(etab, u, r, &ExportCohabitationBody { type_export: "faits".into(), mois: Some("2026-09".into()) })
+        .await
+        .unwrap();
+    assert!(faits.contenu_csv.contains("Testf3;Zoé;;02/09/2026"), "{}", faits.contenu_csv);
+
+    // Solde lu : visible du seul payeur, aucune pièce créée.
+    let csv = format!("numero;nom;prenom;date_naissance;payeur_nom;payeur_prenom;solde\n;Testf3;Zoé;01/03/2018;{nom};{prenom};12,50\n;Testf3;Zoé;01/03/2018;Inconnu;Victor;5");
+    let lu = ent
+        .importer_soldes_externes_for_actor(etab, u, r, &ImportSoldesBody { au: NaiveDate::from_ymd_opt(2026, 1, 31).unwrap(), contenu_csv: csv })
+        .await
+        .unwrap();
+    assert_eq!((lu.importes, lu.refus.len()), (1, 1), "{:?}", lu.refus);
+    let espace = ent.espace_finances_famille(etab, c.parent_lea.user_id).await.unwrap();
+    let soldes: Vec<i64> = espace.comptes.iter().flat_map(|x| x.soldes_comptabilite.iter().map(|s| s.montant_centimes)).collect();
+    assert_eq!(soldes, vec![1250]);
+    let autre = ent.espace_finances_famille(etab, c.parent_tom.user_id).await.unwrap();
+    assert!(autre.comptes.iter().all(|x| x.soldes_comptabilite.is_empty()));
+}
+
+/// F4 (FAC-158, FAC-215) : un lot de plus de vingt pièces ne part qu'après relecture d'un échantillon ; la solidarité du
+/// contrat exige deux signataires responsables et le contrat signé.
+#[tokio::test]
+async fn f4_echantillon_avant_grand_lot_et_contrat_signe() {
+    let Some((ent, c)) = labo().await else { return };
+    etablissement_anterieur(&ent, c.etablissement_id).await;
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let art = ent
+        .enregistrer_article_for_actor(
+            etab,
+            u,
+            r,
+            None,
+            &ArticleBody { code: "SCOL4".into(), libelle: "Scolarité".into(), categorie: "scolarite".into(), compte_produit: None, actif: None },
+        )
+        .await
+        .unwrap();
+    ent.creer_tarif_for_actor(
+        etab,
+        u,
+        r,
+        &TarifBody { annee_scolaire: ANNEE.into(), article_id: art.id, niveau: None, regime: None, qf_min_centimes: None, qf_max_centimes: None, montant_annuel_centimes: 90_000 },
+    )
+    .await
+    .unwrap();
+    let mut ids = Vec::new();
+    let mut premier = None;
+    for i in 0..21 {
+        let el = eleve(&ent, etab, &format!("Lot{i}"), "externe").await;
+        let f = foyer_payeur(&ent, etab, el, c.parent_lea.user_id, &format!("Foyer lot {i}")).await;
+        facturer(&ent, etab, el).await;
+        let (id,): (Uuid,) = sqlx::query_as("SELECT id FROM ent_fac_facture WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'brouillon'")
+            .bind(etab).bind(f).fetch_one(ent.pool_verif()).await.unwrap();
+        ids.push(id);
+        premier.get_or_insert(el);
+    }
+    let lot = EmissionBody { factures: ids.clone() };
+    assert!(ent.emettre_for_actor(etab, u, r, &lot).await.is_err());
+    assert_eq!(ent.echantillon_emission_for_actor(etab, u, r, &ids).await.unwrap().pieces.len(), 5);
+    assert_eq!(ent.emettre_for_actor(etab, u, r, &lot).await.unwrap().emises.len(), 21);
+
+    let eleve_id = premier.unwrap();
+    let vu = ent.engagement_for_actor(etab, u, r, eleve_id, ANNEE).await.unwrap();
+    assert_eq!(vu.clause, "a_verifier");
+    let signataire = vu.candidats.first().expect("un responsable").personne_id;
+    let corps = |clause: &str, s: Vec<Uuid>| EnregistrerEngagementBody {
+        annee_scolaire: ANNEE.into(),
+        clause: clause.into(),
+        signataires: s,
+        nom_fichier: None,
+        contenu_base64: None,
+    };
+    let pdf = || Some(("contrat.pdf".to_string(), b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n".to_vec()));
+    assert!(ent.enregistrer_engagement_for_actor(etab, u, r, eleve_id, &corps("solidaire", vec![signataire]), pdf()).await.is_err());
+    assert!(ent.enregistrer_engagement_for_actor(etab, u, r, eleve_id, &corps("non_solidaire", vec![signataire]), None).await.is_err());
+    assert!(ent.enregistrer_engagement_for_actor(etab, u, r, eleve_id, &corps("non_solidaire", vec![Uuid::new_v4()]), pdf()).await.is_err());
+    let ok = ent
+        .enregistrer_engagement_for_actor(etab, u, r, eleve_id, &corps("non_solidaire", vec![signataire]), pdf())
+        .await
+        .unwrap();
+    assert!(ok.a_un_document);
+    assert_eq!(ok.signataires.len(), 1);
+}
+
+/// F6 (FAC-234) : une fermeture pour une classe rend les jours une seule fois ; refusée avec motif, la proposition
+/// disparaît et n'est pas refaite ; le seuil ne retient que les pièces de consommations.
+#[tokio::test]
+async fn f6_remise_de_periode_refus_et_seuil() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, dp) = grille_en_vigueur(&ent, &c).await;
+    let el = el_regime(&ent, &c, "F6", "demi_pension").await;
+    facturer(&ent, etab, el).await;
+    let (u, r) = compta(&c);
+    let corps = RemisePeriodeBody {
+        du: d(2030, 11, 4),
+        au: d(2030, 11, 15),
+        motif: "Stage en entreprise".into(),
+        classe: None,
+        eleves: vec![el],
+    };
+    let rapport = ent
+        .remise_periode_for_actor(etab, u, r, &corps)
+        .await
+        .unwrap();
+    assert_eq!(rapport.eleves, 1);
+    let net = net_art(&ent, dp, el).await;
+    assert!(net < 45_000, "{net}");
+    // La même période, resaisie avec d'autres bornes, ne rend pas deux fois les mêmes jours.
+    let encore = RemisePeriodeBody {
+        du: d(2030, 11, 5),
+        au: d(2030, 11, 14),
+        ..corps.clone()
+    };
+    ent.remise_periode_for_actor(etab, u, r, &encore)
+        .await
+        .unwrap();
+    assert_eq!(net_art(&ent, dp, el).await, net);
+
+    let vues = ent.remises_proposees_for_actor(etab, u, r).await.unwrap();
+    let p = vues.iter().find(|p| p.eleve_id == el).expect("proposée");
+    let refus = RefusRemiseBody {
+        eleve_id: el,
+        du: p.du,
+        au: p.au,
+        motif: "Repas pris sur place".into(),
+    };
+    ent.refuser_remise_for_actor(etab, u, r, &refus)
+        .await
+        .unwrap();
+    assert!(ent
+        .remises_proposees_for_actor(etab, u, r)
+        .await
+        .unwrap()
+        .iter()
+        .all(|p| p.eleve_id != el));
+    assert_eq!(net_art(&ent, dp, el).await, 45_000);
+
+    let seuil = SeuilEmissionDto {
+        seuil_centimes: 500,
+        plafond_reductions_bps: 5_000,
+        releve_non_payeur: false,
+    };
+    ent.modifier_seuil_emission_for_actor(etab, u, r, &seuil)
+        .await
+        .unwrap();
+    assert_eq!(
+        ent.seuil_emission_for_actor(etab, u, r).await.unwrap(),
+        seuil
+    );
+}
+
+/// F7 : la famille payeuse lit d'où vient chaque ligne et conteste ; un autre compte ne voit rien ; la réponse
+/// revient à la famille.
+#[tokio::test]
+async fn f7_detail_explique_et_contestation_repondue() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let el = el_regime(&ent, &c, "F7", "demi_pension").await;
+    facturer(&ent, etab, el).await;
+    let (u, r) = compta(&c);
+    let (facture,): (Uuid,) = sqlx::query_as(
+        "SELECT DISTINCT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let parent = c.parent_lea.user_id;
+    assert!(introuvable(ent.facture_famille(etab, parent, facture).await), "brouillon invisible");
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    let d = ent.facture_famille(etab, parent, facture).await.unwrap();
+    assert!(d.lignes.iter().all(|l| l.explication.as_deref().is_some_and(|e| e.ends_with('.'))));
+    assert!(introuvable(ent.facture_famille(etab, Uuid::new_v4(), facture).await));
+    let q = ContestationBody {
+        ligne_id: Some(d.lignes[0].id),
+        message: "Pourquoi ce montant ?".into(),
+    };
+    ent.contester_for_famille(etab, parent, "parent", facture, &q).await.unwrap();
+    let file = ent.contestations_for_actor(etab, u, r).await.unwrap();
+    assert_eq!(file.len(), 1);
+    let rep = ReponseContestationBody { reponse: "Tarif voté de la demi-pension.".into() };
+    ent.repondre_contestation_for_actor(etab, u, r, file[0].id, &rep).await.unwrap();
+    let vues = ent.mes_contestations(etab, parent).await.unwrap();
+    assert_eq!(vues[0].statut, "traitee");
+    assert!(vues[0].reponse.is_some());
+}
+
+/// F8 : les réductions cumulées s'arrêtent au plafond de l'établissement ; retirée à l'élève, la réduction quitte le
+/// brouillon.
+#[tokio::test]
+async fn f8_plafond_des_reductions_et_retrait() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let (u, r) = compta(&c);
+    let el = el_regime(&ent, &c, "F8", "demi_pension").await;
+    let mut ids = Vec::new();
+    for (code, taux) in [("F8A", 6_000), ("F8B", 6_000)] {
+        let red = ent
+            .creer_reduction_for_actor(
+                etab,
+                u,
+                r,
+                &ReductionBody {
+                    montant_centimes: None,
+                    annee_scolaire: ANNEE.into(),
+                    code: code.into(),
+                    libelle: code.into(),
+                    nature: "autre".into(),
+                    rang_min: None,
+                    taux_bps: taux,
+                    categories: vec!["restauration".into()],
+                },
+            )
+            .await
+            .unwrap();
+        ent.accorder_reduction_for_actor(etab, c.direction.user_id, Role::Direction.as_str(), red.id, el, None, None)
+            .await
+            .unwrap();
+        ids.push(red.id);
+    }
+    let regle = SeuilEmissionDto {
+        seuil_centimes: 0,
+        plafond_reductions_bps: 8_000,
+        releve_non_payeur: false,
+    };
+    ent.modifier_seuil_emission_for_actor(etab, u, r, &regle)
+        .await
+        .unwrap();
+    facturer(&ent, etab, el).await;
+    let sommes = || async {
+        sqlx::query_as::<_, (i64, i64)>(
+            "SELECT COALESCE(sum(montant_unitaire_centimes) FILTER (WHERE categorie = 'restauration'), 0)::bigint,
+                    COALESCE(sum(montant_unitaire_centimes) FILTER (WHERE categorie = 'reduction'), 0)::bigint
+               FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2",
+        )
+        .bind(etab)
+        .bind(el)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap()
+    };
+    let (du, rendu) = sommes().await;
+    assert!(du > 0 && rendu < 0, "{du} {rendu}");
+    assert!(-rendu <= du * 8 / 10 + 12, "plafonné à 80 % : {du} {rendu}");
+    for id in ids {
+        ent.retirer_reduction_for_actor(etab, u, r, id, el, None)
+            .await
+            .unwrap();
+    }
+    assert_eq!(sommes().await.1, 0);
+}
+
+/// F8 : une réduction en montant ne dépasse jamais son montant annuel, quel que soit le nombre de lignes ; une
+/// attribution arrêtée à une date ne réduit que les mois commencés avant.
+#[tokio::test]
+async fn f8_reduction_en_montant_et_attribution_datee() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let (u, r) = compta(&c);
+    let creer = |code: &str| ReductionBody {
+        montant_centimes: Some(10_000),
+        annee_scolaire: ANNEE.into(),
+        code: code.into(),
+        libelle: code.into(),
+        nature: "autre".into(),
+        rang_min: None,
+        taux_bps: 0,
+        categories: vec!["restauration".into()],
+    };
+    let red = ent.creer_reduction_for_actor(etab, u, r, &creer("MONT")).await.unwrap();
+    let entiere = el_regime(&ent, &c, "Montant", "demi_pension").await;
+    let demie = el_regime(&ent, &c, "Datee", "demi_pension").await;
+    for (el, au) in [(entiere, None), (demie, Some(d(2030, 12, 31)))] {
+        ent.accorder_reduction_for_actor(etab, c.direction.user_id, Role::Direction.as_str(), red.id, el, None, au)
+            .await
+            .unwrap();
+        facturer(&ent, etab, el).await;
+    }
+    let rendu = |el: Uuid| {
+        let pool = ent.pool_verif();
+        async move {
+            sqlx::query_as::<_, (i64,)>(
+                "SELECT COALESCE(sum(montant_unitaire_centimes), 0)::bigint FROM ent_fac_ligne
+                  WHERE etablissement_id = $1 AND eleve_id = $2 AND categorie = 'reduction'",
+            )
+            .bind(etab)
+            .bind(el)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+            .0
+        }
+    };
+    let tout = rendu(entiere).await;
+    assert!((-10_000..0).contains(&tout), "{tout}");
+    let partiel = rendu(demie).await;
+    assert!(partiel < 0 && partiel > tout, "{partiel} contre {tout}");
+}
+
+/// PAY-199 : la direction passe en perte une facture en retard ; elle n'est plus relancée, la dette reste affichée.
+#[tokio::test]
+async fn p6_creance_en_perte_refusee_sans_retard_puis_listee() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let inconnue = CreancePerteBody { numero: "F-0000".into(), motif: "Irrécouvrable".into() };
+    let dir = (c.direction.user_id, Role::Direction.as_str());
+    assert!(introuvable(ent.passer_en_perte_for_actor(etab, dir.0, dir.1, &inconnue).await));
+    assert!(refuse(ent.passer_en_perte_for_actor(etab, u, r, &inconnue).await));
+    assert!(ent.creances_perte_for_actor(etab, u, r).await.unwrap().is_empty());
+}
+
+/// PAY-199 et R-P31 : ce qu'un organisme doit régler et ce qu'un report couvre ne passent pas en perte.
+#[tokio::test]
+async fn p6_perte_exclut_organisme_attendu_et_report() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let (u, r) = compta(&c);
+    let dir = (c.direction.user_id, Role::Direction.as_str());
+    let el = el_regime(&ent, &c, "Perte", "demi_pension").await;
+    facturer(&ent, etab, el).await;
+    let (facture,): (Uuid,) = sqlx::query_as(
+        "SELECT DISTINCT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    crate::tests_finances::exec_corrige(
+        &ent,
+        "UPDATE ent_fac_echeance SET date_echeance = (now() - interval '40 days')::date WHERE facture_id = $1",
+        &[facture],
+    )
+    .await;
+    let (numero, total, foyer): (String, i64, Uuid) = sqlx::query_as(
+        "SELECT numero, total_centimes, foyer_id FROM ent_fac_facture WHERE id = $1",
+    )
+    .bind(facture)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let corps = CreancePerteBody { numero, motif: "Irrécouvrable".into() };
+    // Tout est attendu d'un organisme : rien à passer en perte.
+    sqlx::query(
+        "INSERT INTO ent_pay_organisme_attente (id, etablissement_id, numero, organisme, objet, montant_centimes,
+                mandatement_attendu_le, cree_par, facture_id)
+         VALUES ($1, $2, 1, 'Mairie', 'Prise en charge', $3, ent_aujourdhui_etab($2), $4, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(total)
+    .bind(u)
+    .bind(facture)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(ent.passer_en_perte_for_actor(etab, dir.0, dir.1, &corps).await.is_err());
+    sqlx::query("UPDATE ent_pay_organisme_attente SET recu_le = ent_aujourdhui_etab($1) WHERE etablissement_id = $1")
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    // Un report demandé suspend aussi la perte.
+    sqlx::query(
+        "INSERT INTO ent_pay_demande (id, etablissement_id, foyer_id, facture_id, echeance_id, nature, date_souhaitee, cree_par)
+         SELECT $1, $2, $3, facture_id, id, 'report', ent_aujourdhui_etab($2) + 30, $4 FROM ent_fac_echeance
+          WHERE facture_id = $5 ORDER BY rang LIMIT 1",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(foyer)
+    .bind(u)
+    .bind(facture)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(ent.passer_en_perte_for_actor(etab, dir.0, dir.1, &corps).await.is_err());
+    sqlx::query("UPDATE ent_pay_demande SET statut = 'refusee' WHERE etablissement_id = $1")
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.passer_en_perte_for_actor(etab, dir.0, dir.1, &corps).await.unwrap();
+    assert_eq!(ent.creances_perte_for_actor(etab, u, r).await.unwrap().len(), 1);
 }

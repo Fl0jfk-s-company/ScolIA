@@ -263,6 +263,25 @@ impl PgEnt {
             .exiger_seance(&mut tx, etab, actor, role, conseil, true, maintenant)
             .await?;
         Self::exiger_en_seance(&s)?;
+        if s.ctx.etat == "reouvert" {
+            // Réouverture : seuls les élèves désignés, et seulement pendant le délai.
+            let (ouvert,): (bool,) = sqlx::query_as(
+                "SELECT COALESCE(rouvert_jusqu_au > $3 AND $4 = ANY(rouvert_eleves), false) FROM cns_conseil \
+                  WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(conseil)
+            .bind(maintenant)
+            .bind(b.eleve_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if !ouvert {
+                return Err(conflit(
+                    "la réouverture est échue ou ne porte pas sur cet élève",
+                ));
+            }
+        }
         Self::exiger_eleve_de_la_classe(&mut tx, etab, &s.ctx, b.eleve_id).await?;
         let actives: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM cns_mention_type WHERE etablissement_id = $1 AND id = ANY($2) AND archive_le IS NULL",

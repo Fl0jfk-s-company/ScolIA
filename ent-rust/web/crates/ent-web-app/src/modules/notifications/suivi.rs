@@ -34,6 +34,7 @@ pub fn PageSuiviEnvois() -> impl IntoView {
             <Bruit/>
             <Budget/>
             <Durees/>
+            <RegistreTraitements/>
             <Gels a_relire=gels_a_relire/>
             <Journal choisi=choisi journal=journal/>
             <DetailEnvoi choisi=choisi portee=portee gels_a_relire=gels_a_relire/>
@@ -156,6 +157,37 @@ fn Durees() -> impl IntoView {
                 // Le droit de régler la conservation est propre à la direction : sans lui, la section se tait.
                 Some(Err(_)) => ().into_any(),
                 Some(Ok(c)) => view! { <FormulaireDurees initial=c ecriture=ecriture/> }.into_any(),
+            }}
+        </section>
+    }
+}
+
+/// Registre des traitements d'envoi, à reprendre dans le registre de l'établissement (RGPD, article 30).
+#[component]
+fn RegistreTraitements() -> impl IntoView {
+    let registre = LocalResource::new(|| async { session::client().registre_envois().await });
+    view! {
+        <section class="ra-section" aria-labelledby="envois-registre">
+            <h2 id="envois-registre" class="vs-section-titre">"Registre des envois"</h2>
+            {move || match registre.get() {
+                None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
+                // Même droit que le réglage des envois : sans lui, la section se tait.
+                Some(Err(_)) => ().into_any(),
+                Some(Ok(r)) => view! {
+                    <table>
+                        <caption>"Données envoyées, prestataire et base"</caption>
+                        <thead><tr><th scope="col">"Traitement"</th><th scope="col">"Données"</th><th scope="col">"Prestataire"</th><th scope="col">"Base"</th></tr></thead>
+                        <tbody>
+                            {r.traitements.into_iter().map(|t| view! {
+                                <tr><th scope="row">{t.traitement}</th><td>{t.donnees}</td><td>{t.sous_traitant}</td><td>{t.base}</td></tr>
+                            }).collect_view()}
+                        </tbody>
+                    </table>
+                    <details>
+                        <summary>{format!("Les {} natures d'avis", r.natures.len())}</summary>
+                        <ul>{r.natures.into_iter().map(|(_, titre)| view! { <li>{titre}</li> }).collect_view()}</ul>
+                    </details>
+                }.into_any(),
             }}
         </section>
     }

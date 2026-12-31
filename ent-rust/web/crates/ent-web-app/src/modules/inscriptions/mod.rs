@@ -13,11 +13,15 @@
 
 mod accord;
 mod avis;
+mod blocage;
 mod commission;
 mod decision_famille;
 mod decisions;
 mod departs;
+mod effectifs;
 mod famille;
+mod frais;
+mod importation;
 mod invitations;
 mod lot;
 pub mod modele;
@@ -25,12 +29,17 @@ pub mod modele_commission;
 pub mod modele_decisions;
 pub mod modele_pieces;
 pub(crate) mod pieces;
+mod recours;
+mod reglages;
+mod regles_pieces;
 mod validation;
 
 pub use accord::PageAccord;
 pub use commission::PageCommissions;
 pub use decisions::PagePropositions;
+pub use effectifs::PageEffectifsPrevisionnels;
 pub use famille::{PageInvitation, PagePreinscription};
+pub use reglages::PageReglagesInscriptions;
 
 use ent_web_api::types_inscriptions::{
     CampagneBody, CampagneDto, CommentaireBody, ConfirmationReinscriptionBody, DepartBody,
@@ -80,6 +89,8 @@ pub fn PageInscriptions() -> impl IntoView {
         <EnTetePage titre="Inscriptions" sous_titre="Campagnes d'admission et de réinscription, instruction des dossiers".to_string()>
             <LienBouton href="/web/inscriptions/propositions" variante=Variante::Secondaire>"Places proposées"</LienBouton>
             <LienBouton href="/web/inscriptions/commissions" variante=Variante::Secondaire>"Commissions et liste d'attente"</LienBouton>
+            <LienBouton href="/web/inscriptions/effectifs" variante=Variante::Secondaire>"Prévisions d'effectifs"</LienBouton>
+            <LienBouton href="/web/inscriptions/reglages" variante=Variante::Secondaire>"Offres et réglages"</LienBouton>
         </EnTetePage>
         {move || match campagnes.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement des campagnes…"/> }.into_any(),
@@ -87,15 +98,24 @@ pub fn PageInscriptions() -> impl IntoView {
                 <AccesRefuse message="La gestion des inscriptions est réservée aux personnes qui en ont le droit."/>
             }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
-            Some(Ok(liste)) => view! {
+            Some(Ok(liste)) => {
+                let affectes: Vec<Uuid> = liste
+                    .iter()
+                    .filter(|c| c.nature == "affectes" && c.statut != "fermee" && c.statut != "archivee")
+                    .map(|c| c.id)
+                    .collect();
+                view! {
                 <ListeCampagnes campagnes=liste choisie=choisie recharger=recharger/>
                 <NouvelleCampagne recharger=recharger/>
+                {move || choisie.get().filter(|c| affectes.contains(c)).map(|c| view! {
+                    <importation::ImportAffectes campagne_id=c recharger=recharger/>
+                })}
                 {move || choisie.get().map(|c| view! { <lot::PretsAValider campagne_id=c/> })}
                 {move || choisie.get().map(|c| view! { <DossiersCampagne campagne_id=c/> })}
                 <lot::RelancesFamilles/>
                 <departs::SectionDeparts/>
                 <invitations::SectionInvitations/>
-            }.into_any(),
+            }.into_any()},
         }}
     }
 }
@@ -346,6 +366,7 @@ fn NouvelleCampagne(recharger: Callback<()>) -> impl IntoView {
                 <Selection id="ins-nature" libelle="Nature" valeur=nature options=vec![
                     ("admission".to_string(), "Admission (nouveaux élèves)".to_string()),
                     ("reinscription".to_string(), "Réinscription (élèves actuels)".to_string()),
+                    ("affectes".to_string(), "Élèves affectés par l'administration".to_string()),
                 ]/>
                 <ChampTexte id="ins-libelle" libelle="Libellé" valeur=libelle requis=true/>
                 <ChampTexte id="ins-annee" libelle="Année cible" valeur=annee requis=true placeholder="2027-2028"/>
@@ -596,10 +617,19 @@ fn DetailDossier(dossier: DossierDto, recharger: Callback<()>) -> impl IntoView 
         {(dossier.nature == "admission").then(|| view! {
             <avis::PanneauAvis dossier_id=id/>
             <avis::PanneauConditions dossier_id=id recharger=recharger/>
+            <frais::PanneauFrais dossier_id=id/>
         })}
         // Lecture : le serveur refuse qui n'a pas le droit ; l'écriture suit le moteur, dans le panneau.
         {(dossier.nature == "admission").then(|| view! {
             <decisions::PanneauDecisions dossier_id=id etat=dossier.etat.clone() recharger=recharger/>
+        })}
+        {(a("bloquer") || a("debloquer") || a("annuler_validation")).then(|| view! {
+            {actions.with_value(|v| {
+                let gestes: Vec<String> = v.iter().filter_map(|x| x.strip_prefix("transition:")).map(String::from).collect();
+                (!gestes.is_empty()).then(|| view! { <blocage::PanneauTransition dossier_id=id gestes=gestes recharger=recharger/> })
+            })}
+            <recours::PanneauRecours dossier_id=id/>
+            <blocage::PanneauBlocage dossier_id=id bloquer=a("bloquer") debloquer=a("debloquer") annuler=a("annuler_validation") recharger=recharger/>
         })}
         {a("valider").then(|| view! {
             <validation::ValidationDossier id=id noms=noms.get_value() recharger=recharger/>

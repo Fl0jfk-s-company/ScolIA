@@ -5,7 +5,7 @@ use ent_web_api::{
 };
 use ent_web_ui::{
     Alerte, Badge, Bouton, ChampTexte, Dialogue, EnTetePage, EtatVide, Niveau, Selection,
-    Squelette, Taille, TonEtat, Variante,
+    Squelette, Taille, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -234,6 +234,44 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
     let regle_ouverte = RwSignal::new(false);
     let regle_choisie = RwSignal::new("aucune".to_string());
     let corbeille_ouvert = RwSignal::new(false);
+    let note_nature = RwSignal::new(None::<&'static str>);
+    let note_nouvelle = RwSignal::new(false);
+    let note_url = RwSignal::new(String::new());
+    let note_texte = RwSignal::new(String::new());
+    let note = RwSignal::new(None::<Cible>);
+    let note_ouverte = RwSignal::new(false);
+    let ouvrir_nouvelle = move |nature: &'static str| {
+        nom_saisi.set(String::new());
+        note_url.set(String::new());
+        note_texte.set(String::new());
+        note_nature.set(Some(nature));
+        note_nouvelle.set(true);
+    };
+    let creer_note = Callback::new(move |_| {
+        let nom = nom_saisi.get_untracked().trim().to_string();
+        let Some(nature) = note_nature.get_untracked().filter(|_| !nom.is_empty()) else {
+            return;
+        };
+        let url = note_url.get_untracked();
+        let texte = note_texte.get_untracked();
+        note_nouvelle.set(false);
+        let parent = dossier.get_untracked();
+        ecriture.lancer(async move {
+            let (url, texte) = if nature == "lien" {
+                (Some(url), None)
+            } else {
+                (None, Some(texte))
+            };
+            session::client()
+                .espaces_note_creer(id, parent, nature, &nom, url.as_deref(), texte.as_deref())
+                .await?;
+            Ok(if nature == "lien" {
+                "Lien ajouté.".to_string()
+            } else {
+                "Page ajoutée.".to_string()
+            })
+        });
+    });
 
     let creer_dossier = Callback::new(move |_| {
         let nom = nom_saisi.get_untracked().trim().to_string();
@@ -333,6 +371,10 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
         }),
         remettre: None,
         convertir: None,
+        ouvrir_note: Callback::new(move |c: Cible| {
+            note.set(Some(c));
+            note_ouverte.set(true);
+        }),
     };
     let bureautique =
         LocalResource::new(|| async { session::client().bureautique_reglage().await });
@@ -403,6 +445,8 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| { nom_saisi.set(String::new()); nouveau_dossier.set(true); })>
                     "Nouveau dossier"
                 </Bouton>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvrir_nouvelle("lien"))>"Ajouter un lien"</Bouton>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvrir_nouvelle("page"))>"Nouvelle page"</Bouton>
             </Show>
             <Show when=move || role.get().is_some()>
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| membres_ouvert.set(true))>"Membres"</Bouton>
@@ -441,6 +485,20 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| nouveau_dossier.set(false))>"Annuler"</Bouton>
                 <Bouton variante=Variante::Primaire on_click=creer_dossier>"Créer"</Bouton>
             </div>
+        </Dialogue>
+        <Dialogue ouvert=note_nouvelle titre="Ajouter" id="doc-note-nouvelle">
+            <ChampTexte id="doc-note-nom" libelle="Titre" valeur=nom_saisi requis=true/>
+            {move || match note_nature.get() {
+                Some("lien") => view! { <ChampTexte id="doc-note-url" libelle="Adresse (https://…)" valeur=note_url genre="url" requis=true/> }.into_any(),
+                _ => view! { <ZoneTexte id="doc-note-texte" libelle="Texte" valeur=note_texte requis=true/> }.into_any(),
+            }}
+            <div class="ui-dialogue__actions">
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| note_nouvelle.set(false))>"Annuler"</Bouton>
+                <Bouton variante=Variante::Primaire on_click=creer_note>"Ajouter"</Bouton>
+            </div>
+        </Dialogue>
+        <Dialogue ouvert=note_ouverte titre="Lien ou page" id="doc-note">
+            {move || note.get().map(|c| view! { <Note element=c.id apres=Callback::new(move |_| { note_ouverte.set(false); contenu.refetch(); })/> })}
         </Dialogue>
         <Dialogue ouvert=renommer_ouvert titre="Renommer" id="doc-renommer">
             <ChampTexte id="doc-nouveau-nom" libelle="Nouveau nom" valeur=nom_saisi requis=true/>
@@ -587,6 +645,8 @@ struct Actions {
     commenter: Callback<(Cible, bool)>,
     /// Aperçu converti ; `None` tant que l'établissement n'a pas activé la conversion.
     convertir: Option<Callback<Cible>>,
+    /// Ouvre un lien ou une page.
+    ouvrir_note: Callback<Cible>,
 }
 
 #[component]
@@ -660,9 +720,21 @@ fn LigneFichier(e: ElementVue, ecrire: bool, membre: bool, actions: Actions) -> 
     let disponible = e.etat == "disponible";
     let masque = e.etat == "masque";
     let c5 = StoredValue::new(cible.clone());
+    let fichier = e.nature != "lien" && e.nature != "page";
+    let pastille = match e.nature.as_str() {
+        "lien" => Some("Lien"),
+        "page" => Some("Page"),
+        _ => None,
+    };
+    let c6 = StoredValue::new(cible.clone());
     view! {
         <li>
-            {if en_analyse {
+            {if !fichier {
+                view! {
+                    <button type="button" class="documents__lien" on:click=move |_| actions.ouvrir_note.run(c6.get_value())>{e.nom.clone()}</button>
+                    {pastille.map(|l| view! { <Badge libelle=l.to_string() ton=TonEtat::Neutre/> })}
+                }.into_any()
+            } else if en_analyse {
                 view! { <span>{e.nom.clone()}</span> <Badge libelle="Vérification antivirus".to_string() ton=TonEtat::Avertissement/> }.into_any()
             } else {
                 view! { <BoutonTelecharger element=e.id nom=e.nom.clone()/> }.into_any()
@@ -673,21 +745,69 @@ fn LigneFichier(e: ElementVue, ecrire: bool, membre: bool, actions: Actions) -> 
                 {e.version_numero.filter(|v| *v > 1).map(|v| format!(" · version {v}"))}
             </span>
             <span class="documents__actions">
-                <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| actions.versions.run(c2.clone()))>"Versions"</Bouton>
+                {fichier.then(|| view! {
+                    <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| actions.versions.run(c2.clone()))>"Versions"</Bouton>
+                })}
                 {(disponible || masque).then(|| view! {
                     <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| actions.commenter.run((c5.get_value(), masque)))>"Commentaires"</Bouton>
                 })}
-                {actions.convertir.filter(|_| disponible && convertible(&c4.nom)).map(|f| {
+                {actions.convertir.filter(|_| fichier && disponible && convertible(&c4.nom)).map(|f| {
                     let c = StoredValue::new(c4.clone());
                     view! { <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| f.run(c.get_value()))>"Aperçu converti"</Bouton> }
                 })}
-                {actions.remettre.filter(|_| disponible).map(|f| {
+                {actions.remettre.filter(|_| fichier && disponible).map(|f| {
                     let c = StoredValue::new(c3);
                     view! { <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| f.run(c.get_value()))>"Remettre aux élèves"</Bouton> }
                 })}
                 <BoutonsCommuns cible=cible ecrire=ecrire membre=membre actions=actions/>
             </span>
         </li>
+    }
+}
+
+#[component]
+fn Note(element: Uuid, apres: Callback<()>) -> impl IntoView {
+    let lue =
+        LocalResource::new(
+            move || async move { session::client().espaces_note_lire(element).await },
+        );
+    let saisie = RwSignal::new(String::new());
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| apres.run(())));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match lue.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| lue.refetch())/> }.into_any(),
+            Some(Ok(n)) => {
+                let lien = n.nature == "lien";
+                let valeur = if lien { n.url.clone() } else { n.texte.clone() }.unwrap_or_default();
+                saisie.set(valeur.clone());
+                let enregistrer = move |_| {
+                    let v = saisie.get_untracked();
+                    ecriture.lancer(async move {
+                        let (url, texte) = if lien { (Some(v), None) } else { (None, Some(v)) };
+                        session::client().espaces_note_modifier(element, url.as_deref(), texte.as_deref()).await?;
+                        Ok("Enregistré.".to_string())
+                    });
+                };
+                view! {
+                    <h3>{n.nom.clone()}</h3>
+                    {if lien {
+                        view! { <p><a href=valeur.clone() target="_blank" rel="external noopener noreferrer">{format!("{valeur} (nouvel onglet)")}</a></p> }.into_any()
+                    } else {
+                        view! { <p class="documents__page">{valeur.clone()}</p> }.into_any()
+                    }}
+                    {n.peut_modifier.then(|| view! {
+                        {if lien {
+                            view! { <ChampTexte id="doc-note-adresse" libelle="Adresse" valeur=saisie genre="url"/> }.into_any()
+                        } else {
+                            view! { <ZoneTexte id="doc-note-corps" libelle="Texte" valeur=saisie/> }.into_any()
+                        }}
+                        <Bouton variante=Variante::Primaire on_click=Callback::new(enregistrer)>"Enregistrer"</Bouton>
+                    })}
+                }.into_any()
+            }
+        }}
     }
 }
 

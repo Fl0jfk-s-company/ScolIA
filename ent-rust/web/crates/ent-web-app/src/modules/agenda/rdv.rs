@@ -19,6 +19,7 @@ use leptos_meta::Title;
 
 use super::campagnes::ReserverEnCampagne;
 use super::rdv_creation::{DemanderUnRendezVous, ProposerUnRendezVous};
+use super::soiree::MaSoiree;
 use crate::modules::visio::modele::page_salle;
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -200,6 +201,9 @@ pub fn PageMesRendezVous() -> impl IntoView {
             <DemanderUnRendezVous ecriture=ecriture/>
             <ReserverEnCampagne ecriture=ecriture/>
         </Show>
+        <Show when=move || !droits.get().portail_famille>
+            <MaSoiree/>
+        </Show>
         <h2>"Mes rendez-vous"</h2>
         {move || match donnees.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des rendez-vous…"/> }.into_any(),
@@ -355,6 +359,7 @@ fn CarteRdv(rdv: RdvVue, ecriture: Ecriture) -> impl IntoView {
                         });
                     })>"Personne n'est venu"</Bouton>
             })}
+            {hote.then(|| view! { <super::rdv_fiche::FicheDeLHote id=id ecriture=ecriture/> })}
             {(!clos).then(|| view! {
                 <ChampTexte id=format!("rdv-{id}-motif") libelle="Motif" valeur=motif/>
                 {(a_venir && !hote).then(|| view! {

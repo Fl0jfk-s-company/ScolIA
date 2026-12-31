@@ -2,6 +2,7 @@
 //! élève par élève (facultatif) et suit les retours. Les exemplaires non rendus restent rattachés au professeur.
 
 use ent_types::cdi::{AttribuerExemplaireDto, PreterSerieDto};
+use ent_types::cdi_campagne::TransfertSerieDto;
 use ent_web_ui::{Bouton, ChampTexte, EtatVide, Selection, Squelette, Variante, ZoneTexte};
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -36,7 +37,10 @@ pub fn SeriesClasse() -> impl IntoView {
                                 <li class="voy-ligne">
                                     <span>{texte}</span>
                                     <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| bilan.set(Some(id)))>"Bilan"</Bouton>
-                                    {ouverte.then(|| view! { <Attribuer serie=id ecriture=ecriture/> })}
+                                    {ouverte.then(|| view! {
+                                        <Attribuer serie=id ecriture=ecriture/>
+                                        <Confier serie=id ecriture=ecriture/>
+                                    })}
                                 </li>
                             }
                         }).collect_view()}
@@ -139,6 +143,34 @@ fn Attribuer(serie: Uuid, ecriture: Ecriture) -> impl IntoView {
                     }
                 }
             })>"Attribuer"</Bouton>
+        </details>
+    }
+}
+
+/// Réservé au comptoir : le serveur refuse les autres.
+#[component]
+fn Confier(serie: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let carte = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    view! {
+        <details>
+            <summary>"Confier à un autre professeur"</summary>
+            <p class="texte-attenue">"Les exemplaires encore dehors passent à son nom ; les attributions aux élèves sont effacées."</p>
+            <ChampTexte id=format!("cdi-confier-{serie}") libelle="Carte du nouveau professeur" valeur=carte genre="password" autocomplete="new-password"/>
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                match nettoyer_jeton(&carte.get_untracked()) {
+                    Err(m) => erreur.set(Some(m)),
+                    Ok(jeton) => {
+                        erreur.set(None);
+                        carte.set(String::new());
+                        ecriture.lancer(async move {
+                            session::client().cdi_transferer_serie(serie, &TransfertSerieDto { jeton }).await?;
+                            Ok("Série confiée.".to_string())
+                        })
+                    }
+                }
+            })>"Confier la série"</Bouton>
         </details>
     }
 }

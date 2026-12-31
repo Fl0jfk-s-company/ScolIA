@@ -58,7 +58,7 @@ val ecranPhotoFacture = EcranDeclare(PhotoFacture.MODULE) { m, _, _ -> EcranPhot
 // Le serveur décide de tout ; la lecture et la validation restent sur le web.
 
 /** Redresse, réduit et réencode en JPEG ; `null` si l'image est illisible. */
-private fun preparerImage(fichier: File): ByteArray? {
+internal fun preparerImage(fichier: File): ByteArray? {
     val bornes = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(fichier.path, bornes)
     if (bornes.outWidth <= 0 || bornes.outHeight <= 0) return null

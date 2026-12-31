@@ -59,6 +59,8 @@ pub fn routes() -> Router<AppState> {
         .route("/bourses/fonds/demandes/{id}/historique", get(historique_demande_fonds))
         .route("/bourses/dossiers/{id}/echeances", get(echeances).post(generer_echeances))
         .route("/bourses/echeances", get(liste_echeances))
+        .route("/bourses/reliquats", get(reliquats))
+        .route("/bourses/reliquats/{id}/credit", post(crediter_reliquat))
         .route("/bourses/echeances/{id}/versement", post(verser_echeance))
         .route("/moi/bourses/echeances", get(mes_echeances))
         .route("/bourses/aides/dispositifs", get(dispositifs).post(creer_dispositif))
@@ -316,6 +318,19 @@ struct FiltreEcheances {
 
 async fn liste_echeances(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreEcheances>) -> Res<Json<Vec<ent_db::bourses_b4::EcheanceVue>>> {
     json(st.ent.bourses_echeances_liste_for_actor(s.etablissement_id, s.user_id, &s.role, f.statut, f.trimestre).await)
+}
+
+#[derive(Deserialize)]
+struct FiltreReliquats {
+    annee: String,
+}
+
+async fn reliquats(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreReliquats>) -> Res<Json<Vec<ent_db::bourses_reliquat::ReliquatVue>>> {
+    json(st.ent.bourses_reliquats_for_actor(s.etablissement_id, s.user_id, &s.role, &f.annee).await)
+}
+
+async fn crediter_reliquat(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Query(f): Query<FiltreReliquats>) -> Res<Json<Vec<ent_db::bourses_reliquat::ReliquatVue>>> {
+    json(st.ent.bourses_reliquat_crediter_for_actor(s.etablissement_id, s.user_id, &s.role, &f.annee, id).await)
 }
 
 /// La famille (ou l'élève majeur) lit les versements de ses dossiers : jamais la référence du versement.

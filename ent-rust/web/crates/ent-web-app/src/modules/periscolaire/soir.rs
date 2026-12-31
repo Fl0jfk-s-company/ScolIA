@@ -5,15 +5,17 @@
 use chrono::NaiveDate;
 use ent_types::assiduite::PointerLigneBody;
 use ent_types::periscolaire::{ActiviteDto, GrilleLigneDto, HorsCoursLigneDto};
-use ent_web_ui::{AccesRefuse, Bouton, Case, EnTetePage, EtatVide, Squelette, Taille, Variante};
+use ent_web_ui::{
+    AccesRefuse, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Squelette, Taille, Variante,
+};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::modele::{libelle_jour, libelle_nature};
 use crate::composants_metier::recherche_eleve::RechercheEleve;
-use crate::noyau::coquille::use_droits;
-use crate::noyau::ecriture::Ecriture;
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
@@ -24,6 +26,9 @@ pub(crate) fn libelle_situation(code: &str) -> &'static str {
         "excuse" => "excusé",
         "remis" => "reparti avec une personne habilitée",
         "ne_reste_pas" => "ne reste pas ce soir",
+        "parti_seul" => "parti seul",
+        "parti_car" => "parti en car",
+        "parti_internat" => "rentré à l'internat",
         "annulee" => "séance annulée",
         _ => "attendu, appel non fait",
     }
@@ -63,8 +68,46 @@ pub fn PageHorsCours() -> impl IntoView {
             Some(Ok(_)) if !droits.get().personnel => {
                 view! { <AccesRefuse message="Cette page est réservée au personnel de l'établissement."/> }.into_any()
             }
-            Some(Ok(_)) => view! { <Tableau/> }.into_any(),
+            Some(Ok(_)) => view! { <Tableau/> <ReglageFin/> }.into_any(),
         }}
+    }
+}
+
+/// Réglage de la fin d'activité : au-delà de ce délai, les élèves ni remis ni partis sont signalés.
+#[component]
+fn ReglageFin() -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let reglage =
+        LocalResource::new(|| async { session::client().periscolaire_reglage_fin().await });
+    let delai = RwSignal::new(String::new());
+    Effect::new(move |_| {
+        if let Some(Ok(r)) = reglage.get() {
+            delai.set(r.delai_non_recuperes_min.to_string());
+        }
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| reglage.refetch()));
+    let enregistrer = move |(): ()| {
+        let Ok(d) = delai.get_untracked().trim().parse::<i16>() else {
+            return ecriture
+                .erreur
+                .set(Some("Indiquez un nombre de minutes.".to_string()));
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .periscolaire_definir_reglage_fin(d)
+                .await?;
+            Ok("Réglage enregistré.".to_string())
+        });
+    };
+    view! {
+        {move || moteur.get().a("periscolaire.gerer").then(|| view! {
+            <details>
+                <summary>"Signalement des élèves non récupérés"</summary>
+                <RetourEcriture ecriture=ecriture/>
+                <ChampTexte id="per-delai" libelle="Minutes après la fin de l'activité" valeur=delai genre="number"/>
+                <Bouton en_cours=ecriture.en_cours on_click=Callback::new(enregistrer)>"Enregistrer"</Bouton>
+            </details>
+        })}
     }
 }
 

@@ -1375,6 +1375,9 @@ impl PgEnt {
         if valide {
             alertes.push("changement_d_iban_paiements_suspendus_jusqu_a_la_decision".to_string());
         }
+        if self.cg_alerte_collision_conn(&mut tx, etab, id, &iban).await? {
+            alertes.push("iban_connu_chez_un_salarie_ou_un_payeur".to_string());
+        }
         geste(&mut tx, etab, actor, "iban_fournisseur_propose", Some(id), None, maintenant).await?;
         let dto = banque_dto(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;

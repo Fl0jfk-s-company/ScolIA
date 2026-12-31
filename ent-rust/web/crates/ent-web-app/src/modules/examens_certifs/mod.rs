@@ -646,3 +646,227 @@ fn LigneInvitation(
         </li>
     }
 }
+
+// ── Demandes d'aménagement d'examen (EXA-200 à 205) ────────────────────────────────────────────
+
+#[component]
+pub fn PageCampagnes() -> impl IntoView {
+    view! {
+        <Title text="Demandes d'aménagement"/>
+        <GardePersonnel titre="Demandes d'aménagement d'examen" sous_titre="Campagne de l'année : élèves concernés, information des familles, demandes déposées.">
+            <ContenuCampagnes/>
+        </GardePersonnel>
+    }
+}
+
+#[component]
+fn ContenuCampagnes() -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let campagnes = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().examens_campagnes().await }
+    });
+    let code = RwSignal::new("dnb".to_string());
+    let libelle = RwSignal::new(String::new());
+    let limite = RwSignal::new(String::new());
+    let consignes = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let ouvrir = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Ok(date) = limite.get_untracked().parse::<chrono::NaiveDate>() else {
+            erreur.set(Some("Indiquez la date limite de dépôt.".to_string()));
+            return;
+        };
+        erreur.set(None);
+        let (c, l, co) = (
+            code.get_untracked(),
+            libelle.get_untracked(),
+            consignes.get_untracked(),
+        );
+        ecriture.lancer(async move {
+            session::client().examens_campagne_ouvrir(&c, &l, date, &co).await?;
+            Ok("Campagne ouverte : les élèves avec PAP, dossier MDPH ou décision passée sont proposés.".to_string())
+        });
+    };
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <form class="exa-formulaire" novalidate=true on:submit=ouvrir>
+            <ChampTexte id="exa-camp-code" libelle="Examen (dnb, bac…)" valeur=code requis=true/>
+            <ChampTexte id="exa-camp-lib" libelle="Titre" valeur=libelle requis=true/>
+            <ChampTexte id="exa-camp-date" libelle="Date limite de dépôt" valeur=limite genre="date" requis=true/>
+            <ChampTexte id="exa-camp-cons" libelle="Consignes aux familles (facultatif)" valeur=consignes/>
+            {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+            <Bouton soumettre=true en_cours=ecriture.en_cours>"Ouvrir la campagne"</Bouton>
+        </form>
+        {move || match campagnes.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement des campagnes…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| campagnes.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune campagne" message="Ouvrez la première campagne ci-dessus."/> }.into_any(),
+            Some(Ok(l)) => view! {
+                <ul class="jvs-liste">{l.into_iter().map(|c| view! { <LigneCampagne c=c ecriture=ecriture version=version/> }).collect_view()}</ul>
+            }.into_any(),
+        }}
+        <BilanMesures/>
+    }
+}
+
+/// EXA-214 : combien de candidats ont eu chaque mesure, session par session.
+#[component]
+fn BilanMesures() -> impl IntoView {
+    let session_choisie = RwSignal::new(String::new());
+    let sessions = LocalResource::new(|| async { session::client().examens_sessions(None).await });
+    let bilan = LocalResource::new(move || {
+        let id = Uuid::parse_str(&session_choisie.get()).ok();
+        async move {
+            match id {
+                Some(id) => session::client().examens_bilan_mesures(id).await.map(Some),
+                None => Ok(None),
+            }
+        }
+    });
+    view! {
+        <h2>"Mesures servies par session"</h2>
+        {move || match sessions.get() {
+            Some(Ok(l)) => {
+                let mut options = vec![(String::new(), "Choisir une session…".to_string())];
+                options.extend(l.iter().map(|s| (s.id.to_string(), s.titre.clone())));
+                view! { <Selection id="exa-bilan-session" libelle="Session" valeur=session_choisie options=options/> }.into_any()
+            }
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| sessions.refetch())/> }.into_any(),
+            None => view! { <Squelette lignes=1 libelle="Chargement des sessions…"/> }.into_any(),
+        }}
+        {move || match bilan.get() {
+            Some(Ok(Some(l))) if l.is_empty() => view! { <p class="texte-attenue">"Aucune mesure appliquée sur cette session."</p> }.into_any(),
+            Some(Ok(Some(l))) => view! {
+                <ul>{l.into_iter().map(|m| view! { <li>{format!("{} : {} candidat(s)", m.code.replace('_', " "), m.candidats)}</li> }).collect_view()}</ul>
+            }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| bilan.refetch())/> }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+#[component]
+fn LigneCampagne(
+    c: ent_web_api::CampagneDto,
+    ecriture: Ecriture,
+    version: RwSignal<u32>,
+) -> impl IntoView {
+    let id = c.id;
+    let ouvert = RwSignal::new(false);
+    let eleves = LocalResource::new(move || {
+        let _ = version.get();
+        let voir = ouvert.get();
+        async move {
+            if voir {
+                session::client()
+                    .examens_campagne_eleves(id)
+                    .await
+                    .map(Some)
+            } else {
+                Ok(None)
+            }
+        }
+    });
+    view! {
+        <li class="jvs-ligne">
+            <h3>{format!("{} ({})", c.libelle, c.examen_code)}</h3>
+            <p>{format!("Date limite : {}. {} élève(s) visé(s), {} informé(s), {} demande(s) déposée(s).", date_longue(c.date_limite), c.vises, c.informes, c.deposes)}</p>
+            <Bouton desactive=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                session::client().examens_campagne_informer(id).await.map(|n| format!("{n} élève(s) et leurs responsables informés."))
+            }))>"Informer ceux qui ne l'ont pas été"</Bouton>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Voir les élèves"</Bouton>
+            {move || ouvert.get().then(|| view! {
+                <RechercheEleve id=format!("exa-camp-aj-{id}") libelle="Ajouter un élève signalé"
+                    on_choisir=Callback::new(move |(eleve, nom): (Uuid, String)| {
+                        ecriture.lancer(async move {
+                            session::client().examens_campagne_ajouter(id, eleve).await.map(|()| format!("{nom} est ajouté."))
+                        });
+                    })/>
+            })}
+            {move || match eleves.get() {
+                Some(Ok(Some(l))) => view! {
+                    <ul>{l.into_iter().map(|e| {
+                        let eleve = e.eleve_id;
+                        let etat = match (e.depose_le, e.informe_le) {
+                            (Some(d), _) => format!("demande déposée le {}", date_longue(d)),
+                            (None, Some(_)) => "informé, rien de déclaré".to_string(),
+                            (None, None) => "pas encore informé".to_string(),
+                        };
+                        view! {
+                            <li>
+                                {format!("{} {} : {etat}", e.prenom, e.nom)}
+                                {e.informe_le.is_none().then(|| view! {
+                                    <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                        session::client().examens_campagne_retirer(id, eleve).await.map(|()| "Élève retiré de la campagne.".to_string())
+                                    }))>"Retirer"</Bouton>
+                                })}
+                                {e.depose_le.is_none().then(|| view! {
+                                    <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                        session::client().examens_campagne_deposer(id, eleve).await.map(|()| "Dépôt enregistré.".to_string())
+                                    }))>"Noter la demande déposée"</Bouton>
+                                })}
+                            </li>
+                        }
+                    }).collect_view()}</ul>
+                }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| eleves.refetch())/> }.into_any(),
+                _ => ().into_any(),
+            }}
+        </li>
+    }
+}
+
+#[component]
+pub fn PageMesDemandes() -> impl IntoView {
+    view! {
+        <Title text="Aménagements d'examen"/>
+        <GardeFamille titre="Aménagements d'examen" sous_titre="La procédure, la date limite et votre déclaration de dépôt."
+            contenu=|e, _| view! { <ListeDemandes eleve=e/> }/>
+    }
+}
+
+#[component]
+fn ListeDemandes(eleve: Signal<Option<Uuid>>) -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let demandes = LocalResource::new(move || {
+        let _ = version.get();
+        let e = eleve.get();
+        async move {
+            match e {
+                Some(e) => session::client()
+                    .examens_mes_demandes(e)
+                    .await
+                    .map(|l| Some((e, l))),
+                None => Ok(None),
+            }
+        }
+    });
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match demandes.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| demandes.refetch())/> }.into_any(),
+            Some(Ok(Some((e, l)))) if !l.is_empty() => view! {
+                <ul class="jvs-liste">{l.into_iter().map(|d| { let id = d.campagne_id; view! {
+                    <li class="jvs-ligne">
+                        <h3>{d.libelle.clone()}</h3>
+                        <p>{format!("Date limite de dépôt : {}", date_longue(d.date_limite))}</p>
+                        {d.consignes.clone().map(|c| view! { <p>{c}</p> })}
+                        {match d.depose_le {
+                            Some(j) => view! { <p>{format!("Demande déclarée déposée le {}.", date_longue(j))}</p> }.into_any(),
+                            None => view! {
+                                <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                    session::client().examens_campagne_deposer(id, e).await.map(|()| "Merci, c'est noté.".to_string())
+                                }))>"J'ai déposé la demande"</Bouton>
+                            }.into_any(),
+                        }}
+                    </li>
+                }}).collect_view()}</ul>
+            }.into_any(),
+            _ => view! { <EtatVide titre="Rien pour le moment" message="Aucune campagne ne vous concerne."/> }.into_any(),
+        }}
+    }
+}

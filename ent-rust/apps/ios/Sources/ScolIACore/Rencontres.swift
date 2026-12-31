@@ -34,7 +34,17 @@ public struct CreneauVu: Decodable, Equatable, Identifiable, Sendable {
     public let debut: String
     public let fin: String
     public let etat: String
-    public init(id: String, debut: String, fin: String, etat: String) { self.id = id; self.debut = debut; self.fin = fin; self.etat = etat }
+    public let enVisio: Bool
+    public init(id: String, debut: String, fin: String, etat: String, enVisio: Bool = false) { self.id = id; self.debut = debut; self.fin = fin; self.etat = etat; self.enVisio = enVisio }
+    enum CodingKeys: String, CodingKey { case id, debut, fin, etat, enVisio }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        debut = try c.decode(String.self, forKey: .debut)
+        fin = try c.decode(String.self, forKey: .fin)
+        etat = try c.decode(String.self, forKey: .etat)
+        enVisio = try c.decodeIfPresent(Bool.self, forKey: .enVisio) ?? false
+    }
 }
 
 /// `GET /famille/rencontres/{id}/enfants/{eleve_id}/creneaux` : un enseignant de la classe et ses créneaux.

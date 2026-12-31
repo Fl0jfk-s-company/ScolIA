@@ -3,7 +3,8 @@
 //! d'un lien employeur n'est montré qu'une fois, à l'ouverture.
 
 use ent_web_api::{
-    ApiError, ContratSuiviApi, DesignationMaitre, MaitreApprentissageApi, OptionsAlternanceApi,
+    AccompagnementApi, ApiError, ContratSuiviApi, DesignationMaitre, MaitreApprentissageApi,
+    OptionsAlternanceApi,
 };
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
@@ -94,7 +95,7 @@ pub fn PageApprentissageContrats() -> impl IntoView {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
             Some(Ok(_)) if !droits.get().personnel => view! { <AccesRefuse message="Cette page est réservée au personnel."/> }.into_any(),
-            Some(Ok(_)) => view! { <Contrats/><Calendrier/> }.into_any(),
+            Some(Ok(_)) => view! { <Accompagnements/><Contrats/><Calendrier/> }.into_any(),
         }}
     }
 }
@@ -129,6 +130,7 @@ fn UnContrat(contrat: ContratSuiviApi, ecriture: Ecriture) -> impl IntoView {
             </h3>
             <p>{contrat.diplome_code}" — du "{date_complete(contrat.debut).to_lowercase()}" au "{date_complete(contrat.fin).to_lowercase()}</p>
             <Essai contrat=id/>
+            <Signatures contrat=id ecriture=ecriture/>
             <FormEtape contrat=id ecriture=ecriture/>
             <FormAvenant contrat=id ecriture=ecriture/>
             <Maitres contrat=id ecriture=ecriture/>
@@ -145,6 +147,101 @@ fn UnContrat(contrat: ContratSuiviApi, ecriture: Ecriture) -> impl IntoView {
                     })
                 >"Clore à son terme"</Bouton>
             </div>
+        </article>
+    }
+}
+
+/// PBA-192 : signatures des titulaires d'un apprenti mineur (rien à montrer pour un majeur).
+#[component]
+fn Signatures(contrat: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let liste = LocalResource::new(move || async move {
+        session::client().apprentissage_signatures(contrat).await
+    });
+    view! {
+        {move || match liste.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <p>"Signature des titulaires :"</p>
+                <ul>
+                    {l.into_iter().map(|s| {
+                        let personne = s.personne_id;
+                        let etat = match s.mode.as_deref() {
+                            Some("compte") => "signé dans l'ENT",
+                            Some(_) => "signé sur papier",
+                            None => "à recueillir",
+                        };
+                        let a_recueillir = s.mode.is_none();
+                        view! {
+                            <li>
+                                {format!("{} : {etat}", s.nom)}
+                                {a_recueillir.then(|| view! {
+                                    " "
+                                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                        ecriture.lancer(async move {
+                                            session::client().apprentissage_signature_papier(contrat, personne).await?;
+                                            liste.refetch();
+                                            Ok("Signature papier constatée.".to_string())
+                                        });
+                                    })>"Signé sur papier"</Bouton>
+                                })}
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+/// PBA-197 : apprentis en rupture à accompagner.
+#[component]
+fn Accompagnements() -> impl IntoView {
+    let liste =
+        LocalResource::new(|| async { session::client().apprentissage_accompagnements().await });
+    let ecr = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    view! {
+        {move || match liste.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section class="fgc-section" aria-labelledby="ct-acc">
+                    <h2 id="ct-acc" class="vs-section-titre">"Accompagnement des ruptures"</h2>
+                    <RetourEcriture ecriture=ecr/>
+                    {l.into_iter().map(|a| view! { <UnAccompagnement a=a ecriture=ecr/> }).collect_view()}
+                </section>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+#[component]
+fn UnAccompagnement(a: AccompagnementApi, ecriture: Ecriture) -> impl IntoView {
+    let id = a.id;
+    let suivi = RwSignal::new(a.suivi.clone().unwrap_or_default());
+    let ouvert = a.clos_le.is_none();
+    let envoyer = move |clore: bool| {
+        let texte = suivi.get_untracked();
+        ecriture.lancer(async move {
+            session::client()
+                .apprentissage_accompagnement_suivre(id, &texte, clore)
+                .await?;
+            Ok("Suivi enregistré.".to_string())
+        });
+    };
+    view! {
+        <article class="pile carte">
+            <p>{format!("{} {} : rupture suivie depuis le {}, à prendre en charge avant le {}.",
+                a.prenom, a.nom, a.ouvert_le.format("%d/%m/%Y"), a.echeance.format("%d/%m/%Y"))}</p>
+            {if ouvert {
+                view! {
+                    <ChampTexte id=format!("acc-{id}") libelle="Suivi mené" valeur=suivi/>
+                    <div class="fgc-actions">
+                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| envoyer(false))>"Enregistrer"</Bouton>
+                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| envoyer(true))>"Clore"</Bouton>
+                    </div>
+                }.into_any()
+            } else {
+                view! { <p>{format!("Clos : {}", a.suivi.unwrap_or_default())}</p> }.into_any()
+            }}
         </article>
     }
 }

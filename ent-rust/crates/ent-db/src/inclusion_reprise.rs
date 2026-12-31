@@ -270,6 +270,8 @@ impl PgEnt {
                 return Err(refus(RefusMetier::Invalide, "Choisissez un agent disposant d'un compte."));
             }
             let id = Uuid::new_v4();
+            let jour = crate::sante_s2c::jour_etab(&mut tx, etab).await?;
+            crate::inclusion_in4a::clore_remplacements_echus(&mut tx, etab, jour).await?;
             // Déjà repris pour le même couple (deux anciennes lignes) : on relie à l'accompagnement en cours.
             let existant: Option<Uuid> = sqlx::query_scalar(
                 "SELECT id FROM ent_inc_accompagnement WHERE etablissement_id = $1 AND eleve_id = $2 AND agent_id = $3 AND au IS NULL")

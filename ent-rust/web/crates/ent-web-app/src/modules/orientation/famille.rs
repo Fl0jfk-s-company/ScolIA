@@ -88,6 +88,7 @@ fn Dossier(eleve: Uuid, famille: bool) -> impl IntoView {
     }));
     view! {
         <RetourEcriture ecriture=ecriture/>
+        <Activites eleve=eleve famille=famille/>
         <h3 class="vs-sous-titre">"Rencontre obligatoire"</h3>
         {move || match rencontres.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
@@ -120,7 +121,151 @@ fn Dossier(eleve: Uuid, famille: bool) -> impl IntoView {
                 </details>
             }).collect_view().into_any(),
         }}
-        {(!famille).then(|| view! { <NouvelleEntree ecriture=ecriture/> })}
+        {(!famille).then(|| view! {
+            <NouvelleEntree ecriture=ecriture/>
+            <p><a href="/web/api/orientation/carnet/export" download="carnet-orientation.json">"Télécharger mon carnet"</a></p>
+            <p><a href="/web/suivi/parler">"Demander un entretien avec la psychologue"</a></p>
+        })}
+        <Parcoursup eleve=eleve famille=famille/>
+    }
+}
+
+/// Parcoursup : l'élève déclare s'il le souhaite ses vœux à l'équipe ; la fiche Avenir et les avis du chef s'affichent à partir de la
+/// date nationale (le serveur ne les envoie pas avant).
+#[component]
+fn Parcoursup(eleve: Uuid, famille: bool) -> impl IntoView {
+    let voeux =
+        LocalResource::new(move || async move { session::client().psup_voeux(eleve).await });
+    let fiche =
+        LocalResource::new(move || async move { session::client().psup_fiche(eleve).await });
+    let avis = LocalResource::new(move || async move { session::client().psup_avis(eleve).await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| voeux.refetch()));
+    let type_formation = RwSignal::new("licence".to_string());
+    let formation = RwSignal::new(String::new());
+    let etablissement = RwSignal::new(String::new());
+    let types: Vec<(String, String)> = [
+        ("licence", "Licence"),
+        ("but", "BUT"),
+        ("bts", "BTS"),
+        ("cpge", "Prépa"),
+        ("ecole", "École"),
+        ("apprentissage", "Apprentissage"),
+        ("autre", "Autre"),
+    ]
+    .iter()
+    .map(|(c, l)| (c.to_string(), l.to_string()))
+    .collect();
+    view! {
+        <details>
+            <summary>"Parcoursup"</summary>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match voeux.get() {
+                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucun vœu déclaré (la déclaration est facultative)."</p> }.into_any(),
+                Some(Ok(l)) => view! { <ul class="voy-liste voy-liste--simple">{l.into_iter().map(|v| {
+                    let id = v.id;
+                    view! {
+                        <li>
+                            <strong>{v.formation_libelle}</strong>
+                            {v.etablissement_libelle.map(|e| format!(" ({e})"))}
+                            {(!famille).then(|| view! {
+                                " "
+                                <Bouton variante=Variante::Discret desactive=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                    session::client().psup_voeu_retirer(id).await?;
+                                    Ok("Vœu retiré.".to_string())
+                                }))>"Retirer"</Bouton>
+                            })}
+                        </li>
+                    }
+                }).collect_view()}</ul> }.into_any(),
+                // Parcoursup ne concerne que les élèves du supérieur à venir : un refus reste silencieux.
+                _ => ().into_any(),
+            }}
+            {move || match fiche.get() {
+                Some(Ok(Some(f))) => view! {
+                    <h4>"Fiche Avenir"</h4>
+                    <dl>{f.valeurs.into_iter().map(|v| view! { <dt>{v.libelle}</dt><dd>{v.texte.unwrap_or_default()}</dd> }).collect_view()}</dl>
+                    {(!famille).then(|| view! { <CorrectionFiche/> })}
+                }.into_any(),
+                _ => ().into_any(),
+            }}
+            {move || match avis.get() {
+                Some(Ok(l)) if !l.is_empty() => view! { <ul>{l.into_iter().map(|a| view! {
+                    <li>{a.formation_libelle} " : avis du chef d'établissement « " {a.avis_libelle} " »"</li>
+                }).collect_view()}</ul> }.into_any(),
+                _ => ().into_any(),
+            }}
+            {(!famille).then(|| view! {
+                <Selection id=format!("ori-psup-type-{eleve}") libelle="Type de formation" valeur=type_formation options=types/>
+                <ChampTexte id=format!("ori-psup-form-{eleve}") libelle="Formation" valeur=formation/>
+                <ChampTexte id=format!("ori-psup-etab-{eleve}") libelle="Établissement (facultatif)" valeur=etablissement/>
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        let f = formation.get_untracked().trim().to_string();
+                        if f.is_empty() {
+                            ecriture.erreur.set(Some("Indiquez la formation.".to_string()));
+                            return;
+                        }
+                        let t = type_formation.get_untracked();
+                        let e = etablissement.get_untracked().trim().to_string();
+                        ecriture.lancer(async move {
+                            session::client().psup_voeu_declarer(&t, &f, (!e.is_empty()).then_some(e.as_str())).await?;
+                            formation.set(String::new());
+                            etablissement.set(String::new());
+                            Ok("Vœu déclaré à l'équipe.".to_string())
+                        });
+                    })>"Déclarer ce vœu"</Bouton>
+                </div>
+            })}
+        </details>
+    }
+}
+
+/// Les activités d'orientation : l'élève s'y inscrit, sa famille les consulte.
+#[component]
+fn Activites(eleve: Uuid, famille: bool) -> impl IntoView {
+    let liste =
+        LocalResource::new(
+            move || async move { session::client().ori_activites_eleve(eleve).await },
+        );
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <h3 class="vs-sous-titre">"Activités d'orientation"</h3>
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucune activité pour le moment."</p> }.into_any(),
+            Some(Ok(l)) => view! { <ul class="voy-liste voy-liste--simple">{l.into_iter().map(|a| {
+                let id = a.id;
+                let inscrit = a.inscription.is_some();
+                let etat = match (a.presence.as_deref(), a.inscription.as_deref()) {
+                    (Some("present"), _) => "présent",
+                    (Some("absent"), _) => "absent",
+                    (Some("excuse"), _) => "excusé",
+                    (_, Some("attente")) => "sur liste d'attente",
+                    (_, Some("imposee")) => "attendu",
+                    (_, Some(_)) => "inscrit",
+                    _ if a.complet => "complet, liste d'attente ouverte",
+                    _ => "",
+                };
+                let agir = !famille && a.volontaires && a.ouverte;
+                view! {
+                    <li>
+                        <strong>{a.titre.clone()}</strong> " " {plage_fr(a.debut, a.fin)}
+                        {a.lieu.clone().map(|l| format!(", {l}"))}
+                        {(!etat.is_empty()).then(|| format!(" ({etat})"))}
+                        {a.description.clone().map(|d| view! { <p>{d}</p> })}
+                        {agir.then(|| view! {
+                            <Bouton variante=Variante::Secondaire desactive=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                session::client().ori_m_inscrire(eleve, id, !inscrit).await.map(|()| {
+                                    if inscrit { "Inscription annulée." } else { "Inscription enregistrée." }.to_string()
+                                })
+                            }))>{if inscrit { "Me désinscrire" } else { "M'inscrire" }}</Bouton>
+                        })}
+                    </li>
+                }
+            }).collect_view()}</ul> }.into_any(),
+        }}
     }
 }
 
@@ -266,5 +411,37 @@ fn NouvelleEntree(ecriture: Ecriture) -> impl IntoView {
                 })>"Ajouter"</Bouton>
             </div>
         </details>
+    }
+}
+
+/// L'élève, après consultation de sa fiche, demande une correction et lit la réponse.
+#[component]
+fn CorrectionFiche() -> impl IntoView {
+    let demandes = LocalResource::new(|| async { session::client().psup_corrections(None).await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| demandes.refetch()));
+    let texte = RwSignal::new(String::new());
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match demandes.get() {
+            Some(Ok(l)) => view! { <ul>{l.into_iter().map(|d| view! {
+                <li>{d.texte} {d.reponse.map(|r| format!(" — réponse : {r}"))}</li>
+            }).collect_view()}</ul> }.into_any(),
+            _ => ().into_any(),
+        }}
+        <ZoneTexte id="ori-psup-correction" libelle="Demander une correction de ma fiche" valeur=texte/>
+        <div class="fgc-actions">
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let t = texte.get_untracked().trim().to_string();
+                if t.is_empty() {
+                    ecriture.erreur.set(Some("Expliquez la correction attendue.".to_string()));
+                    return;
+                }
+                ecriture.lancer(async move {
+                    session::client().psup_correction_demander(&t).await?;
+                    texte.set(String::new());
+                    Ok("Demande envoyée.".to_string())
+                });
+            })>"Envoyer la demande"</Bouton>
+        </div>
     }
 }

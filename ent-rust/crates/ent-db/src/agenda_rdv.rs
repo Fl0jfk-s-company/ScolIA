@@ -477,6 +477,7 @@ async fn participants_actifs(
 }
 
 mod campagne;
+mod campagne_public;
 
 impl PgEnt {
     async fn rdv_relation(
@@ -675,6 +676,12 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if pris {
+                return Err(EntDbError::ConflitDossier(
+                    "l'hôte a déjà un rendez-vous confirmé sur ce créneau",
+                ));
+            }
+            // Suivi social (socle 36, SOC-221) : un entretien réservé occupe l'agenda, sans dire avec qui ni pourquoi.
+            if !self.so9_occupation(e, hote, c.debut, c.fin).await?.is_empty() {
                 return Err(EntDbError::ConflitDossier(
                     "l'hôte a déjà un rendez-vous confirmé sur ce créneau",
                 ));

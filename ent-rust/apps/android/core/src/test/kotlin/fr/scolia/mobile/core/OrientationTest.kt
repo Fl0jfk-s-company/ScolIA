@@ -43,12 +43,33 @@ class OrientationTest {
     }
 
     @Test
-    fun visible_de_l_eleve_et_de_la_famille_seulement() {
+    fun activites_pointage_et_parcoursup() = runTest {
+        val s = FauxServeur(
+            mapOf(
+                "GET /orientation/eleves/e1/activites" to ReponseHttp(200, """[{"id":"a1","titre":"Forum","debut":"2027-01-10T09:00:00Z","volontaires":true,"ouverte":true,"complet":false,"inscription":null,"presence":null}]"""),
+                "POST /orientation/eleves/e1/activites/a1/inscription" to ReponseHttp(200, """{"inscription":"volontaire"}"""),
+                "POST /orientation/activites/a1/presences/e1" to ReponseHttp(204, ""),
+                "GET /orientation/parcoursup/fiche?eleve_id=e1" to ReponseHttp(200, "null"),
+            ),
+        )
+        val c = client(s)
+        val a = c.activitesOrientationEleve("e1").single()
+        assertTrue(OrientationSuite.inscriptible(a, Profil.ELEVE))
+        assertFalse(OrientationSuite.inscriptible(a, Profil.FAMILLE))
+        c.inscrireActiviteOrientation("e1", "a1", true, "k1")
+        c.pointerOrientation("a1", "e1", "present", "k2")
+        assertTrue(s.recues.last().corps!!.contains("\"presence\":\"present\""))
+        assertNull(c.ficheAvenir("e1"))
+    }
+
+    @Test
+    fun visible_de_l_eleve_de_la_famille_et_des_encadrants() {
         val d = Orientation.DECLARATION
         fun ctx(p: Profil) = ContexteModule(p, emptyList(), false, emptySet())
         assertTrue(d.visiblePour(ctx(Profil.ELEVE)))
         assertTrue(d.visiblePour(ctx(Profil.FAMILLE)))
         assertFalse(d.visiblePour(ctx(Profil.PERSONNEL)))
+        assertTrue(d.visiblePour(ContexteModule(Profil.PERSONNEL, emptyList(), true, emptySet())))
         assertTrue(RegistreModules.declarations.any { it.module == Orientation.MODULE })
     }
 

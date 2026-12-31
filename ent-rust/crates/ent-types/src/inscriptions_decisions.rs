@@ -28,6 +28,9 @@ pub struct DecisionCompleteBody {
     /// Admettre au-delà de la capacité : confirmé et tracé, jamais en silence.
     #[serde(default)]
     pub confirmer_depassement: bool,
+    /// Décision différente de celle d'un frère ou d'une sœur de la même démarche (INS-64) : confirmée.
+    #[serde(default)]
+    pub confirmer_ecart_fratrie: bool,
     /// Offre alternative (INS-65) : la décision porte sur une autre offre que le vœu demandé.
     #[serde(default)]
     pub alternative: bool,

@@ -238,6 +238,12 @@ struct EcranActivitesEnfant: View {
         List {
             if let i = info { Text(i).accessibilityAddTraits(.updatesFrequently) }
             if let e = erreur { MessageErreur(texte: e) }
+            // Réservé aux parents : en cas de refus ou de panne, la section ne s'affiche pas.
+            Chargeur(modele: modele, cle: "etat-cars-\(version)", charger: {
+                direct((try? await modele.client!.etatTransports()) ?? [])
+            }) { cars, _ in
+                ForEach(cars, id: \.self) { c in Text("Transports aujourd'hui : \(c.ligneLibelle), \(c.libelle).") }
+            }
             Chargeur(modele: modele, cle: "activites-enfant-\(version)", charger: {
                 direct((try await modele.client!.activitesFamille(), try await modele.client!.calendrierPeriscolaire()))
             }) { paire, _ in
@@ -256,12 +262,40 @@ struct EcranActivitesEnfant: View {
                 Section("Prochaines séances") {
                     if seances.isEmpty { Text("Aucune séance prévue dans les 30 prochains jours.") }
                     ForEach(seances) { s in
-                        Ligne(titre: dateFr(s.jour), detail: PeriscolaireFamille.libelleSeance(s))
+                        VStack(alignment: .leading) {
+                            Ligne(titre: dateFr(s.jour), detail: PeriscolaireFamille.libelleSeance(s), droite: s.absentAnnonce == true ? "Absence annoncée" : "")
+                            if s.etat != "annulee", let seance = s.seanceId {
+                                Button(s.absentAnnonce == true ? "Finalement, viendra" : "Ne viendra pas") {
+                                    annoncer(seance, s.eleveId, s.absentAnnonce != true)
+                                }
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier("absence-\(seance)-\(s.eleveId)")
+                            }
+                        }
                     }
                 }
             }
         }
         .navigationTitle("Activités de l'enfant")
+    }
+
+    private func annoncer(_ seance: String, _ eleveId: String, _ absent: Bool) {
+        erreur = nil
+        Task { @MainActor in
+            do {
+                try await modele.cles.executer("per-absence:\(seance):\(eleveId):\(absent)") { k in
+                    try await modele.client!.annoncerAbsencePeriscolaire(seance, eleveId: eleveId, absent: absent, cle: k)
+                }
+                info = absent ? "L'établissement est prévenu." : "Absence retirée."
+                version += 1
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch ErreurApi.appliTropAncienne(let m) {
+                modele.miseAJourRequise = m
+            } catch {
+                erreur = error.localizedDescription
+            }
+        }
     }
 
     private func agir(_ a: ActiviteFamille) {

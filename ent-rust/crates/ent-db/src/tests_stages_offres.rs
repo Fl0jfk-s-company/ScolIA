@@ -542,3 +542,44 @@ async fn st1_relance_sans_lieu_une_seule_fois() {
     assert_eq!(ent.relancer_periodes_stage_etab(etab).await.unwrap(), 0);
     assert_eq!(relances(pool.clone()).await, 0);
 }
+
+#[tokio::test]
+async fn st7_eleve_accueilli_dans_une_classe_est_a_son_appel() {
+    use chrono::Datelike;
+    let Some((ent, cast, pool)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let adm = acteur(etab, cast.administratif.user_id, "administratif");
+    let mut jour = domain_eleve::horloge::jour_paris() + chrono::Duration::days(200);
+    while jour.weekday().number_from_monday() > 5 {
+        jour += chrono::Duration::days(1);
+    }
+    let code = format!("H{}", &Uuid::new_v4().simple().to_string()[..6]);
+    let classe = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_classe (id, etablissement_id, annee_id, code, libelle)
+                 SELECT $1, $2, id, $3, $3 FROM ent_annee_scolaire WHERE etablissement_id = $2 AND courante")
+        .bind(classe).bind(etab).bind(&code).execute(&pool).await.unwrap();
+    // Un accueil resté d'un essai précédent sur ce jour ferait un conflit.
+    sqlx::query("DELETE FROM ent_stage_accueil_interne WHERE etablissement_id = $1 AND eleve_id = $2 AND $3 BETWEEN du AND au")
+        .bind(etab).bind(cast.eleve_lea_id).bind(jour).execute(&pool).await.unwrap();
+    let accueil = ent
+        .accueillir_stage_for_actor(&adm, AccueillirBody {
+            eleve_id: cast.eleve_lea_id,
+            du: jour,
+            au: jour,
+            mode: "classe".into(),
+            classe_id: Some(classe),
+            consigne: None,
+        })
+        .await
+        .unwrap();
+    let t = |h| chrono::NaiveTime::from_hms_opt(h, 0, 0).unwrap();
+    let c = ent
+        .seed_creneau_du_jour(etab, &code, "ACC", cast.prof.user_id, jour, t(9), t(10), None)
+        .await
+        .unwrap();
+    let (_, lignes) = ent.ouvrir_appel(etab, c.id, jour, cast.prof.user_id, "prof").await.unwrap();
+    assert!(lignes.iter().any(|l| l.eleve_id == cast.eleve_lea_id), "l'élève accueilli est à l'appel");
+    ent.retirer_accueil_stage_for_actor(&adm, accueil).await.unwrap();
+}

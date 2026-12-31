@@ -8,6 +8,8 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use leptos_meta::Title;
 
+use super::actions_protection::BandeauRestriction;
+use super::complements::BandeauCharte;
 use super::export::ExportMesEchanges;
 use super::modele::{
     dossiers, en_local, est_non_lu, filtrer, libelle_date_court, libelle_nombre,
@@ -23,6 +25,12 @@ use crate::noyau::temps::aujourdhui;
 #[component]
 pub fn PageMessages() -> impl IntoView {
     let droits = use_droits();
+    let moi = session::use_session().moi;
+    let eleve = move || {
+        moi.get()
+            .and_then(Result::ok)
+            .is_some_and(|m| m.role == "eleve")
+    };
     let moteur = use_droits_moteur();
     let vue = RwSignal::new(Vue::Actifs.cle().to_string());
     let recherche = RwSignal::new(String::new());
@@ -52,14 +60,21 @@ pub fn PageMessages() -> impl IntoView {
             <LienBouton href=NOUVEAU>"Nouveau message"</LienBouton>
         </EnTetePage>
 
+        <BandeauRestriction/>
+
         <Show when=move || droits.get().messagerie_personnel>
             <nav class="msg-suivi-liens" aria-label="Suivi de la messagerie">
                 <a href=navigation::MESSAGES_BOITES>"Boîtes de service"</a>
+                <a href="/web/messages/outils">"Mes envois et mon absence"</a>
+                <Show when=move || moteur.with(|d| d.a("messagerie.message_tel.saisir"))>
+                    <a href="/web/messages/telephone">"Message téléphonique"</a>
+                </Show>
                 <a href="/web/messages/mot-classe">"Mot à une classe"</a>
                 <a href="/web/messages/a-signer">"Signatures attendues"</a>
                 <a href="/web/messages/groupe">"Écrire à plusieurs familles"</a>
                 <Show when=move || droits.get().direction>
                     <a href="/web/messages/signalements">"Signalements"</a>
+                    <a href=navigation::MESSAGES_MODERATION>"Protection et modération"</a>
                     <a href="/web/messages/protection">"Protection et conservation"</a>
                 </Show>
                 <LienVigilance/>
@@ -79,7 +94,12 @@ pub fn PageMessages() -> impl IntoView {
             </nav>
         </Show>
 
+        <BandeauCharte/>
+
         <nav class="msg-suivi-liens" aria-label="Mes messages">
+            <Show when=eleve>
+                <a href="/web/messages/me-confier">"Parler à quelqu'un en privé"</a>
+            </Show>
             <a href="/web/messages/brouillons">"Brouillons"</a>
         </nav>
 

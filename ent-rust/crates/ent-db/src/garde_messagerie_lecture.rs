@@ -18,6 +18,14 @@ use std::path::{Path, PathBuf};
 /// ne lit que des participants, le registre, les migrations, la sauvegarde, la reprise des pièces).
 const FICHIERS_SQL_MESSAGERIE: &[(&str, &str)] = &[
     (
+        "msg_m13.rs",
+        "aide M13 : l'analyse d'un fil lit les corps après `actor_can_access_fil`, personnel seulement",
+    ),
+    (
+        "msg_conservation.rs",
+        "conservation M11 : gestes de la direction (gel, effacement, destruction d'un lot visé), sans jamais rendre un contenu",
+    ),
+    (
         "msg_repo.rs",
         "dépôt de la brique : seul chemin SQL vers les fils, messages, pièces et accusés",
     ),
@@ -58,6 +66,10 @@ const FICHIERS_SQL_MESSAGERIE: &[(&str, &str)] = &[
         "vigilance M10a : agrégats de comptes et de dates sur les fils individuels adulte–élève, jamais le contenu ; réservé au référent désigné",
     ),
     (
+        "msg_suite_a.rs",
+        "compléments M2/M6/M9 : chaque lecture par identifiant passe d'abord par `actor_can_access_fil` ; les envois différés sont bornés à leur auteur ; délais de boîte sans contenu",
+    ),
+    (
         "msg_m9.rs",
         "départ M9a : réservé à la direction ; redistribue des participations, jamais de lecture de contenu",
     ),
@@ -72,6 +84,18 @@ const FICHIERS_SQL_MESSAGERIE: &[(&str, &str)] = &[
     (
         "msg_m10c.rs",
         "signalements M10c : le signalement passe par `actor_can_access_fil` ; la liste et le traitement sont réservés à la direction et ne portent aucun contenu",
+    ),
+    (
+        "msg_m10d.rs",
+        "protection M10d : retrait par modération (direction, jamais de lecture de contenu) et restriction d'une personne",
+    ),
+    (
+        "msg_m10e.rs",
+        "supervision M10e : seul accès au contenu hors participation, direction ou référent désigné, motif écrit, 24 h, journalisé, jamais C3 ni « personnel » ; export d'un fil gelé par la direction, journalisé",
+    ),
+    (
+        "msg_m10f.rs",
+        "comportement et gels M10f : personnes d'un fil après `actor_can_access_fil`, gels sans contenu (direction), marque « personnel » par un participant",
     ),
     (
         "ia_commandes.rs",
@@ -135,6 +159,14 @@ const PONT_ROLES_RESERVES: &[&str] = &["fils_non_traites"];
 /// Fonctions du service qui appellent une lecture par identifiant **sans** appeler le contrôle de
 /// lecture, avec la raison.
 const EXCEPTIONS_SERVICE: &[(&str, &str)] = &[
+    (
+        "mentionner_rectification_for_actor",
+        "droit de rectification : réservé à la direction (`exiger_direction_msg`), ajoute une mention et ne rend que son identifiant",
+    ),
+    (
+        "effacer_message_for_actor",
+        "droit à l'effacement : réservé à la direction (`exiger_direction_msg`), refusé si gel, signalement ou signature, ne rend aucun contenu",
+    ),
     (
         "msg_courriels_secours",
         "tâche planifiée sans acteur : identifiants seulement, destinataires des avis du fil, texte neutre",

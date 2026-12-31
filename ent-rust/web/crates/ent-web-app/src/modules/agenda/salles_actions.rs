@@ -100,6 +100,7 @@ pub fn DialoguesReservation(
                     r.matiere.clone(),
                     r.classe.clone(),
                     r.commentaire.clone(),
+                    r.mise_en_place.clone().map(|m| format!("Mise en place : {m}")),
                 ].into_iter().flatten().collect::<Vec<_>>().join(" · ");
                 let (r1, r2, r3, r4) = (r.clone(), r.clone(), r.clone(), r.clone());
                 let modifier = move |r: &ReservationVue, serie: bool| {

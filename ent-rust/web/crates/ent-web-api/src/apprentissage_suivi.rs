@@ -126,6 +126,35 @@ pub struct LienOuvert {
     pub jeton: String,
 }
 
+/// Contrat à signer par le titulaire d'un apprenti mineur.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ContratASignerApi {
+    pub contrat_id: Uuid,
+    pub prenom: String,
+    pub nom: String,
+    pub diplome_code: String,
+    pub debut: NaiveDate,
+    pub fin: NaiveDate,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SignatureTitulaireApi {
+    pub personne_id: Uuid,
+    pub nom: String,
+    pub mode: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AccompagnementApi {
+    pub id: Uuid,
+    pub prenom: String,
+    pub nom: String,
+    pub ouvert_le: NaiveDate,
+    pub echeance: NaiveDate,
+    pub suivi: Option<String>,
+    pub clos_le: Option<NaiveDate>,
+}
+
 /// Maître d'apprentissage déclaré sur un contrat.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct MaitreApprentissageApi {
@@ -300,6 +329,65 @@ impl ApiClient {
             Methode::Post,
             &format!("/apprentissage/contrats/{contrat}/avenants"),
             Some(corps),
+        )
+        .await
+    }
+
+    /// PBA-192 : contrats que la personne connectée doit signer pour son enfant mineur.
+    pub async fn apprentissage_a_signer(&self) -> Result<Vec<ContratASignerApi>, ApiError> {
+        self.appel(Methode::Get, "/apprentissage/mes-contrats-a-signer", None)
+            .await
+    }
+
+    pub async fn apprentissage_signer(&self, contrat: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/mes-contrats-a-signer/{contrat}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn apprentissage_signatures(
+        &self,
+        contrat: Uuid,
+    ) -> Result<Vec<SignatureTitulaireApi>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/apprentissage/contrats/{contrat}/signatures"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn apprentissage_signature_papier(
+        &self,
+        contrat: Uuid,
+        personne: Uuid,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/contrats/{contrat}/signatures"),
+            Some(serde_json::json!({ "personne_id": personne })),
+        )
+        .await
+    }
+
+    pub async fn apprentissage_accompagnements(&self) -> Result<Vec<AccompagnementApi>, ApiError> {
+        self.appel(Methode::Get, "/apprentissage/accompagnements", None)
+            .await
+    }
+
+    pub async fn apprentissage_accompagnement_suivre(
+        &self,
+        id: Uuid,
+        suivi: &str,
+        clore: bool,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/accompagnements/{id}"),
+            Some(serde_json::json!({ "suivi": suivi, "clore": clore })),
         )
         .await
     }

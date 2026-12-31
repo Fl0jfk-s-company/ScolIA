@@ -48,6 +48,7 @@ fn ContenuConservation() -> impl IntoView {
     let erreur = RwSignal::new(None::<String>);
     view! {
         <RetourEcriture ecriture=ecriture/>
+        <super::complements::RequisitionsEtFuite ecriture=ecriture version=version/>
         <Alerte niveau=Niveau::Info titre="Durées proposées, à valider">
             <p>"Les durées proposées par défaut doivent être validées par le délégué à la protection des données et un juriste. Vous pouvez les fixer pour votre établissement."</p>
         </Alerte>

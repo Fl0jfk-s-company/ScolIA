@@ -467,3 +467,40 @@ fn net_imposable_heures_sup_exonerees_pour_leur_montant_net() {
         "{exo} pour {hs}"
     );
 }
+
+#[test]
+fn rupture_supra_legale_csg_seule_et_contribution_patronale() {
+    let mut r = referentiel(30);
+    r.inserer("contribution_rupture_taux", "", 400_000, "v-rupt");
+    let sans = calculer(
+        &Entrees::simple("s", p(), Population::NonCadre, 200_000),
+        &r,
+        &Cumuls::vides(2026),
+    )
+    .unwrap();
+    let mut e = Entrees::simple("s", p(), Population::NonCadre, 200_000);
+    for (code, montant) in [
+        ("indemnite_rupture_csg", 1_000_000),
+        ("assiette_contribution_rupture", 3_000_000),
+    ] {
+        e.primes.push(Prime {
+            code: code.to_string(),
+            montant_centimes: montant,
+            soumise: false,
+        });
+    }
+    let avec = calculer(&e, &r, &Cumuls::vides(2026)).unwrap();
+    // La part supra-légale s'ajoute à l'assiette de la CSG, sans abattement, et se verse sans cotisations.
+    assert_eq!(
+        avec.csg_crds_assiette_centimes,
+        sans.csg_crds_assiette_centimes + 1_000_000
+    );
+    assert_eq!(avec.brut_centimes, sans.brut_centimes);
+    assert_eq!(avec.non_soumis_centimes, 1_000_000);
+    let c = avec
+        .lignes
+        .iter()
+        .find(|l| l.rubrique == "contribution_rupture")
+        .unwrap();
+    assert_eq!((c.montant_sal_centimes, c.montant_pat_centimes), (0, 1_200_000));
+}

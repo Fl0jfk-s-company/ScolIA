@@ -1431,7 +1431,7 @@ impl PgEnt {
         let mut totaux = [0_i64; 4];
         for f in fs {
             for (e, couvert) in echeances_couvertes(&mut tx, etab, &f).await? {
-                if e.date_echeance < jour && couvert < e.montant_centimes {
+                if e.date_echeance < jour && couvert < e.montant_centimes && !e.perdue {
                     let t = tranche_anciennete((jour - e.date_echeance).num_days());
                     foyers[t].insert(f.foyer_id);
                     totaux[t] += e.montant_centimes - couvert;

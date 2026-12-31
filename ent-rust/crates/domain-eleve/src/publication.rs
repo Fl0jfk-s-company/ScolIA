@@ -274,9 +274,17 @@ pub enum TypeCritere {
     Direction,
     Sante,
     AutresPersonnels,
+    // Personnels désignés par une mission ou une équipe du socle 6 (avec cible).
+    Mission,
+    Equipe,
 }
 
 impl TypeCritere {
+    /// Mission ou équipe : des personnels, désignés par une cible.
+    pub fn est_cible_personnel(self) -> bool {
+        matches!(self, Self::Mission | Self::Equipe)
+    }
+
     /// Publics de profil : n'ont de sens que pour les personnels.
     pub fn est_profil_personnel(self) -> bool {
         matches!(
@@ -319,6 +327,8 @@ impl TypeCritere {
             Self::Direction => "direction",
             Self::Sante => "sante",
             Self::AutresPersonnels => "autres_personnels",
+            Self::Mission => "mission",
+            Self::Equipe => "equipe",
         }
     }
 
@@ -337,6 +347,8 @@ impl TypeCritere {
             "direction" => Some(Self::Direction),
             "sante" => Some(Self::Sante),
             "autres_personnels" => Some(Self::AutresPersonnels),
+            "mission" => Some(Self::Mission),
+            "equipe" => Some(Self::Equipe),
             _ => None,
         }
     }
@@ -357,9 +369,9 @@ pub struct CritereAudience {
 pub fn criteres_du_public(criteres: &[CritereAudience], public: PublicVise) -> Result<(), PublicationRefus> {
     for c in criteres {
         let ok = if public == PublicVise::Personnels {
-            c.type_ == TypeCritere::Etablissement || c.type_.est_profil_personnel()
+            c.type_ == TypeCritere::Etablissement || c.type_.est_profil_personnel() || c.type_.est_cible_personnel()
         } else {
-            !c.type_.est_profil_personnel()
+            !c.type_.est_profil_personnel() && !c.type_.est_cible_personnel()
         };
         if !ok {
             return Err(PublicationRefus("ces destinataires ne correspondent pas au public visé"));

@@ -33,6 +33,17 @@ pub(crate) async fn gerants_valideurs(ent: &PgEnt, c: &LaboCast) -> Vec<(Uuid, &
     v
 }
 
+/// Second regard (8101) : une personne qui exporte, autre que le créateur, valide le crédit saisi à la main.
+pub(crate) async fn valider_credit_manuel(ent: &PgEnt, c: &LaboCast, credit: Uuid, createur: Uuid) {
+    for p in crate::tests_paiements_p6a_p7::exporteurs(ent, c).await {
+        if p.0 != createur {
+            ent.valider_credit_for_actor(c.etablissement_id, p.0, p.1, credit).await.expect("second regard");
+            return;
+        }
+    }
+    panic!("le jeu de labo doit avoir une seconde personne qui exporte la facturation");
+}
+
 /// Point 1 : celui qui a saisi le crédit à la main ne valide pas le remboursement que la famille en demande ; une autre personne le peut.
 #[tokio::test]
 async fn le_createur_d_un_credit_manuel_ne_valide_pas_son_remboursement() {
@@ -51,6 +62,7 @@ async fn le_createur_d_un_credit_manuel_ne_valide_pas_son_remboursement() {
         )
         .await
         .unwrap();
+    valider_credit_manuel(&ent, &c, credit.id, cu).await;
     let dem = ent.demander_remboursement_famille(etab, lea, PARENT, credit.id, &cheque_ou_virement("cheque")).await.unwrap();
     assert!(
         est_conflit(ent.valider_remboursement_for_actor(etab, cu, cr, dem.id).await),
@@ -92,6 +104,7 @@ async fn le_virement_part_sur_le_mandat_du_demandeur_et_l_iban_est_fige() {
         )
         .await
         .unwrap();
+    valider_credit_manuel(&ent, &c, credit.id, gu).await;
     // Le seul mandat actif du foyer est celui d'un autre payeur : la demande de Léa est refusée.
     sqlx::query("UPDATE ent_fac_sepa_mandat SET payeur_user_id = $2 WHERE id = $1")
         .bind(f.mandat)
@@ -292,6 +305,7 @@ async fn le_seuil_de_seconde_validation_cumule_les_remboursements() {
         )
         .await
         .unwrap();
+    valider_credit_manuel(&ent, &c, credit.id, gu).await;
     let demander = |m: i64| {
         let ent = &ent;
         async move {

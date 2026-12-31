@@ -72,6 +72,7 @@ pub fn ListeAvisNonPartis(
                         })
                         .collect_view()}
                 </ul>
+                {(avis.autres > 0).then(|| view! { <p>{format!("Et {} hors de vos classes.", avis.autres)}</p> })}
                 <RetourEcriture ecriture=ecriture/>
                 <p class="aide-sans-impression">
                     <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(|_| imprimer())>"Imprimer la liste"</Bouton>
@@ -111,6 +112,7 @@ mod tests {
             total,
             avis_du_jour,
             eleves: Vec::new(),
+            autres: 0,
         };
         assert!(phrase(&a(0, 12)).is_none());
         assert!(

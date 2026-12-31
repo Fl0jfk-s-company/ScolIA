@@ -2,8 +2,10 @@
 //! locale (feature `labo`). Sans `ENT_DATABASE_URL`, scénarios ignorés.
 
 use super::*;
+use chrono::Datelike;
 use crate::cdi::*;
 use crate::cdi_pret::*;
+use crate::tests_cdi_bib3::ouvrir_cdi;
 use crate::tests_evaluations::labo;
 use uuid::Uuid;
 
@@ -102,7 +104,7 @@ async fn fonds(ent: &PgEnt, etab: Uuid, dir: Uuid, n: i32, nature: &str) -> Vec<
 }
 
 fn pret(jeton: &str, code: &str, motif: Option<&str>) -> OuvrirPret {
-    OuvrirPret { jeton: jeton.into(), code_barres: code.into(), derogation_motif: motif.map(str::to_string) }
+    OuvrirPret { jeton: jeton.into(), personne_id: None, code_barres: code.into(), derogation_motif: motif.map(str::to_string) }
 }
 
 #[tokio::test]
@@ -161,7 +163,7 @@ async fn pret_retour_prolongation_et_derogations() {
     // Deux prêts, puis le maximum atteint (2) bloque le troisième, dérogeable avec un motif.
     let p1 = ent.cdi_pret_ouvrir_for_actor(etab, adm, "admin", pret(&jeton, &codes[0], None)).await.unwrap();
     let hui = domain_eleve::horloge::jour_paris();
-    assert_eq!(p1.echeance, hui + chrono::Duration::days(14));
+    assert_eq!(p1.echeance, ent.cdi_prochaine_ouverture(etab, hui + chrono::Duration::days(14)).await.unwrap());
     ent.cdi_pret_ouvrir_for_actor(etab, adm, "admin", pret(&jeton, &codes[1], None)).await.unwrap();
     assert!(est_refus(&ent.cdi_pret_ouvrir_for_actor(etab, adm, "admin", pret(&jeton, &codes[2], None)).await, RefusMetier::Conflit));
     assert!(est_refus(&ent.cdi_pret_ouvrir_for_actor(etab, adm, "admin", pret(&jeton, &codes[2], Some("x"))).await, RefusMetier::Invalide), "motif trop court");
@@ -211,7 +213,8 @@ async fn deliement_des_prets_rendus_et_duree_des_dvd() {
     // DVD : une semaine, même pour une catégorie à 8 semaines (valeur par défaut des natures courtes).
     let dvd = fonds(&ent, etab, dir, 1, "dvd").await;
     let p = ent.cdi_pret_ouvrir_for_actor(etab, adm, "admin", pret(&jeton, &dvd[0], None)).await.unwrap();
-    assert_eq!(p.echeance, domain_eleve::horloge::jour_paris() + chrono::Duration::days(7));
+    let dans_sept_jours = domain_eleve::horloge::jour_paris() + chrono::Duration::days(7);
+    assert_eq!(p.echeance, ent.cdi_prochaine_ouverture(etab, dans_sept_jours).await.unwrap());
     ent.cdi_pret_retour_for_actor(etab, adm, "admin", EnregistrerRetour { code_barres: dvd[0].clone(), etat: None }).await.unwrap();
     // Trop récent : rien n'est délié ; puis le retour est vieilli au-delà du délai (30 jours par défaut).
     ent.cdi_prets_delier(etab).await.unwrap();
@@ -256,7 +259,9 @@ async fn pret_en_retard_relance_l_emprunteur_et_alimente_son_a_faire() {
     let jeton_sc = ent.cdi_carte_emettre_for_actor(etab, adm, "admin", sans_compte, "personnel").await.unwrap().jeton;
     ent.cdi_pret_ouvrir_for_actor(etab, adm, "admin", pret(&jeton, &codes[0], None)).await.unwrap();
     ent.cdi_pret_ouvrir_for_actor(etab, adm, "admin", pret(&jeton_sc, &codes[1], None)).await.unwrap();
-    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    // Un lundi à venir : aucune relance ne part le week-end (R-CDI8), et les jours ajoutés restent en semaine.
+    let aujourdhui = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let jour = aujourdhui + chrono::Duration::days(7 - i64::from(aujourdhui.weekday().num_days_from_monday()));
     let nb = |sql: &'static str| {
         let ent = &ent;
         async move {
@@ -280,7 +285,7 @@ async fn pret_en_retard_relance_l_emprunteur_et_alimente_son_a_faire() {
     ent.cdi_relances_retard_au(etab, jour).await.unwrap();
     assert_eq!(nb(relances).await, 1, "un passage rejoué ne renvoie rien");
     // Sept jours de retard : un rappel.
-    ent.cdi_relances_retard_au(etab, jour + chrono::Duration::days(5)).await.unwrap();
+    ent.cdi_relances_retard_au(etab, jour + chrono::Duration::days(7)).await.unwrap();
     assert_eq!(nb(relances).await, 2, "rappel à sept jours");
     let (titres,): (i64,) = sqlx::query_as(
         "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'cdi.pret_en_retard' AND (titre ~* 'prétable' OR corps ~* 'prétable')",
@@ -291,6 +296,13 @@ async fn pret_en_retard_relance_l_emprunteur_et_alimente_son_a_faire() {
     .unwrap();
     assert_eq!(titres, 0, "aucun titre d'ouvrage dans l'avis");
     // À faire : une tâche pour l'emprunteur (rapprochement), aucune ligne pour le personnel.
+    // La tâche se juge au jour réel : le retard est reposé par rapport à aujourd'hui.
+    sqlx::query("UPDATE ent_pret SET echeance = $2 WHERE etablissement_id = $1 AND etat = 'ouvert'")
+        .bind(etab)
+        .bind(aujourdhui - chrono::Duration::days(3))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
     ent.rapprocher_afaire(etab, chrono::Utc::now()).await.unwrap();
     // Instant d'affichage décalé de trois jours : hors plage calme (week-end, nuit), la tâche est visible quel que soit le moment du test.
     let mes_taches = |user: Uuid, role: &'static str| {
@@ -305,4 +317,52 @@ async fn pret_en_retard_relance_l_emprunteur_et_alimente_son_a_faire() {
     // Retour de l'ouvrage : la tâche disparaît aussitôt (revérifiée à l'affichage).
     ent.cdi_pret_retour_for_actor(etab, adm, "admin", EnregistrerRetour { code_barres: codes[0].clone(), etat: None }).await.unwrap();
     assert_eq!(mes_taches(lecteur, "parent").await, 0);
+}
+
+/// R-CDI8 et CDI-168 : l'échéance d'un prêt glisse hors des vacances saisies après coup ; le passage est idempotent.
+#[tokio::test]
+async fn les_vacances_reportent_les_echeances_ouvertes() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, adm, dir) = (cast.etablissement_id, cast.admin.user_id, cast.direction.user_id);
+    ouvrir_cdi(&ent, etab, dir).await;
+    ent.cdi_categories_amorcer_for_actor(etab, adm, "admin").await.unwrap();
+    let lecteur = personne(&ent, etab, "Vacancier").await;
+    let codes = fonds(&ent, etab, dir, 1, "livre").await;
+    let jeton = ent.cdi_carte_emettre_for_actor(etab, adm, "admin", lecteur, "personnel").await.unwrap().jeton;
+    let p = ent.cdi_pret_ouvrir_for_actor(etab, adm, "admin", pret(&jeton, &codes[0], None)).await.unwrap();
+    let reprise = p.echeance + chrono::Duration::days(14);
+    sqlx::query("INSERT INTO ent_periode_vacances (id, etablissement_id, libelle, kind, debut, fin, created_by_user_id) VALUES ($1,$2,'Essai','vacances',$3,$4,$5)")
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(p.echeance)
+        .bind(reprise - chrono::Duration::days(1))
+        .bind(dir)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    assert!(ent.cdi_echeances_reporter(etab, jour).await.unwrap() >= 1);
+    let (echeance,): (chrono::NaiveDate,) = sqlx::query_as("SELECT echeance FROM ent_pret WHERE id = $1").bind(p.id).fetch_one(ent.pool_verif()).await.unwrap();
+    assert!(echeance >= reprise, "{echeance} avant la reprise {reprise}");
+    assert_eq!(ent.cdi_echeances_reporter(etab, jour).await.unwrap(), 0, "rejoué : rien");
+}
+
+/// CDI-111 : la direction confie le comptoir sans détenir le droit de prêter, et ne se l'attribue pas.
+#[tokio::test]
+async fn la_direction_habilite_le_comptoir_sans_se_le_donner() {
+    use crate::droits_repo::{Droit, RoleSaisie};
+    use ent_auth::{Action, Portee};
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, dir, prof) = (cast.etablissement_id, cast.direction.user_id, cast.prof.user_id);
+    let droit = |action| Droit { action, portee: Portee::Etablissement, cibles: vec![] };
+    let saisie = RoleSaisie {
+        nom: format!("Documentaliste {}", Uuid::new_v4().simple()),
+        description: None,
+        modele: None,
+        droits: vec![droit(Action::CdiLire), droit(Action::CdiPreter), droit(Action::CdiCataloguer)],
+    };
+    let role = ent.creer_role_for_actor(etab, dir, "direction", saisie).await.expect("la direction crée le rôle");
+    assert!(ent.attribuer_role_for_actor(etab, dir, "direction", role.id, dir, None).await.is_err(), "jamais à soi-même");
+    ent.attribuer_role_for_actor(etab, dir, "direction", role.id, prof, None).await.expect("attribution au documentaliste");
+    ent.cdi_personnes_chercher_for_actor(etab, prof, "prof", "zz").await.expect("le documentaliste tient le comptoir");
 }

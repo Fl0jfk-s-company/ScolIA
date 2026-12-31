@@ -133,3 +133,110 @@ pub struct ResultatModifDto {
     pub applique: bool,
     pub conflits: Vec<ConflitEdtDto>,
 }
+
+/// Modification vivante d'une séance, qu'on peut lever.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ModificationVivanteDto {
+    pub id: Uuid,
+    pub type_code: String,
+}
+
+/// Séance réelle d'un jour (`GET /edt/seances-du-jour`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SeanceDuJourDto {
+    pub id: Uuid,
+    pub jour: NaiveDate,
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
+    pub classe: String,
+    pub classe_id: Option<Uuid>,
+    pub cours_id: Option<Uuid>,
+    pub matiere_libelle: String,
+    pub prof_user_id: Uuid,
+    pub prof_nom: Option<String>,
+    pub remplacant_nom: Option<String>,
+    pub salle: Option<String>,
+    pub etat: String,
+    pub passee: bool,
+    pub modifications: Vec<ModificationVivanteDto>,
+}
+
+/// Changement demandé sur une séance (`POST /edt/modifications`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ChangementSeanceDto {
+    Annulation,
+    Deplacement {
+        nouveau_jour: NaiveDate,
+        heure_debut: NaiveTime,
+        heure_fin: NaiveTime,
+        lieu_id: Option<Uuid>,
+    },
+    ChangementLieu {
+        lieu_id: Uuid,
+    },
+    ChangementHoraire {
+        heure_debut: NaiveTime,
+        heure_fin: NaiveTime,
+    },
+    Fusion {
+        avec_seance_id: Uuid,
+    },
+    AutreCours {
+        cours_id: Uuid,
+    },
+    Ajout {
+        cours_id: Uuid,
+        jour: NaiveDate,
+        heure_debut: NaiveTime,
+        heure_fin: NaiveTime,
+        lieu_id: Option<Uuid>,
+    },
+}
+
+/// Corps de `POST /edt/modifications`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ModifierSeanceBody {
+    pub seance_id: Option<Uuid>,
+    pub changement: ChangementSeanceDto,
+    pub motif_public_code: String,
+    pub motif_interne: Option<String>,
+    /// Motif de forçage des conflits (direction seulement).
+    pub forcer: Option<String>,
+    pub apercu: bool,
+}
+
+/// Correction d'une séance passée (`POST /edt/corrections-passe`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ChangementPasseDto {
+    Tenue,
+    NonTenue,
+    Lieu {
+        lieu_id: Uuid,
+    },
+    Horaire {
+        heure_debut: NaiveTime,
+        heure_fin: NaiveTime,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CorrectionPasseBody {
+    pub seance_id: Uuid,
+    pub changement: ChangementPasseDto,
+    pub motif_public_code: String,
+    pub motif_interne: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EffetsAvalDto {
+    pub appel_deja_fait: bool,
+    pub contenus_cahier: i64,
+    pub travaux: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ResultatCorrectionDto {
+    pub effets_aval: EffetsAvalDto,
+}

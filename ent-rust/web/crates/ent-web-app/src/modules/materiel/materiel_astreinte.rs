@@ -62,6 +62,7 @@ fn ReglagesForm() -> impl IntoView {
 fn SaisieReglages(r: ReglagesAstreinteDto, ecriture: Ecriture) -> impl IntoView {
     let astreinte = RwSignal::new(r.astreinte);
     let sms = RwSignal::new(r.sms_astreinte);
+    let rappels = RwSignal::new(r.rappels_retard);
     let debut = RwSignal::new(r.heure_debut.format("%H:%M").to_string());
     let fin = RwSignal::new(r.heure_fin.format("%H:%M").to_string());
     let relais = RwSignal::new(r.relais_minutes.to_string());
@@ -70,6 +71,7 @@ fn SaisieReglages(r: ReglagesAstreinteDto, ecriture: Ecriture) -> impl IntoView 
     view! {
         <Case id="ast-active" libelle="Astreinte active" coche=astreinte/>
         <Case id="ast-sms" libelle="Ajouter les SMS d'astreinte" coche=sms/>
+        <Case id="ast-rappels" libelle="Rappeler les prêts en retard (le lendemain, puis une semaine après)" coche=rappels/>
         <ChampTexte id="ast-ouverture" libelle="Début du service" valeur=debut genre="time"/>
         <ChampTexte id="ast-fermeture" libelle="Fin du service" valeur=fin genre="time"/>
         <ChampTexte id="ast-relais" libelle="Relais à la direction après (minutes, de 5 à 60)" valeur=relais inputmode="numeric"/>
@@ -89,6 +91,7 @@ fn SaisieReglages(r: ReglagesAstreinteDto, ecriture: Ecriture) -> impl IntoView 
                 heure_debut: d,
                 heure_fin: f,
                 numeros_utiles: Some(n.trim().to_string()).filter(|x| !x.is_empty()),
+                rappels_retard: rappels.get_untracked(),
             };
             ecriture.lancer(async move {
                 session::client().materiel_astreinte_reglages_definir(&r).await?;

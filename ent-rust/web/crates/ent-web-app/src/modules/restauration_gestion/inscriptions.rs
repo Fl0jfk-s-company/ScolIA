@@ -31,11 +31,55 @@ pub fn PageInscriptionsRepas() -> impl IntoView {
                 return view! { <EtatVide titre="Écran réservé" message="Réservé à la gestion de la restauration."/> }.into_any();
             }
             view! {
+                <SectionDemandes version=version/>
                 <SectionListe version=version/>
                 <SectionClasse version=version/>
                 <SectionReconduction version=version/>
                 <SectionNonRepas/>
             }.into_any()
+        }}
+    }
+}
+
+/// RES-122 : les changements de jours demandés par les familles.
+#[component]
+fn SectionDemandes(version: RwSignal<u32>) -> impl IntoView {
+    let demandes = LocalResource::new(|| async { session::client().repas_demandes_jours().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        demandes.refetch();
+        version.update(|v| *v += 1);
+    }));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match demandes.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <h2>"Demandes des familles"</h2>
+                <ul class="ui-liste">
+                    {l.into_iter().map(|d| {
+                        let id = d.id;
+                        view! {
+                            <li class="ui-liste__element">
+                                <div class="ui-liste__principal">
+                                    <span class="ui-liste__titre">{format!("{} {} {}", d.prenom, d.nom, d.classe.unwrap_or_default())}</span>
+                                    <span class="ui-liste__detail">{format!("{} : {} à partir du {}", d.service, resume_jours(&d.jours), date_longue(d.a_partir_de))}</span>
+                                </div>
+                                <div class="fgc-actions">
+                                    <Bouton on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                        session::client().repas_demande_jours_decider(id, true).await?;
+                                        Ok("Jours de repas mis à jour.".to_string())
+                                    }))>"Accepter"</Bouton>
+                                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                        session::client().repas_demande_jours_decider(id, false).await?;
+                                        Ok("Demande refusée, la famille est prévenue.".to_string())
+                                    }))>"Refuser"</Bouton>
+                                </div>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| demandes.refetch())/> }.into_any(),
+            _ => ().into_any(),
         }}
     }
 }

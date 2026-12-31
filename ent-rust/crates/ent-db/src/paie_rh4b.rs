@@ -618,6 +618,8 @@ impl PgEnt {
                 ));
             }
         }
+        // R-RH45 : une entrée du mois sans DPAE attestée bloque l'arrêté.
+        crate::paie_rh_garanties::exiger_dpae_des_entrees(&mut tx, etab, employeur, mois).await?;
         let ouvertes: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_rh_contestation c JOIN ent_rh_variable v \
                ON v.etablissement_id = c.etablissement_id AND v.id = c.variable_id \

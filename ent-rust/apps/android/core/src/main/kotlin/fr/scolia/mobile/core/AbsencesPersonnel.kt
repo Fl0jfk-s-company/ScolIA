@@ -419,3 +419,50 @@ suspend fun ApiClient.refuserAbsence(id: String, note: String? = null, cle: Stri
         AbsencePersonnel.serializer(),
         cle = cle,
     )
+
+// ---------- Remplacements qu'on me propose (socle 15, ABP-158) ----------
+
+@Serializable
+data class SeanceARemplacer(
+    val jour: String,
+    @SerialName("heure_debut") val heureDebut: String,
+    @SerialName("heure_fin") val heureFin: String,
+    val classe: String,
+    @SerialName("matiere_libelle") val matiere: String,
+    val salle: String? = null,
+)
+
+@Serializable
+data class Sollicitation(
+    val id: String,
+    val etat: String,
+    @SerialName("accuse_le") val accuseLe: String? = null,
+    val seance: SeanceARemplacer? = null,
+    val message: String,
+)
+
+@Serializable
+data class RefusSollicitationBody(@SerialName("refus_code") val refusCode: String)
+
+object Sollicitations {
+    /** Motifs légitimes codés, jamais un texte libre. */
+    val MOTIFS = listOf("absent" to "Je serai absent(e)", "autre_service" to "Autre service à cette heure", "delai" to "Prévenu(e) trop tard", "autre" to "Autre raison")
+
+    /** Ce qui attend encore un geste : une proposition ouverte, ou une désignation pas encore accusée. */
+    fun aTraiter(l: List<Sollicitation>): List<Sollicitation> = l.filter { it.etat == "envoyee" || (it.etat == "designee" && it.accuseLe == null) }
+}
+
+suspend fun ApiClient.mesSollicitations(): List<Sollicitation> =
+    get("/personnels/absences/mes-sollicitations", ListSerializer(Sollicitation.serializer()))
+
+suspend fun ApiClient.accepterSollicitation(id: String, cle: String? = null) {
+    postSansReponse("/personnels/absences/sollicitations/${ApiClient.seg(id)}/accepter", "{}", cle)
+}
+
+suspend fun ApiClient.refuserSollicitation(id: String, motif: String, cle: String? = null) {
+    postSansReponse("/personnels/absences/sollicitations/${ApiClient.seg(id)}/refuser", json.encodeToString(RefusSollicitationBody.serializer(), RefusSollicitationBody(motif)), cle)
+}
+
+suspend fun ApiClient.accuserSollicitation(id: String, cle: String? = null) {
+    postSansReponse("/personnels/absences/sollicitations/${ApiClient.seg(id)}/accuser", "{}", cle)
+}

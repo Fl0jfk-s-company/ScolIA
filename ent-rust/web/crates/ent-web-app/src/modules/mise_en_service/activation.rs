@@ -73,9 +73,12 @@ fn Tableau(#[prop(into)] titre: String, lignes: Vec<LigneActivation>) -> impl In
 #[component]
 fn Suivi(s: SuiviActivation) -> impl IntoView {
     let relances = if s.relances_auto {
-        "ScolIA relance seule les personnes invitées, trois jours puis dix jours après. Jamais plus de deux fois."
+        format!(
+            "ScolIA relance seule les personnes invitées, {} puis {} jours après. Jamais plus de deux fois.",
+            s.relance_premiere_jours, s.relance_seconde_jours
+        )
     } else {
-        "Les relances automatiques sont coupées (réglage de la mise en service)."
+        "Les relances automatiques sont coupées (réglage de la mise en service).".to_string()
     };
     let fermees = modele::phrase_fermees(s.fermes, s.invitations_jours);
     let sans_classe = s.classes.is_empty();

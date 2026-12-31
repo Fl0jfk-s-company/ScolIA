@@ -14,6 +14,7 @@ pub mod accueil;
 pub mod alertes;
 pub mod boursiers;
 pub mod conflits;
+pub mod courriers;
 pub mod demandes;
 pub mod dispenses;
 pub mod dossier;
@@ -50,7 +51,7 @@ use uuid::Uuid;
 use crate::composants_metier::absences::libelle_periode;
 use crate::composants_metier::avis_non_partis::RappelAvisNonPartis;
 use crate::composants_metier::recherche_eleve::RechercheEleve;
-use crate::noyau::ecriture::message_echec;
+use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::session;
@@ -79,6 +80,7 @@ pub fn PageAssiduite() -> impl IntoView {
         OptionSegment::new("justificatifs", "Justificatifs"),
         OptionSegment::new("sans_reponse", "Sans réponse"),
         OptionSegment::new("avis", "Avis aux familles"),
+        OptionSegment::new("courriers", "Courriers et numéros"),
         OptionSegment::new("dossier", "Dossier d'un élève"),
     ];
     view! {
@@ -110,6 +112,7 @@ pub fn PageAssiduite() -> impl IntoView {
             "justificatifs" => view! { <FileEpisodes avec_justificatif=true natures=natures_liste/> }.into_any(),
             "sans_reponse" => view! { <SansReponse/> <pauses::PausesRelance/> }.into_any(),
             "avis" => view! { <AvisFamilles/> }.into_any(),
+            "courriers" => view! { <courriers::CourriersEtNumeros/> }.into_any(),
             "dossier" => view! { <dossier::ChoixDossier/> }.into_any(),
             _ => view! { <FileEpisodes avec_justificatif=false natures=natures_liste/> }.into_any(),
         }}
@@ -124,7 +127,16 @@ pub fn PageAssiduite() -> impl IntoView {
 fn FileEpisodes(avec_justificatif: bool, natures: Signal<Vec<NatureMotifDto>>) -> impl IntoView {
     let ouvert = RwSignal::new(None::<Uuid>);
     let selection = RwSignal::new(Vec::<Uuid>::new());
+    // Un CPE référent voit d'abord ses classes ; la case élargit à tout l'établissement.
+    let tout = RwSignal::new(false);
+    let perimetre = LocalResource::new(|| async {
+        session::client()
+            .perimetre_absences()
+            .await
+            .unwrap_or_default()
+    });
     let liste = LocalResource::new(move || async move {
+        let tous_niveaux = tout.get().then_some(true);
         let aujourdhui = crate::noyau::temps::aujourdhui();
         session::client()
             .episodes(&FiltreEpisodesApi {
@@ -132,6 +144,7 @@ fn FileEpisodes(avec_justificatif: bool, natures: Signal<Vec<NatureMotifDto>>) -
                 depuis: Some(aujourdhui - chrono::Duration::days(JOURS_FILE)),
                 avec_justificatif: avec_justificatif.then_some(true),
                 limite: Some(200),
+                tous_niveaux,
                 ..Default::default()
             })
             .await
@@ -142,6 +155,15 @@ fn FileEpisodes(avec_justificatif: bool, natures: Signal<Vec<NatureMotifDto>>) -
         liste.refetch();
     });
     view! {
+        {move || perimetre.get().filter(|c| !c.is_empty()).map(|c| view! {
+            <p class="vs-note">
+                <span>{format!("Vos classes : {}. ", c.join(", "))}</span>
+                <label>
+                    <input type="checkbox" prop:checked=move || tout.get() on:change=move |e| { selection.set(vec![]); tout.set(event_target_checked(&e)) }/>
+                    " Voir tout l'établissement"
+                </label>
+            </p>
+        })}
         {move || match liste.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement des absences à qualifier…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
@@ -721,7 +743,9 @@ fn SansReponse() -> impl IntoView {
             .await
             .map(trier_sans_reponse)
     });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
     view! {
+        <RetourEcriture ecriture=ecriture/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement de la file…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
@@ -732,13 +756,13 @@ fn SansReponse() -> impl IntoView {
                 />
             }
                 .into_any(),
-            Some(Ok(l)) => view! { <ListeSansReponse l=l/> }.into_any(),
+            Some(Ok(l)) => view! { <ListeSansReponse l=l ecriture=ecriture/> }.into_any(),
         }}
     }
 }
 
 #[component]
-fn ListeSansReponse(l: Vec<EpisodeSansReponseDto>) -> impl IntoView {
+fn ListeSansReponse(l: Vec<EpisodeSansReponseDto>, ecriture: Ecriture) -> impl IntoView {
     view! {
         <ul class="ui-liste">
             {l.into_iter()
@@ -750,6 +774,18 @@ fn ListeSansReponse(l: Vec<EpisodeSansReponseDto>) -> impl IntoView {
                                 <span class="ui-liste__detail">{libelle_etape(&r.derniere_etape)}</span>
                             </div>
                             {r.courrier_en_cours.then(|| view! { <Badge libelle="Courrier en cours" ton=TonEtat::Info/> })}
+                            {(!r.courrier_en_cours).then(|| {
+                                let (eleve, absence) = (r.eleve_id, r.absence_id);
+                                view! {
+                                    <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours
+                                        on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                            session::client().preparer_courrier_absence(eleve, absence, "relance_absence").await?;
+                                            Ok("Courrier préparé : il reste à le décider.".to_string())
+                                        }))>
+                                        "Préparer un courrier"
+                                    </Bouton>
+                                }
+                            })}
                         </li>
                     }
                 })

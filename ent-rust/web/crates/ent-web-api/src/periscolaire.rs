@@ -1,10 +1,12 @@
 //! Périscolaire et transports (socle 43, lots P0 et T0) : routes `/periscolaire/…` et `/transports/…` d'`ent-api`,
 //! inchangées. Droits `periscolaire.*` et `transport.*` décidés par le serveur ; types d'`ent-types::periscolaire`.
 
+use ent_types::periscolaire::ReglageFinDto;
 use ent_types::periscolaire::{
-    AbonnementDto, ActiviteDto, ActiviteFamilleDto, AvisTransportDto, InscriptionDto,
-    LigneAFacturerDto, LigneDto, MonteeDto, PersonneHabiliteeDto, PerturbationDto, RemiseDto,
-    ResultatFacturationDto, ResultatImportDto, SeanceAppelDto, SeanceDto, SeanceFamilleDto,
+    AbonnementDto, ActiviteDto, ActiviteFamilleDto, AvisTransportDto, EtatTransportDto,
+    InscriptionDto, LigneAFacturerDto, LigneDto, MonteeDto, PersonneHabiliteeDto, PerturbationDto,
+    RemiseDto, ResultatFacturationDto, ResultatImportDto, SeanceAppelDto, SeanceDto,
+    SeanceFamilleDto,
 };
 use ent_types::periscolaire::{AttenduDto, GrilleLigneDto, HorsCoursDto, OuvertureAppelDto};
 use serde_json::{json, Value};
@@ -37,6 +39,55 @@ impl ApiClient {
             Some(json!({ "etat": etat })),
         )
         .await
+    }
+
+    /// `PUT /periscolaire/activites/{id}` ; corps : `CreerActiviteBody` (le code et la nature ne changent pas).
+    pub async fn periscolaire_modifier_activite(
+        &self,
+        id: Uuid,
+        corps: Value,
+    ) -> Result<ActiviteDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/periscolaire/activites/{id}"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `POST /transports/abonnements/{id}/non-monte` (201) : `matin` ou `soir`.
+    pub async fn transports_non_monte(&self, abonnement: Uuid, sens: &str) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/transports/abonnements/{abonnement}/non-monte"),
+            Some(json!({ "sens": sens })),
+        )
+        .await
+    }
+
+    /// `GET /periscolaire/purges` : ce qui est échu selon la conservation validée.
+    pub async fn periscolaire_purges(
+        &self,
+    ) -> Result<Vec<ent_types::internat_pilotage::PurgeInternatDto>, ApiError> {
+        self.appel(Methode::Get, "/periscolaire/purges", None).await
+    }
+
+    pub async fn periscolaire_purger(
+        &self,
+        categorie: &str,
+    ) -> Result<ent_types::internat_pilotage::PurgeInternatDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/periscolaire/purges/{categorie}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /famille/transports/jour` : les avis de car du jour, pour toutes les familles.
+    pub async fn famille_etat_transports(&self) -> Result<Vec<EtatTransportDto>, ApiError> {
+        self.appel(Methode::Get, "/famille/transports/jour", None)
+            .await
     }
 
     /// `GET /periscolaire/activites/{id}/inscriptions`.
@@ -227,6 +278,35 @@ impl ApiClient {
             .await
     }
 
+    pub async fn periscolaire_reglage_fin(&self) -> Result<ReglageFinDto, ApiError> {
+        self.appel(Methode::Get, "/periscolaire/reglage-fin", None)
+            .await
+    }
+
+    pub async fn periscolaire_definir_reglage_fin(&self, delai: i16) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            "/periscolaire/reglage-fin",
+            Some(json!({ "delai_non_recuperes_min": delai })),
+        )
+        .await
+    }
+
+    /// `POST /periscolaire/seances/{id}/depart` : `seul`, `car` ou `internat`.
+    pub async fn periscolaire_depart(
+        &self,
+        seance: Uuid,
+        eleve: Uuid,
+        mode: &str,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/periscolaire/seances/{seance}/depart"),
+            Some(json!({ "eleve_id": eleve, "mode": mode })),
+        )
+        .await
+    }
+
     /// `POST /periscolaire/seances/{id}/appel-assiduite` : ouvre (ou retrouve) l'appel du socle 12.
     pub async fn periscolaire_appel_assiduite(
         &self,
@@ -356,6 +436,22 @@ impl ApiClient {
     pub async fn famille_calendrier_periscolaire(&self) -> Result<Vec<SeanceFamilleDto>, ApiError> {
         self.appel(Methode::Get, "/famille/periscolaire/calendrier", None)
             .await
+    }
+
+    /// `POST /famille/periscolaire/seances/{id}/absence` : « ne viendra pas » (ou retrait de l'annonce).
+    pub async fn famille_absence_periscolaire(
+        &self,
+        seance: Uuid,
+        eleve_id: Uuid,
+        absent: bool,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "eleve_id": eleve_id, "absent": absent });
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/famille/periscolaire/seances/{seance}/absence"),
+            Some(corps),
+        )
+        .await
     }
 
     /// `POST /transports/lignes/{id}/avis` : prévient les familles abonnées (annulée, retard, grève…).

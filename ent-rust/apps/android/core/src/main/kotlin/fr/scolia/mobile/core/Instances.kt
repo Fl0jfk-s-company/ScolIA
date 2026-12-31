@@ -78,6 +78,8 @@ object Instances {
         else -> "État à préciser"
     }
 
+    fun titrePv(etat: String) = if (etat == "approuve") "Procès-verbal" else "Projet de procès-verbal"
+
     fun libellePoint(p: PointMobile) = when (p.vote?.adopte) {
         true -> "${p.intitule} : adopté"
         false -> "${p.intitule} : rejeté"
@@ -132,6 +134,8 @@ data class MonElectionMobile(
     val election: ElectionMobile,
     val listes: List<ListeMobile> = emptyList(),
     val elus: List<EluMobile> = emptyList(),
+    /** Une candidature à mon nom attend mon accord. */
+    @SerialName("accord_attendu") val accordAttendu: Boolean = false,
 )
 
 @Serializable
@@ -143,6 +147,7 @@ data class SeanceMobile(
     val heure: String,
     val lieu: String? = null,
     val etat: String,
+    @SerialName("pv_etat") val pvEtat: String = "absent",
 )
 
 @Serializable
@@ -153,7 +158,24 @@ data class PointMobile(val intitule: String, val vote: VoteMobile? = null)
 
 /** `GET /mes-instances/seances` : les séances des instances où la personne siège. */
 @Serializable
-data class MaSeanceMobile(val seance: SeanceMobile, val points: List<PointMobile> = emptyList())
+data class MaSeanceMobile(
+    val seance: SeanceMobile,
+    val points: List<PointMobile> = emptyList(),
+    val pieces: List<PieceSeanceMobile> = emptyList(),
+    /** Projet diffusé aux membres, ou procès-verbal approuvé. */
+    @SerialName("pv_texte") val pvTexte: String? = null,
+)
+
+/** Un document du dossier de séance ; le serveur retire ce qu'un élève ne doit pas voir. */
+@Serializable
+data class PieceSeanceMobile(val id: String, val intitule: String, val mime: String? = null)
+
+@Serializable
+private data class LienPieceSeance(val url: String)
+
+/** Octets d'un document de séance : un lien court, suivi aussitôt. */
+suspend fun ApiClient.octetsPieceSeance(id: String): ByteArray =
+    octetsSignes(postSansCorps("/seances/pieces/${ApiClient.seg(id)}/lien", LienPieceSeance.serializer()).url)
 
 // ---------- Appels (lecture seule) ----------
 
@@ -171,6 +193,10 @@ suspend fun ApiClient.mesMandatsInstances(): List<MandatMobile> =
 
 suspend fun ApiClient.mesElections(): List<MonElectionMobile> =
     get("/mes-instances/elections", ListSerializer(MonElectionMobile.serializer()))
+
+suspend fun ApiClient.accepterCandidature(election: String) {
+    postSansReponse("/elections-ca/${ApiClient.seg(election)}/accord")
+}
 
 suspend fun ApiClient.mesSeances(): List<MaSeanceMobile> =
     get("/mes-instances/seances", ListSerializer(MaSeanceMobile.serializer()))

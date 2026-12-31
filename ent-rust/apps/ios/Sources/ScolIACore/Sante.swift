@@ -408,3 +408,21 @@ public enum Sante {
     /// Lignes du registre qui demandent une action, d'abord.
     public static func aTraiter(_ l: LignePai) -> Bool { l.versionASigner != nil || l.aRegulariser || l.soinsSuspendus }
 }
+
+/// Ce que l'établissement dit de son infirmerie (SAN-105), miroir de `Sante.kt`. L'astreinte n'est rendue qu'au personnel.
+public struct DeclarationInfirmerie: Decodable, Equatable, Sendable {
+    public let lieu: String?
+    public let horaires: String?
+    public let telephone: String?
+    public let astreinte: String?
+
+    /// Les lignes à afficher ; vide tant que l'établissement n'a rien saisi.
+    public var lignes: [String] {
+        [lieu.map { "Où : \($0)" }, horaires.map { "Horaires : \($0)" }, telephone.map { "Téléphone : \($0)" },
+         astreinte.map { "En dehors des horaires : \($0)" }].compactMap { $0 }
+    }
+}
+
+public extension ApiClient {
+    func declarationInfirmerie() async throws -> DeclarationInfirmerie { try await get("/sante/infirmerie/declaration") }
+}

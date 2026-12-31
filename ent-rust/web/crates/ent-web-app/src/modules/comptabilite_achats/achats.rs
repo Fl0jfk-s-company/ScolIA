@@ -12,7 +12,10 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::enveloppes::Enveloppes;
 use super::modele::*;
+use super::public::{CommandePublique, ServiceFait};
+use super::receptions::{Denrees, SuiviReceptions};
 use super::ActionMotif;
 use crate::modules::finances::modele::euros;
 use crate::noyau::coquille::use_droits_moteur;
@@ -89,6 +92,7 @@ pub fn PageAchats() -> impl IntoView {
             Some(Ok(None)) => ().into_any(),
             Some(Ok(Some(d))) => view! { <DetailDemande detail=d ecriture=ecriture/> }.into_any(),
         }}
+        {move || (moteur.get().a("achats.demander") || moteur.get().a("budget.preparer") || moteur.get().a("budget.voter")).then(|| view! { <Enveloppes/> })}
         {move || (moteur.get().a("achats.commander") || moteur.get().a("achats.receptionner")).then(|| view! {
             <section aria-labelledby="ac-commandes">
                 <h2 id="ac-commandes" class="vs-section-titre">"Commandes"</h2>
@@ -107,6 +111,12 @@ pub fn PageAchats() -> impl IntoView {
             Some(Ok(None)) => ().into_any(),
             Some(Ok(Some(c))) => view! { <DetailCommande detail=c ecriture=ecriture/> }.into_any(),
         }}
+        {move || (moteur.get().a("achats.demander") || moteur.get().a("budget.preparer") || moteur.get().a("budget.voter")).then(|| view! { <Enveloppes/> })}
+        {move || (moteur.get().a("achats.commander") || moteur.get().a("achats.receptionner")).then(|| view! {
+            <SuiviReceptions/>
+            <CommandePublique/>
+            <Denrees/>
+        })}
         <section aria-labelledby="ac-reliquats">
             <h2 id="ac-reliquats" class="vs-section-titre">"Reliquats à recevoir"</h2>
             {move || match reliquats.get() {
@@ -548,6 +558,7 @@ fn DetailCommande(detail: CommandeDetailDto, ecriture: Ecriture) -> impl IntoVie
                 }).collect_view()}
             </ul>
             <h3>"Réceptions"</h3>
+            {(!detail.receptions.is_empty()).then(|| view! { <ServiceFait commande=id ecriture=ecriture/> })}
             {if detail.receptions.is_empty() {
                 view! { <p class="texte-attenue">"Rien n'a encore été reçu."</p> }.into_any()
             } else {

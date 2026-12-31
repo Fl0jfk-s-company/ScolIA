@@ -210,7 +210,7 @@ impl PgEnt {
         self.a_action_etablissement(etab, acteur, role, Action::PreventionGerer).await
     }
 
-    async fn prev_exiger_gestion(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub(crate) async fn prev_exiger_gestion(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
         if self.prev_gere(etab, acteur, role).await? {
             Ok(())
         } else {

@@ -137,6 +137,7 @@ pub fn PageReglesSortie() -> impl IntoView {
             <LienBouton href="/web/parametres/etablissement" variante=Variante::Secondaire>"Autres réglages de sortie"</LienBouton>
         </EnTetePage>
         <RetourEcriture ecriture=ecriture/>
+        <ChangementSite/>
         {move || match regles.get() {
             None => view! { <Squelette lignes=6 libelle="Chargement des règles…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Cet écran est réservé à la vie scolaire et à la direction."/> }.into_any(),
@@ -208,6 +209,34 @@ fn Ligne(
             <Case id=format!("rs-{id}-interdit") libelle="Aucune sortie, les familles ne choisissent pas" coche=interdit/>
             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=valider>"Enregistrer"</Bouton>
         </fieldset>
+    }
+}
+
+/// Laisser sortir un élève dont le prochain cours est sur un autre site.
+#[component]
+fn ChangementSite() -> impl IntoView {
+    let coche = RwSignal::new(false);
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let lu = LocalResource::new(|| async { session::client().changement_site_autorise().await });
+    Effect::new(move |_| {
+        if let Some(Ok(v)) = lu.get() {
+            coche.set(v);
+        }
+    });
+    let enregistrer = Callback::new(move |_| {
+        let v = coche.get_untracked();
+        ecriture.lancer(async move {
+            session::client().regler_changement_site(v).await?;
+            Ok("Réglage enregistré.".to_string())
+        });
+    });
+    view! {
+        <section class="pile" aria-labelledby="rs-site">
+            <h2 id="rs-site">"Changement de site"</h2>
+            <RetourEcriture ecriture=ecriture/>
+            <ent_web_ui::Case id="rs-site-oui" libelle="Autoriser la sortie quand le cours suivant est sur un autre site" coche=coche/>
+            <ent_web_ui::Bouton variante=Variante::Secondaire on_click=enregistrer>"Enregistrer"</ent_web_ui::Bouton>
+        </section>
     }
 }
 

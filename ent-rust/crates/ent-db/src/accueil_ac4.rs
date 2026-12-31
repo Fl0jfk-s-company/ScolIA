@@ -9,6 +9,7 @@
 //! * **R-AC16** pointage d'un élève « en sécurité » ou « manquant » (ajout seul, dernier pointage retenu) ; « à chercher » =
 //!   présents comptés pas encore en sécurité, plus les élèves pointés manquants et les internes à chercher.
 
+use crate::accueil_as10::prevenir_personnels;
 use crate::finances::publier;
 use crate::internat_nuit::{conflit, db, refus};
 use crate::outbox::Causalite;
@@ -86,6 +87,7 @@ impl PgEnt {
             Causalite::default(),
         )
         .await?;
+        prevenir_personnels(&mut tx, etab, id, &b.kind, b.exercice, false, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(AlerteDto { id, kind: b.kind.clone(), exercice: b.exercice, declenchee_le: maintenant, levee_le: None })
     }
@@ -170,6 +172,7 @@ impl PgEnt {
             Causalite::default(),
         )
         .await?;
+        prevenir_personnels(&mut tx, etab, alerte_id, &l.1, l.2, true, maintenant).await?;
         tx.commit().await.map_err(db)?;
         l.4 = Some(levee);
         Ok(en_dto(l))

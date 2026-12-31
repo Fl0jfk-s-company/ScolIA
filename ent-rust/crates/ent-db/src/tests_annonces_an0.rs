@@ -432,8 +432,13 @@ async fn une_annonce_a_la_une_se_lit_dans_les_informations_de_la_famille() {
     let fil = ent.pub_fil_complet_for_actor(etab, parent.user_id, parent.role.as_str()).await.unwrap();
     let l = fil.iter().find(|p| p.id == a.id).expect("annonce lisible par la famille");
     assert!(l.lue && l.nature == "annonce" && l.corps == a.corps);
+    // Socle 17 AN1 (29/12) : le personnel n'a plus qu'une liste (`/publications/fil`, accueils web et mobile), qui
+    // remplace l'ancienne page des annonces. Elle porte donc aussi les annonces publiées aux familles, que tout
+    // personnel lisait déjà (`list_annonces_for_actor`) : aucun droit nouveau. Un aperçu non confirmé n'y entre pas.
+    let brouillon = ent.apercu_annonce_for_actor(dir_role, cmd(etab, dir, "parents", None)).await.unwrap();
     let personnel = ent.pub_fil_complet_for_actor(etab, dir, dir_role).await.unwrap();
-    assert!(!personnel.iter().any(|p| p.id == a.id), "le personnel garde son fil de publications");
+    assert!(personnel.iter().any(|p| p.id == a.id), "annonce publiée dans la liste unique du personnel");
+    assert!(!personnel.iter().any(|p| p.id == brouillon.annonce.id), "un aperçu n'est pas publié");
     solder_envois(&ent, etab).await;
 }
 

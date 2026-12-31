@@ -147,7 +147,7 @@ async fn publier(ent: &PgEnt, cast: &crate::LaboCast, m: &Monde) {
         m.etab,
         dir,
         "direction",
-        &GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None },
+        &GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None, sans_conseil: false },
     )
     .await
     .unwrap();

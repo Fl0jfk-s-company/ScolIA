@@ -144,7 +144,10 @@ pub fn DialogueNouvelEleve(ouvert: RwSignal<bool>) -> impl IntoView {
                 Ok(e) => {
                     ouvert.set(false);
                     champs.iter().for_each(|c| c.set(String::new()));
-                    navigate(&format!("/web/eleves/{}/gerer", e.id), Default::default());
+                    navigate(
+                        &format!("/web/eleves/{}/dossier?nouveau=1", e.id),
+                        Default::default(),
+                    );
                 }
                 Err(e) => erreur.set(Some(message_echec(e))),
             }

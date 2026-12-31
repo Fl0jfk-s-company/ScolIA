@@ -17,6 +17,10 @@ pub(crate) async fn prevenir_famille(
     objet: Uuid,
     cle: String,
 ) -> Result<(), EntDbError> {
+    // Année tenue en doublon sans accord de la direction : rien ne part aux familles (R-OR32).
+    if crate::orientation_or1::avis_familles_suspendus(conn, etab).await? {
+        return Ok(());
+    }
     let comptes = comptes_convoques(conn, etab, eleve).await?;
     let avis = Avis {
         etablissement_id: etab,

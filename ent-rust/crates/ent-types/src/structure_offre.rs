@@ -258,3 +258,48 @@ pub struct IncompatibiliteSaisieDto {
     pub motif: Option<String>,
     pub bloquant: bool,
 }
+
+/// STR-38 — `POST /structure/matieres/{id}/fusionner`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FusionnerMatiereDto {
+    pub cible_id: Uuid,
+    #[serde(default)]
+    pub apercu: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneFusionDto {
+    /// Table concernée ; le libellé affiché est choisi par l'écran.
+    pub domaine: String,
+    pub nombre: i64,
+    #[serde(default)]
+    pub motif: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RapportFusionDto {
+    pub apercu: bool,
+    #[serde(default)]
+    pub fusion_id: Option<Uuid>,
+    pub source: String,
+    pub cible: String,
+    pub deplacees: Vec<LigneFusionDto>,
+    pub laissees: Vec<LigneFusionDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FusionDto {
+    pub id: Uuid,
+    pub source: String,
+    pub cible: String,
+    pub fait_le: DateTime<Utc>,
+    #[serde(default)]
+    pub annulee_le: Option<DateTime<Utc>>,
+    pub defaisable: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DefusionDto {
+    pub rendues: i64,
+    pub changees: i64,
+}

@@ -20,6 +20,8 @@ private struct ChoixEleveCompetences: View {
 
     var body: some View {
         List {
+            NavigationLink("Saisie rapide de toute une classe") { SaisieRapideCompetences(modele: modele) }
+                .accessibilityIdentifier("competences-rapide")
             Section {
                 Text("Vous ne voyez que les élèves que vous avez le droit d'évaluer.").font(Academie.police(.subheadline))
                 TextField("Nom ou prénom", text: $saisie)
@@ -146,6 +148,124 @@ private struct AnnulationPositionnement: View {
             }
             .navigationTitle("Annuler « \(p.elementLibelle) »")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Retour") { dismiss() } } }
+        }
+    }
+}
+
+// MARK: - Personnel : saisie rapide (un élément, un geste par élève, CMP-120)
+
+private struct SaisieRapideCompetences: View {
+    let modele: AppModele
+    @State private var coursId = ""
+    @State private var referentielId = ""
+    @State private var elementId = ""
+    @State private var echelleClasse = "maitrise"
+
+    var body: some View {
+        List {
+            Chargeur(modele: modele, cle: "competences-cours", charger: {
+                let cours = try await modele.client!.competencesCours()
+                let refs = try await modele.client!.competencesReferentiels().filter { CompetencesPersonnel.versionEnVigueur($0) != nil }
+                return direct((cours, refs, try await modele.client!.competencesNational().echelles))
+            }) { donnees, _ in
+                let (cours, referentiels, echelles) = donnees
+                if cours.isEmpty {
+                    Text("Aucun cours ne vous est attribué aujourd'hui.")
+                } else {
+                    Picker("Cours", selection: $coursId) {
+                        Text("Choisir un cours…").tag("")
+                        ForEach(cours) { Text("\($0.cibleCode) — \($0.libelle)").tag($0.id) }
+                    }
+                    Picker("Référentiel", selection: $referentielId) {
+                        Text("Choisir un référentiel…").tag("")
+                        ForEach(referentiels) { Text("\($0.code) — \($0.libelle)").tag($0.id) }
+                    }
+                    .onChange(of: referentielId) { _, _ in elementId = "" }
+                    if let r = referentiels.first(where: { $0.id == referentielId }), let v = CompetencesPersonnel.versionEnVigueur(r) {
+                        Chargeur(modele: modele, cle: "competences-rapide-version-\(v.id)", charger: {
+                            direct(CompetencesPersonnel.elementsPositionnables(try await modele.client!.competencesVersion(v.id)))
+                        }) { elements, _ in
+                            Picker("Élément observé", selection: $elementId) {
+                                Text("Choisir un élément…").tag("")
+                                ForEach(elements) { Text("\($0.code) — \($0.libelleOfficiel)").tag($0.id) }
+                            }
+                        }
+                    }
+                    if !coursId.isEmpty && !elementId.isEmpty {
+                        Chargeur(modele: modele, cle: "competences-rapide-\(coursId)-\(elementId)", charger: {
+                            let propre = try await modele.client!.competencesEchelleElement(elementId).echelle
+                            return direct((propre, try await modele.client!.competencesCoursEleves(coursId)))
+                        }) { donnees, _ in
+                            let (propre, eleves) = donnees
+                            let imposee = CompetencesPersonnel.echelleImposee(echelles, propre: propre)
+                            if imposee == nil {
+                                Picker("Échelle de l'année", selection: $echelleClasse) {
+                                    ForEach(echelles, id: \.code) { Text($0.libelle).tag($0.code) }
+                                }
+                            }
+                            Text("Un geste enregistre aussitôt ; un second le corrige.").font(Academie.police(.caption))
+                            if eleves.isEmpty { Text("Aucun élève de ce cours à évaluer.") }
+                            if let echelle = imposee ?? echelles.first(where: { $0.code == echelleClasse }) {
+                                ForEach(eleves) { e in
+                                    LigneRapide(modele: modele, eleve: e, elementId: elementId, niveaux: CompetencesPersonnel.niveauxTries(echelle))
+                                        .id("\(e.id)-\(elementId)")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Saisie rapide")
+        .masqueSiCapture()
+    }
+}
+
+private struct LigneRapide: View {
+    let modele: AppModele
+    let eleve: EleveCours
+    let elementId: String
+    let niveaux: [NiveauEchelle]
+    @State private var fait = ""
+    @State private var erreur: String?
+    @State private var envoi = false
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text("\(eleve.nom) \(eleve.prenom)").font(Academie.police(.headline))
+            ScrollView(.horizontal) {
+                HStack {
+                    ForEach(niveaux, id: \.code) { n in
+                        Button(fait == n.code ? "✓ \(n.libelle)" : n.libelle) { enregistrer(n.code) }
+                            .buttonStyle(.bordered)
+                            .disabled(envoi)
+                            .accessibilityLabel("\(eleve.nom) \(eleve.prenom) : \(n.libelle)")
+                            .accessibilityAddTraits(fait == n.code ? .isSelected : [])
+                    }
+                }
+            }
+            if let erreur { Text(erreur).font(Academie.police(.caption)).foregroundStyle(.red) }
+        }
+    }
+
+    private func enregistrer(_ niveau: String) {
+        let corps = PositionnerBody(eleveId: eleve.eleveId, elementId: elementId, date: nil, statut: CompetencesPersonnel.statutPositionne, niveau: niveau, motif: nil)
+        envoi = true
+        erreur = nil
+        Task { @MainActor in
+            defer { envoi = false }
+            do {
+                _ = try await modele.cles.executer(CompetencesPersonnel.intention(corps)) { k in try await modele.client!.positionner(corps, cle: k) }
+                fait = niveau
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch ErreurApi.appliTropAncienne(let m) {
+                modele.miseAJourRequise = m
+            } catch ErreurApi.horsLigne {
+                erreur = CompetencesPersonnel.messageCoupure
+            } catch {
+                erreur = error.localizedDescription
+            }
         }
     }
 }

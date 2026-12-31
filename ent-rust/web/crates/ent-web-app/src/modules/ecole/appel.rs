@@ -174,7 +174,16 @@ fn FeuilleEcole(ouvert: Ouvert, recharger: Callback<()>) -> impl IntoView {
     let initiales = saisies_depuis(&appel);
     let noms: Vec<String> = initiales
         .iter()
-        .map(|s| nom_eleve(&eleves, s.eleve_id))
+        .map(|s| {
+            let mut n = nom_eleve(&eleves, s.eleve_id);
+            if appel.en_sortie.contains(&s.eleve_id) {
+                n.push_str(" (en sortie scolaire)");
+            }
+            if let Some(d) = appel.departs.iter().find(|d| d.eleve_id == s.eleve_id) {
+                n.push_str(&format!(" (parti à {})", d.heure.format("%H:%M")));
+            }
+            n
+        })
         .collect();
     let lignes: Vec<(Uuid, String, LigneVue)> = initiales
         .iter()

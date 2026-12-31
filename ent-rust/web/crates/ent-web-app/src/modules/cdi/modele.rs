@@ -9,6 +9,7 @@ use ent_types::cdi::{
     ReservationDto, RetirerExemplaireDto, SerieClasseDto, ETATS_EXEMPLAIRE, NATURES,
     STATUTS_EXEMPLAIRE,
 };
+use ent_types::cdi_lieu::PerteCdiDto;
 use uuid::Uuid;
 
 /// Taille d'une page de résultats du catalogue (le serveur plafonne à 100).
@@ -42,6 +43,7 @@ pub fn sections(d: DroitsCdi) -> Vec<(&'static str, &'static str)> {
         v.push(("pertes", "Pertes"));
         v.push(("avis", "Relances et avis"));
         v.push(("manuels", "Manuels"));
+        v.push(("annee", "Rentrée et fin d'année"));
     }
     if d.exemplaires {
         v.push(("fonds", "Le fonds"));
@@ -52,6 +54,9 @@ pub fn sections(d: DroitsCdi) -> Vec<(&'static str, &'static str)> {
     }
     if d.lire {
         v.push(("mes-prets", "Mes prêts"));
+    }
+    if d.cataloguer || d.parametrer {
+        v.push(("bilan", "Bilan et informations"));
     }
     if d.parametrer {
         v.push(("reglages", "Réglages"));
@@ -366,6 +371,93 @@ pub fn ligne_pret(p: &PretDto) -> String {
         s.push_str(&format!(" · prolongé {} fois", p.prolongations));
     }
     s
+}
+
+pub fn euros(centimes: i32) -> String {
+    format!("{},{:02}", centimes / 100, centimes % 100)
+}
+
+/// « 12 », « 12,5 » ou « 12.50 » en centimes, sans flottant.
+pub fn centimes(saisie: &str) -> Option<i32> {
+    let t = saisie.trim().replace(',', ".");
+    let (e, d) = t.split_once('.').unwrap_or((&t, ""));
+    if e.is_empty() || d.len() > 2 || !e.chars().chain(d.chars()).all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let cents: i32 = format!("{d:0<2}").parse().ok()?;
+    e.parse::<i32>().ok()?.checked_mul(100)?.checked_add(cents)
+}
+
+/// Fichier texte à télécharger (ticket, avis, export) : le contenu entier est dans l'adresse.
+pub fn adresse_fichier(genre: &str, contenu: &str) -> String {
+    let code: String = contenu
+        .bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' => char::from(b).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    format!("data:{genre};charset=utf-8,{code}")
+}
+
+/// CDI-284 : l'avis remis à la famille (ou à l'emprunteur majeur) quand les factures sont dans un autre outil.
+pub fn avis_de_somme(p: &PerteCdiDto, montant: i32) -> String {
+    let objet = if p.nature == "perte" {
+        "non rendu ou perdu"
+    } else {
+        "dégradé"
+    };
+    let s = format!(
+        "AVIS DE SOMME À PAYER\r\n\r\nCDI\r\nEmprunteur : {}\r\nDocument {objet} : {} (code {})\r\nConstat du {}\r\nSomme : {} euros\r\n\r\nMerci de vous rapprocher du service comptable de l'établissement.\r\n",
+        p.emprunteur.as_deref().unwrap_or(""),
+        p.titre,
+        p.code_barres,
+        date_fr(p.constate_le),
+        euros(montant)
+    );
+    adresse_fichier("text/plain", &s)
+}
+
+/// Constats ouverts avec une somme, pour la comptabilité. Une cellule qui commence par un signe de formule est neutralisée.
+pub fn export_pertes_csv(l: &[PerteCdiDto]) -> String {
+    let cellule = |t: &str| {
+        let t = t.replace('"', "\"\"");
+        let garde = if t.starts_with(['=', '+', '-', '@', '\t']) {
+            "'"
+        } else {
+            ""
+        };
+        format!("\"{garde}{t}\"")
+    };
+    let mut s =
+        String::from("\u{feff}emprunteur;titre;code_barres;constat;date;somme;reference\r\n");
+    for p in l
+        .iter()
+        .filter(|p| p.issue.is_none() && p.montant_centimes.unwrap_or(0) > 0)
+    {
+        let ligne = [
+            cellule(p.emprunteur.as_deref().unwrap_or("")),
+            cellule(&p.titre),
+            cellule(&p.code_barres),
+            cellule(&p.nature),
+            p.constate_le.to_string(),
+            euros(p.montant_centimes.unwrap_or(0)),
+            cellule(p.reference_externe.as_deref().unwrap_or("")),
+        ];
+        s.push_str(&ligne.join(";"));
+        s.push_str("\r\n");
+    }
+    adresse_fichier("text/csv", &s)
+}
+
+/// CDI-265, CDI-282 : le ticket remis au comptoir, à imprimer. Des titres et des dates, aucun nom.
+pub fn ticket_de_pret(prets: &[PretDto]) -> String {
+    let mut s = String::from("CDI : documents empruntés\r\n\r\n");
+    for p in prets {
+        s.push_str(p.titre.as_deref().unwrap_or("Document sans titre"));
+        s.push_str(&format!("\r\nÀ rendre le {}\r\n\r\n", date_fr(p.echeance)));
+    }
+    adresse_fichier("text/plain", &s)
 }
 
 pub fn ligne_reservation(r: &ReservationDto) -> String {
@@ -790,6 +882,15 @@ pub fn exemplaire_actif(e: &ExemplaireDto) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn les_fichiers_fabriques_sont_des_adresses_data() {
+        assert!(ticket_de_pret(&[]).starts_with("data:text/plain;charset=utf-8,"));
+        assert!(export_pertes_csv(&[]).starts_with("data:text/csv;charset=utf-8,"));
+        assert_eq!(centimes("12,5"), Some(1250));
+        assert_eq!(centimes("-1"), None);
+        assert_eq!(euros(905), "9,05");
+    }
+
     use super::*;
     use chrono::{DateTime, TimeZone, Utc};
 
@@ -874,10 +975,12 @@ mod tests {
                 "pertes",
                 "avis",
                 "manuels",
+                "annee",
                 "fonds",
                 "periodiques",
                 "lieu",
                 "mes-prets",
+                "bilan",
                 "reglages"
             ]
         );

@@ -43,6 +43,10 @@ pub fn routes() -> Router<AppState> {
             "/documents/certificats-scolarite/{eleve_id}",
             post(certificat_scolarite),
         )
+        .route(
+            "/documents/certificats-radiation/{eleve_id}",
+            post(certificat_radiation),
+        )
         .route("/documents/{id}/accuses", get(accuses))
         .route("/documents/{id}/destinataires", get(destinataires))
         .route(
@@ -89,6 +93,36 @@ async fn certificat_scolarite(
     Ok(sans_cache(serde_json::json!({
         "depose": depose,
         "nom": format!("certificat-scolarite-{}.pdf", emis.numero_affiche.replace('/', "-")),
+        "pdf_base64": base64::engine::general_purpose::STANDARD.encode(&lu.octets),
+    })))
+}
+
+/// Certificat de radiation d'un élève parti.
+async fn certificat_radiation(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(eleve_id): Path<Uuid>,
+) -> Res<Response> {
+    let a = acteur(&se);
+    let moteur = crate::moteur_documents::MoteurDocuments::depuis_env();
+    let emis = s
+        .ent
+        .emettre_certificat_radiation_for_actor(&a, eleve_id, &moteur.moteur())
+        .await
+        .map_err(map_db)?;
+    let lu = s
+        .ent
+        .lire_document_for_actor(&a, emis.document_id, None)
+        .await
+        .map_err(map_db)?;
+    let depose = s
+        .ent
+        .document_dans_un_espace(se.etablissement_id, emis.document_id)
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(serde_json::json!({
+        "depose": depose,
+        "nom": format!("certificat-radiation-{}.pdf", emis.numero_affiche.replace('/', "-")),
         "pdf_base64": base64::engine::general_purpose::STANDARD.encode(&lu.octets),
     })))
 }

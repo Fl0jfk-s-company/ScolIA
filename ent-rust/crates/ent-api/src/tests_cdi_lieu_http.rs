@@ -136,6 +136,7 @@ async fn cdi_lieu_http_sans_session_et_sans_droit() {
         ),
         ("GET", "/cdi/desherbage?annees=5".into(), None),
         ("GET", "/cdi/inventaire/csv?annee=2026".into(), None),
+        ("GET", "/cdi/catalogue/csv".into(), None),
         (
             "POST",
             "/cdi/import".into(),

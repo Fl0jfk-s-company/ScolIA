@@ -107,6 +107,7 @@ impl PgEnt {
         let mut envois = 0;
         for (site, directeur, matin, apres_midi, lun, mar, mer, jeu, ven, sam, dim) in profils {
             let jours = domain_eleve::JoursMasque { lun, mar, mer, jeu, ven, sam, dim };
+            let jours = crate::ecole_e1b::jours_ecole_le(&mut tx, etab, site, jour, jours).await?;
             let retards = demi_journees_en_retard(jour, heure, matin, apres_midi);
             if retards.is_empty()
                 || !jours.actif_le(jour)

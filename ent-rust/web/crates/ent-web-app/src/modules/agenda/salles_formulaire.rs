@@ -31,6 +31,8 @@ pub struct Formulaire {
     pub matiere: RwSignal<String>,
     pub classe: RwSignal<String>,
     pub commentaire: RwSignal<String>,
+    /// Ce qu'il faut préparer dans la salle (tables, écran…), vu des agents.
+    pub mise_en_place: RwSignal<String>,
     pub pour: RwSignal<String>,
     pub repetition: RwSignal<String>,
     pub jusquau: RwSignal<String>,
@@ -52,6 +54,7 @@ impl Formulaire {
             matiere: s(""),
             classe: s(""),
             commentaire: s(""),
+            mise_en_place: s(""),
             pour: s(""),
             repetition: s(""),
             jusquau: s(""),
@@ -89,6 +92,8 @@ impl Formulaire {
         self.classe.set(r.classe.clone().unwrap_or_default());
         self.commentaire
             .set(r.commentaire.clone().unwrap_or_default());
+        self.mise_en_place
+            .set(r.mise_en_place.clone().unwrap_or_default());
         self.pour
             .set(r.pour_user_id.map(|u| u.to_string()).unwrap_or_default());
         self.repetition.set(String::new());
@@ -143,7 +148,11 @@ impl Formulaire {
             )
         });
         let n = match composee {
-            Ok(n) => n,
+            Ok(mut n) => {
+                let m = self.mise_en_place.get_untracked().trim().to_string();
+                n.mise_en_place = (!m.is_empty()).then_some(m);
+                n
+            }
             Err(m) => {
                 self.erreur.set(Some(m));
                 return;
@@ -239,6 +248,9 @@ pub fn FormulaireReservation(
                 <ChampPropose id="sal-matiere" libelle="Matière (facultatif)" valeur=f.matiere propositions=contexte.matieres/>
                 <ChampPropose id="sal-classe" libelle="Classe (facultatif)" valeur=f.classe propositions=contexte.classes/>
                 <ChampTexte id="sal-commentaire" libelle="Commentaire (visible de vous et du gestionnaire)" valeur=f.commentaire/>
+                {move || f.edition.get().is_none().then(|| view! {
+                    <ChampTexte id="sal-mise-en-place" libelle="Mise en place à prévoir (facultatif)" valeur=f.mise_en_place/>
+                })}
                 {peut_choisir.then(|| view! {
                     <ChoixCollegue valeur=f.pour collegues=collegues/>
                 })}

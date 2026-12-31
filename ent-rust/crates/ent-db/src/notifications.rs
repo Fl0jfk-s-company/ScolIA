@@ -432,6 +432,49 @@ pub(crate) async fn planifier_envois(
     Ok(crees)
 }
 
+/// Alerte de sûreté (socle 14) : un **push immédiat**, quelles que soient les préférences et les heures calmes de la
+/// personne (un avis de mise en sûreté différé ou coupé ne sert à rien). Seul appelant : `accueil_ac4`. Sans appareil
+/// joignable, rien n'est écrit. L'avis de l'ENT, lui, passe par [`notifier_personne`].
+pub(crate) async fn planifier_push_immediat(
+    conn: &mut PgConnection,
+    etablissement_id: Uuid,
+    user_id: Uuid,
+    kind: &str,
+    titre: &str,
+    corps: &str,
+    cle_dedup: &str,
+    source_id: Uuid,
+    maintenant: DateTime<Utc>,
+) -> Result<bool, EntDbError> {
+    let Some(contacts) = contacts_envoi(conn, etablissement_id, user_id, kind).await? else {
+        return Ok(false);
+    };
+    if !contacts.push {
+        return Ok(false);
+    }
+    sqlx::query(
+        "INSERT INTO ent_notification_envoi
+            (id, etablissement_id, destinataire_user_id, canal, kind, titre, corps, source_type, source_id, cle_dedup,
+             regroupable, planifie_pour)
+         VALUES ($1,$2,$3,'push',$4,$5,$6,'systeme',$7,$8,false,$9)
+         ON CONFLICT (etablissement_id, destinataire_user_id, canal, cle_dedup)
+         DO UPDATE SET planifie_pour = LEAST(ent_notification_envoi.planifie_pour, EXCLUDED.planifie_pour)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etablissement_id)
+    .bind(user_id)
+    .bind(kind)
+    .bind(titre)
+    .bind(corps)
+    .bind(source_id)
+    .bind(cle_dedup)
+    .bind(maintenant)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(true)
+}
+
 /// Notification complète d'une personne : dans l'ENT (toujours, idempotente sur
 /// `source_event_id`) puis envois externes planifiés selon ses préférences.
 pub(crate) async fn notifier_personne(
@@ -1183,8 +1226,9 @@ impl Expediteur {
         tx.commit().await.map_err(db)?;
         bilan.interrompus = perimes.rows_affected() as usize;
 
-        // 2. Réclamation atomique des envois échus.
+        // 2. Réclamation atomique des envois échus, après mise de côté de ceux que la suspension générale couvre.
         let mut claim = TenantTx::begin(&self.pool, etab).await.map_err(db)?;
+        crate::regles_pilotage::retenir_envois_geles(&mut claim, etab, maintenant).await?;
         let lot: Vec<EnvoiReclame> = sqlx::query_as(
             "UPDATE ent_notification_envoi e
                 SET statut = 'envoi', tentative_le = $1
@@ -1323,14 +1367,24 @@ impl Expediteur {
             Ok(Garde::Reporte(_)) => return IssueDirecte::Ignore("nuit"),
             Err(err) => return IssueDirecte::Echec(err.to_string()),
         }
+        let mut texte = r.corps.clone();
+        let mut entetes = Vec::new();
+        if let Some(u) = &r.desabonnement {
+            texte.push_str(&format!("\n\nNe plus recevoir ce type d'avis par e-mail : {u}\n"));
+            entetes.push(("List-Unsubscribe".to_string(), format!("<{u}>")));
+            entetes.push(("List-Unsubscribe-Post".to_string(), "List-Unsubscribe=One-Click".to_string()));
+        }
         let recu = self
             .mailer
-            .send(OutgoingMail {
-                to: r.destination.clone(),
-                subject: r.sujet.clone(),
-                body_text: r.corps.clone(),
-                attachments: Vec::new(),
-            })
+            .send_avec_entetes(
+                OutgoingMail {
+                    to: r.destination.clone(),
+                    subject: r.sujet.clone(),
+                    body_text: texte,
+                    attachments: Vec::new(),
+                },
+                entetes,
+            )
             .await;
         let (statut, erreur, mid) = match recu {
             Ok(x) => (x.status, x.error, x.message_id),

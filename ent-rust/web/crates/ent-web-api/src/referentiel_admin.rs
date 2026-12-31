@@ -4,11 +4,13 @@
 
 use chrono::NaiveDate;
 use ent_types::referentiel_admin::{
-    AmorcageNiveauxDto, AnneeStatutDto, ChoixMonteeDto, ControleOuvertureDto, CorrespondanceDto,
-    CreneauGrilleDto, CreneauGrilleSaisieDto, GroupeAdminDto, JourCalendrierDto, LigneMonteeDto,
-    MefDto, MefImportDto, NiveauDto, PeriodeDto, PeriodeSaisieDto, PersonnelDto, PreparationDto,
+    AmorcageNiveauxDto, AnneeStatutDto, AnnulationOuvertureDto, ChoixMonteeDto,
+    ControleOuvertureDto, CorrespondanceDto, CreneauGrilleDto, CreneauGrilleSaisieDto,
+    GroupeAdminDto, JourCalendrierDto, LigneMonteeDto, MefDto, MefImportDto, NiveauDto,
+    OuvertureProgrammeeDto, PeriodeDto, PeriodeSaisieDto, PersonnelDto, PreparationDto,
     RapportImportMefDto, RapportLotDto, RapportOuvertureDto, RapportReconductionDto,
-    RapportSeancesDto, SeanceDto, SiteDto,
+    RapportSeancesDto, RentreeFamilleDto, RentreeInformationDto, ReouvertureDto, SeanceDto,
+    SiteDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -166,6 +168,133 @@ impl ApiClient {
             vide(json!({ "forcer": forcer })),
         )
         .await
+    }
+
+    /// `GET /referentiel/annees/ouvertures` : ouvertures programmées ou en échec.
+    pub async fn ouvertures_programmees(&self) -> Result<Vec<OuvertureProgrammeeDto>, ApiError> {
+        self.appel(Methode::Get, "/referentiel/annees/ouvertures", None)
+            .await
+    }
+
+    /// `POST /referentiel/annees/{id}/programmer-ouverture`.
+    pub async fn programmer_ouverture(
+        &self,
+        id: Uuid,
+        prevue_le: chrono::DateTime<chrono::Utc>,
+    ) -> Result<OuvertureProgrammeeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/referentiel/annees/{id}/programmer-ouverture"),
+            vide(json!({ "prevue_le": prevue_le })),
+        )
+        .await
+    }
+
+    /// `DELETE /referentiel/annees/{id}/programmer-ouverture`.
+    pub async fn deprogrammer_ouverture(&self, id: Uuid) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Delete,
+                &format!("/referentiel/annees/{id}/programmer-ouverture"),
+                None,
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `GET /referentiel/annees/{id}/annuler-ouverture` : aperçu.
+    pub async fn apercu_annulation_ouverture(
+        &self,
+        id: Uuid,
+    ) -> Result<AnnulationOuvertureDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/referentiel/annees/{id}/annuler-ouverture"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /referentiel/annees/{id}/annuler-ouverture`.
+    pub async fn annuler_ouverture_annee(
+        &self,
+        id: Uuid,
+    ) -> Result<AnnulationOuvertureDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/referentiel/annees/{id}/annuler-ouverture"),
+            vide(json!({})),
+        )
+        .await
+    }
+
+    /// `POST /referentiel/annees/{id}/rouvrir`.
+    pub async fn rouvrir_annee(
+        &self,
+        id: Uuid,
+        jours: i64,
+        motif: &str,
+    ) -> Result<ReouvertureDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/referentiel/annees/{id}/rouvrir"),
+            vide(json!({ "jours": jours, "motif": motif })),
+        )
+        .await
+    }
+
+    /// `POST /referentiel/annees/{id}/refermer`.
+    pub async fn refermer_annee(&self, id: Uuid) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                &format!("/referentiel/annees/{id}/refermer"),
+                vide(json!({})),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `GET /referentiel/annees/{id}/rentree`.
+    pub async fn rentree_informations(
+        &self,
+        id: Uuid,
+    ) -> Result<Vec<RentreeInformationDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/referentiel/annees/{id}/rentree"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /referentiel/annees/{id}/rentree`.
+    pub async fn publier_rentree(
+        &self,
+        id: Uuid,
+        niveau_id: Option<Uuid>,
+        date_rentree: NaiveDate,
+        heure: Option<chrono::NaiveTime>,
+        message: &str,
+    ) -> Result<(), ApiError> {
+        let _: serde_json::Value = self.appel(
+            Methode::Post,
+            &format!("/referentiel/annees/{id}/rentree"),
+            vide(json!({ "niveau_id": niveau_id, "date_rentree": date_rentree, "heure": heure, "message": message }))).await?;
+        Ok(())
+    }
+
+    /// `DELETE /referentiel/rentree/{id}`.
+    pub async fn retirer_rentree(&self, id: Uuid) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(Methode::Delete, &format!("/referentiel/rentree/{id}"), None)
+            .await?;
+        Ok(())
+    }
+
+    /// `GET /portail/rentree` : rentrée des miens.
+    pub async fn rentree_des_miens(&self) -> Result<Vec<RentreeFamilleDto>, ApiError> {
+        self.appel(Methode::Get, "/portail/rentree", None).await
     }
 
     // ───── Périodes ─────

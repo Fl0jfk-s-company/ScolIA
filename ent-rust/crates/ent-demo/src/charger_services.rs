@@ -2039,7 +2039,7 @@ async fn lot_de_prelevements(
     let maintenant = Utc::now() + Duration::days(2);
     let jour = maintenant.date_naive();
     let mois = (jour + Duration::days(25)).format("%Y-%m").to_string();
-    let body = PreparerLotBody { mois, serie: None };
+    let body = PreparerLotBody { mois, serie: None , exclure_foyers: vec![]};
     match ent
         .preparer_lot(etab, direction, "direction", &body, jour, maintenant)
         .await

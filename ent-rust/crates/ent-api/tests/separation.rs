@@ -787,8 +787,9 @@ fn specs_domaine_fils_de_messages() -> Vec<Spec> {
             // M0a : le fil du labo lié à l'élève est un fil de vie scolaire (carnet) adressé aux
             // responsables. L'élève ne le lit plus (D3) et un parent sans `peut_voir_vs`
             // (ParentAutreFoyer, Draco) non plus (D5) ; le refus est exigé pour eux.
+            // M10 : la direction et l'administration, non membres, sont refusées (supervision motivée seulement).
             lire("fil", "/messages/fils/{fil}",
-                &[Admin, Direction, Administratif, Cpe, Prof, Parent], GESTION_HORS_PROF),
+                &[Administratif, Cpe, Prof, Parent], &[Administratif, Cpe]),
             ecrire_sur_b("repondre-B", "POST", "/messages/fils/{fil}/repondre", Some(r#"{"corps":"separation"}"#)),
             ecrire_sur_b("archiver-B", "POST", "/messages/fils/{fil}/archiver", Some("{}")),
             ecrire_sur_b("ouvrir-fil-B", "POST", "/messages/fils",
@@ -825,6 +826,16 @@ fn domaine_factures() {
 fn specs_domaine_finances_comptes() -> Vec<Spec> {
     vec![
         borne_a("fin-journal", "GET", "/finances/journal", None, &[]),
+        borne_a("fin-creances-perte", "GET", "/finances/creances-perte", None, &[]),
+        borne_a("fin-depots", "GET", "/finances/organismes/factures", None, &[]),
+        borne_a("fin-excedents", "GET", "/finances/aides/excedents?annee=2026-2027", None, &[]),
+        borne_a("fin-contestations", "GET", "/finances/contestations", None, &[]),
+        borne_a("fin-remises", "GET", "/finances/remises", None, &[]),
+        borne_a("fin-seuil-emission", "GET", "/finances/seuil-emission", None, &[]),
+        borne_a("fin-engagements", "GET", "/finances/engagements?annee=2026-2027", None, &[]),
+        refuse_sur_b("fin-engagement-B", "GET", "/finances/eleves/{eleve}/engagement?annee=2026-2027", None),
+        borne_a("fin-cohabitation-ecarts", "GET", "/finances/cohabitation/ecarts", None, &[]),
+        borne_a("fin-cohabitation-payeurs", "POST", "/finances/cohabitation/exports", Some(r#"{"type":"payeurs"}"#), &[]),
         borne_a("fin-comptes", "GET", "/finances/comptes", None, &[]),
         borne_a("fin-mes-comptes", "GET", "/finances/mes-comptes", None, &[]),
         borne_a("fin-designations-a-accepter", "GET", "/finances/famille/designations-a-accepter", None, &[]),
@@ -1566,6 +1577,10 @@ const PUBLIQUES: &[(&str, &str)] = &[
     // Socle 28 (MSE-286) : lettre d'activation ; le code imprimé puis un second code tiennent lieu d'identité, débit limité.
     ("POST", "/activation/lettre"),
     ("POST", "/activation/lettre/confirmer"),
+    // Désabonnement en un clic (RFC 8058) : la messagerie appelle l'adresse sans session ; le jeton de l'e-mail fait foi, débit
+    // limité. Le GET ne montre qu'un bouton, sans rien lire.
+    ("GET", "/notifications/desabonnement/{etablissement_id}/{jeton}"),
+    ("POST", "/notifications/desabonnement/{etablissement_id}/{jeton}"),
     ("GET", "/health"),
     ("GET", "/health/detail"), // supervision : 404 si métriques fermées, 401 sans jeton ; jamais de session
     ("GET", "/ready"),
@@ -1583,6 +1598,8 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("GET", "/cahier/c3/calendrier/{jeton}"),
     // Socle 10, lot T9 : flux iCal de l'emploi du temps, même principe (jeton haché, révocable, expirant, droits relus).
     ("GET", "/edt/abonnements/flux/{jeton}"),
+    // Écran du hall (EDT-217) : le jeton, révocable, est le seul secret ; ni nom, ni motif, ni élève.
+    ("GET", "/edt/hall/{jeton}"),
     // Socle 19, lot AG10 : flux iCal de l'agenda personnel, même principe.
     ("GET", "/agenda/abonnements/flux/{jeton}"),
     // Socle 19, lot AG6 : lien public d'une séance (éteint par défaut, jeton haché, révocable, expirant ; rien de
@@ -1625,6 +1642,9 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/orientation/lien/{id}/consulter"),
     ("POST", "/orientation/lien/{id}/code"),
     ("POST", "/orientation/lien/{id}/fiche"),
+    ("POST", "/orientation/lien-externe/{id}/consulter"),
+    ("POST", "/orientation/lien-externe/{id}/intervenant"),
+    ("POST", "/orientation/lien-externe/{id}/devenir"),
     ("GET", "/metrics"), // politique d'accès propre (jeton / désactivé)
     // Dépôt d'une demande de droit sans compte (socle 27, G3a, RGP-142) : l'établissement vient de l'adresse, la réponse est
     // invariable (R-RG42), débit limité par IP et par contact.
@@ -1651,6 +1671,8 @@ const PUBLIQUES: &[(&str, &str)] = &[
     // journalisé, débit limité) fait foi ; l'établissement vient du jeton ; même réponse 404 pour tout lien refusé.
     ("GET", "/apprentissage/maitre/{jeton}"),
     ("GET", "/apprentissage/maitre/{jeton}/assiduite"),
+    ("GET", "/apprentissage/maitre/{jeton}/informations"),
+    ("POST", "/apprentissage/maitre/{jeton}/attestations"),
     ("GET", "/apprentissage/maitre/{jeton}/livret"),
     ("POST", "/apprentissage/maitre/{jeton}/livret"),
     ("GET", "/apprentissage/maitre/{jeton}/visites"),
@@ -3555,6 +3577,8 @@ fn conseils_famille_et_eleve_recoivent_403_sur_les_routes_du_personnel() {
         ("POST", format!("/conseils/{id}/seance/ouvrir"), None),
         ("POST", format!("/conseils/{id}/seance/emargement"), Some(json!({"user_id": autre, "presence": "present"}))),
         ("POST", format!("/conseils/{id}/seance/cloturer"), None),
+        ("POST", format!("/conseils/{id}/seance/rouvrir"), Some(json!({"motif": "essai de rouvrir", "eleve_ids": [autre]}))),
+        ("POST", format!("/conseils/{id}/seance/refermer"), None),
         ("GET", format!("/conseils/{id}/examens"), None),
         ("POST", format!("/conseils/{id}/examens/en-lot"), Some(json!({"eleve_ids": [autre]}))),
         ("GET", format!("/conseils/{id}/pv"), None),

@@ -68,6 +68,7 @@ pub fn PagePilotage() -> impl IntoView {
             view! {
                 <Segmente nom="dis-pil-section" legende="Section" options=opts valeur=section/>
                 <p class="texte-attenue">{EXPLICATION_SECRET}</p>
+                {move || moteur.get().a("discipline.exporter").then(|| view! { <ExportNominatif/> })}
                 {move || match section.get().as_str() {
                     "indicateurs" => view! { <SectionIndicateurs/> }.into_any(),
                     "registre" => view! { <SectionRegistre/> }.into_any(),
@@ -79,6 +80,45 @@ pub fn PagePilotage() -> impl IntoView {
         } else {
             view! { <Squelette lignes=3 libelle="Chargement du pilotage…"/> }.into_any()
         }}
+    }
+}
+
+// ═══════════════════════════════ Export nominatif ═══════════════════════════════
+
+/// Liste nominative des punitions (DIS-263) : montrée à qui en a le droit, attribué par la direction.
+#[component]
+fn ExportNominatif() -> impl IntoView {
+    let du = RwSignal::new(aujourdhui().format("%Y-%m-01").to_string());
+    let au = RwSignal::new(aujourdhui().format("%Y-%m-%d").to_string());
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let exporter = move |_| match (du.get_untracked().parse(), au.get_untracked().parse()) {
+        (Ok(d), Ok(a)) => ecriture.lancer(async move {
+            let octets = session::client().punitions_export(d, a).await?;
+            crate::noyau::telechargement::enregistrer_telechargement(
+                "punitions.csv",
+                "text/csv",
+                &octets,
+            )
+            .map_err(ent_web_api::ApiError::Invalide)?;
+            Ok("Liste exportée.".to_string())
+        }),
+        _ => ecriture.lancer(async {
+            Err(ent_web_api::ApiError::Invalide(
+                "Dates à compléter.".to_string(),
+            ))
+        }),
+    };
+    view! {
+        <details class="ra-section">
+            <summary>"Liste nominative des punitions (fichier tracé)"</summary>
+            <p class="texte-attenue">"Chaque export est journalisé, ligne par ligne."</p>
+            <label>"Du" <input type="date" class="ui-champ__controle" prop:value=move || du.get()
+                on:input=move |ev| du.set(event_target_value(&ev))/></label>
+            <label>"Au" <input type="date" class="ui-champ__controle" prop:value=move || au.get()
+                on:input=move |ev| au.set(event_target_value(&ev))/></label>
+            <Bouton on_click=Callback::new(exporter)>"Exporter"</Bouton>
+            <RetourEcriture ecriture=ecriture/>
+        </details>
     }
 }
 

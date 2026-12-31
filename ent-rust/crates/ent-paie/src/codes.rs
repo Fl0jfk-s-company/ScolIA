@@ -70,6 +70,8 @@ pub const NATIONAUX: &[(&str, &str, &str)] = &[
     ("hs_reduction_sal_taux", "millioniemes", ""),
     ("hs_exoneration_ir_plafond", "centimes", ""),
     ("contingent_heures_sup", "nombre", ""),
+    // Solde de tout compte : lu seulement quand le bulletin porte une assiette de contribution sur une rupture.
+    ("contribution_rupture_taux", "millioniemes", ""),
     // cle : borne basse en euros de la base mensuelle (0, 1591, …)
     ("grille_neutre_pas", "millioniemes", "borne basse en euros"),
     // cle : code de classification

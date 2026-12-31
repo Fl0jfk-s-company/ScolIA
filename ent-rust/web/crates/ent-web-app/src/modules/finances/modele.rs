@@ -6,6 +6,20 @@ use ent_web_api::types_finances::{EcheanceDto, FactureResumeDto};
 use ent_web_ui::TonEtat;
 use uuid::Uuid;
 
+/// Cohabitation : « Selon la comptabilité au 30/11/2026, reste à payer pour … : 12,00 € ».
+pub fn phrase_solde_comptabilite(s: &ent_web_api::types_finances::SoldeComptabiliteDto) -> String {
+    let etat = match s.montant_centimes {
+        0 => "à jour".to_string(),
+        m if m > 0 => format!("reste à payer {}", euros(m)),
+        m => format!("trop-perçu {}", euros(-m)),
+    };
+    format!(
+        "Selon la comptabilité au {}, {} : {etat}.",
+        s.au.format("%d/%m/%Y"),
+        s.payeur
+    )
+}
+
 /// `123456` → `1 234,56 €` (espace insécable fine pour les milliers).
 pub fn euros(centimes: i64) -> String {
     let signe = if centimes < 0 { "-" } else { "" };

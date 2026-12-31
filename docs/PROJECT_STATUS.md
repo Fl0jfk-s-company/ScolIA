@@ -7,6 +7,11 @@ Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS
 - **Implémenté et testé en local** : absence annoncée enchaînable avec les messages (web, Android, iOS) ; tri des nouveaux messages d'une boîte, dates d'une convocation recopiée, qui peut venir chercher un élève, mes absences.
 - **Pas encore** : familles dans l'assistant, extraction de PDF, traduction des pièces, compilation des applications Android et iOS, contre-revue, CI, versement. Détail : `docs/socles/IA_METIERS_1_LIVRAISON.md`.
 
+## Protection et modération de la messagerie, lot M10 (2026-12-29, branche `claude/project-thread-v8xx7e`)
+- **Implémenté** : retrait par modération (MSG-223), restriction d'une famille ou d'un élève et réexamen (226, 335), supervision motivée et journal (227, 232), export d'une conversation gelée (231), signalement d'un comportement (221), information préoccupante depuis une conversation (229), liste et revue des gels (252, 333), marque « personnel » ; routes `/messagerie/protection/*` et écrans web « Modération » et « Supervision ». Migrations 8550 à 8552.
+- **Testé en local** : services (cas de droits et limites), non-régression de la messagerie, web (tests et clippy). **Pas encore** : contre-revue, CI, compilation WebAssembly, essai navigateur, versement sur `ENT`.
+- **Limites** : réexamen demandé depuis le web seulement ; droits contrôlés par rôle (pas d'actions D-017 dédiées, pas de rôle DPO) ; le « pont des rôles réservés » permet encore à la direction de lire un fil ordinaire sans motif (la supervision devait être le seul accès hors participation) ; retrait par modération refusé sur un fil gelé ; export sans les fichiers joints.
+
 ## Restes messagerie, conseils et services (2026-12-28, branche `claude/project-thread-u86lve`)
 - **Implémenté et testé en local** (serveur, web, cœur Android) : fils de classe et de délégués, bilan des règles, bilan de fin de cycle, suivi des plans de l'assistant, dictée sur l'appareil, heures de l'année, référentiel de diplôme. Détail et limites : `docs/socles/RESTES_MESSAGERIE_CONSEILS_SERVICES_LIVRAISON.md`.
 - **Pas encore** : compilation des écrans Android et iOS, contre-revue, CI, versement sur `ENT`.

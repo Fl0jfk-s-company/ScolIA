@@ -28,6 +28,20 @@ private struct InternatEnfant: View {
 
     var body: some View {
         List {
+            Chargeur(modele: modele, cle: "internat-planning-\(enfant.id)", charger: {
+                var temps: [TempsInternat] = []
+                do { temps = try await modele.client!.planningInternat(enfant.id).etudesEtActivites } catch ErreurApi.interdit {}
+                return Lecture(valeur: temps, horsLigne: false, horodatage: Date())
+            }) { (temps: [TempsInternat], _) in
+                if !temps.isEmpty {
+                    Section("Études et activités à venir") {
+                        ForEach(temps.indices, id: \.self) { i in
+                            let t = temps[i]
+                            Ligne(titre: t.libelle, detail: [libelleTempsInternat(t.debut), t.lieu].compactMap { $0 }.joined(separator: " · "))
+                        }
+                    }
+                }
+            }
             Section("Annoncer une absence") {
                 Picker("Départ", selection: $decalage) {
                     ForEach(Internat.departs, id: \.decalage) { Text($0.libelle).tag($0.decalage) }
@@ -84,14 +98,38 @@ private struct InternatEnfant: View {
     }
 }
 
+private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
+
 /// La nuit à l'internat, pour le surveillant : qui est attendu, dans quelle chambre. Lecture seule ; l'appel de la nuit se
 /// fait dans l'écran d'appel. Un élève protégé n'est jamais nommé. Rien en cache hors ligne.
 struct EcranInternatNuit: View {
     let modele: AppModele
+    @State private var versionAlertes = 0
+    @State private var erreurAlerte: String?
 
     var body: some View {
         let nuit = Internat.jourIso(Date())
         List {
+            // INT-251 : alertes d'astreinte à accuser ; sans droit ou sans réseau, rien ne s'affiche.
+            if let e = erreurAlerte { MessageErreur(texte: e) }
+            Chargeur(modele: modele, cle: "internat-astreinte-\(versionAlertes)", charger: {
+                direct(((try? await modele.client!.alertesNuit()) ?? []).filter(\.aAccuser))
+            }) { alertes, _ in
+                ForEach(alertes) { a in
+                    Text("Alerte d'astreinte en attente de votre accusé.")
+                    Button("J'accuse réception") {
+                        Task {
+                            do {
+                                try await modele.client!.accuserAlerteNuit(a.sourceId)
+                                versionAlertes += 1
+                            } catch {
+                                erreurAlerte = error.localizedDescription
+                            }
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
             Chargeur(modele: modele, cle: "internat-attendu-\(nuit)", charger: {
                 Lecture(valeur: try await modele.client!.attenduNuit(nuit), horsLigne: false, horodatage: Date())
             }) { attendu, _ in

@@ -271,6 +271,14 @@ impl PgEnt {
                 "aucune adresse à qui écrire pour ce dossier : contactez la famille",
             ));
         };
+        // La réponse a une échéance : la personne qui a coupé l'e-mail est tout de même prévenue dans l'ENT.
+        let corps_ent = format!("Une place vous est proposée : réponse attendue avant le {}.", limite.format("%d/%m/%Y"));
+        if !self
+            .courriel_voulu(etab, &to, "inscriptions.place", None, "Place proposée : votre réponse est attendue", &corps_ent, Uuid::new_v4())
+            .await?
+        {
+            return Ok(());
+        }
         self.mailer()
             .send(OutgoingMail {
                 to,

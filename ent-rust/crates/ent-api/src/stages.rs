@@ -24,6 +24,10 @@ pub fn routes() -> Router<AppState> {
         .route("/stages/dispositifs", get(dispositifs))
         .route("/stages/dispositifs/{code}", put(activer_dispositif))
         .route(
+            "/stages/conservation/apercu",
+            get(apercu_purge),
+        )
+        .route(
             "/stages/parametres",
             get(parametres).put(modifier_parametres),
         )
@@ -44,6 +48,7 @@ pub fn routes() -> Router<AppState> {
         .route("/stages/periodes/{id}", put(modifier_periode))
         .route("/stages/periodes/{id}/publier", post(publier_periode))
         .route("/stages/periodes/{id}/fermer", post(fermer_periode))
+        .route("/stages/periodes/{id}/duplication", post(dupliquer_periode))
         .route("/stages/referents", get(referents))
         .route("/stages/dossiers", get(dossiers).post(creer_dossier))
         .route("/stages/dossiers/{id}", get(dossier).put(modifier_dossier))
@@ -53,6 +58,7 @@ pub fn routes() -> Router<AppState> {
             "/stages/dossiers/{id}/transitions",
             post(transition_dossier),
         )
+        .route("/stages/dossiers/{id}/retablir", post(retablir_dossier))
 }
 
 async fn dispositifs(
@@ -82,6 +88,15 @@ async fn activer_dispositif(
         )
         .await
         .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+/// STG-305 : ce que la prochaine purge retirerait.
+async fn apercu_purge(State(s): State<AppState>, se: EntSession) -> Res<Json<ent_types::stages::PurgeStagesDto>> {
+    s.ent
+        .stages_purge_simuler_for_actor(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
         .map_err(map_db)
 }
 
@@ -238,6 +253,15 @@ async fn desactiver_contact(
         .map_err(map_db)
 }
 
+/// STG-127 : la même période l'année suivante.
+async fn dupliquer_periode(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<PeriodeStageDto>> {
+    s.ent
+        .dupliquer_periode_stage_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
 async fn periodes(
     State(s): State<AppState>,
     se: EntSession,
@@ -379,6 +403,25 @@ async fn definir_activites(
 ) -> Res<Json<StageDto>> {
     s.ent
         .definir_activites_stage_for_actor(se.etablissement_id, se.user_id, &se.role, id, b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(serde::Deserialize)]
+struct Retablir {
+    version: i32,
+}
+
+/// STG-227 : rétablir un stage annulé par erreur (direction).
+async fn retablir_dossier(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Retablir>,
+) -> Res<Json<StageDto>> {
+    s.ent
+        .stages_retablir_for_actor(se.etablissement_id, se.user_id, &se.role, id, b.version)
         .await
         .map(Json)
         .map_err(map_db)

@@ -12,7 +12,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_types::agenda::*;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::auth::EntSession;
@@ -26,6 +26,8 @@ pub fn routes() -> Router<AppState> {
         .route("/agenda", get(vue))
         // Lot AG9 : liste du jour à l'accueil.
         .route("/agenda/accueil", get(accueil_jour))
+        .route("/agenda/accueil/{id}/arrivee", post(accueil_arrivee))
+        .route("/agenda/recherche", get(rechercher))
         // Lot AG10 : abonnement iCal de l'agenda personnel (le flux est la seule route publique).
         .route(
             "/agenda/abonnements",
@@ -101,8 +103,14 @@ pub fn routes() -> Router<AppState> {
             get(campagnes_liste).post(campagne_creer),
         )
         .route("/agenda/campagnes-ouvertes", get(campagnes_ouvertes))
+        .route("/agenda/campagnes-ma-soiree", get(campagne_ma_soiree))
+        .route("/agenda/campagnes/{id}/planning", get(campagne_planning))
+        .route("/agenda/campagnes/{id}/dupliquer", post(campagne_dupliquer))
         .route("/agenda/campagnes/{id}", get(campagne_lire))
         .route("/agenda/campagnes/{id}/hotes", post(campagne_hote))
+        .route("/agenda/campagnes/{id}/hotes-classe", post(campagne_hotes_classe))
+        .route("/agenda/campagnes/{id}/sans-rdv", get(campagne_sans_rdv))
+        .route("/agenda/campagnes/{id}/relancer", post(campagne_relancer))
         .route("/agenda/campagnes/{id}/generer", post(campagne_generer))
         .route(
             "/agenda/campagnes/{id}/statut/{action}",
@@ -120,6 +128,8 @@ pub fn routes() -> Router<AppState> {
             "/agenda/campagne-creneaux/{id}/bloquer",
             post(campagne_bloquer),
         )
+        .route("/agenda/occupe", get(occupe_miennes).post(occupe_ajouter))
+        .route("/agenda/occupe/{id}", axum::routing::delete(occupe_retirer))
         .route("/agenda/disponibilites", post(disponibilites))
         .route("/agenda/creneau-commun", post(creneau_commun))
 }
@@ -190,12 +200,7 @@ async fn vue_classe(
         .map_err(map_db)
 }
 
-#[derive(Serialize)]
-struct TypeAgenda {
-    code: String,
-    libelle: String,
-    famille: String,
-}
+use ent_types::agenda::TypeAgenda;
 
 async fn types(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<TypeAgenda>>> {
     s.ent
@@ -403,6 +408,23 @@ async fn historique(
 ) -> Res<Json<Vec<FaitJournal>>> {
     s.ent
         .agenda_historique(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(serde::Deserialize)]
+struct Recherche {
+    q: String,
+}
+
+async fn rechercher(
+    State(s): State<AppState>,
+    se: EntSession,
+    axum::extract::Query(r): axum::extract::Query<Recherche>,
+) -> Res<Json<Vec<ent_types::agenda::ElementAgenda>>> {
+    s.ent
+        .agenda_rechercher(se.etablissement_id, se.user_id, &r.q, domain_eleve::horloge::jour_paris())
         .await
         .map(Json)
         .map_err(map_db)
@@ -805,6 +827,60 @@ async fn campagnes_ouvertes(
         .map_err(map_db)
 }
 
+async fn campagne_ma_soiree(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<LigneSoiree>>> {
+    s.ent
+        .agenda_campagne_planning(&acteur(&se), None)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn campagne_planning(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<LigneSoiree>>> {
+    s.ent
+        .agenda_campagne_planning(&acteur(&se), Some(id))
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn campagne_dupliquer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(d): Json<DupliquerCampagne>,
+) -> Res<Json<CampagneVue>> {
+    s.ent
+        .agenda_campagne_dupliquer(&acteur(&se), id, &d.nom)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn campagne_hotes_classe(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(h): Json<ent_types::agenda::AjouterHotesClasse>,
+) -> Res<Json<CampagneVue>> {
+    Ok(Json(s.ent.agenda_campagne_ajouter_hotes_classe(&acteur(&se), id, h).await.map_err(map_db)?))
+}
+
+async fn campagne_sans_rdv(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ent_types::agenda::EleveSansRdv>>> {
+    Ok(Json(s.ent.agenda_campagne_sans_rdv(&acteur(&se), id).await.map_err(map_db)?))
+}
+
+async fn campagne_relancer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<usize>> {
+    Ok(Json(s.ent.agenda_campagne_relancer(&acteur(&se), id).await.map_err(map_db)?))
+}
+
 async fn campagne_creer(
     State(s): State<AppState>,
     se: EntSession,
@@ -957,6 +1033,36 @@ async fn attente_retirer(
 struct JourQuery {
     #[serde(default)]
     jour: Option<NaiveDate>,
+}
+
+async fn occupe_miennes(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<ent_types::agenda::PlageOccupee>>> {
+    Ok(Json(s.ent.agenda_occupe_miennes(&acteur(&se)).await.map_err(map_db)?))
+}
+
+async fn occupe_ajouter(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<ent_types::agenda::PlageOccupee>,
+) -> Res<StatusCode> {
+    s.ent.agenda_occupe_ajouter(&acteur(&se), &b).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn occupe_retirer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.agenda_occupe_retirer(&acteur(&se), id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn accueil_arrivee(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .agenda_accueil_arrivee(&acteur(&se), id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Noms de familles : jamais gardés dans un cache.

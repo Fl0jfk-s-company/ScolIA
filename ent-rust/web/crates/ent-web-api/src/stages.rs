@@ -40,6 +40,12 @@ impl ApiClient {
         Ok(())
     }
 
+    /// `GET /stages/conservation/apercu` : ce que la prochaine purge retirerait (STG-305).
+    pub async fn stages_apercu_purge(&self) -> Result<PurgeStagesDto, ApiError> {
+        self.appel(Methode::Get, "/stages/conservation/apercu", None)
+            .await
+    }
+
     /// `GET /stages/parametres`.
     pub async fn stages_parametres(&self) -> Result<ParametresStageDto, ApiError> {
         self.appel(Methode::Get, "/stages/parametres", None).await
@@ -216,6 +222,16 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /stages/periodes/{id}/duplication` : la même période l'année suivante (STG-127).
+    pub async fn stages_dupliquer_periode(&self, id: Uuid) -> Result<PeriodeStageDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/stages/periodes/{id}/duplication"),
+            Some(json!({})),
+        )
+        .await
+    }
+
     /// `POST /stages/periodes/{id}/message-tuteurs` : rend (envoyés, non envoyés).
     pub async fn stages_message_tuteurs(
         &self,
@@ -236,6 +252,27 @@ impl ApiClient {
             )
             .await?;
         Ok((r.envoyes, r.non_envoyes))
+    }
+
+    /// `POST /stages/periodes/{id}/referent` : rend (affectés, restants).
+    pub async fn stages_affecter_referent(
+        &self,
+        id: Uuid,
+        referent: Uuid,
+    ) -> Result<(usize, usize), ApiError> {
+        #[derive(serde::Deserialize)]
+        struct R {
+            affectes: usize,
+            restants: usize,
+        }
+        let r: R = self
+            .appel(
+                Methode::Post,
+                &format!("/stages/periodes/{id}/referent"),
+                Some(json!({ "referent_personne_id": referent })),
+            )
+            .await?;
+        Ok((r.affectes, r.restants))
     }
 
     /// `POST /stages/periodes/{id}/publier`.
@@ -351,6 +388,16 @@ impl ApiClient {
             Methode::Post,
             &format!("/stages/dossiers/{id}/transitions"),
             corps(b)?,
+        )
+        .await
+    }
+
+    /// `POST /stages/dossiers/{id}/retablir` (direction, sept jours).
+    pub async fn stages_retablir(&self, id: Uuid, version: i32) -> Result<StageDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/stages/dossiers/{id}/retablir"),
+            Some(json!({ "version": version })),
         )
         .await
     }

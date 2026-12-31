@@ -36,6 +36,11 @@ pub fn routes() -> Router<AppState> {
         .route("/apprentissage/contrats/{id}/liens", post(lien_ouvrir))
         .route("/apprentissage/liens/{id}/revoquer", post(lien_revoquer))
         .route("/apprentissage/liens/{id}/acces", get(lien_acces))
+        .route("/apprentissage/mes-contrats-a-signer", get(a_signer))
+        .route("/apprentissage/mes-contrats-a-signer/{id}", post(signer))
+        .route("/apprentissage/contrats/{id}/signatures", get(signatures).post(signature_papier))
+        .route("/apprentissage/accompagnements", get(accompagnements))
+        .route("/apprentissage/accompagnements/{id}", post(accompagnement_suivre))
         // PBA6
         .route("/apprentissage/alternances", post(alternance_creer))
         .route("/apprentissage/alternances/{id}", get(alternance_lire))
@@ -344,4 +349,74 @@ async fn mon_calendrier(State(st): State<AppState>, s: EntSession, Query(q): Que
     let au = q.au.unwrap_or(du + chrono::Duration::days(30));
     let v = st.ent.mon_calendrier_alternance(s.etablissement_id, s.user_id, du, au).await.map_err(map_db)?;
     Ok(Json(json!(v.into_iter().map(|(jour, lieu)| json!({"jour": jour, "lieu": lieu})).collect::<Vec<_>>())))
+}
+
+async fn a_signer(State(st): State<AppState>, s: EntSession) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let v = st.ent.apprentissage_a_signer(s.etablissement_id, s.user_id).await.map_err(map_db)?;
+    Ok(Json(serde_json::json!(v
+        .iter()
+        .map(|c| serde_json::json!({"contrat_id": c.contrat_id, "prenom": c.prenom, "nom": c.nom,
+            "diplome_code": c.diplome_code, "debut": c.debut, "fin": c.fin}))
+        .collect::<Vec<_>>())))
+}
+
+async fn signer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Result<StatusCode, (StatusCode, String)> {
+    st.ent.apprentissage_signer(s.etablissement_id, s.user_id, id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn signatures(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let v = st.ent.apprentissage_signatures(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(Json(serde_json::json!(v
+        .iter()
+        .map(|x| serde_json::json!({"personne_id": x.personne_id, "nom": x.nom, "mode": x.mode}))
+        .collect::<Vec<_>>())))
+}
+
+#[derive(serde::Deserialize)]
+struct SignaturePapierBody {
+    personne_id: Uuid,
+}
+
+async fn signature_papier(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SignaturePapierBody>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    st.ent.apprentissage_signature_papier(s.etablissement_id, s.user_id, &s.role, id, b.personne_id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn accompagnements(State(st): State<AppState>, s: EntSession) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let v = st.ent.apprentissage_accompagnements(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(serde_json::json!(v
+        .iter()
+        .map(|a| serde_json::json!({"id": a.id, "prenom": a.prenom, "nom": a.nom, "ouvert_le": a.ouvert_le,
+            "echeance": a.echeance, "suivi": a.suivi, "clos_le": a.clos_le}))
+        .collect::<Vec<_>>())))
+}
+
+#[derive(serde::Deserialize)]
+struct SuiviBody {
+    suivi: String,
+    #[serde(default)]
+    clore: bool,
+}
+
+async fn accompagnement_suivre(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SuiviBody>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    st.ent
+        .apprentissage_accompagnement_suivre(s.etablissement_id, s.user_id, &s.role, id, &b.suivi, b.clore)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }

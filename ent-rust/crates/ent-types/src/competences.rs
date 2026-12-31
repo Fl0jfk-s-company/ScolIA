@@ -181,6 +181,17 @@ pub struct NouvelElementDto {
     pub niveaux: Vec<Uuid>,
 }
 
+/// Corps de `PUT /competences/elements/{id}` (brouillon seulement).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModifierElementDto {
+    pub libelle_officiel: String,
+    pub libelle_famille: Option<String>,
+    pub composante: Option<String>,
+    pub ordre: Option<i32>,
+    #[serde(default)]
+    pub niveaux: Vec<Uuid>,
+}
+
 /// Corps de `PUT /competences/parametres`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReglageParametreDto {

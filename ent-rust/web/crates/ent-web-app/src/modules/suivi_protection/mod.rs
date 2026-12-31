@@ -11,6 +11,10 @@
 
 mod accords_psy;
 mod cercles;
+mod complements;
+mod social;
+pub use complements::{LienPreoccupation, SuiviSurFiche};
+pub use social::PageSocial;
 mod conservation;
 mod demandes;
 mod fonds_gestion;
@@ -117,6 +121,7 @@ fn ContenuProtection() -> impl IntoView {
     });
     view! {
         <RetourEcriture ecriture=ecriture/>
+        <complements::Relances version=version ouvert=ouvert/>
         <FormulaireOuverture ecriture=ecriture ouvert=ouvert/>
         {move || match dossiers.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des dossiers…"/> }.into_any(),
@@ -220,6 +225,8 @@ fn CorpsDossier(
 ) -> impl IntoView {
     let d = detail.dossier;
     let id = d.id;
+    let suites_complement = detail.suites.clone();
+    let close = d.etat == "close";
     let information_faite = detail
         .suites
         .as_ref()
@@ -269,7 +276,9 @@ fn CorpsDossier(
                     </ol>
                 }.into_any(),
             }}
+            <complements::ComplementsDossier id=id close=close suites=suites_complement ecriture=ecriture/>
             {g.rediger.then(|| view! {
+                <complements::ModeleDepart nature=d.nature.clone() texte=texte/>
                 <form novalidate=true on:submit=move |ev: leptos::ev::SubmitEvent| {
                     ev.prevent_default();
                     match valider_texte(&texte.get_untracked()) {
@@ -461,6 +470,9 @@ fn ContenuConfiguration() -> impl IntoView {
             }}
         </section>
         <cercles::Cercles version=version ecriture=ecriture/>
+        <complements::ModelesIp ecriture=ecriture/>
+        <complements::MesuresConnues ecriture=ecriture version=version/>
+        <complements::StatistiquesSuivi/>
     }
 }
 

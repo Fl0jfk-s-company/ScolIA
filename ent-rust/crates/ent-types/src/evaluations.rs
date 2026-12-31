@@ -545,6 +545,9 @@ pub struct BulletinLigneDto {
     /// Éléments du programme travaillés sur la période, saisis par le professeur.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub elements: Vec<String>,
+    /// Synthèse de compétences validée par le professeur pour la période (« Maîtrise satisfaisante »).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub synthese: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -657,6 +660,9 @@ pub struct GenererBulletinsBody {
     pub periode_id: Uuid,
     /// Obligatoire quand une version existe déjà (régénération après correction).
     pub motif: Option<String>,
+    /// R-B13 : un conseil prévu et pas encore tenu bloque la génération, sauf choix explicite.
+    #[serde(default)]
+    pub sans_conseil: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

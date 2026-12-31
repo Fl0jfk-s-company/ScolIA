@@ -59,9 +59,16 @@ pub(crate) fn situation(
     annulee: bool,
     ne_reste_pas: bool,
     statut: Option<&str>,
+    parti: Option<&str>,
 ) -> &'static str {
     if remis {
         "remis"
+    } else if let Some(mode) = parti {
+        match mode {
+            "seul" => "parti_seul",
+            "car" => "parti_car",
+            _ => "parti_internat",
+        }
     } else if annulee {
         "annulee"
     } else if ne_reste_pas {
@@ -338,6 +345,7 @@ impl PgEnt {
             bool,
             bool,
             Option<String>,
+            Option<String>,
         );
         let l: Vec<L> = sqlx::query_as(
             "WITH soir AS (
@@ -365,7 +373,8 @@ impl PgEnt {
                     coalesce(
                       (SELECT pr.statut FROM ent_per_presence pr WHERE pr.etablissement_id = $1 AND pr.seance_id = o.seance_id AND pr.eleve_id = e.eleve_id),
                       (SELECT al.etat FROM ent_appel ap JOIN ent_appel_ligne al ON al.etablissement_id = ap.etablissement_id AND al.appel_id = ap.id
-                        WHERE ap.etablissement_id = $1 AND ap.id = o.appel_id AND ap.etat = 'valide' AND al.eleve_id = e.eleve_id))
+                        WHERE ap.etablissement_id = $1 AND ap.id = o.appel_id AND ap.etat = 'valide' AND al.eleve_id = e.eleve_id)),
+                    (SELECT d.mode FROM ent_per_depart d WHERE d.etablissement_id = $1 AND d.seance_id = o.seance_id AND d.eleve_id = e.eleve_id)
                FROM eleves e
                JOIN soir o ON o.seance_id = e.seance_id
           LEFT JOIN ent_agent ag ON ag.etablissement_id = $1 AND ag.id = o.agent_id
@@ -391,6 +400,7 @@ impl PgEnt {
                     annulee,
                     absent,
                     statut,
+                    parti,
                 )| HorsCoursLigneDto {
                     eleve_id,
                     eleve_libelle: noms.get(&eleve_id).cloned().unwrap_or_default(),
@@ -401,7 +411,7 @@ impl PgEnt {
                     heure_fin,
                     encadrant,
                     ponctuel,
-                    situation: situation(remis, annulee, absent, statut.as_deref()).to_string(),
+                    situation: situation(remis, annulee, absent, statut.as_deref(), parti.as_deref()).to_string(),
                 },
             )
             .collect();
@@ -422,14 +432,14 @@ mod tests {
 
     #[test]
     fn la_remise_prime_puis_l_annulation_puis_l_exception_puis_l_appel() {
-        assert_eq!(situation(true, true, true, Some("present")), "remis");
-        assert_eq!(situation(false, true, false, None), "annulee");
+        assert_eq!(situation(true, true, true, Some("present"), None), "remis");
+        assert_eq!(situation(false, true, false, None, None), "annulee");
         assert_eq!(
-            situation(false, false, true, Some("absent")),
+            situation(false, false, true, Some("absent"), None),
             "ne_reste_pas"
         );
-        assert_eq!(situation(false, false, false, Some("retard")), "present");
-        assert_eq!(situation(false, false, false, Some("excuse")), "excuse");
-        assert_eq!(situation(false, false, false, None), "attendu");
+        assert_eq!(situation(false, false, false, Some("retard"), None), "present");
+        assert_eq!(situation(false, false, false, Some("excuse"), None), "excuse");
+        assert_eq!(situation(false, false, false, None, None), "attendu");
     }
 }

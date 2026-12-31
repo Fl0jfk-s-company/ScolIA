@@ -103,7 +103,7 @@ async fn maintenances(conn: &mut PgConnection) -> Result<Vec<Maintenance>, EntDb
 }
 
 /// Avis d'absence du jour qu'aucune famille n'a reçus hors de l'ENT, faute d'envoi. Un avis annulé, ou gardé pour les heures calmes, n'y est pas.
-async fn avis_non_partis(conn: &mut PgConnection, etab: Uuid) -> Result<AvisNonPartis, EntDbError> {
+async fn avis_non_partis(conn: &mut PgConnection, etab: Uuid, acteur: Option<Uuid>) -> Result<AvisNonPartis, EntDbError> {
     let l: Vec<(Uuid, String, Option<String>, DateTime<Utc>, bool)> = sqlx::query_as(
         "SELECT e.id, e.nom || ' ' || e.prenom, e.classe, a.effet_le,
                 NOT EXISTS (SELECT 1 FROM ent_ntf_destinataire d JOIN ent_ntf_remise r
@@ -127,7 +127,7 @@ async fn avis_non_partis(conn: &mut PgConnection, etab: Uuid) -> Result<AvisNonP
     )
     .bind(etab)
     .bind(RETARD_MIN)
-    .fetch_all(conn)
+    .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
     let avis_du_jour = l.len() as i64;
@@ -137,7 +137,17 @@ async fn avis_non_partis(conn: &mut PgConnection, etab: Uuid) -> Result<AvisNonP
             eleves.push(AvisNonParti { eleve_id, eleve, classe, le });
         }
     }
-    Ok(AvisNonPartis { total: eleves.len() as i64, avis_du_jour, eleves })
+    let total = eleves.len() as i64;
+    // CPE référent : ses classes sont listées, les autres restent comptées pour que personne ne les croie réglées.
+    let classes = match acteur {
+        Some(a) => crate::assiduite_as3::classes_cpe_referent(conn, etab, a).await?,
+        None => Vec::new(),
+    };
+    if !classes.is_empty() {
+        eleves.retain(|e| e.classe.as_deref().is_some_and(|c| classes.iter().any(|(code, libelle)| c == code || c == libelle)));
+    }
+    let autres = total - eleves.len() as i64;
+    Ok(AvisNonPartis { total, avis_du_jour, eleves, autres })
 }
 
 impl PgEnt {
@@ -175,7 +185,7 @@ impl PgEnt {
             maintenances: maintenances(&mut tx).await?,
             alerte,
             peut_alerter,
-            avis: if suit_absences { Some(avis_non_partis(&mut tx, etab).await?) } else { None },
+            avis: if suit_absences { Some(avis_non_partis(&mut tx, etab, Some(acteur)).await?) } else { None },
         })
     }
 
@@ -420,7 +430,7 @@ impl PgEnt {
                 r => r?,
             };
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            let a = avis_non_partis(&mut tx, etab).await?;
+            let a = avis_non_partis(&mut tx, etab, None).await?;
             let (retard, echecs): (i64, i64) = sqlx::query_as(
                 "SELECT count(*) FILTER (WHERE statut = 'planifiee' AND planifiee_pour < now() - make_interval(mins => $2)),
                         count(*) FILTER (WHERE statut = 'echec_definitif' AND created_at > now() - interval '1 day')

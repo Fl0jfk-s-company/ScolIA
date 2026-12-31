@@ -100,7 +100,7 @@ impl Contexte {
 impl PgEnt {
     /// Qui peut voir et changer les repas d'un élève : la famille liée, l'élève lui-même (majeur, ou mineur si
     /// l'établissement l'autorise pour les gestes), ou la restauration.
-    async fn repas_acces_eleve(
+    pub(crate) async fn repas_acces_eleve(
         &self,
         etab: Uuid,
         acteur: Uuid,
@@ -191,7 +191,7 @@ impl PgEnt {
     }
 
     /// Services actifs avec leurs jours d'ouverture.
-    async fn repas_services_ouverts(
+    pub(crate) async fn repas_services_ouverts(
         &self,
         etab: Uuid,
     ) -> Result<Vec<(Uuid, String, domain_eleve::JoursMasque)>, EntDbError> {

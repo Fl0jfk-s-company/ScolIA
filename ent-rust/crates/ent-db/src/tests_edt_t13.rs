@@ -453,3 +453,46 @@ async fn t13_echange_entre_deux_jours_tout_ou_rien() {
         assert_eq!(compte(&ent, "SELECT count(*) FROM ent_edt_modification WHERE seance_id = $1", seance).await, 0);
     }
 }
+
+/// 10/T12 et T3 : les séances du jour pour choisir un cours (droits), et les avis d'une demande.
+#[tokio::test]
+async fn t13_seances_du_jour_et_avis_d_une_demande() {
+    let Some((ent, cast)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let c = cadre(&ent, &cast).await;
+    let s = seance_du(&ent, c.cr, c.lundi).await;
+    let p = prof_a(&cast);
+    let (autre_id, autre) = collegue(&cast);
+    let mes = ent.edt_seances_du_jour(&p, c.lundi, None, Some(cast.prof.user_id)).await.unwrap();
+    assert!(mes.iter().any(|x| x.id == s && !x.passee && x.modifications.is_empty()), "{mes:?}");
+    // Un professeur ne lit pas la journée d'un collègue, ni une classe qu'il n'a pas, ni tout l'établissement.
+    assert!(est_forbidden(ent.edt_seances_du_jour(&autre, c.lundi, None, Some(cast.prof.user_id)).await));
+    let classe = mes.iter().find(|x| x.id == s).unwrap().classe_id.expect("classe");
+    assert!(est_forbidden(ent.edt_seances_du_jour(&autre, c.lundi, Some(classe), None).await));
+    assert!(ent.edt_seances_du_jour(&p, c.lundi, None, None).await.is_err());
+    assert!(!ent.edt_seances_du_jour(&adm(&cast), c.lundi, Some(classe), None).await.unwrap().is_empty());
+
+    let avis = "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'edt.demande'";
+    let r = ent.edt_demande_deposer(&p, &deplacement(s, &c)).await.unwrap();
+    assert!(compte(&ent, avis, cast.administratif.user_id).await >= 1, "l'adjoint est averti du dépôt");
+    assert_eq!(compte(&ent, avis, autre_id).await, 0);
+    ent.edt_demande_traiter(&adm(&cast), r.demande.id, &CmdDecision { accepte: true, motif: None }).await.unwrap();
+    assert_eq!(compte(&ent, avis, cast.prof.user_id).await, 1, "le demandeur reçoit la décision");
+}
+
+/// La vue de la semaine montre l'heure changée d'une séance modifiée.
+#[tokio::test]
+async fn t3_la_semaine_montre_la_seance_deplacee() {
+    let Some((ent, cast)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let c = cadre(&ent, &cast).await;
+    let s = seance_du(&ent, c.cr, c.lundi).await;
+    let r = ent.edt_demande_deposer(&prof_a(&cast), &deplacement(s, &c)).await.unwrap();
+    ent.edt_demande_traiter(&adm(&cast), r.demande.id, &CmdDecision { accepte: true, motif: None }).await.unwrap();
+    let mardi = ent.edt_seances_du_jour(&adm(&cast), c.lundi + Duration::days(1), None, Some(cast.prof.user_id)).await.unwrap();
+    assert!(mardi.iter().any(|x| x.heure_debut == h(14, 0)), "{mardi:?}");
+}

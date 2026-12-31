@@ -315,6 +315,15 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
+        let (rouvert_jusqu_au, rouvert_eleves): (Option<String>, Vec<Uuid>) = sqlx::query_as(
+            "SELECT to_char(rouvert_jusqu_au AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY à HH24:MI'), rouvert_eleves \
+               FROM cns_conseil WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let president =
             crate::conseils_b2::president_a(&mut tx, etab, id, designe, serie, maintenant).await?;
         let (president_nom,): (String,) = sqlx::query_as("SELECT display_name FROM ent_user WHERE id = $1")
@@ -364,6 +373,7 @@ impl PgEnt {
         .map_err(db)?;
         drop(tx);
         let mut lignes = Vec::new();
+        let mut plus_basses: std::collections::HashMap<Uuid, f64> = Default::default();
         if let Some(periode_de_notes) = periode_de_notes.filter(|_| !eleves.is_empty()) {
             let calc = self.eva_calculer_classe(etab, classe_id, periode_de_notes, true).await?;
             let ids: Vec<Uuid> = eleves.iter().map(|e| e.0).collect();
@@ -373,7 +383,16 @@ impl PgEnt {
             for (eleve_id, nom) in eleves.drain(..) {
                 let (absences, absences_non_justifiees, retards) =
                     compteurs.get(&eleve_id).copied().unwrap_or_default();
+                if let Some(m) = calc
+                    .matieres
+                    .iter()
+                    .filter_map(|m| calc.moyennes.get(&(eleve_id, m.0)).map(|x| x.valeur()))
+                    .reduce(f64::min)
+                {
+                    plus_basses.insert(eleve_id, m);
+                }
                 lignes.push(EleveConseilDto {
+                    mentions_proposees: Vec::new(),
                     eleve_id,
                     nom,
                     moyenne_generale: calc.generales.get(&eleve_id).map(|x| x.valeur()),
@@ -384,6 +403,7 @@ impl PgEnt {
             }
         }
         lignes.extend(eleves.into_iter().map(|(eleve_id, nom)| EleveConseilDto {
+            mentions_proposees: Vec::new(),
             eleve_id,
             nom,
             moyenne_generale: None,
@@ -393,6 +413,14 @@ impl PgEnt {
         }));
         self.cns_assurer_mentions(etab, maintenant).await?;
         let mentions = self.cns_mentions(etab).await?;
+        for l in &mut lignes {
+            l.mentions_proposees = mentions_proposees(
+                &mentions,
+                l.moyenne_generale,
+                plus_basses.get(&l.eleve_id).copied(),
+                l.absences_non_justifiees,
+            );
+        }
         let personnel = if peut_planifier || peut_deleguer {
             self.cns_personnel(etab).await?
         } else {
@@ -417,9 +445,228 @@ impl PgEnt {
             peut_planifier,
             peut_deleguer,
             peut_preparer: acteur,
+            rouvert_jusqu_au,
+            rouvert_eleves,
             preside,
             secretaire_de_seance: secretaire_id == Some(actor),
             moi: actor,
         })
+    }
+}
+
+/// EVA-208 : les distinctions dont **toutes** les conditions réglées sont remplies. Sans règle ou sans donnée, rien.
+pub(crate) fn mentions_proposees(
+    mentions: &[MentionTypeDto],
+    generale: Option<f64>,
+    plus_basse: Option<f64>,
+    absences_non_justifiees: i64,
+) -> Vec<Uuid> {
+    let Some(generale) = generale else {
+        return Vec::new();
+    };
+    mentions
+        .iter()
+        .filter(|m| {
+            !m.archivee
+                && m.nature == "distinction"
+                && (m.regle_moyenne_min.is_some() || m.regle_aucune_sous.is_some() || m.regle_absences_nj_max.is_some())
+                && m.regle_moyenne_min.is_none_or(|x| generale >= x)
+                && m.regle_aucune_sous.is_none_or(|x| plus_basse.is_some_and(|p| p >= x))
+                && m.regle_absences_nj_max.is_none_or(|x| absences_non_justifiees <= i64::from(x))
+        })
+        .map(|m| m.id)
+        .collect()
+}
+
+/// EVA-209 : les signaux d'un élève « à regarder ». Des faits chiffrés, pas un jugement.
+pub(crate) fn alertes_du_dossier(
+    generale: Option<f64>,
+    precedente: Option<f64>,
+    moyennes_matieres: &[f64],
+    absences_non_justifiees: i64,
+) -> Vec<String> {
+    let mut a = Vec::new();
+    if generale.is_some_and(|m| m < 10.0) {
+        a.push("Moyenne générale sous 10".to_string());
+    }
+    if let (Some(m), Some(p)) = (generale, precedente) {
+        if p - m >= 2.0 {
+            a.push("Moyenne générale en baisse de 2 points ou plus".to_string());
+        }
+    }
+    let faibles = moyennes_matieres.iter().filter(|m| **m < 8.0).count();
+    if faibles >= 2 {
+        a.push(format!("{faibles} matières sous 8"));
+    }
+    if absences_non_justifiees >= 4 {
+        a.push(format!("{absences_non_justifiees} demi-journées d'absence non justifiées"));
+    }
+    a
+}
+
+impl PgEnt {
+    /// BUL-120 : le dossier d'un élève de la classe, pour les acteurs du conseil seulement.
+    pub async fn conseil_dossier_eleve_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        conseil: Uuid,
+        eleve: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<DossierEleveDto, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let (c, _) = self
+            .exiger_acteur_du_conseil(&mut tx, etab, actor, role, conseil, maintenant)
+            .await?;
+        Self::exiger_eleve_de_la_classe(&mut tx, etab, &c, eleve).await?;
+        let periodes: Vec<(Uuid, bool)> = sqlx::query_as(
+            "SELECT n.id, ent_periode_de_note_pour_classe($1, n.id, $2) = $3 FROM ent_note_periode n \
+              WHERE n.etablissement_id = $1 AND n.date_debut <= (SELECT date_fin FROM ent_periode WHERE id = $3) \
+                AND n.date_debut >= (SELECT a.date_debut FROM ent_periode p JOIN ent_annee_scolaire a ON a.id = p.annee_id WHERE p.id = $3) \
+              ORDER BY n.date_debut DESC, (n.periode_id = $3) DESC",
+        )
+        .bind(etab)
+        .bind(c.classe_id)
+        .bind(c.periode_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        // Les mentions des conseils précédents (tenus ou clos), examens arrêtés seulement.
+        let passees: Vec<(String, Option<String>, Vec<String>)> = sqlx::query_as(
+            "SELECT p.libelle, x.appreciation_conseil, \
+                    ARRAY(SELECT t.libelle FROM cns_examen_mention m \
+                            JOIN cns_mention_type t ON t.id = m.mention_type_id AND t.etablissement_id = m.etablissement_id \
+                           WHERE m.etablissement_id = x.etablissement_id AND m.examen_id = x.id ORDER BY t.ordre, t.libelle) \
+               FROM cns_examen x \
+               JOIN cns_conseil k ON k.id = x.conseil_id AND k.etablissement_id = x.etablissement_id \
+               JOIN ent_periode p ON p.id = k.periode_id \
+              WHERE x.etablissement_id = $1 AND x.eleve_id = $2 AND x.conseil_id <> $3 AND x.etat = 'arrete' \
+                AND k.etat IN ('tenu', 'clos') AND k.debut < $4 ORDER BY k.debut DESC LIMIT 6",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(conseil)
+        .bind(c.debut)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let courante = periodes.iter().position(|p| p.1).map(|i| periodes[i].0);
+        let precedente = periodes
+            .iter()
+            .skip_while(|p| !p.1)
+            .find(|p| !p.1)
+            .map(|p| p.0);
+        let (syntheses, apprs): (Vec<(Uuid, String)>, Vec<(Uuid, Option<Uuid>, String)>) = match courante {
+            Some(n) => (
+                sqlx::query_as(
+                    "SELECT s.matiere_id, n.libelle FROM cmp_synthese s \
+                       JOIN ref_cmp_echelle_niveau n ON n.id = s.niveau_id \
+                      WHERE s.etablissement_id = $1 AND s.periode_id = $2 AND s.eleve_id = $3 AND s.statut = 'valide'",
+                )
+                .bind(etab)
+                .bind(n)
+                .bind(eleve)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?,
+                sqlx::query_as(crate::evaluations_bulletin::APPRECIATIONS_DU_BULLETIN)
+                    .bind(etab)
+                    .bind(n)
+                    .bind(vec![eleve])
+                    .bind(c.classe_id)
+                    .fetch_all(&mut *tx)
+                    .await
+                    .map_err(db)?,
+            ),
+            None => Default::default(),
+        };
+        drop(tx);
+        let mut dossier = DossierEleveDto {
+            eleve_id: eleve,
+            moyenne_generale: None,
+            moyenne_precedente: None,
+            matieres: Vec::new(),
+            sans_appreciation: 0,
+            mentions_passees: passees
+                .into_iter()
+                .map(|(periode, appreciation, mentions)| MentionPasseeDto { periode, mentions, appreciation })
+                .collect(),
+            alertes: Vec::new(),
+        };
+        let mut absences_nj = 0;
+        if let Some(n) = courante {
+            let calc = self.eva_calculer_classe(etab, c.classe_id, n, true).await?;
+            let avant = match precedente {
+                Some(p) => Some(self.eva_calculer_classe(etab, c.classe_id, p, true).await?),
+                None => None,
+            };
+            dossier.moyenne_generale = calc.generales.get(&eleve).map(|x| x.valeur());
+            dossier.moyenne_precedente = avant.as_ref().and_then(|a| a.generales.get(&eleve)).map(|x| x.valeur());
+            for (m, libelle, _, _) in &calc.matieres {
+                let moyenne = calc.moyennes.get(&(eleve, *m)).map(|x| x.valeur());
+                let appreciation = apprs.iter().find(|a| a.1 == Some(*m)).map(|a| a.2.clone());
+                let synthese = syntheses.iter().find(|s| s.0 == *m).map(|s| s.1.clone());
+                if moyenne.is_none() && appreciation.is_none() && synthese.is_none() {
+                    continue;
+                }
+                if moyenne.is_some() && appreciation.is_none() {
+                    dossier.sans_appreciation += 1;
+                }
+                let st = calc.stats_matiere.get(m);
+                dossier.matieres.push(DossierMatiereDto {
+                    matiere: libelle.clone(),
+                    moyenne,
+                    precedente: avant.as_ref().and_then(|a| a.moyennes.get(&(eleve, *m))).map(|x| x.valeur()),
+                    classe: st.map(|s| s.moyenne.valeur()),
+                    min: st.map(|s| s.min.valeur()),
+                    max: st.map(|s| s.max.valeur()),
+                    appreciation,
+                    synthese,
+                });
+            }
+            let compteurs = self
+                .eva_compteurs_vs(etab, &[eleve], calc.periode.date_debut, calc.periode.date_fin)
+                .await?;
+            absences_nj = compteurs.get(&eleve).map_or(0, |x| x.1);
+        }
+        let moyennes: Vec<f64> = dossier.matieres.iter().filter_map(|m| m.moyenne).collect();
+        dossier.alertes = alertes_du_dossier(
+            dossier.moyenne_generale,
+            dossier.moyenne_precedente,
+            &moyennes,
+            absences_nj,
+        );
+        Ok(dossier)
+    }
+}
+
+#[cfg(test)]
+mod tests_regles {
+    use super::*;
+
+    #[test]
+    fn mentions_proposees_seulement_si_toutes_les_regles_passent() {
+        let m = |nature: &str, moy, sous, abs| MentionTypeDto {
+            id: Uuid::new_v4(),
+            code: "c".into(),
+            libelle: "l".into(),
+            nature: nature.into(),
+            imprimee: true,
+            ordre: 0,
+            regle_moyenne_min: moy,
+            regle_aucune_sous: sous,
+            regle_absences_nj_max: abs,
+            archivee: false,
+        };
+        let tous = [
+            m("distinction", Some(16.0), Some(10.0), Some(2)),
+            m("distinction", None, None, None),
+            m("mise_en_garde", Some(0.0), None, None),
+        ];
+        assert_eq!(mentions_proposees(&tous, Some(17.0), Some(11.0), 0), vec![tous[0].id]);
+        assert!(mentions_proposees(&tous, Some(17.0), Some(9.0), 0).is_empty());
+        assert!(mentions_proposees(&tous, Some(17.0), Some(11.0), 3).is_empty());
+        assert!(mentions_proposees(&tous, None, None, 0).is_empty());
     }
 }

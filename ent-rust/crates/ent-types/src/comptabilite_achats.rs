@@ -1302,3 +1302,114 @@ pub struct FournisseurChoixDto {
     pub numero: String,
     pub raison_sociale: String,
 }
+
+// --- CG4 : colis, factures attendues et marché de denrées -----------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecevoirColisBody {
+    pub description: String,
+    #[serde(default)]
+    pub transporteur: Option<String>,
+    /// Commande reconnue à l'accueil ; absente : colis à identifier.
+    #[serde(default)]
+    pub commande_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TraiterColisBody {
+    /// Rattache le colis à cette commande ; absente : le colis est retourné à l'expéditeur.
+    #[serde(default)]
+    pub commande_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColisDto {
+    pub id: Uuid,
+    pub description: String,
+    pub transporteur: Option<String>,
+    pub commande_id: Option<Uuid>,
+    pub commande_numero: Option<String>,
+    /// `a_identifier` ou `a_controler`.
+    pub etat: String,
+    pub recu_le: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FactureAttendueDto {
+    pub contrat_numero: String,
+    pub objet: String,
+    pub fournisseur: String,
+    pub date_echeance: NaiveDate,
+    pub montant_ht_centimes: i64,
+}
+
+/// Livré et pas encore facturé, par fournisseur : le contrôle d'une facture récapitulative.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AFacturerDto {
+    pub fournisseur_id: Uuid,
+    pub fournisseur: String,
+    pub nb_commandes: i64,
+    pub montant_ttc_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SuiviReceptionsDto {
+    pub colis: Vec<ColisDto>,
+    pub factures_attendues: Vec<FactureAttendueDto>,
+    pub a_facturer: Vec<AFacturerDto>,
+    pub facture_attendue_jours: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReglerReceptionsBody {
+    pub facture_attendue_jours: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreerDenreeBody {
+    pub fournisseur_id: Uuid,
+    pub libelle: String,
+    pub unite: String,
+    pub compte_numero: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrixDenreeBody {
+    pub du: NaiveDate,
+    pub pu_ht_centimes: i64,
+    pub tva_bp: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DenreeDto {
+    pub id: Uuid,
+    pub fournisseur_id: Uuid,
+    pub fournisseur: String,
+    pub libelle: String,
+    pub unite: String,
+    pub compte_numero: String,
+    /// Prix en vigueur aujourd'hui ; absent : aucun prix applicable.
+    pub pu_ht_centimes: Option<i64>,
+    pub tva_bp: Option<i32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LigneCommandeDenreeBody {
+    pub produit_id: Uuid,
+    pub quantite: i32,
+}
+
+/// La commande du jour : prix de la mercuriale à la date de livraison.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommanderDenreesBody {
+    pub fournisseur_id: Uuid,
+    pub date_livraison: NaiveDate,
+    pub lignes: Vec<LigneCommandeDenreeBody>,
+}

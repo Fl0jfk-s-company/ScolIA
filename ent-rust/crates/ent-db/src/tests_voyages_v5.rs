@@ -125,3 +125,27 @@ async fn reunion_des_parents() {
     en_cours(&x).await;
     assert!(x.c.ent.voyage_reunion_planifier(&prof, x.s.id, saisie_reunion("Salle 3", le)).await.is_err(), "sortie en cours");
 }
+
+/// VOY-186 / VOY-188 : seule la direction envoie l'avis, aux titulaires des élèves partis, une fois.
+#[tokio::test]
+async fn avis_aux_familles_decide_par_la_direction() {
+    let Some(x) = suivi().await else { return };
+    let prof = x.c.a(x.c.prof, Role::Prof);
+    let dir = x.c.a(x.c.dir, Role::Direction);
+    let parent = crate::tests_voyages_v0a::compte(&x.c.ent, x.c.etab, "parent").await;
+    let pers = uuid::Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, prenom, user_id, source) VALUES ($1,$2,'Avis','Parent',$3,'compte')")
+        .bind(pers).bind(x.c.etab).bind(parent).execute(x.c.ent.pool_verif()).await.unwrap();
+    sqlx::query("INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, personne_id, lien, autorite_parentale, peut_autoriser_sorties) VALUES ($1,$2,$3,$4,$5,'mere',true,true)")
+        .bind(uuid::Uuid::new_v4()).bind(x.c.etab).bind(x.c.eleves[0]).bind(parent).bind(pers).execute(x.c.ent.pool_verif()).await.unwrap();
+    en_cours(&x).await;
+    let mut retard = saisie("retard_retour", "Bouchon");
+    retard.nouvelle_heure_retour = Some(x.s.fin + Duration::hours(2));
+    let t = x.c.ent.voyage_terrain_declarer(&prof, x.s.id, retard).await.unwrap();
+    assert!(x.c.ent.voyage_terrain_avis_familles(&prof, x.s.id, t.id).await.is_err(), "le professeur ne diffuse pas");
+    let nb = x.c.ent.voyage_terrain_avis_familles(&dir, x.s.id, t.id).await.unwrap();
+    assert!(nb >= 1);
+    assert!(x.c.ent.voyage_terrain_avis_familles(&dir, x.s.id, t.id).await.is_err(), "une fois");
+    let l = x.c.ent.voyage_terrain_lister(&prof, x.s.id).await.unwrap();
+    assert!(l[0].avis_familles_le.is_some());
+}

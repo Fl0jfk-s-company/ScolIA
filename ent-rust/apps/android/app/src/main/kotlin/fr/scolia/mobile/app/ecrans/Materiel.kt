@@ -50,6 +50,7 @@ import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.app.ui.dateFr
 import fr.scolia.mobile.core.BienScanne
 import fr.scolia.mobile.core.DemandeMateriel
+import fr.scolia.mobile.core.rouvrirDemandeMateriel
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.Materiel
@@ -259,6 +260,25 @@ fun EcranMateriel(modele: AppModele) {
                     "${Materiel.libelleNature(d.nature)} · ${d.description.take(80)}",
                     "Le ${dateFr(d.creeLe)} · ${Materiel.libelleEtatDemande(d.etat)}",
                 )
+                if (d.etat == "resolue") {
+                    TextButton(onClick = {
+                        erreur = null
+                        portee.launch {
+                            try {
+                                client.rouvrirDemandeMateriel(d.id)
+                                version++
+                            } catch (e: ErreurApi.NonAuthentifie) {
+                                modele.sessionPerdue()
+                            } catch (e: ErreurApi.AppliTropAncienne) {
+                                MiseAJour.exiger(e.message)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                erreur = e.message
+                            }
+                        }
+                    }) { Text("Toujours en panne") }
+                }
                 HorizontalDivider()
             }
         }

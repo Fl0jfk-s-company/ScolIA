@@ -403,7 +403,7 @@ impl PgEnt {
 async fn pertes_tx(c: &mut PgConnection, etab: Uuid, id: Option<Uuid>) -> Result<Vec<PerteCdiDto>, EntDbError> {
     let l = sqlx::query(
         "SELECT x.id, n.titre, e.code_barres, x.nature, x.note, (x.constate_le AT TIME ZONE 'Europe/Paris')::date,
-                CASE WHEN x.issue IS NULL THEN trim(concat_ws(' ', p.prenom, p.nom)) END, x.issue, x.issue_motif
+                CASE WHEN x.issue IS NULL THEN trim(concat_ws(' ', p.prenom, p.nom)) END, x.issue, x.issue_motif, x.montant_centimes, x.reference_externe
            FROM ent_cdi_perte x
            JOIN ent_exemplaire e ON e.etablissement_id = x.etablissement_id AND e.id = x.exemplaire_id
            JOIN ent_cdi_notice n ON n.etablissement_id = e.etablissement_id AND n.id = e.notice_id
@@ -428,8 +428,23 @@ async fn pertes_tx(c: &mut PgConnection, etab: Uuid, id: Option<Uuid>) -> Result
             emprunteur: r.get::<Option<String>, _>(6).filter(|s| !s.is_empty()),
             issue: r.get(7),
             issue_motif: r.get(8),
+            montant_centimes: r.get("montant_centimes"),
+            reference_externe: r.get("reference_externe"),
         })
         .collect())
+}
+
+async fn bareme_tx(c: &mut sqlx::PgConnection, etab: Uuid) -> Result<BaremeCdiDto, EntDbError> {
+    let r: Option<(i32, i32)> = sqlx::query_as("SELECT forfait_perte_centimes, degradation_pourcent FROM ent_cdi_bareme WHERE etablissement_id = $1")
+        .bind(etab)
+        .fetch_optional(c)
+        .await
+        .map_err(db)?;
+    let (forfait_perte_centimes, degradation_pourcent) = r.unwrap_or((1500, 50));
+    Ok(BaremeCdiDto {
+        forfait_perte_centimes,
+        degradation_pourcent,
+    })
 }
 
 impl PgEnt {
@@ -512,7 +527,25 @@ impl PgEnt {
             .map_err(db)?;
         journaliser_exemplaire(&mut tx, etab, exemplaire, "statut", Some(&statut), Some(nouveau), acteur, None).await?;
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO ent_cdi_perte (id, etablissement_id, exemplaire_id, pret_id, nature, note, constate_par) VALUES ($1,$2,$3,$4,$5,$6,$7)")
+        let bareme = bareme_tx(&mut tx, etab).await?;
+        let prix: Option<i64> = sqlx::query_scalar(
+            "SELECT prix_centimes FROM ent_exemplaire WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(exemplaire)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let plein = prix.filter(|p| *p > 0).map_or_else(
+            || i64::from(bareme.forfait_perte_centimes),
+            |p| p.min(1_000_000),
+        );
+        let montant = if perte {
+            plein
+        } else {
+            plein * i64::from(bareme.degradation_pourcent) / 100
+        };
+        sqlx::query("INSERT INTO ent_cdi_perte (id, etablissement_id, exemplaire_id, pret_id, nature, note, constate_par, montant_centimes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)")
             .bind(id)
             .bind(etab)
             .bind(exemplaire)
@@ -520,12 +553,89 @@ impl PgEnt {
             .bind(&n.nature)
             .bind(n.note.trim())
             .bind(acteur)
+            .bind(i32::try_from(montant).unwrap_or(i32::MAX))
             .execute(&mut *tx)
             .await
             .map_err(db)?;
         let v = pertes_tx(&mut tx, etab, Some(id)).await?.pop().ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
+    }
+
+    pub async fn cdi_bareme_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<BaremeCdiDto, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let b = bareme_tx(&mut tx, etab).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(b)
+    }
+
+    pub async fn cdi_bareme_regler_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        b: BaremeCdiDto,
+    ) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiParametrer)
+            .await?;
+        if !(0..=1_000_000).contains(&b.forfait_perte_centimes)
+            || !(0..=100).contains(&b.degradation_pourcent)
+        {
+            return Err(conflit("forfait de 0 à 10 000 euros, part de 0 à 100 %"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query(
+            "INSERT INTO ent_cdi_bareme (etablissement_id, forfait_perte_centimes, degradation_pourcent, modifie_par) VALUES ($1,$2,$3,$4)
+             ON CONFLICT (etablissement_id) DO UPDATE SET forfait_perte_centimes = $2, degradation_pourcent = $3, modifie_par = $4, modifie_le = now()",
+        )
+        .bind(etab)
+        .bind(b.forfait_perte_centimes)
+        .bind(b.degradation_pourcent)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)
+    }
+
+    /// Ajuste la somme et la référence comptable d'un constat encore ouvert.
+    pub async fn cdi_perte_somme_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        s: SommePerteCdiDto,
+    ) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
+            .await?;
+        let reference = s.reference_externe.trim();
+        if !(0..=1_000_000).contains(&s.montant_centimes) || reference.chars().count() > 60 {
+            return Err(conflit(
+                "somme de 0 à 10 000 euros, référence de 60 caractères au plus",
+            ));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query("UPDATE ent_cdi_perte SET montant_centimes = $3, reference_externe = NULLIF($4, '') WHERE etablissement_id = $1 AND id = $2 AND issue IS NULL")
+            .bind(etab)
+            .bind(id)
+            .bind(s.montant_centimes)
+            .bind(reference)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?
+            .rows_affected();
+        if n == 0 {
+            return Err(introuvable());
+        }
+        tx.commit().await.map_err(db)
     }
 
     /// Clôture : remplacé, retrouvé, remise gracieuse (motif, réservée à qui paramètre le CDI), sans suite ou réparé. Le

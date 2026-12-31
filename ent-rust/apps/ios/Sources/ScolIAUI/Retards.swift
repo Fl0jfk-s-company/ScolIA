@@ -17,7 +17,7 @@ struct EcranRetards: View {
     @State private var eleve: EleveLigne?
     @State private var heure = ""
     @State private var minutes = ""
-    @State private var motif = "transport"
+    @State private var motif = ""
     @State private var tente = false
     @State private var confirmer = false
     @State private var envoi = false
@@ -73,6 +73,7 @@ struct EcranRetards: View {
                         .keyboardType(.numbersAndPunctuation)
                     if tente, let e = erreurHeure { Text(e).font(Academie.police(.footnote)).foregroundStyle(.red) }
                     Picker("Motif", selection: $motif) {
+                        Text("Choisir").tag("")
                         ForEach(Retards.motifs, id: \.self) { Text(Retards.libelleMotif($0)).tag($0) }
                     }
                     TextField("Minutes de retard (facultatif)", text: $minutes)
@@ -82,7 +83,8 @@ struct EcranRetards: View {
                     if let e = erreur { MessageErreur(texte: e) }
                     Button("Enregistrer le billet d'entrée") {
                         tente = true
-                        if erreurHeure == nil && erreurMinutes == nil { confirmer = true }
+                        if motif.isEmpty { erreur = "Choisissez le motif." }
+                        else if erreurHeure == nil && erreurMinutes == nil { erreur = nil; confirmer = true }
                     }
                     .disabled(envoi)
                     Button("Changer d'élève") { eleve = nil; erreur = nil; tente = false }

@@ -17,6 +17,8 @@ use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::notif_modules::{notifier_comptes, Avis};
+
 /// Mesure d'une demande avec modèle (jetons annoncés par le fournisseur, durée). Aucune mesure pour une demande sans modèle.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MesureIa {
@@ -654,8 +656,45 @@ impl PgEnt {
         etab: Uuid,
         e: &EntreeJournal,
         jour: chrono::NaiveDate,
+    ) -> Result<Uuid, EntDbError> {
+        self.ia_tracer_avec_reserve(etab, e, Some(jour)).await
+    }
+
+    /// AST-257 : à 80 % du plafond mensuel, les personnes qui règlent l'assistant sont averties, une fois par mois.
+    async fn ia_alerter_plafond(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
     ) -> Result<(), EntDbError> {
-        self.ia_tracer_avec_reserve(etab, e, Some(jour)).await.map(|_| ())
+        let plafond = u64::from(
+            lire_reglage(conn, etab, false)
+                .await?
+                .plafond_mensuel_centimes,
+        );
+        let cout = lire_consommation(conn, etab, Uuid::nil())
+            .await?
+            .cout_estime_mois_centimes;
+        if plafond == 0 || cout.saturating_mul(100) < plafond.saturating_mul(80) {
+            return Ok(());
+        }
+        let mois: String = sqlx::query_scalar(&format!("SELECT to_char({DEBUT_MOIS_PARIS}, 'YYYY-MM')"))
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db)?;
+        let comptes = self
+            .porteurs_du_droit_conn(conn, etab, Action::IaParametrer)
+            .await?;
+        let avis = Avis {
+            etablissement_id: etab,
+            kind: "ia.plafond_80",
+            titre: "Assistant : plafond du mois bientôt atteint",
+            corps: "La dépense de l'assistant a passé 80 % du plafond du mois. À 100 %, le modèle s'arrête ; le reste continue.",
+            eleve_id: None,
+            objet_id: etab,
+            cle: format!("ia:plafond80:{etab}:{mois}"),
+        };
+        notifier_comptes(conn, &avis, &comptes).await?;
+        Ok(())
     }
 
     async fn ia_tracer_avec_reserve(
@@ -722,6 +761,9 @@ impl PgEnt {
                 duree_ms: i32::try_from(e.duree_ms).ok(),
             };
             compter_appel(&mut tx, etab, e.user_id, e.tache_code, &m).await?;
+        }
+        if parti {
+            self.ia_alerter_plafond(&mut tx, etab).await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(journal_id)

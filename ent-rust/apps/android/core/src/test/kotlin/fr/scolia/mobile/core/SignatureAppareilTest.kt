@@ -79,6 +79,17 @@ class SignatureAppareilTest {
     }
 
     @Test
+    fun cle_courante_signe_les_requetes_ordinaires_sans_presence() = runTest {
+        val sig = object : SignataireAppareil by SignataireJvm() {
+            override fun signerCourant(message: ByteArray) = byteArrayOf(1, 2, 3)
+        }
+        val serveur = FauxServeur(mapOf("POST /messages" to ReponseHttp(200, "{}")))
+        val client = ApiClient(FauxServeur.BASE, serveur, { "jeton" }, signataire = sig, maintenantS = { 5 })
+        client.envoyerSansReponse("POST", "/messages", "{}")
+        assertEquals("v1; t=5; p=0; s=AQID", serveur.recues.single().entetes[SignatureAppareil.EN_TETE])
+    }
+
+    @Test
     fun titulaire_qui_refuse_aucune_signature_envoyee() = runTest {
         val sig = SignataireJvm().apply { refuse = true }
         val serveur = FauxServeur(mapOf("POST /paiements/mandats/m1/revocation" to ReponseHttp(403, "{}")))

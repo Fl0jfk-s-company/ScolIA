@@ -223,6 +223,13 @@ impl PgEnt {
                         continue;
                     }
                 }
+                if e.code == crate::regles_auto::CodeEffet::InformationInterne {
+                    informer(&mut tx, etab, exec, &e.destinataire, &e.titre, maintenant).await?;
+                    sqlx::query("INSERT INTO ent_auto_regle_execution_effet (id, etablissement_id, execution_id, effet_code, objet_id) VALUES ($1, $2, $3, $4, $5)")
+                        .bind(Uuid::new_v4()).bind(etab).bind(exec).bind(e.code.code()).bind(exec)
+                        .execute(&mut *tx).await.map_err(ecriture)?;
+                    continue;
+                }
                 let destinataires = match &e.destinataire {
                     DestinataireRegle::Direction => vec![],
                     DestinataireRegle::Compte(c) => vec![Destinataire::Compte(*c)],
@@ -252,6 +259,52 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(Execution { id: exec, decision, effets_sautes: sautes, taches_creees: creees })
     }
+}
+
+/// Effet « information interne » : un avis dans l'application, à la direction ou au compte nommé, sans tâche. Le titre
+/// est neutre (contrôlé à l'écriture de la règle) et aucun nom d'élève n'est envoyé.
+async fn informer(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    execution: Uuid,
+    destinataire: &DestinataireRegle,
+    titre: &str,
+    maintenant: chrono::DateTime<Utc>,
+) -> Result<(), EntDbError> {
+    let comptes: Vec<Uuid> = match destinataire {
+        DestinataireRegle::Compte(c) => vec![*c],
+        DestinataireRegle::Direction => sqlx::query_scalar(
+            "SELECT DISTINCT user_id FROM ent_membership WHERE etablissement_id = $1 AND role = 'direction' AND etat = 'ouvert'",
+        )
+        .bind(etab)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?,
+    };
+    for compte in comptes {
+        crate::notifications::notifier_personne(
+            conn,
+            crate::notifications::EnvoiAPlanifier {
+                etablissement_id: etab,
+                user_id: compte,
+                kind: "regles.information",
+                titre,
+                corps: "Une règle automatique a repéré un élève : ouvrez le journal des règles.",
+                eleve_id: None,
+                notification_id: None,
+                source_type: "evenement",
+                source_id: execution,
+                cle_dedup: format!("regle:{execution}:{compte}"),
+                droit_requis: None,
+                regroupable: true,
+                canaux_voulus: &[],
+            },
+            Uuid::new_v4(),
+            maintenant,
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 async fn compte_du_personnel(conn: &mut PgConnection, etab: Uuid, compte: Uuid) -> Result<bool, EntDbError> {

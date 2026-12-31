@@ -31,6 +31,7 @@ pub fn routes() -> Router<AppState> {
         .route("/competences/attestations/{id}", put(corriger))
         .route("/competences/attestations/{id}/annulation", post(annuler))
         .route("/competences/attestations/{id}/historique", get(historique))
+        .route("/competences/attestations/{id}/document", get(document))
         .route("/eleves/{id}/attestations", get(de_l_eleve))
         .layer(axum::middleware::map_response(sans_cache))
 }
@@ -106,4 +107,13 @@ struct FiltreManquantes {
 
 async fn manquantes(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreManquantes>) -> Res<Json<Vec<ManquanteVue>>> {
     json(st.ent.competences_attestations_manquantes_for_actor(s.etablissement_id, s.user_id, &s.role, f.type_id, f.classe_id).await)
+}
+
+async fn document(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<axum::response::Response> {
+    let (nom, octets) = st
+        .ent
+        .competences_attestation_document_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map_db)?;
+    crate::routes::attachment_response(octets, &nom, "application/pdf")
 }

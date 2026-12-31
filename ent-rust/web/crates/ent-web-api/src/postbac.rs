@@ -855,6 +855,8 @@ pub struct DemandeSuivieApi {
     pub reponse_texte: Option<String>,
     pub echue: bool,
     pub issue: Option<String>,
+    #[serde(default)]
+    pub piece: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -1072,6 +1074,55 @@ impl ApiClient {
     }
 
     /// `signer` (direction) ou `transmettre` (constat de transmission).
+    /// Joint à une demande la pièce reçue de l'étudiant (gestionnaire).
+    pub async fn postbac_justificatif_piece(
+        &self,
+        demande: Uuid,
+        fichier: crate::cahier_types::FichierDepotBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/crous/justificatifs/{demande}/piece"),
+            Some(serde_json::json!({ "nom": fichier.nom, "mime_type": fichier.mime_type, "contenu_base64": fichier.contenu_base64 })),
+        )
+        .await
+    }
+
+    /// L'étudiant joint sa pièce à sa propre demande.
+    pub async fn postbac_mon_justificatif_piece(
+        &self,
+        demande: Uuid,
+        fichier: crate::cahier_types::FichierDepotBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/mon-dossier-bourse/justificatifs/{demande}/piece"),
+            Some(serde_json::json!({ "nom": fichier.nom, "mime_type": fichier.mime_type, "contenu_base64": fichier.contenu_base64 })),
+        )
+        .await
+    }
+
+    /// Dépose la preuve d'envoi puis constate la transmission de la liste avec elle.
+    pub async fn postbac_liste_transmettre_avec_piece(
+        &self,
+        liste: Uuid,
+        fichier: crate::cahier_types::FichierDepotBody,
+    ) -> Result<(), ApiError> {
+        let objet: Uuid = self
+            .appel(
+                Methode::Post,
+                "/postbac/crous/pieces",
+                Some(serde_json::json!({ "nom": fichier.nom, "mime_type": fichier.mime_type, "contenu_base64": fichier.contenu_base64 })),
+            )
+            .await?;
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/crous/listes/{liste}/transmettre"),
+            Some(serde_json::json!({ "objet_id": objet })),
+        )
+        .await
+    }
+
     pub async fn postbac_liste_etape(
         &self,
         liste: Uuid,

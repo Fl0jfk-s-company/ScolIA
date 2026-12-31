@@ -57,6 +57,15 @@ pub fn routes() -> Router<AppState> {
         .route("/inscriptions/dossiers/{id}/accords/desaccord", post(desaccord))
         .route("/inscriptions/dossiers/{id}/accords/dispenser", post(dispenser))
         .route("/inscriptions/dossiers/{id}/accords/lever", post(lever))
+        // Responsable connecté : pièces de la réinscription de son enfant.
+        .route(
+            "/inscriptions/famille/reinscriptions/{id}/pieces",
+            get(pieces_reinscription),
+        )
+        .route(
+            "/inscriptions/famille/reinscriptions/{id}/pieces/{code}/fichiers",
+            post(deposer_reinscription).layer(depot),
+        )
         // Famille (jeton de préinscription).
         .route("/preinscription/dossiers/{id}/pieces-attendues", get(pieces_famille))
         .route(
@@ -364,6 +373,43 @@ async fn deposer_famille(
         state
             .ent
             .deposer_fichiers_famille(etab, &j, id, &code, fichiers)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn pieces_reinscription(
+    State(state): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<PieceAttendueDto>>> {
+    Ok(Json(
+        state
+            .ent
+            .pieces_reinscription_famille(se.etablissement_id, se.user_id, &se.role, id)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn deposer_reinscription(
+    State(state): State<AppState>,
+    se: EntSession,
+    Path((id, code)): Path<(Uuid, String)>,
+    b: Result<Json<DepotFichiersBody>, JsonRejection>,
+) -> Res<Json<DepotPieceDto>> {
+    let fichiers = decoder(&corps(b)?)?;
+    Ok(Json(
+        state
+            .ent
+            .deposer_fichiers_reinscription_famille(
+                se.etablissement_id,
+                se.user_id,
+                &se.role,
+                id,
+                &code,
+                fichiers,
+            )
             .await
             .map_err(map)?,
     ))

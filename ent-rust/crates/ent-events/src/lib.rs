@@ -226,7 +226,16 @@ pub mod types {
     pub const MESSAGERIE_SIGNALEMENT_TRAITE: &str = "messagerie.signalement_traite";
     pub const MESSAGERIE_FIL_GELE: &str = "messagerie.fil_gele";
     pub const MESSAGERIE_GEL_LEVE: &str = "messagerie.gel_leve";
+    // Lot M10 (protection) : codes et identifiants seulement.
+    pub const MESSAGERIE_RESTRICTION_POSEE: &str = "messagerie.restriction_posee";
+    pub const MESSAGERIE_RESTRICTION_LEVEE: &str = "messagerie.restriction_levee";
+    pub const MESSAGERIE_REEXAMEN_DEMANDE: &str = "messagerie.reexamen_demande";
+    pub const MESSAGERIE_SUPERVISION_OUVERTE: &str = "messagerie.supervision_ouverte";
+    pub const MESSAGERIE_EXPORT_REALISE: &str = "messagerie.export_realise";
     pub const MESSAGERIE_FILS_CLOS_SORTIE: &str = "messagerie.fils_clos_sortie";
+    pub const MESSAGERIE_FIL_CLOS: &str = "messagerie.fil_clos";
+    pub const MESSAGERIE_RELANCE: &str = "messagerie.relance";
+    pub const MESSAGERIE_SENSIBILITE_CHANGEE: &str = "messagerie.sensibilite_changee";
     pub const MESSAGERIE_LOT_ELIMINATION_VISE: &str = "messagerie.lot_elimination_vise";
     pub const ANNONCE_APERCU: &str = "annonce.apercu";
     pub const ANNONCE_RETIREE: &str = "annonce.retiree";
@@ -310,6 +319,9 @@ pub mod types {
     pub const FACTURATION_COMPTE_CREE: &str = "facturation.compte_cree";
     pub const FACTURATION_COMPTE_MODIFIE: &str = "facturation.compte_modifie";
     pub const FACTURATION_REPRISE_COMPTES: &str = "facturation.reprise_comptes";
+    pub const FACTURATION_EXPORT_COHABITATION: &str = "facturation.export_cohabitation";
+    pub const FACTURATION_DEPOT_EXTERNE: &str = "facturation.depot_externe";
+    pub const FACTURATION_ENGAGEMENT_MODIFIE: &str = "facturation.engagement_modifie";
     pub const FACTURATION_CONSEQUENCES_PROPOSEES: &str = "facturation.consequences_proposees";
     pub const FACTURATION_CHANGEMENT_PAYEUR_APPLIQUE: &str = "facturation.changement_payeur_applique";
     pub const FACTURATION_TACHE_PAYEUR: &str = "facturation.tache_payeur";
@@ -442,6 +454,8 @@ pub mod types {
     pub const INTERNAT_EXERCICE_A_FAIRE: &str = "internat.exercice_a_faire";
     /// Bâtiment à surveiller sans surveillant à l'ouverture (INT-214) : bâtiment, nuit, motif.
     pub const INTERNAT_SANS_SURVEILLANT: &str = "internat.sans_surveillant";
+    /// R-IT43 : la chaîne d'astreinte de la nuit n'a pas deux niveaux.
+    pub const INTERNAT_ASTREINTE_MANQUANTE: &str = "internat.astreinte_manquante";
     /// Purge de conservation de l'internat (INT-237) : catégorie, date limite, nombre de lignes.
     pub const INTERNAT_PURGE: &str = "internat.purge";
     // Socle 14, lot AC0 : registre des visiteurs. Codes, compteurs et durées ; jamais un nom ni un organisme.
@@ -461,6 +475,7 @@ pub mod types {
     pub const CONSEILS_EXAMEN_ARRETE: &str = "conseils.examen_arrete";
     pub const CONSEILS_DELEGUES_SORTIS: &str = "conseils.delegues_sortis";
     pub const CONSEILS_TENU: &str = "conseils.tenu";
+    pub const CONSEILS_ROUVERT: &str = "conseils.rouvert";
     /// Lot B4 : procès-verbal validé, synthèse des délégués validée (identifiants seulement).
     pub const CONSEILS_PV_PRODUIT: &str = "conseils.pv_produit";
     pub const ORIENTATION_FICHES_GENEREES: &str = "orientation.fiches_generees";
@@ -560,6 +575,7 @@ pub mod types {
     pub const ANNONCE_PUBLIEE: &str = "annonce.publiee";
     /// S2-1 (D-020) : personne (responsable, contact) distincte du compte.
     pub const PERSONNE_CREEE: &str = "personne.creee";
+    pub const PERSONNE_DECEDEE: &str = "personne.decedee";
     /// Socle 6 (personnels), lot P1 : agents et engagements. Charges utiles : identifiants, codes,
     /// dates, noms de champs — jamais de nom, de coordonnée ni de motif détaillé.
     pub const PERSONNEL_CREE: &str = "personnel.cree";
@@ -630,6 +646,10 @@ pub mod types {
     pub const ACTIVITE_INSCRIPTION: &str = "activite.inscription";
     pub const ACTIVITE_SEANCE_ANNULEE: &str = "activite.seance_annulee";
     pub const ACTIVITE_APPEL_CLOTURE: &str = "activite.appel_cloture";
+    /// R-PS18 : élèves ni remis ni partis après la fin d'une activité de garde.
+    /// Retard ou incident déclaré pendant une sortie (VOY-186/187).
+    pub const VOYAGES_TERRAIN: &str = "voyages.terrain";
+    pub const PERISCOLAIRE_NON_RECUPERES: &str = "periscolaire.non_recuperes";
     pub const TRANSPORT_ABONNEMENT_CREE: &str = "transport.abonnement_cree";
     pub const TRANSPORT_ABONNEMENT_CLOS: &str = "transport.abonnement_clos";
     pub const TRANSPORT_IMPORT_APPLIQUE: &str = "transport.import_applique";
@@ -688,6 +708,8 @@ pub mod types {
     /// codes, dates ; jamais de nom, d'adresse, d'e-mail ni de motif rédigé.
     pub const ADMISSION_RETIREE: &str = "admission.retiree";
     pub const INSCRIPTION_DESISTEMENT: &str = "inscription.desistement";
+    pub const INSCRIPTION_RECOURS_RECU: &str = "inscription.recours_recu";
+    pub const INSCRIPTION_RECOURS_REPONDU: &str = "inscription.recours_repondu";
     pub const INSCRIPTION_BLOQUE_DESACCORD: &str = "inscription.bloque_desaccord";
     pub const INSCRIPTION_BLOCAGE_LEVE: &str = "inscription.blocage_leve";
     /// Lots I3 et I4 (socle 3) : pièces d'un dossier et accords des responsables. Charges utiles :

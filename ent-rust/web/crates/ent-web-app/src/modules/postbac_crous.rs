@@ -3,16 +3,21 @@
 //! pour une absence de moins d'un mois, aucun pendant une dispense, liste figée après signature) ; l'écran déclare. Un boursier est
 //! déclaré sans échelon.
 
-use ent_web_api::{DemandeSuivieApi, FiltreListeEleves, ListeCrousApi};
+use ent_web_api::cahier_types::FichierDepotBody;
+use ent_web_api::{
+    depot_fichier, lien_justificatif_crous, DemandeSuivieApi, FiltreListeEleves, ListeCrousApi,
+};
 use ent_web_ui::{
     AccesRefuse, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, TonEtat,
     Variante,
 };
+use leptos::html::Input;
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::modules::apprentissage_suivi::date_saisie;
+use crate::modules::cahier::fichiers::{lire_fichier_choisi, Lecture};
 use crate::modules::postbac_crous_suivi::SuiviBoursiers;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -338,6 +343,40 @@ fn Justificatif(annee: Uuid, demandes: Demandes) -> impl IntoView {
     }
 }
 
+/// Champ de fichier : lit la pièce choisie et la remet à l'appelant (le serveur contrôle le type réel et la taille).
+#[component]
+pub(crate) fn DepotPiece(
+    #[prop(into)] id: String,
+    libelle: &'static str,
+    envoyer: Callback<FichierDepotBody>,
+) -> impl IntoView {
+    let champ: NodeRef<Input> = NodeRef::new();
+    let erreur = RwSignal::new(None::<String>);
+    let choisir = move |_| {
+        let Some(input) = champ.get_untracked() else {
+            return;
+        };
+        leptos::task::spawn_local(async move {
+            match lire_fichier_choisi(&input).await {
+                Lecture::Fichier(f) => {
+                    erreur.set(None);
+                    envoyer.run(depot_fichier(&f.nom, &f.mime, &f.octets));
+                }
+                Lecture::Refuse(m) => erreur.set(Some(m)),
+                Lecture::Aucun => {}
+            }
+        });
+    };
+    let pour = id.clone();
+    view! {
+        <div class="ui-champ">
+            <label for=pour>{libelle}</label>
+            <input id=id class="ui-champ__controle" type="file" accept="application/pdf,image/png,image/jpeg" node_ref=champ on:change=choisir/>
+            {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+        </div>
+    }
+}
+
 #[component]
 fn UneDemande(demande: DemandeSuivieApi, ecriture: Ecriture) -> impl IntoView {
     let id = demande.id;
@@ -354,6 +393,15 @@ fn UneDemande(demande: DemandeSuivieApi, ecriture: Ecriture) -> impl IntoView {
             {format!("{} {}, réponse attendue le {} ", demande.nom, demande.prenom, demande.echeance.format("%d/%m/%Y"))}
             <Badge libelle=etat ton=TonEtat::Neutre/>
             {demande.reponse_texte.map(|t| view! { <p>"Réponse de l'étudiant : "{t}</p> })}
+            {demande.piece.then(|| view! { <p><a href=lien_justificatif_crous(id) download="">"Télécharger la pièce jointe"</a></p> })}
+            {(ouverte && !demande.piece).then(|| view! {
+                <DepotPiece id=format!("pj-{id}") libelle="Joindre la pièce reçue" envoyer=Callback::new(move |f: FichierDepotBody| {
+                    ecriture.lancer(async move {
+                        session::client().postbac_justificatif_piece(id, f).await?;
+                        Ok("Pièce jointe. Il reste à conclure.".to_string())
+                    });
+                })/>
+            })}
             {ouverte.then(|| view! {
                 <div class="fgc-actions">
                     {(!demande.repondue).then(|| view! {
@@ -547,6 +595,7 @@ fn EtapeConfirmee(
     nombre: usize,
 ) -> impl IntoView {
     let demandee = RwSignal::new(false);
+    let preuve = RwSignal::new(None::<FichierDepotBody>);
     let (action, avertissement, fait) = if transmettre {
         (
             "Constater la transmission",
@@ -564,10 +613,16 @@ fn EtapeConfirmee(
         {move || if demandee.get() {
             view! {
                 <p role="alert">{avertissement.clone()}</p>
+                {transmettre.then(|| view! {
+                    <DepotPiece id=format!("preuve-{liste}") libelle="Preuve d'envoi (facultative)" envoyer=Callback::new(move |f: FichierDepotBody| preuve.set(Some(f)))/>
+                })}
                 <div class="fgc-actions">
                     <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                         ecriture.lancer(async move {
-                            session::client().postbac_liste_etape(liste, transmettre).await?;
+                            match preuve.get_untracked() {
+                                Some(f) if transmettre => session::client().postbac_liste_transmettre_avec_piece(liste, f).await?,
+                                _ => session::client().postbac_liste_etape(liste, transmettre).await?,
+                            }
                             Ok(fait.to_string())
                         });
                     })>"Confirmer"</Bouton>

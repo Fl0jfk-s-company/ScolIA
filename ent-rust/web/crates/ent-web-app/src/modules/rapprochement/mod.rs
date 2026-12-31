@@ -297,7 +297,12 @@ fn LigneException(exception: ExceptionDto, ecriture: Ecriture) -> impl IntoView 
             {ligne.motif_retour.clone().map(|m| view! { <p class="texte-attenue">{format!("Motif de retour : {m}")}</p> })}
             <p class="texte-attenue">{exception.explication.clone()}</p>
             {exception.suggestions.into_iter().map(|s| {
-                let (cible, objet, label) = (if s.cible == "facture" { "facture" } else { "reglement" }, s.objet_id, s.libelle.clone());
+                let cible = match s.cible.as_str() {
+                    "facture" => "facture",
+                    "remise" => "remise",
+                    _ => "reglement",
+                };
+                let (objet, label) = (s.objet_id, s.libelle.clone());
                 view! {
                     <div class="rangee">
                         <span>{label}" — "<em>{s.raison.clone()}</em></span>

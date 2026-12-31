@@ -3,12 +3,12 @@
 //! Aucune règle ici : le serveur décide (droits, bornes, anonymisation). Aucune donnée d'élève ; la pièce d'identité
 //! n'est jamais conservée (R-AC2 : « vue » oui / non).
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// Arrivée d'un visiteur. L'heure d'arrivée est celle du serveur.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct VisiteSaisieDto {
     pub nom: String,
     pub prenom: String,
@@ -61,6 +61,9 @@ pub struct VisiteDto {
     #[serde(default)]
     pub depart_le: Option<DateTime<Utc>>,
     pub anonymisee: bool,
+    /// Consigne de la direction si le nom saisi correspond à un accès refusé (à vérifier, jamais un refus automatique).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acces_refuse: Option<String>,
 }
 
 /// Visiteurs actuellement dans l'établissement. Une visite ouverte depuis plus de 18 h n'est plus comptée « sur site » :
@@ -122,6 +125,11 @@ pub struct RemiseDto {
     pub relation: Option<String>,
     pub motif: String,
     pub a: DateTime<Utc>,
+    /// Noms, servis par le registre seulement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eleve_nom: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub personne_nom: Option<String>,
 }
 
 // ───────────────────────── AC4 : mise en sûreté ─────────────────────────
@@ -141,6 +149,41 @@ pub struct AlerteDto {
     pub exercice: bool,
     pub declenchee_le: DateTime<Utc>,
     pub levee_le: Option<DateTime<Utc>>,
+}
+
+/// Un témoin signale un danger (tout personnel) : nature et lieu.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DangerSaisieDto {
+    pub kind: String,
+    pub lieu: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DangerDto {
+    pub id: Uuid,
+    pub kind: String,
+    pub lieu: String,
+    pub auteur: String,
+    pub signale_le: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DecisionSaisieDto {
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DecisionDto {
+    pub id: Uuid,
+    pub texte: String,
+    pub auteur: String,
+    pub saisie_le: DateTime<Utc>,
+}
+
+/// Réglage d'alerte de l'établissement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlerteReglageDto {
+    pub prevenir_personnels: bool,
 }
 
 /// Pointage d'un élève pendant l'alerte : `en_securite` ou `manquant`.
@@ -293,6 +336,8 @@ mod tests_contrat_mobile {
             relation: Some("Père".into()),
             motif: "sortie_anticipee".into(),
             a: Utc.with_ymd_and_hms(2027, 3, 8, 14, 30, 0).unwrap(),
+            eleve_nom: None,
+            personne_nom: None,
         };
         verifier_dossier(
             "remise_eleve",
@@ -390,6 +435,36 @@ pub struct McEntreeDto {
     /// Versions remplacées, de la plus ancienne à la plus récente.
     pub versions: Vec<McTraceDto>,
     pub suites: Vec<McTraceDto>,
+    /// Dernière qualification posée par la direction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qualification: Option<McQualificationDto>,
+}
+
+/// Qualifications possibles d'un fait : des propositions, jamais des créations.
+pub const QUALIFICATIONS_MC: [(&str, &str); 4] = [
+    ("trace", "Simple trace"),
+    ("incident", "Proposer un incident (vie scolaire)"),
+    (
+        "information_preoccupante",
+        "Proposer une information préoccupante",
+    ),
+    (
+        "faits_etablissement",
+        "À déclarer dans « Faits établissement »",
+    ),
+];
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct McQualificationDto {
+    pub qualification: String,
+    /// 1 à 3, seulement pour « Faits établissement ».
+    #[serde(default)]
+    pub gravite: Option<i16>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct McRecapitulatifDto {
+    pub texte: String,
 }
 
 /// La main courante du jour, avec les catégories proposées par l'établissement.
@@ -406,4 +481,128 @@ pub struct McReglageDto {
     pub retro_heures: i16,
     #[serde(default)]
     pub categories_masquees: Vec<String>,
+}
+
+/// Élément du référentiel PPMS (AS9). `rubrique` : voir `RUBRIQUES_PPMS` ; `nature` : l'alerte concernée, si utile.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PpmsSaisieDto {
+    pub rubrique: String,
+    #[serde(default)]
+    pub nature: Option<String>,
+    pub titre: String,
+    pub contenu: String,
+    #[serde(default)]
+    pub ordre: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PpmsElementDto {
+    pub id: Uuid,
+    pub rubrique: String,
+    pub nature: Option<String>,
+    pub titre: String,
+    pub contenu: String,
+    pub ordre: i32,
+}
+
+/// Code et libellé des rubriques, dans l'ordre d'affichage.
+pub const RUBRIQUES_PPMS: [(&str, &str); 9] = [
+    ("fiche_reflexe", "Fiches réflexes"),
+    ("rassemblement", "Points de rassemblement"),
+    ("zone", "Zones de mise à l'abri"),
+    ("plan", "Plans"),
+    ("cellule", "Cellule de crise"),
+    ("annuaire", "Annuaire de crise"),
+    ("mallette", "Mallettes"),
+    ("evacuation", "Aide à l'évacuation"),
+    ("communication", "Communication"),
+];
+
+/// Niveaux de la posture de vigilance saisis par la direction.
+pub const POSTURES: [(&str, &str); 3] = [
+    ("vigilance", "Vigilance"),
+    (
+        "securite_renforcee",
+        "Sécurité renforcée, risque d'attentat",
+    ),
+    ("urgence_attentat", "Urgence attentat"),
+];
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AccesRefuseSaisieDto {
+    pub nom: String,
+    pub prenom: String,
+    /// Consigne montrée à l'accueil.
+    pub consigne: String,
+    /// Motif, vu de la seule direction.
+    pub motif: String,
+    #[serde(default)]
+    pub fin: Option<NaiveDate>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AccesRefuseDto {
+    pub id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub consigne: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motif: Option<String>,
+    #[serde(default)]
+    pub fin: Option<NaiveDate>,
+    pub pose_le: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LeveeAccesDto {
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AccesTemporaireSaisieDto {
+    pub organisme: String,
+    pub referent: String,
+    pub debut: NaiveDate,
+    pub fin: NaiveDate,
+    /// Un intervenant par ligne : « Nom Prénom ».
+    pub intervenants: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AccesTemporaireDto {
+    pub id: Uuid,
+    pub organisme: String,
+    pub referent: String,
+    pub debut: NaiveDate,
+    pub fin: NaiveDate,
+    pub intervenants: String,
+    /// Vrai si le jour de l'établissement est dans la période.
+    pub en_cours: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PostureDto {
+    pub niveau: String,
+    pub consignes: String,
+    #[serde(default)]
+    pub posee_le: Option<DateTime<Utc>>,
+}
+
+/// Une ligne du bilan de l'accueil et de la sûreté (ACS-315) : des nombres seulement, aucun nom.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PilotageLigneDto {
+    pub libelle: String,
+    pub nombre: i64,
+}
+
+/// Un numéro reconnu dans le dossier (ACS-331) : jamais le numéro lui-même, jamais les autres coordonnées.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AppelantDto {
+    pub nom: String,
+    pub prenom: String,
+    /// « Mère de Léa Martin », selon le lien.
+    pub liens: Vec<String>,
+    /// Date de la dernière vérification du numéro, s'il a été prouvé.
+    #[serde(default)]
+    pub verifie_le: Option<DateTime<Utc>>,
 }

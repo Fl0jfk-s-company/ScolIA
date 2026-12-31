@@ -23,6 +23,12 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /paiements/caisses/recharges-a-entrer` : recharges de porte-monnaie en espèces pas encore en caisse.
+    pub async fn gch_recharges_a_entrer(&self) -> Result<Vec<RechargeAEntrerDto>, ApiError> {
+        self.appel(Methode::Get, "/paiements/caisses/recharges-a-entrer", None)
+            .await
+    }
+
     /// `POST /paiements/caisses/{id}/archivage`.
     pub async fn gch_archiver_caisse(&self, id: Uuid) -> Result<(), ApiError> {
         self.appel(

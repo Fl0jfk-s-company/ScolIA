@@ -258,6 +258,24 @@ pub fn controler(jeu: &Jeu) -> Vec<String> {
             ));
         }
     }
+    // 4. Un élève n'est que dans un groupe d'une même spécialité (« HU-S2 » = 2e groupe de « HU-S »).
+    let inscrits: BTreeSet<(&str, &str)> = jeu
+        .colonne("13_eleves_specialites", "eleve_id")
+        .into_iter()
+        .zip(jeu.colonne("13_eleves_specialites", "groupe_code"))
+        .collect();
+    let doubles_spe = inscrits
+        .iter()
+        .filter(|(e, g)| {
+            g.strip_suffix('2')
+                .is_some_and(|base| inscrits.contains(&(*e, base)))
+        })
+        .count();
+    if doubles_spe > 0 {
+        a.push(format!(
+            "13_eleves_specialites : {doubles_spe} élève(s) dans deux groupes d'une même spécialité"
+        ));
+    }
     a.extend(charger_modules::controler_modules(jeu));
     a
 }

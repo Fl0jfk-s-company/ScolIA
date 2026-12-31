@@ -9,8 +9,26 @@ import kotlinx.serialization.builtins.ListSerializer
 // `DetailDemande`, `RdvAgenda`), `ent-api/src/suivi_so3.rs` et `suivi_so4.rs`. Version « quotidienne » : signaler une
 // préoccupation sur un élève (tout le personnel), traiter la file des demandes et des préoccupations qui vous sont adressées,
 // tenir son agenda de rendez-vous. Le serveur reste seul juge (R-SOC11) : il refuse ce que le droit ou le cercle ne permet pas.
-// **Aucune notification, aucun cache hors ligne** (R-SOC6) : le texte d'une préoccupation ne reste jamais sur l'appareil.
-// Reste sur le web : le dossier d'information préoccupante, la cellule de veille, le fonds social, tout ce qui est clinique.
+// **Aucune notification** (R-SOC6). Seul le brouillon d'un signalement non envoyé est gardé, chiffré, effacé à l'envoi ou
+// après 24 h (SOC-303) ; aucun texte reçu n'est mis en cache. La cellule peut valider une information préoccupante avec une
+// session passkey (le serveur le contrôle), sans copie locale. Reste sur le web : rédaction de l'IP, veille, fonds social.
+
+/** Un dossier de protection (statut seulement, jamais les suites). */
+@Serializable
+data class DossierIp(
+    val id: String,
+    @SerialName("eleve_id") val eleveId: String,
+    val nature: String,
+    val etat: String,
+    val versions: Long = 0,
+    @SerialName("derniere_validee") val derniereValidee: Boolean = false,
+)
+
+@Serializable
+data class VersionIpMobile(val numero: Int, val texte: String, val complement: Boolean = false, val validee: Boolean = false)
+
+@Serializable
+data class CaptureBody(val nom: String, @SerialName("contenu_base64") val contenuBase64: String)
 
 /** Une demande « parler à quelqu'un » dans la file d'un destinataire (sans le message). */
 @Serializable
@@ -224,6 +242,19 @@ object SuiviPersonnel {
         else -> emptyList()
     }
 
+    const val DROIT_VALIDER_IP = "suivi.ip.valider"
+    const val MESSAGE_VALIDATION_PASSKEY = "La validation exige une session ouverte avec votre passkey : reconnectez-vous avec elle."
+
+    /** Le billet de sortie neutre ne s'émet que pour un rendez-vous confirmé (SOC-155). */
+    fun billetPossible(r: RdvAgenda) = r.etat == "confirme"
+
+    /** Les dossiers dont la dernière version attend une validation. */
+    fun aValider(l: List<DossierIp>) = l.filter { it.etat != "close" && it.versions > 0 && !it.derniereValidee }
+
+    fun libelleNatureIp(code: String) = if (code == "signalement") "Signalement" else "Information préoccupante"
+
+    fun cleBrouillon(userId: String) = "brouillon-preoccupation:$userId"
+
     /** Agenda : les prochains rendez-vous d'abord. */
     fun ordonnerAgenda(l: List<RdvAgenda>) = l.sortedBy { it.debut }
 }
@@ -271,6 +302,24 @@ suspend fun ApiClient.prendrePreoccupation(id: String, cle: String? = null) {
 suspend fun ApiClient.orienterPreoccupation(id: String, corps: OrientationBody, cle: String? = null): Orientee =
     post("/suivi/preoccupations/${ApiClient.seg(id)}/orientation", json.encodeToString(OrientationBody.serializer(), corps), Orientee.serializer(), cle = cle)
 
+suspend fun ApiClient.billetSortie(rdvId: String, cle: String? = null) {
+    envoyerSansReponse("POST", "/suivi/rdv/${ApiClient.seg(rdvId)}/billet-sortie", null, cle)
+}
+
+suspend fun ApiClient.joindreCapture(preoccupationId: String, corps: CaptureBody, cle: String? = null) {
+    envoyerSansReponse("POST", "/suivi/preoccupations/${ApiClient.seg(preoccupationId)}/captures", json.encodeToString(CaptureBody.serializer(), corps), cle)
+}
+
+suspend fun ApiClient.dossiersProtection(): List<DossierIp> =
+    get("/suivi/protection/dossiers", ListSerializer(DossierIp.serializer()))
+
+suspend fun ApiClient.versionsIp(dossierId: String): List<VersionIpMobile> =
+    get("/suivi/protection/dossiers/${ApiClient.seg(dossierId)}/versions", ListSerializer(VersionIpMobile.serializer()))
+
+suspend fun ApiClient.validerIp(dossierId: String, cle: String? = null) {
+    envoyerSansReponse("POST", "/suivi/protection/dossiers/${ApiClient.seg(dossierId)}/validation", null, cle)
+}
+
 // ---------- Module (registre) ----------
 
 /** « Suivi » (socle 36, SO10) : le personnel signale, traite ses files et tient son agenda de rendez-vous. */
@@ -279,6 +328,6 @@ val MODULE_SUIVI_PERSONNEL = Module("SUIVI_PERSONNEL", "Suivi des élèves", 232
 val DECLARATION_SUIVI_PERSONNEL = declarer(MODULE_SUIVI_PERSONNEL) {
     it.profil == Profil.PERSONNEL && (
         it.a("suivi.preoccupation.signaler") || it.a("suivi.preoccupation.traiter") ||
-            it.a("suivi.demande.traiter") || it.a("suivi.rdv.gerer")
+            it.a("suivi.demande.traiter") || it.a("suivi.rdv.gerer") || it.a(SuiviPersonnel.DROIT_VALIDER_IP)
         )
 }

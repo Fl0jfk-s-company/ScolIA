@@ -2,6 +2,7 @@
 //! catalogue. Rien n'est retiré ni déclaré perdu sans une décision (R-CDI12).
 
 use base64::Engine as _;
+use ent_types::cdi_campagne::{EtiquettesCdiDto, PlancheCdiDto};
 use ent_types::cdi_stock::*;
 use ent_web_ui::{
     Bouton, Case, ChampTexte, Confirmation, EtatVide, Selection, Squelette, Variante, ZoneTexte,
@@ -24,10 +25,34 @@ pub fn Fonds(cataloguer: bool) -> impl IntoView {
         <Recolements ecriture=ecriture version=version/>
         <Desherbage/>
         <Inventaire/>
+        <Etiquettes ecriture=ecriture/>
         {cataloguer.then(|| view! {
             <Import ecriture=ecriture/>
             <ImportUnimarc ecriture=ecriture/>
+            <ExportUnimarc ecriture=ecriture/>
         })}
+    }
+}
+
+/// CDI-130 : reprendre son catalogue ailleurs, sans les prêts ni les lecteurs.
+#[component]
+fn ExportUnimarc(ecriture: Ecriture) -> impl IntoView {
+    let fichier = RwSignal::new(None::<String>);
+    view! {
+        <section aria-labelledby="cdi-export-unimarc">
+            <h3 id="cdi-export-unimarc" class="vs-section-titre">"Exporter le catalogue (UNIMARC)"</h3>
+            <p>"Notices et exemplaires, pour un autre logiciel de CDI ou une copie à garder."</p>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                ecriture.lancer(async move {
+                    let e = session::client().cdi_exporter_unimarc().await?;
+                    fichier.try_set(Some(e.fichier_base64));
+                    Ok("Fichier préparé.".to_string())
+                })
+            })>"Préparer le fichier"</Bouton>
+            {move || fichier.get().map(|f| view! {
+                <p><a href=format!("data:application/marc;base64,{f}") download="catalogue-cdi.iso">"Télécharger le catalogue"</a></p>
+            })}
+        </section>
     }
 }
 
@@ -269,6 +294,46 @@ fn Inventaire() -> impl IntoView {
             <ChampTexte id="cdi-inv-annee" libelle="Année" valeur=annee genre="number"/>
             <a class="ui-btn ui-btn--secondaire" download="inventaire.csv"
                 href=move || format!("/web/api/cdi/inventaire/csv?annee={}", annee.get())>"Télécharger les entrées et sorties (CSV)"</a>
+            " "
+            <a class="ui-btn ui-btn--secondaire" download="catalogue-cdi.csv" href="/web/api/cdi/catalogue/csv">"Exporter le catalogue (CSV)"</a>
+        </section>
+    }
+}
+
+/// CDI-132 : la planche des codes-barres des exemplaires entrés depuis une date.
+#[component]
+fn Etiquettes(ecriture: Ecriture) -> impl IntoView {
+    let depuis = RwSignal::new(String::new());
+    let planche = RwSignal::new(None::<PlancheCdiDto>);
+    Effect::new(move |_| depuis.set(aujourdhui().to_string()));
+    let preparer = move |_| {
+        let Ok(jour) = depuis.get_untracked().parse() else {
+            ecriture
+                .erreur
+                .set(Some("Choisissez la date d'entrée.".into()));
+            return;
+        };
+        let f = EtiquettesCdiDto {
+            notice_id: None,
+            depuis: Some(jour),
+        };
+        ecriture.lancer(async move {
+            planche.try_set(Some(session::client().cdi_etiquettes(&f).await?));
+            Ok("Planche prête.".to_string())
+        });
+    };
+    view! {
+        <section aria-labelledby="cdi-etiquettes">
+            <h3 id="cdi-etiquettes" class="vs-section-titre">"Étiquettes à coller"</h3>
+            <ChampTexte id="cdi-etiquettes-depuis" libelle="Exemplaires entrés depuis le" valeur=depuis genre="date"/>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(preparer)>"Préparer les étiquettes"</Bouton>
+            {move || planche.get().map(|p| view! {
+                <p>
+                    <a class="ui-btn ui-btn--secondaire" download=p.nom.clone()
+                        href=format!("data:application/pdf;base64,{}", p.pdf_base64)>
+                        {format!("Enregistrer les {} étiquette(s)", p.nombre)}</a>
+                </p>
+            })}
         </section>
     }
 }

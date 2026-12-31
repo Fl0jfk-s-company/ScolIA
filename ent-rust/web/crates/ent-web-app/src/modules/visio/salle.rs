@@ -1,7 +1,9 @@
 //! La salle : essai du matériel, salle d'attente, salle, admission, invitation, sortie. Elle sert à un rendez-vous, un
 //! cours, un appel depuis une conversation et à l'invité sans compte ; seule la [`Source`] change.
 
-use ent_web_api::{ApiError, InvitationEnvoyeeVisio, ParticipantSalleVisio};
+use ent_web_api::{
+    ApiError, EtatSessionVisio, InvitationEnvoyeeVisio, ParticipantSalleVisio, SondageSalleVisio,
+};
 use ent_web_ui::{Alerte, Annonce, Bouton, Case, ChampTexte, Confirmation, Niveau, Variante};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -12,6 +14,7 @@ use super::modele::{
     erreur_materiel, issue, libelle_present, EtatMedia, Issue, Present, Source, ATTEND_LE_SERVEUR,
     RELANCE_ATTENTE_S,
 };
+use super::outils::{Conversation, Moderation, OutilsDeSalle};
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::message_echec;
 use crate::noyau::session;
@@ -28,7 +31,7 @@ enum Phase {
 }
 
 #[derive(Clone, Copy)]
-struct Salle {
+pub(super) struct Salle {
     source: StoredValue<Source>,
     phase: RwSignal<Phase>,
     media_etat: RwSignal<EtatMedia>,
@@ -38,13 +41,23 @@ struct Salle {
     camera: RwSignal<bool>,
     micro: RwSignal<bool>,
     /// Session du serveur ; un invité n'en reçoit pas.
-    session: RwSignal<Option<Uuid>>,
-    serveur: RwSignal<Vec<ParticipantSalleVisio>>,
+    pub(super) session: RwSignal<Option<Uuid>>,
+    pub(super) serveur: RwSignal<Vec<ParticipantSalleVisio>>,
+    /// Verrous, conversation et sous-groupe, relus avec la liste des présents.
+    pub(super) classe: RwSignal<EtatSessionVisio>,
+    pub(super) sondage: RwSignal<Option<SondageSalleVisio>>,
+    /// Le sous-groupe dont on a rejoint l'image et le son.
+    pub(super) dans_groupe: RwSignal<Option<Uuid>>,
     /// Change à chaque sortie : une réponse arrivée après est ignorée.
     tour: StoredValue<u32>,
 }
 
 impl Salle {
+    /// Conseil de classe ou instance : le président peut faire sortir quelqu'un d'une délibération.
+    pub(super) fn deliberation(self) -> bool {
+        self.source.with_value(|s| matches!(s, Source::Salle { contexte, .. } if contexte == "conseil" || contexte == "instance"))
+    }
+
     fn client(self) -> ent_web_api::ApiClient {
         if self.source.with_value(Source::invite) {
             session::client_public()
@@ -148,7 +161,18 @@ impl Salle {
             match reponse {
                 Ok(e) => {
                     if self.serveur.with_untracked(|a| *a != e.participants) {
-                        self.serveur.set(e.participants);
+                        self.serveur.set(e.participants.clone());
+                    }
+                    let rappele =
+                        self.dans_groupe.get_untracked().is_some() && e.sous_groupe_id.is_none();
+                    if self.classe.with_untracked(|a| *a != e) {
+                        self.classe.set(e);
+                    }
+                    if rappele {
+                        // Le sous-groupe est fini : retour dans la salle.
+                        self.dans_groupe.set(None);
+                        media::quitter();
+                        self.rejoindre(true);
                     }
                 }
                 // L'hôte nous fait patienter (point individuel d'un conseil) : on attend, l'entrée est redemandée seule.
@@ -160,6 +184,15 @@ impl Salle {
                     ));
                 }
                 Err(_) => {}
+            }
+        });
+        spawn_local(async move {
+            if let Ok(sondage) = session::client().visio_sondage(s).await {
+                if self.tour.try_get_value() == Some(tour)
+                    && self.sondage.with_untracked(|a| *a != sondage)
+                {
+                    self.sondage.set(sondage);
+                }
             }
         });
     }
@@ -177,6 +210,9 @@ impl Salle {
         media::quitter();
         self.media_etat.set(EtatMedia::default());
         self.serveur.set(Vec::new());
+        self.classe.set(EtatSessionVisio::default());
+        self.sondage.set(None);
+        self.dans_groupe.set(None);
         self.occupe.set(false);
         self.message.set(None);
         self.aller(
@@ -191,9 +227,62 @@ impl Salle {
         media::quitter();
         self.media_etat.set(EtatMedia::default());
         self.serveur.set(Vec::new());
+        self.classe.set(EtatSessionVisio::default());
+        self.sondage.set(None);
+        self.dans_groupe.set(None);
         self.occupe.set(false);
         self.message.set(None);
         self.aller(vers, "Vous avez quitté la salle.");
+    }
+
+    /// Image et son du sous-groupe : on quitte la salle commune le temps du travail.
+    pub(super) fn rejoindre_groupe(self, groupe: Uuid) {
+        let Some(s) = self.session.get_untracked() else {
+            return;
+        };
+        let tour = self.tour.get_value();
+        spawn_local(async move {
+            let reponse = session::client().visio_entrer_sous_groupe(s, groupe).await;
+            if self.tour.try_get_value() != Some(tour) {
+                return;
+            }
+            match issue(&self.source.get_value(), reponse) {
+                Issue::Salle {
+                    liaison: Some((url, jeton)),
+                    ..
+                } => {
+                    self.dans_groupe.set(Some(groupe));
+                    media::quitter();
+                    media::connecter(
+                        url,
+                        jeton,
+                        self.micro.try_get_untracked().unwrap_or(false),
+                        self.camera.try_get_untracked().unwrap_or(false),
+                    )
+                    .await;
+                }
+                Issue::Salle { liaison: None, .. } => {
+                    self.message.set(Some(ATTEND_LE_SERVEUR.to_string()));
+                }
+                Issue::Refus(m) => self.message.set(Some(m)),
+                Issue::Attente { .. } => {}
+            }
+        });
+    }
+
+    /// Une réunion : sa conversation écrite peut être gardée avec le compte rendu.
+    pub(super) fn contexte_reunion(self) -> bool {
+        self.source
+            .with_value(|s| matches!(s, Source::Salle { contexte, .. } if contexte == "reunion"))
+    }
+
+    /// Relit la salle après un geste.
+    pub(super) fn actualiser(self) {
+        self.relire();
+    }
+
+    pub(super) fn signaler_echec(self, e: ApiError) {
+        self.message.set(Some(message_echec(e)));
     }
 
     /// Sortie voulue : le serveur note l'heure.
@@ -237,6 +326,9 @@ pub fn SalleVisio(source: Source) -> impl IntoView {
         micro: RwSignal::new(false),
         session: RwSignal::new(None),
         serveur: RwSignal::new(Vec::new()),
+        classe: RwSignal::new(EtatSessionVisio::default()),
+        sondage: RwSignal::new(None),
+        dans_groupe: RwSignal::new(None),
         tour: StoredValue::new(0),
     };
     // Une horloge d'une seconde : salle d'attente, état de la liaison, liste des présents.
@@ -427,6 +519,10 @@ fn EnSalle(salle: Salle, hote: bool, avec_serveur: bool) -> impl IntoView {
                     on_click=Callback::new(move |_| media::camera(!camera_allumee.get_untracked()))>
                     {move || if camera_allumee.get() { "Éteindre ma caméra" } else { "Allumer ma caméra" }}
                 </Bouton>
+                <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || !connecte.get())
+                    on_click=Callback::new(move |_| media::partage(!etat.with_untracked(|e| e.partage)))>
+                    {move || if etat.with(|e| e.partage) { "Arrêter de montrer mon écran" } else { "Montrer mon écran" }}
+                </Bouton>
                 {move || etat.with(|e| e.audio_bloque).then(|| view! {
                     <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| media::ecouter())>
                         "Activer le son"
@@ -454,6 +550,11 @@ fn EnSalle(salle: Salle, hote: bool, avec_serveur: bool) -> impl IntoView {
                 {move || presents().into_iter().map(|p| view! { <li class="jvs-ligne">{p}</li> }).collect_view()}
             </ul>
         </section>
+        {move || salle.session.get().is_some().then(|| view! {
+            <OutilsDeSalle salle=salle/>
+            <Conversation salle=salle/>
+            <Moderation salle=salle/>
+        })}
         {hote.then(|| view! {
             <Admission salle=salle/>
             <Invitations salle=salle/>
@@ -462,7 +563,7 @@ fn EnSalle(salle: Salle, hote: bool, avec_serveur: bool) -> impl IntoView {
             ouvert=terminer
             id="visio-terminer"
             titre="Terminer la séance pour tout le monde ?"
-            message="Chacun sort de la salle. Rien n'est enregistré."
+            message="Chacun sort de la salle. Rien n'est enregistré, la conversation écrite est effacée."
             libelle_confirmer="Terminer pour tous"
             on_confirmer=Callback::new(move |_| salle.terminer())
         />
