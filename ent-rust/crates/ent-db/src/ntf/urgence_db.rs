@@ -127,6 +127,9 @@ pub struct SuiviUrgence {
     pub non_joignables: i64,
     pub exclus: i64,
     pub suites: Vec<UrgenceVue>,
+    /// Compte rendu (NTF-92) : secondes entre l'envoi et l'accusé, pour la moitié des accusés puis pour le dernier.
+    pub delai_median_s: Option<i64>,
+    pub delai_dernier_s: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -815,8 +818,21 @@ impl PgEnt {
                 suites.push(u);
             }
         }
+        let (delai_median_s, delai_dernier_s): (Option<i64>, Option<i64>) = sqlx::query_as(
+            "SELECT (percentile_disc(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM accuse_le - envoye_le)))::bigint,
+                    max(EXTRACT(EPOCH FROM accuse_le - envoye_le))::bigint
+               FROM ent_ntf_urgence_cible
+              WHERE etablissement_id = $1 AND urgence_id = $2 AND accuse_le IS NOT NULL AND envoye_le IS NOT NULL",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(Some(SuiviUrgence {
+            delai_median_s,
+            delai_dernier_s,
             non_joignables: urgence.audience.non_joignables,
             exclus: urgence.audience.exclus,
             urgence,

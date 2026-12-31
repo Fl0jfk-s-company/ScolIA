@@ -289,6 +289,10 @@ pub struct SuiviUrgence {
     pub sans_accuse: Vec<SansAccuse>,
     pub non_joignables: i64,
     pub exclus: i64,
+    #[serde(default)]
+    pub delai_median_s: Option<i64>,
+    #[serde(default)]
+    pub delai_dernier_s: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
