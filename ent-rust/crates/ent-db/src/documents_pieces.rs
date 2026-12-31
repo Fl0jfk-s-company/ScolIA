@@ -2599,7 +2599,8 @@ mod tests {
                 "{interdit} ne doit pas exister"
             );
         }
-        // L'identité n'est jamais conservée ; seul le type technique de reprise n'est pas demandable.
+        // L'identité n'est jamais conservée. Ne se demandent pas à une famille : l'attestation de certification, versée au
+        // dossier par l'établissement (EX14), et le type technique de reprise.
         let non_gardees: HashSet<_> = CATALOGUE.iter().filter(|t| !t.copie_gardee).map(|t| t.code).collect();
         assert_eq!(non_gardees, HashSet::from(["piece_identite", "agent_identite"]));
         assert_eq!(
@@ -2608,7 +2609,7 @@ mod tests {
                 .filter(|t| !t.demandable)
                 .map(|t| t.code)
                 .collect::<Vec<_>>(),
-            ["piece_de_demande"]
+            ["attestation_certification", "piece_de_demande"]
         );
         // Seule l'identité se contrôle à l'accueil.
         assert_eq!(
