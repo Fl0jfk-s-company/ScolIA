@@ -268,6 +268,7 @@ fn Election(d: ElectionDetail, ecr: Ecriture) -> impl IntoView {
             {(etat == "proclamee").then(|| view! { <Action ecr=ecr chemin=format!("{base}/reprise") libelle="Reprendre pour l'année en cours" reussite="Élection rouverte pour l'année en cours : choisissez les classes puis calculez le corps électoral."/> })}
             {(!["proclamee", "annulee"].contains(&etat.as_str())).then(|| view! { <Action ecr=ecr chemin=format!("{base}/etape/annuler") libelle="Annuler l'élection" reussite="Élection annulée."/> })}
         </div>
+        {(etat != "annulee").then(|| view! { <Action ecr=ecr chemin=format!("{base}/agenda") libelle="Inscrire les dates à l'agenda (brouillons)" reussite="Trois brouillons créés à l'agenda : publiez-les pour les rendre visibles."/> })}
         {(etat != "annulee").then(|| view! { <CorpsElectoral id=e.id etat=etat.clone() ecr=ecr urne=e.urne correspondance=e.correspondance/> })}
         {["ouverte", "liste_figee", "candidatures_arretees"].contains(&etat.as_str()).then(|| view! { <PersonneManquante id=e.id figee=etat != "ouverte" ecr=ecr/> })}
         <Candidatures d=d.clone() ecr=ecr/>

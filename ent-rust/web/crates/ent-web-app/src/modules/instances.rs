@@ -152,6 +152,7 @@ fn ListeInstances() -> impl IntoView {
                     } else {
                         view! { <ul class="jvs-liste">{l.into_iter().map(|i| view! { <LigneInstance i=i types=types.clone()/> }).collect_view()}</ul> }.into_any()
                     }}
+                    <crate::modules::instances_dem4::AlertesInstances/>
                     <crate::modules::instances_suite::TableauInstances annee=a.annee_id/>
                     <FormInstance annee=a.annee_id types=types ecriture=ecr/>
                 }.into_any(),
@@ -591,7 +592,7 @@ pub fn PageCampagneDelegues() -> impl IntoView {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
             Some(Ok(_)) if !droits.get().personnel => view! { <AccesRefuse message="Cette page est réservée au personnel."/> }.into_any(),
-            Some(Ok(_)) => view! { <Campagne/> }.into_any(),
+            Some(Ok(_)) => view! { <Campagne/> <crate::modules::instances_dem4::Enchainement/> <crate::modules::instances_dem4::Referents/> <crate::modules::instances_dem4::EngagementsAProposer/> }.into_any(),
         }}
     }
 }

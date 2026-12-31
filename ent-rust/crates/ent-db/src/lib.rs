@@ -841,6 +841,8 @@ pub mod instances_dem0;
 pub mod elections_dem1;
 pub mod elections_ca;
 pub mod elections_listes;
+pub mod delegues_libres;
+pub mod vie_lyceenne_suivi;
 pub mod elections_urne;
 pub mod elections_materiel;
 pub mod elections_suivi;

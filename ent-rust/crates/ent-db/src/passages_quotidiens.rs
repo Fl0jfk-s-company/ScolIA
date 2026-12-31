@@ -490,6 +490,10 @@ impl PgEnt {
                         tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : file de recalcul de pilotage en échec");
                     }
                 }
+                // Socle 46, DEM7 : avis des mandats qui finissent dans trente jours.
+                if let Err(e) = self.mandats_avis_fin_systeme(etab, j).await {
+                    tracing::warn!(etablissement = %etab, erreur = %e, "avis de fin de mandat non envoyés");
+                }
                 // Socle 46, IVD-259 : le journal des accès aux listes électorales se garde douze mois.
                 if let Err(e) = self.election_acces_purger_systeme(etab, j).await {
                     tracing::warn!(etablissement = %etab, erreur = %e, "journal des listes électorales non purgé");

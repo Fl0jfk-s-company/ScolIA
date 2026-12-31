@@ -154,6 +154,7 @@ pub mod individu;
 pub mod infirmerie;
 pub mod inscriptions;
 pub mod instances;
+pub mod instances_dem4;
 pub mod instances_dossier;
 pub mod instances_l28;
 pub mod instances_suite;

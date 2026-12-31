@@ -28,6 +28,12 @@ pub fn routes() -> Router<AppState> {
     let up = ent_db::upload::PolitiqueFichiers::depuis_env();
     let corps_fichier = DefaultBodyLimit::max(up.limite_corps_base64(ent_db::upload::UsageFichier::Document));
     Router::new()
+        .route("/referents-eleves", get(referents).post(designer_referent))
+        .route("/referents-eleves/{id}/retrait", post(retirer_referent))
+        .route("/elections-enchainement", get(enchainement))
+        .route("/instances-alertes", get(alertes_instances))
+        .route("/engagements-a-proposer", get(engagements_a_proposer))
+        .route("/elections-ca/{id}/agenda", post(election_agenda))
         .route("/elections-ca/{id}/acces", get(acces_liste))
         .route("/elections-ca/{id}/affichage", get(affichage_liste))
         .route("/elections-ca/{id}/reprise", post(reprendre))
@@ -580,6 +586,47 @@ async fn deliberations(State(st): State<AppState>, s: EntSession, Query(f): Quer
 async fn deliberations_organisme(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<DeliberationVue>>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.deliberations_organisme_for_actor(e, u, r).await)
+}
+
+async fn referents(State(st): State<AppState>, s: EntSession) -> Res<Json<ent_db::delegues_libres::Referents>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.referents_for_actor(e, u, r).await)
+}
+
+#[derive(serde::Deserialize)]
+struct DesignerReferent {
+    nature: String,
+    eleve_id: Uuid,
+}
+
+async fn designer_referent(State(st): State<AppState>, s: EntSession, Json(b): Json<DesignerReferent>) -> Res<StatusCode> {
+    st.ent.referent_designer_for_actor(s.etablissement_id, s.user_id, &s.role, &b.nature, b.eleve_id).await.map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn retirer_referent(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.referent_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn enchainement(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::delegues_libres::EtapeElection>>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.elections_enchainement_for_actor(e, u, r).await)
+}
+
+async fn alertes_instances(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<String>>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.instances_alertes_for_actor(e, u, r).await)
+}
+
+async fn engagements_a_proposer(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::vie_lyceenne_suivi::EngagementPropose>>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.engagements_a_proposer_for_actor(e, u, r).await)
+}
+
+async fn election_agenda(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<u32>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.election_agenda_for_actor(e, u, r, id).await)
 }
 
 async fn acces_liste(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::elections_listes::AccesListe>>> {

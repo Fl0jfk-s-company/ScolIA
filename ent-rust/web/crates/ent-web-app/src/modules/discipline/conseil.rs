@@ -357,6 +357,12 @@ fn Membres(membres: Vec<MembreVue>, ecriture: Ecriture) -> impl IntoView {
         <ul class="dis-personnes">
             {membres.into_iter().map(|m| view! { <LigneMembre m=m ecriture=ecriture/> }).collect_view()}
         </ul>
+        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+            ecriture.lancer(async move {
+                let (ajoutes, ecartes) = session::client().discipline_conseil_reprendre_elus().await?;
+                Ok(format!("{ajoutes} membre(s) repris des instances, {ecartes} à saisir à la main (suppléants, direction, compte absent)."))
+            });
+        })>"Reprendre les élus des instances"</Bouton>
         <AjoutMembre titulaires=titulaires ecriture=ecriture/>
     }
 }

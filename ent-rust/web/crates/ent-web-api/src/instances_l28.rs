@@ -219,6 +219,34 @@ pub struct Deliberation {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Referent {
+    pub id: Uuid,
+    pub nature: String,
+    pub nom: String,
+    pub classe: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Referents {
+    pub liste: Vec<Referent>,
+    pub classes_sans_eco_delegue: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EtapeElection {
+    pub libelle: String,
+    pub fait: bool,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EngagementPropose {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub libelle: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct AccesListe {
     pub auteur: String,
     pub cree_le: chrono::DateTime<chrono::Utc>,
@@ -273,6 +301,24 @@ impl ApiClient {
                 String::from_utf8_lossy(&octets).into_owned(),
             ))
         }
+    }
+
+    pub async fn referents_eleves(&self) -> Result<Referents, ApiError> {
+        self.appel(Methode::Get, "/referents-eleves", None).await
+    }
+
+    pub async fn elections_enchainement(&self) -> Result<Vec<EtapeElection>, ApiError> {
+        self.appel(Methode::Get, "/elections-enchainement", None)
+            .await
+    }
+
+    pub async fn instances_alertes(&self) -> Result<Vec<String>, ApiError> {
+        self.appel(Methode::Get, "/instances-alertes", None).await
+    }
+
+    pub async fn engagements_a_proposer(&self) -> Result<Vec<EngagementPropose>, ApiError> {
+        self.appel(Methode::Get, "/engagements-a-proposer", None)
+            .await
     }
 
     pub async fn election_acces(&self, id: Uuid) -> Result<Vec<AccesListe>, ApiError> {
