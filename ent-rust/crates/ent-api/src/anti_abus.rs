@@ -205,6 +205,7 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             None,
         ),
         "/preinscription/moi"
+        | "/preinscription/adresses"
         | "/preinscription/dossiers"
         | "/preinscription/dossiers/{id}"
         | "/preinscription/dossiers/{id}/pieces/{code}"

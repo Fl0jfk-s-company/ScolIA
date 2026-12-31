@@ -419,7 +419,29 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-        let pdf = rendre_export(&fil.sujet, fil_id, maintenant, motif, reference, &messages);
+        let mut pdf = rendre_export(&fil.sujet, fil_id, maintenant, motif, reference, &messages);
+        // Avec des pièces jointes : une archive (le PDF et les fichiers) ; sans pièce, le PDF seul.
+        let pieces: Vec<(String, Vec<u8>)> = sqlx::query_as(
+            "SELECT p.nom, p.contenu FROM ent_msg_piece p
+               JOIN ent_msg m ON m.etablissement_id = p.etablissement_id AND m.id = p.message_id
+              WHERE p.etablissement_id = $1 AND p.fil_id = $2
+                AND (m.remise_prevue_le IS NULL OR m.remise_prevue_le <= now())
+              ORDER BY m.envoye_le, p.created_at, p.id",
+        )
+        .bind(etab)
+        .bind(fil_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !pieces.is_empty() {
+            let mut entrees = vec![("conversation.pdf".to_string(), pdf)];
+            for (i, (nom, contenu)) in pieces.into_iter().enumerate() {
+                let nom: String = nom.chars().map(|c| if c.is_control() || c == '/' || c == '\\' { '_' } else { c }).collect();
+                entrees.push((format!("pieces/{:03}_{nom}", i + 1), contenu));
+            }
+            pdf = ent_object::zip::ecrire(&entrees)
+                .ok_or(EntDbError::SaisieInvalide("la conversation est trop volumineuse pour être exportée"))?;
+        }
         let empreinte = format!("{:x}", Sha256::digest(&pdf));
         journaliser(
             &mut tx,

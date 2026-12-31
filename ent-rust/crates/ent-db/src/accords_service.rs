@@ -18,6 +18,7 @@ use crate::accords_verifier::{
     age_au, condition_droit_lien, objet_par_code, version_en_cours, ObjetLigne, COLONNES_OBJET,
 };
 use crate::formulaires::{objet_sensible, SANTE_ACTIVEE};
+use crate::notif_modules::{notifier_comptes, uuid_stable, Avis};
 use crate::notifications::{db, notifier_personne, EnvoiAPlanifier};
 use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt};
@@ -894,6 +895,69 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         self.accords_version(etab, version_id).await
+    }
+
+    /// R-FC72 : lire ou changer « un texte non relu n'autorise aucun usage ».
+    pub async fn accords_exiger_relecture(&self, etab: Uuid, acteur: Uuid, role: &str, nouveau: Option<bool>)
+        -> Result<bool, EntDbError> {
+        self.exiger_accords_parametrer(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if let Some(v) = nouveau {
+            sqlx::query(
+                "INSERT INTO ent_acc_reglage (etablissement_id, exiger_relecture, maj_par) VALUES ($1, $2, $3)
+                 ON CONFLICT (etablissement_id) DO UPDATE SET exiger_relecture = $2, maj_par = $3, maj_le = now()",
+            )
+            .bind(etab)
+            .bind(v)
+            .bind(acteur)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        let v: Option<bool> = sqlx::query_scalar("SELECT exiger_relecture FROM ent_acc_reglage WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(v.unwrap_or(false))
+    }
+
+    /// FRM-119 (erreur sur un accord) et FRM-282 (« qu'on respecte mon refus ») : prévient l'établissement, sans rien
+    /// changer à la réponse. Seulement pour un accord qui vous concerne ; une fois par jour et par motif.
+    pub async fn accords_signaler(&self, etab: Uuid, user: Uuid, objet_code: &str, eleve_id: Option<Uuid>, nature: &str)
+        -> Result<(), EntDbError> {
+        let (titre, action) = match nature {
+            "erreur" => ("Autorisation : erreur signalée", Action::AutorisationsGerer),
+            "refus" => ("Autorisation : refus à faire respecter", Action::AutorisationsLire),
+            _ => return Err(EntDbError::SaisieInvalide("motif de signalement inconnu")),
+        };
+        let libelle = self
+            .accords_mes_accords(etab, user)
+            .await?
+            .into_iter()
+            .filter(|s| s.eleve_id == eleve_id)
+            .flat_map(|s| s.accords)
+            .find(|a| a.objet_code == objet_code)
+            .map(|a| a.libelle)
+            .ok_or_else(introuvable)?;
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let comptes = self.porteurs_du_droit_conn(&mut tx, etab, action).await?;
+        let corps = format!("« {libelle} » : une famille ou un élève vous le signale. Ouvrez la fiche de l'élève.");
+        let sujet = eleve_id.unwrap_or(user);
+        let cle = format!("accords:signalement:{nature}:{objet_code}:{sujet}:{user}:{jour}");
+        let avis = Avis {
+            etablissement_id: etab,
+            kind: "accords.signalement",
+            titre,
+            corps: &corps,
+            eleve_id,
+            objet_id: uuid_stable(&cle),
+            cle,
+        };
+        notifier_comptes(&mut tx, &avis, &comptes).await?;
+        tx.commit().await.map_err(db)
     }
 
     /// Marquer le texte d'une version comme relu (juriste ou direction selon la nature, R-FC72) : fin du « texte

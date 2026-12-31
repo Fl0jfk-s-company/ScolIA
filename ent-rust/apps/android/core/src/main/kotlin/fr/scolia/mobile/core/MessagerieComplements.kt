@@ -2,6 +2,7 @@ package fr.scolia.mobile.core
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
@@ -12,6 +13,21 @@ import kotlinx.serialization.json.put
 
 @Serializable
 data class CharteMessagerie(val version: Int, val texte: String, val acceptee: Boolean)
+
+/** Envoi limité par la direction : message neutre et demande de réexamen (MSG-335). */
+@Serializable
+data class MaRestriction(
+    val information: String,
+    @SerialName("demande_en_attente") val demandeEnAttente: Boolean,
+    @SerialName("peut_demander") val peutDemander: Boolean,
+    @SerialName("derniere_reponse") val derniereReponse: String? = null,
+)
+
+suspend fun ApiClient.maRestriction(): MaRestriction? =
+    get("/messagerie/protection/ma-restriction", MaRestriction.serializer().nullable)
+
+suspend fun ApiClient.demanderReexamen(message: String, cle: String? = null) =
+    postSansReponse("/messagerie/protection/ma-restriction/reexamen", buildJsonObject { put("message", message) }.toString(), cle)
 
 @Serializable
 data class BoiteDiscrete(

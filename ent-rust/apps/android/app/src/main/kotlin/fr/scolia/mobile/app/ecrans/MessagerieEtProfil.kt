@@ -117,6 +117,7 @@ fun EcranMessagerie(modele: AppModele, profil: Profil, eleveId: String?) {
         return
     }
     BandeauCharteMobile(modele)
+    BandeauRestrictionMobile(modele)
     Chargeur("fils", modele::sessionPerdue, { modele.lecteur!!.lire(Chemins.FILS, Chemins.listeFils) }) { fils, relire ->
         SuivreFluxMessages(modele, null, relire)
         envoye?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("message-envoye")) }

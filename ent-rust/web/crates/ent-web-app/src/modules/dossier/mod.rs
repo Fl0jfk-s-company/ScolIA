@@ -13,6 +13,7 @@ mod deces;
 mod interdictions;
 pub mod modele;
 mod modification_lien;
+mod relais;
 mod responsables_interdits;
 
 pub use responsables_interdits::PageResponsablesInterdits;
@@ -251,6 +252,7 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
                 })}
             </div>
             <actions::ListeContacts contacts=contacts gerer=gerer recharger=recharger/>
+            {gerer.then(|| view! { <relais::Relais eleve_id=eleve_id/> })}
         </section>
 
         <section class="classe-section" aria-labelledby="fiche-sections">

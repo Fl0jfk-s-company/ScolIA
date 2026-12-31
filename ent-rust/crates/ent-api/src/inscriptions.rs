@@ -129,6 +129,7 @@ pub fn routes() -> Router<AppState> {
         .route("/preinscription/verifier", post(verifier))
         .route("/preinscription/session", post(jeton_session))
         .route("/preinscription/moi", get(espace))
+        .route("/preinscription/adresses", get(adresses))
         .route("/preinscription/dossiers", post(deposer))
         .route("/preinscription/dossiers/{id}", get(dossier_famille))
         .route("/preinscription/demarches", post(deposer_demarche))
@@ -828,6 +829,27 @@ async fn espace(
             .await
             .map_err(map)?,
     ))
+}
+
+#[derive(serde::Deserialize)]
+struct RechercheAdresse {
+    #[serde(default)]
+    q: String,
+    code_postal: Option<String>,
+}
+
+/// Aide à la saisie de l'adresse (socle 9, X4 bis), réservée à une famille qui a vérifié son adresse e-mail.
+async fn adresses(
+    State(state): State<AppState>,
+    tenant: TenantHote,
+    headers: HeaderMap,
+    axum::extract::Query(r): axum::extract::Query<RechercheAdresse>,
+) -> Res<Json<Vec<ent_db::referentiels_globaux::Adresse>>> {
+    let j = jeton(&headers)?;
+    let etab = etab_jeton(&state, &tenant, &j).await?;
+    // Le jeton doit ouvrir un espace : une chaîne quelconque ne suffit pas.
+    state.ent.espace_preinscription(etab, &j).await.map_err(map)?;
+    state.ent.referentiel_adresses(&r.q, r.code_postal.as_deref()).await.map(Json).map_err(map)
 }
 
 async fn deposer(

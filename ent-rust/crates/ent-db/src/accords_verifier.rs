@@ -261,9 +261,17 @@ impl PgEnt {
         let Some((usage_id, usage_mission)) = usage else {
             return Ok(inconnu(sujets, "usage_inconnu"));
         };
-        let Some((version_id, _, _, _, _)) = version_en_cours(&mut *conn, etab, objet.id).await? else {
+        let Some((version_id, _, _, _, relue)) = version_en_cours(&mut *conn, etab, objet.id).await? else {
             return Ok(inconnu(sujets, "version_absente"));
         };
+        // R-FC72, sur réglage de l'établissement : un texte non relu n'autorise aucun usage.
+        let texte_bloque = !relue
+            && sqlx::query_scalar::<_, bool>("SELECT exiger_relecture FROM ent_acc_reglage WHERE etablissement_id = $1")
+                .bind(etab)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(db)?
+                .unwrap_or(false);
         let couvert: Option<(i32,)> = sqlx::query_as(
             "SELECT 1 FROM ent_acc_version_usage WHERE etablissement_id = $1 AND version_id = $2 AND usage_id = $3",
         )
@@ -558,7 +566,11 @@ impl PgEnt {
             {
                 verdict = Verdict::Desaccord;
             }
-            sortie.push(VerdictSujet { sujet: *s, verdict, raison: None });
+            let raison = (texte_bloque && verdict == Verdict::Autorise).then(|| "texte_non_relu".to_string());
+            if raison.is_some() {
+                verdict = Verdict::Inconnu;
+            }
+            sortie.push(VerdictSujet { sujet: *s, verdict, raison });
         }
         Ok(sortie)
     }
