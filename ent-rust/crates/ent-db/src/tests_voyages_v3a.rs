@@ -495,3 +495,110 @@ async fn trousse_non_emportee_bloque_l_appel_sauf_confirmation() {
     .unwrap();
     assert!(apres.unwrap().contains("1 trousse(s) non emportée(s)"));
 }
+
+/// VOY-284, VOY-285 : la direction voit les séances vidées et le professeur est prévenu une seule fois.
+#[tokio::test]
+async fn impact_sur_les_cours_et_avis_au_professeur_une_fois() {
+    let Some(x) = suivi().await else { return };
+    rendre_pret(&x).await;
+    let pool = x.c.ent.pool_verif();
+    let eleve = eleve_de(&x, x.p0).await;
+    let (classe_id, code, annee): (uuid::Uuid, String, uuid::Uuid) = sqlx::query_as(
+        "SELECT c.id, c.code, c.annee_id FROM ent_affectation af JOIN ent_classe c ON c.id = af.classe_id
+          WHERE af.etablissement_id = $1 AND af.eleve_id = $2 AND af.classe_id IS NOT NULL LIMIT 1",
+    )
+    .bind(x.c.etab)
+    .bind(eleve)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let creneau = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_edt_creneau (id, etablissement_id, classe, matiere_libelle, prof_user_id, jour_semaine, heure_debut, heure_fin)
+         SELECT $1,$2,$3,'Maths',$4, EXTRACT(ISODOW FROM debut AT TIME ZONE 'Europe/Paris')::int,
+                (debut AT TIME ZONE 'Europe/Paris')::time, (debut AT TIME ZONE 'Europe/Paris')::time + interval '30 minutes'
+           FROM ent_sortie WHERE id = $5",
+    )
+    .bind(creneau)
+    .bind(x.c.etab)
+    .bind(&code)
+    .bind(x.c.prof)
+    .bind(x.s.id)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_edt_seance (id, etablissement_id, annee_id, creneau_id, jour, classe_id, classe, prof_user_id, matiere_libelle, heure_debut, heure_fin)
+         SELECT $1,$2,$3,$4,(debut AT TIME ZONE 'Europe/Paris')::date,$5,$6,$7,'Maths',
+                (debut AT TIME ZONE 'Europe/Paris')::time, (debut AT TIME ZONE 'Europe/Paris')::time + interval '30 minutes'
+           FROM ent_sortie WHERE id = $8",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(x.c.etab)
+    .bind(annee)
+    .bind(creneau)
+    .bind(classe_id)
+    .bind(&code)
+    .bind(x.c.prof)
+    .bind(x.s.id)
+    .execute(pool)
+    .await
+    .unwrap();
+    let direction = x.c.a(x.c.dir, Role::Direction);
+    let impact =
+        x.c.ent
+            .voyage_impact_cours(&direction, x.s.id)
+            .await
+            .unwrap();
+    assert_eq!((impact.seances.len(), impact.professeurs), (1, 1));
+    assert!(impact.seances[0].partants >= 1);
+    let maintenant = chrono::Utc::now();
+    for _ in 0..2 {
+        x.c.ent
+            .voyages_rappels_traiter(x.c.etab, maintenant)
+            .await
+            .unwrap();
+    }
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'voyages.cours_impacte'",
+    )
+    .bind(x.c.etab)
+    .bind(x.c.prof)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(n, 1);
+}
+
+#[tokio::test]
+async fn chambres_enregistrees_relues_et_exportees() {
+    let Some(x) = suivi().await else { return };
+    rendre_pret(&x).await;
+    let a = x.c.a(x.c.dir, Role::Direction);
+    let plan = x.c.ent.voyage_chambres(&a, x.s.id).await.unwrap();
+    let p = plan
+        .personnes
+        .iter()
+        .find_map(|p| p.participant_id)
+        .unwrap();
+    let saisie = vec![ent_types::voyages::ChambreDto {
+        libelle: "101".into(),
+        accessible: true,
+        capacite: 4,
+        participants: vec![p],
+        ..Default::default()
+    }];
+    x.c.ent
+        .voyage_chambres_enregistrer(&a, x.s.id, saisie.clone())
+        .await
+        .unwrap();
+    // Un second enregistrement remplace le premier.
+    x.c.ent
+        .voyage_chambres_enregistrer(&a, x.s.id, saisie.clone())
+        .await
+        .unwrap();
+    let relu = x.c.ent.voyage_chambres(&a, x.s.id).await.unwrap();
+    assert_eq!(relu.chambres, saisie);
+    let csv = x.c.ent.voyage_chambres_csv(&a, x.s.id).await.unwrap();
+    assert!(csv.contains("101;oui;"), "{csv}");
+}

@@ -405,6 +405,7 @@ impl PgEnt {
             },
         )
         .await?;
+        convoquer_tx(&mut t, a.etablissement_id, id, &s.titre, &vue).await?;
         t.commit().await.map_err(db)?;
         Ok(vue)
     }
@@ -431,4 +432,70 @@ impl PgEnt {
         t.commit().await.map_err(db)?;
         Ok(r)
     }
+}
+
+/// Convocation à la réunion des parents : les titulaires des participants, une fois par version (date ou lieu changés :
+/// nouvel avis).
+async fn convoquer_tx(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+    titre: &str,
+    vue: &ReunionVue,
+) -> Result<(), EntDbError> {
+    let quand: String = sqlx::query_scalar(
+        "SELECT to_char($2::timestamptz AT TIME ZONE ent_internat_fuseau($1), 'DD/MM/YYYY \"à\" HH24\"h\"MI')",
+    )
+    .bind(etab)
+    .bind(vue.planifiee_le)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let corps = format!(
+        "Réunion des parents pour « {titre} » le {quand}, {}.",
+        vue.lieu
+    );
+    let eleves: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT eleve_id FROM ent_sortie_participant
+          WHERE etablissement_id = $1 AND sortie_id = $2 AND etat NOT IN ('desiste','retire','liste_attente')",
+    )
+    .bind(etab)
+    .bind(sortie)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let jour: chrono::NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
+        .bind(etab)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+    let source = Uuid::new_v4();
+    for eleve in eleves {
+        for user in
+            crate::internat_sorties::avis::comptes_famille_tx(&mut *conn, etab, eleve, jour).await?
+        {
+            crate::notifications::notifier_personne(
+                &mut *conn,
+                crate::notifications::EnvoiAPlanifier {
+                    etablissement_id: etab,
+                    user_id: user,
+                    kind: "voyages.reunion_parents",
+                    titre: "Réunion des parents",
+                    corps: &corps,
+                    eleve_id: Some(eleve),
+                    notification_id: None,
+                    source_type: "evenement",
+                    source_id: source,
+                    cle_dedup: format!("voyage_reunion:{sortie}:{}:{user}", vue.version),
+                    droit_requis: None,
+                    regroupable: false,
+                    canaux_voulus: &["email", "push"],
+                },
+                source,
+                Utc::now(),
+            )
+            .await?;
+        }
+    }
+    Ok(())
 }

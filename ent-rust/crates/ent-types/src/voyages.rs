@@ -995,3 +995,56 @@ pub struct ReglagesArgentSortieDto {
     pub cheques_vacances: bool,
     pub alerte_acompte_jours: i32,
 }
+
+/// `GET /voyages/{id}/impact-cours` (VOY-285, VOY-206).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SeanceVideeDto {
+    pub jour: chrono::NaiveDate,
+    pub heure_debut: chrono::NaiveTime,
+    pub heure_fin: chrono::NaiveTime,
+    pub classe: String,
+    pub matiere: String,
+    pub partants: i64,
+    pub effectif: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ImpactCoursDto {
+    pub seances: Vec<SeanceVideeDto>,
+    pub professeurs: usize,
+    pub conflits: Vec<String>,
+}
+
+/// VOY-272 : une chambre du séjour et ses occupants (élèves participants et adultes encadrants).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ChambreDto {
+    pub libelle: String,
+    #[serde(default)]
+    pub accessible: bool,
+    pub capacite: i32,
+    #[serde(default)]
+    pub participants: Vec<uuid::Uuid>,
+    #[serde(default)]
+    pub encadrants: Vec<uuid::Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChambresBody {
+    pub chambres: Vec<ChambreDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PersonneChambreDto {
+    pub participant_id: Option<uuid::Uuid>,
+    pub encadrant_id: Option<uuid::Uuid>,
+    pub nom: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlanChambresDto {
+    pub chambres: Vec<ChambreDto>,
+    /// Toutes les personnes à loger, réparties ou non.
+    pub personnes: Vec<PersonneChambreDto>,
+    pub avertissements: Vec<String>,
+    pub modifiable: bool,
+}
