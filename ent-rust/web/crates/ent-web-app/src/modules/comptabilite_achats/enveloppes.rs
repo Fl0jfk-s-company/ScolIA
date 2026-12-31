@@ -2,8 +2,9 @@
 //! virements et autorisations de dépassement sont ceux du serveur.
 
 use ent_types::comptabilite::{
-    CreerEnveloppeBody, DeciderDepassementBody, DepassementEnveloppeBody, EnveloppeDto,
-    EnveloppesDto, PosteEnveloppeBody, RattacherDemandeBody, VirementEnveloppeBody,
+    CreditSaisiBody, CreerCreditsBody, CreerEnveloppeBody, DeciderDepassementBody,
+    DepassementEnveloppeBody, EnveloppeDto, EnveloppesDto, PosteEnveloppeBody,
+    RattacherDemandeBody, RepartitionCreditsBody, RepartitionCreditsDto, VirementEnveloppeBody,
 };
 use ent_web_ui::{Bouton, ChampTexte, Selection, Squelette, Variante, ZoneTexte};
 use leptos::prelude::*;
@@ -92,8 +93,133 @@ fn Liste(d: EnveloppesDto, ecriture: Ecriture) -> impl IntoView {
             <Carte e=e demandes=demandes.clone() toutes=toutes.clone() peut_creer=peut_creer peut_decider=peut_decider ecriture=ecriture/>
         }).collect_view()}
         {d.exercice_id.filter(|_| peut_creer).map(|exercice| view! {
+            <Repartir exercice=exercice ecriture=ecriture/>
             <Creer exercice=exercice possibles=d.possibles.iter().map(|p| (p.user_id.to_string(), p.nom.clone())).collect() ecriture=ecriture/>
         })}
+    }
+}
+
+/// Total et socle saisis vers la demande de répartition.
+pub fn composer_repartition(
+    exercice: Uuid,
+    total: &str,
+    socle: &str,
+    base: &str,
+) -> Result<RepartitionCreditsBody, String> {
+    let total_centimes =
+        centimes_depuis_saisie(total).map_err(|_| "Total à répartir obligatoire.".to_string())?;
+    let socle_centimes = if socle.trim().is_empty() {
+        0
+    } else {
+        centimes_depuis_saisie(socle).map_err(|_| "Socle illisible.".to_string())?
+    };
+    Ok(RepartitionCreditsBody {
+        exercice_id: exercice,
+        total_centimes,
+        socle_centimes,
+        base: base.to_string(),
+    })
+}
+
+/// Les lignes gardées : un montant vide ou nul écarte la discipline.
+pub fn composer_credits(
+    exercice: Uuid,
+    saisies: &[(String, String)],
+) -> Result<CreerCreditsBody, String> {
+    let mut lignes = Vec::new();
+    for (libelle, montant) in saisies {
+        if montant.trim().is_empty() {
+            continue;
+        }
+        let montant_centimes = centimes_depuis_saisie(montant)
+            .map_err(|_| format!("Montant illisible pour {libelle}."))?;
+        if montant_centimes > 0 {
+            lignes.push(CreditSaisiBody {
+                libelle: libelle.clone(),
+                montant_centimes,
+            });
+        }
+    }
+    if lignes.is_empty() {
+        return Err("Aucune enveloppe à créer.".to_string());
+    }
+    Ok(CreerCreditsBody {
+        exercice_id: exercice,
+        lignes,
+    })
+}
+
+fn saisie_montant(centimes: i64) -> String {
+    format!("{},{:02}", centimes / 100, centimes % 100)
+}
+
+#[component]
+fn Repartir(exercice: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let total = RwSignal::new(String::new());
+    let socle = RwSignal::new(String::new());
+    let base = RwSignal::new("heures".to_string());
+    let proposition = RwSignal::new(None::<(RepartitionCreditsDto, Vec<RwSignal<String>>)>);
+    let erreur = RwSignal::new(None::<String>);
+    view! {
+        <details>
+            <summary>"Répartir les crédits pédagogiques par discipline"</summary>
+            <p class="texte-attenue">"La répartition est d'abord proposée : vous corrigez les montants, puis vous créez les enveloppes."</p>
+            <ChampTexte id="rep-total" libelle="Total à répartir en euros" valeur=total/>
+            <ChampTexte id="rep-socle" libelle="Part fixe par discipline (facultatif)" valeur=socle/>
+            <Selection id="rep-base" libelle="Répartir selon" valeur=base options=vec![
+                ("heures".to_string(), "Les heures d'enseignement".to_string()),
+                ("eleves".to_string(), "Le nombre d'élèves".to_string()),
+            ]/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                match composer_repartition(exercice, &total.get_untracked(), &socle.get_untracked(), &base.get_untracked()) {
+                    Err(m) => erreur.set(Some(m)),
+                    Ok(b) => {
+                        erreur.set(None);
+                        ecriture.lancer(async move {
+                            let r = session::client().cg_repartition_credits(&b).await?;
+                            let champs = r.lignes.iter()
+                                .map(|l| RwSignal::new(if l.deja_creee { String::new() } else { saisie_montant(l.montant_centimes) }))
+                                .collect();
+                            proposition.set(Some((r, champs)));
+                            Ok("Répartition proposée, rien n'est encore créé.".to_string())
+                        })
+                    }
+                }
+            })>"Proposer la répartition"</Bouton>
+            {move || proposition.get().map(|(r, champs)| {
+                let libelles: Vec<String> = r.lignes.iter().map(|l| l.libelle.clone()).collect();
+                let valeurs = champs.clone();
+                view! {
+                    {r.avertissements.iter().map(|a| view! { <p class="champ-erreur">{a.clone()}</p> }).collect_view()}
+                    {r.lignes.iter().zip(champs).enumerate().map(|(i, (l, champ))| {
+                        let detail = if l.deja_creee {
+                            format!("{} (enveloppe déjà créée)", l.libelle)
+                        } else {
+                            format!("{} en euros", l.libelle)
+                        };
+                        view! { <ChampTexte id=format!("rep-ligne-{i}") libelle=detail valeur=champ/> }
+                    }).collect_view()}
+                    {(!libelles.is_empty()).then(|| view! {
+                        <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            let saisies: Vec<(String, String)> = libelles.iter().cloned()
+                                .zip(valeurs.iter().map(|v| v.get_untracked()))
+                                .collect();
+                            match composer_credits(exercice, &saisies) {
+                                Err(m) => erreur.set(Some(m)),
+                                Ok(b) => {
+                                    erreur.set(None);
+                                    ecriture.lancer(async move {
+                                        session::client().cg_creer_credits(&b).await?;
+                                        Ok("Enveloppes créées.".to_string())
+                                    })
+                                }
+                            }
+                        })>"Créer les enveloppes"</Bouton>
+                    })}
+                }
+            })}
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+        </details>
     }
 }
 
@@ -300,5 +426,20 @@ mod tests {
         assert_eq!(p[0].montant_centimes, 120_050);
         assert!(postes_depuis_saisie("Manuels").is_err());
         assert!(postes_depuis_saisie("").is_err());
+    }
+
+    #[test]
+    fn repartition_et_lignes_gardees() {
+        let r = composer_repartition(Uuid::nil(), "1 000", "", "heures").unwrap();
+        assert_eq!((r.total_centimes, r.socle_centimes), (100_000, 0));
+        assert!(composer_repartition(Uuid::nil(), "", "", "heures").is_err());
+        let c = composer_credits(
+            Uuid::nil(),
+            &[("Français".into(), "334,00".into()), ("EPS".into(), "".into())],
+        )
+        .unwrap();
+        assert_eq!(c.lignes.len(), 1);
+        assert_eq!(c.lignes[0].montant_centimes, 33_400);
+        assert!(composer_credits(Uuid::nil(), &[("EPS".into(), "0".into())]).is_err());
     }
 }
