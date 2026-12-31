@@ -9,7 +9,11 @@ use uuid::Uuid;
 use crate::noyau::session;
 
 #[component]
-pub fn SortieDeCours(appel_id: Uuid, eleves: Vec<(Uuid, String)>, on_fait: Callback<()>) -> impl IntoView {
+pub fn SortieDeCours(
+    appel_id: Uuid,
+    eleves: Vec<(Uuid, String)>,
+    on_fait: Callback<()>,
+) -> impl IntoView {
     let exclure = RwSignal::new(false);
     let appeler = RwSignal::new(false);
     let eleve = RwSignal::new(String::new());
@@ -45,7 +49,7 @@ pub fn SortieDeCours(appel_id: Uuid, eleves: Vec<(Uuid, String)>, on_fait: Callb
         );
         if m.is_empty() || t.is_empty() {
             resultat.set(Some(Err(
-                "Le motif et le travail à faire sont obligatoires.".into()
+                "Le motif et le travail à faire sont obligatoires.".into(),
             )));
             return;
         }

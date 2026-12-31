@@ -13,6 +13,7 @@ use ent_types::discipline_d8::{
     EcheancesEducativesDto, EntreeDto, MembreSuiviDto, MesureDto, MesureTypeDto, SuiviDetailDto,
     SuiviDto, SuiviFamilleDto,
 };
+use ent_web_api::ApiError;
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, Confirmation, EnTetePage, EtatVide, LienBouton,
     Niveau, Selection, Squelette, TonEtat, Variante, ZoneTexte,
@@ -21,7 +22,6 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
-use ent_web_api::ApiError;
 
 use super::modele_d3::options;
 use super::modele_d8::{
@@ -830,7 +830,13 @@ fn Entretien(suivi: Uuid, ecriture: Ecriture) -> impl IntoView {
         let l = lieu.get_untracked().trim().to_string();
         ecriture.lancer(async move {
             session::client()
-                .discipline_planifier_entretien(suivi, j, d, f, (!l.is_empty()).then_some(l.as_str()))
+                .discipline_planifier_entretien(
+                    suivi,
+                    j,
+                    d,
+                    f,
+                    (!l.is_empty()).then_some(l.as_str()),
+                )
                 .await
                 .map(|_| "Entretien inscrit à l'agenda ; l'équipe est prévenue.".to_string())
         });

@@ -8,8 +8,8 @@ mod ma_classe;
 mod mes_absences;
 pub mod modele;
 pub mod modele_v2;
-mod urgence;
 mod sortie;
+mod urgence;
 
 use chrono::NaiveDate;
 use ent_web_api::{Creneau, EnseignementApi};
