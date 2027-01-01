@@ -107,6 +107,7 @@ pub mod support_editeur;
 /// Socle 29, lots P2 et P3 : index des tâches (kit D-026), rapprochement, à-faire famille.
 pub mod afaire;
 pub mod afaire_files;
+mod afaire_reglages;
 pub mod recherche_globale;
 mod afaire_service;
 mod afaire_sources;

@@ -1233,7 +1233,17 @@ pub async fn ouvrir_tache(
     };
 
     // Plage calme : une famille ou un élève ne voit la tâche qu'à la fin de la plage (R-PO31).
-    let visible = if n.public_famille && !n.urgente {
+    // Sauf démarches que l'établissement laisse visibles pendant la plage (R-PO37).
+    let ajustee: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_afaire_nature_reglage
+          WHERE etablissement_id = $1 AND nature_code = $2 AND ajustement_plage_calme)",
+    )
+    .bind(etab)
+    .bind(n.code)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let visible = if n.public_famille && !n.urgente && !ajustee {
         let local = heure_locale(conn, etab, o.maintenant).await?;
         match fin_plage_calme(local) {
             Some(fin) => instant_depuis_local(conn, etab, fin).await?,

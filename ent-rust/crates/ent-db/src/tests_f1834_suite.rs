@@ -220,3 +220,45 @@ async fn urgence_en_classe_previent_la_vie_scolaire_sans_motif() {
         .unwrap();
     assert_eq!(apres.prevenus + 1, r.prevenus);
 }
+
+/// R-PO37 : la direction laisse une démarche visible pendant la plage calme ; la famille ne peut pas régler.
+#[tokio::test]
+async fn plage_calme_ajustee_par_la_direction() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, parent) = (cast.etablissement_id, cast.parent_lea.user_id);
+    let dir = cast.direction.user_id;
+    let nature = "doc.deposer";
+    assert!(ent
+        .definir_afaire_visible_pendant_calme(etab, parent, "parent", nature, true, Utc::now())
+        .await
+        .is_err());
+    ent.definir_afaire_visible_pendant_calme(etab, dir, DIR, nature, true, Utc::now())
+        .await
+        .unwrap();
+    let publiee = ent.afaire_reglages(etab, parent, "parent").await.unwrap();
+    assert!(!publiee.peut_modifier);
+    assert!(publiee.natures.iter().any(|n| n.code == nature && n.visible_pendant_calme));
+
+    // Ouverte un samedi : visible tout de suite, sans « sans_plage ».
+    let eleve = cast.eleve_lea_id;
+    let demande = Uuid::new_v4();
+    sqlx::raw_sql(&format!(
+        "UPDATE ent_doc_piece_demande SET etat = 'annulee', cloturee_le = now()
+          WHERE etablissement_id = '{etab}' AND eleve_id = '{eleve}' AND etat = 'ouverte';
+         INSERT INTO ent_doc_piece_demande (id, etablissement_id, type_code, eleve_id, portee, motif_affiche, brique_demandeuse)
+         VALUES ('{demande}', '{etab}', 'autre', '{eleve}', 'eleve', 'Attestation d''assurance', 'documents')"
+    ))
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let samedi = "2027-01-09T10:00:00Z".parse::<chrono::DateTime<Utc>>().unwrap();
+    ent.rapprocher_afaire(etab, samedi).await.unwrap();
+    let vues = ent.a_faire_de(etab, parent, "parent", samedi).await.unwrap();
+    assert!(vues.taches.iter().any(|t| t.nature == nature && t.eleve_id == Some(eleve)));
+
+    ent.definir_afaire_visible_pendant_calme(etab, dir, DIR, nature, false, Utc::now())
+        .await
+        .unwrap();
+}
