@@ -254,7 +254,9 @@ fn simplifie(t: &str) -> String {
 /// La recherche porte sur le libellé et le nom du groupe ; tous les mots doivent s'y trouver.
 pub fn correspond(recherche: &str, cle: &str, libelle: &str) -> bool {
     let texte = simplifie(&format!("{} {libelle}", rubrique(cle)));
-    simplifie(recherche).split_whitespace().all(|mot| texte.contains(mot))
+    simplifie(recherche)
+        .split_whitespace()
+        .all(|mot| texte.contains(mot))
 }
 
 /// Texte d'une valeur pour un champ ou pour la mention « par défaut ».
@@ -413,10 +415,23 @@ mod tests {
 
     #[test]
     fn chaque_groupe_a_un_nom_et_la_recherche_ignore_les_accents() {
-        for cle in ["restauration.x", "cdi.x", "finances.x", "paiements.x", "comptabilite.x", "pilotage.x", "notifications.x", "echanges.x"] {
+        for cle in [
+            "restauration.x",
+            "cdi.x",
+            "finances.x",
+            "paiements.x",
+            "comptabilite.x",
+            "pilotage.x",
+            "notifications.x",
+            "echanges.x",
+        ] {
             assert_ne!(rubrique(cle), "Autres", "{cle}");
         }
-        assert!(correspond("reserver RESTAUR", "restauration.x", "Rappeler de réserver les repas"));
+        assert!(correspond(
+            "reserver RESTAUR",
+            "restauration.x",
+            "Rappeler de réserver les repas"
+        ));
         assert!(!correspond("internat", "cdi.x", "Prêts"));
         assert!(correspond("  ", "cdi.x", "Prêts"));
     }
