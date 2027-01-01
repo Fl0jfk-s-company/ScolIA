@@ -510,7 +510,7 @@ pub fn PanneauExport(id: Uuid) -> impl IntoView {
         })>"Préparer le fichier (CSV)"</Bouton>
         {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
         {move || lien.get().map(|(url, n)| view! {
-            <p><a href=url download rel="external">{format!("Télécharger le fichier ({n} ligne(s))")}</a></p>
+            <p><a href=session::client().adresse_signee(&url) download rel="external">{format!("Télécharger le fichier ({n} ligne(s))")}</a></p>
         })}
     }
 }
