@@ -438,6 +438,7 @@ const LECTURES_DU_SERVICE: &[&str] = &[
     "assistant.journal",
     "classes.lister",
     "a_faire.expliquer",
+    "notifications.bilan_du_matin",
     "matin.resumer",
     "notifications.bilan_du_matin",
     "paiements.expliquer_rejet",

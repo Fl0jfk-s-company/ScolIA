@@ -235,6 +235,14 @@ async fn bilan_relecture_publication_et_gel() {
     assert!(r.is_err());
 }
 
+async fn avis_bilan(b: &Banc, user: Uuid) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE kind = 'internat_bilan' AND destinataire_user_id = $1")
+        .bind(user)
+        .fetch_one(b.ent.pool_verif())
+        .await
+        .unwrap()
+}
+
 #[tokio::test]
 async fn bilan_famille_et_eleve() {
     let Some(b) = banc().await else { return };
@@ -258,6 +266,9 @@ async fn bilan_famille_et_eleve() {
     assert!(v[0].lignes.iter().any(|l| l.texte == "A aidé un camarade"));
     assert!(!serde_json::to_string(&v).unwrap().contains("texte libre interne"));
     assert_eq!(b.ent.bilans_famille_a(b.etab, moi, ELEVE, e, vendredi()).await.unwrap().len(), 1);
+    // La publication se voit chez la famille : un avis par personne concernée, aucun à l'autre famille.
+    assert_eq!(avis_bilan(&b, p0).await, 1);
+    assert_eq!(avis_bilan(&b, p1).await, 0);
     // Autre famille, autre élève, personnel : refusés.
     assert!(est_interdit(&b.ent.bilans_famille_a(b.etab, p1, PARENT, e, vendredi()).await));
     assert!(est_interdit(&b.ent.bilans_famille_a(b.etab, moi, ELEVE, b.a[1], vendredi()).await));
@@ -272,6 +283,7 @@ async fn bilan_famille_et_eleve() {
     // Défaut (« si_a_charge ») : refusé, et aucun avis aux titulaires.
     assert!(est_interdit(&b.ent.bilans_famille_a(b.etab, p2, PARENT, majeur, vendredi()).await));
     assert_eq!(b.evenements("internat.bilan_hebdomadaire").await.len(), 1, "seul l'avis du mineur");
+    assert_eq!(avis_bilan(&b, p2).await, 0, "parents d'un majeur non prévenus par défaut");
     // Règlement « toujours » : le parent lit.
     sqlx::query("INSERT INTO ent_internat_parametres (etablissement_id, majeur_info_parents) VALUES ($1,'toujours') ON CONFLICT (etablissement_id) DO UPDATE SET majeur_info_parents = 'toujours'")
         .bind(b.etab)

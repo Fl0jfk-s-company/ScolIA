@@ -40,13 +40,28 @@ pub fn analyser_date(s: &str) -> Result<Option<NaiveDate>, String> {
         .map_err(|_| format!("Date illisible : « {s} » (attendu JJ/MM/AAAA)."))
 }
 
+/// Le nom lisible d'une catégorie d'article ; une catégorie inconnue s'affiche telle quelle.
+fn libelle_categorie(c: &str) -> &str {
+    match c {
+        "scolarite" => "Scolarité",
+        "restauration" => "Restauration",
+        "internat" => "Internat",
+        "activite" => "Activités",
+        "frais" => "Frais",
+        "bourse" => "Bourse",
+        "reduction" => "Réduction",
+        "autre" => "Autre",
+        autre => autre,
+    }
+}
+
 /// Une ligne de détail : élève, catégorie, jour éventuel, montant.
 pub fn titre_ligne(l: &LigneAttestationDto) -> String {
     let mut p = Vec::new();
     if let Some(e) = &l.eleve_libelle {
         p.push(e.clone());
     }
-    p.push(l.categorie.clone());
+    p.push(libelle_categorie(&l.categorie).to_string());
     if let Some(j) = l.jour {
         p.push(j.format("%d/%m/%Y").to_string());
     }

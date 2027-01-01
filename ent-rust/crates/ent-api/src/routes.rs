@@ -14377,6 +14377,8 @@ async fn poser_dispense_repas(
                 jour: body.jour,
                 // R0 (RR-09) : seule la cause codée est retenue ; `motif` (libre) est ignoré.
                 cause: match body.cause.as_deref() {
+                    // Sans cause, « il ne mangera pas » d'une famille est une absence annoncée, pas une « autre cause ».
+                    None if matches!(source, DispenseSource::Parent) => domain_eleve::CauseDispense::AbsenceAnnoncee,
                     None => domain_eleve::CauseDispense::Autre,
                     Some(c) => domain_eleve::CauseDispense::parse(c).ok_or_else(|| {
                         (StatusCode::UNPROCESSABLE_ENTITY, "cause de dispense inconnue".to_string())

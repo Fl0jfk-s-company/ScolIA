@@ -176,6 +176,7 @@ private struct ListeAmenagements: View {
                     }
                 }
             }
+            if famille { PersonneDeConfiance(modele: modele, eleveId: eleveId) }
         }
     }
 }

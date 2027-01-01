@@ -1,0 +1,22 @@
+{
+  "route": "GET /cdi/moi/places",
+  "statut": 200,
+  "corps": [
+    {
+      "jour": "2027-01-05",
+      "debut": "12:00:00",
+      "fin": "13:00:00",
+      "restantes": 8,
+      "empechement": null,
+      "ma_venue": null
+    },
+    {
+      "jour": "2027-01-05",
+      "debut": "13:00:00",
+      "fin": "14:00:00",
+      "restantes": 0,
+      "empechement": "Complet",
+      "ma_venue": null
+    }
+  ]
+}

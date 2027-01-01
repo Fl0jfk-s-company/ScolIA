@@ -46,6 +46,18 @@ pub struct ExtraitDto {
     pub masquages_a_decider: i32,
 }
 
+/// Un extrait soumis au délégué aux données, qui attend son avis : métadonnées seules (R-RG32).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtraitARelireDto {
+    pub demande_id: Uuid,
+    pub reference: String,
+    pub version: i32,
+    pub soumis_le: DateTime<Utc>,
+    /// Échéance légale qui s'applique à la demande (prolongation comprise) ; `jours_restants` négatif : dépassée.
+    pub echeance: NaiveDate,
+    pub jours_restants: i64,
+}
+
 /// Un élément marqué à relire.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MarquageDto {

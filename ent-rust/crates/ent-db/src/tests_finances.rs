@@ -3147,6 +3147,28 @@ async fn comptabilisation_planifiee_reglable() {
     assert_eq!(ecritures().await, 0);
     reglages.comptabilisation_auto = true;
     ent.cg_regler_cloture_a(etab, sec, SEC, &reglages, Utc::now()).await.unwrap();
+    // Une pièce qui ne peut pas s'écrire (sans compte payeur) est signalée après le délai réglé (sept jours par défaut).
+    let compte: Uuid = sqlx::query_scalar("SELECT compte_id FROM ent_fac_facture WHERE id = $1")
+        .bind(facture)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let poser_compte = |v: Uuid| {
+        crate::tests_reglages_p28::forcer(&ent, sqlx::query("UPDATE ent_fac_facture SET compte_id = $2 WHERE id = $1").bind(facture).bind(v))
+    };
+    poser_compte(Uuid::new_v4()).await;
+    let signalements = || {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'comptabilite.controle'")
+            .bind(etab)
+            .fetch_one(ent.pool_verif())
+    };
+    let dans_cinq_jours = Utc::now() + chrono::Duration::days(5);
+    ent.cg_comptabilisation_planifiee(etab, dans_cinq_jours).await.unwrap();
+    assert_eq!(signalements().await.unwrap(), 0, "sept jours par défaut");
+    crate::tests_reglages_p28::regler(&ent, etab, c.direction.user_id, "comptabilite.piece_manquante_jours", serde_json::json!(3)).await;
+    ent.cg_comptabilisation_planifiee(etab, dans_cinq_jours).await.unwrap();
+    assert!(signalements().await.unwrap() > 0);
+    poser_compte(compte).await;
     for _ in 0..2 {
         assert!(ent.cg_comptabilisation_planifiee(etab, Utc::now()).await.unwrap().is_some());
         assert_eq!(ecritures().await, 1);

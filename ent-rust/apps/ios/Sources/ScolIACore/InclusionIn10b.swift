@@ -82,16 +82,25 @@ public struct MaConvocation: Decodable, Equatable, Identifiable, Sendable {
     public let qualite: String
     public let releve: [DecisionConvocation]?
     public let modeleTraduit: ModeleTraduit?
+    public let accuseConvocation: Bool?
+    public let accuseReleve: Bool?
 
     public init(reunionId: String, eleveId: String, nom: String, prenom: String, nature: String, jour: String, heure: String? = nil,
-                lieu: String? = nil, statut: String, qualite: String, releve: [DecisionConvocation]? = nil, modeleTraduit: ModeleTraduit? = nil) {
+                lieu: String? = nil, statut: String, qualite: String, releve: [DecisionConvocation]? = nil, modeleTraduit: ModeleTraduit? = nil,
+                accuseConvocation: Bool? = nil, accuseReleve: Bool? = nil) {
         self.reunionId = reunionId; self.eleveId = eleveId; self.nom = nom; self.prenom = prenom; self.nature = nature; self.jour = jour
         self.heure = heure; self.lieu = lieu; self.statut = statut; self.qualite = qualite; self.releve = releve; self.modeleTraduit = modeleTraduit
+        self.accuseConvocation = accuseConvocation; self.accuseReleve = accuseReleve
     }
 }
 
 public extension ApiClient {
     /// Professeur : élèves de mes classes ayant des mesures en vigueur. Lecture tracée par élève : jamais de rafraîchissement automatique.
+    /// « J'ai bien reçu » : `objet` vaut `convocation` ou `releve` (le second seulement une fois le relevé diffusé).
+    func accuserConvocation(_ reunionId: String, objet: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/inclusion/mes-convocations/\(seg(reunionId))/accuse", corps: try Self.encodeur.encode(["objet": objet]), cle: cle)
+    }
+
     func mesElevesAmenages() async throws -> [EleveAmenage] { try await get("/inclusion/mes-eleves-amenages") }
 
     /// Famille et élève : convocations aux réunions ; `langue` (voir `InclusionIn10b.langueDemandee`) ajoute le modèle traduit s'il existe.

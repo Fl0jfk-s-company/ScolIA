@@ -5,7 +5,7 @@
 //! * `GET …/extraits/{extrait}/contenu` : lecture du contenu, **tracée avant d'être servie** (R-RG8) ;
 //! * `POST …/extraits/{extrait}/incomplet` (arbitrage R-RG18), `…/dpo` (soumission), `…/avis` (avis du DPO) ;
 //! * `GET …/extraits/{extrait}/masquages`, `POST …/masquages` (ajout), `POST …/masquages/{id}` (décision) ;
-//! * `GET|POST /rgpd/reglages`.
+//! * `GET|POST /rgpd/reglages` ; `GET /rgpd/extraits/a-relire` (file du délégué aux données).
 //!
 //! L'établissement vient de la session. Les refus sont neutres : 403 sans le droit, 404 pour un objet
 //! d'un autre établissement ou une raison de marquage qu'on n'a pas à connaître.
@@ -57,6 +57,7 @@ pub fn routes() -> Router<AppState> {
             post(decider_masquage),
         )
         .route("/rgpd/reglages", get(reglages).post(modifier_reglage))
+        .route("/rgpd/extraits/a-relire", get(a_relire))
         // Lot G3b-3 : remise, « Mes données », renvois, clôture consignée, pièces à choisir (Pf7).
         .route(
             "/rgpd/demandes/{id}/extraits/{extrait}/remise/defi",
@@ -356,6 +357,29 @@ async fn avis_dpo(
         .await
         .map_err(map_db)?;
     Ok(Json(extrait_dto(v)))
+}
+
+async fn a_relire(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<ExtraitARelireDto>>> {
+    let v = s
+        .ent
+        .droits_extraits_a_relire(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(
+        v.into_iter()
+            .map(|e| ExtraitARelireDto {
+                demande_id: e.demande_id,
+                reference: e.reference,
+                version: e.version,
+                soumis_le: e.soumis_le,
+                echeance: e.echeance,
+                jours_restants: e.jours_restants,
+            })
+            .collect(),
+    ))
 }
 
 async fn masquages(

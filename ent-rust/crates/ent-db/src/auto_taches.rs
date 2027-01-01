@@ -466,7 +466,7 @@ pub const TACHES: &[TacheDeclaree] = &[
     t(
         "pilotage.resume_hebdo",
         47,
-        "Résumé hebdomadaire de pilotage aux personnes abonnées (le lundi)",
+        "Résumé hebdomadaire de pilotage aux personnes abonnées",
         3600,
         true,
     ),
@@ -544,7 +544,7 @@ pub const TACHES: &[TacheDeclaree] = &[
     t(
         "repas.rappels",
         40,
-        "Rappel du jeudi aux familles qui n'ont rien réservé pour la semaine suivante",
+        "Rappel hebdomadaire aux familles qui n'ont rien réservé pour la semaine suivante",
         3600,
         true,
     ),

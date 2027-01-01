@@ -80,6 +80,79 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /rgpd/extraits/a-relire` : extraits soumis au délégué aux données, sans avis.
+    pub async fn rgpd_extraits_a_relire(&self) -> Result<Vec<ExtraitARelireDto>, ApiError> {
+        self.appel(Methode::Get, "/rgpd/extraits/a-relire", None)
+            .await
+    }
+
+    /// `POST …/extraits/{extrait}/incomplet` : remise décidée malgré des sections incomplètes, motivée.
+    pub async fn rgpd_extrait_arbitrer_incomplet(
+        &self,
+        demande: Uuid,
+        extrait: Uuid,
+        b: &ArbitrageIncompletBody,
+    ) -> Result<ExtraitDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rgpd/demandes/{demande}/extraits/{extrait}/incomplet"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `POST …/extraits/{extrait}/avis` : avis du délégué aux données.
+    pub async fn rgpd_extrait_avis(
+        &self,
+        demande: Uuid,
+        extrait: Uuid,
+        b: &AvisDpoBody,
+    ) -> Result<ExtraitDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rgpd/demandes/{demande}/extraits/{extrait}/avis"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `POST …/extraits/{extrait}/masquages` : retire un élément à la main, avec motif.
+    pub async fn rgpd_masquage_ajouter(
+        &self,
+        demande: Uuid,
+        extrait: Uuid,
+        b: &AjoutMasquageBody,
+    ) -> Result<Vec<MarquageDto>, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rgpd/demandes/{demande}/extraits/{extrait}/masquages"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `POST …/sujets` : ajoute une personne concernée (fratrie, RGP-302). Réponse vide (204).
+    pub async fn rgpd_sujet_ajouter(&self, demande: Uuid, b: &SujetBody) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rgpd/demandes/{demande}/sujets"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `GET /rgpd/reglages` et `POST /rgpd/reglages`.
+    pub async fn rgpd_reglages(&self) -> Result<ReglageRgpdDto, ApiError> {
+        self.appel(Methode::Get, "/rgpd/reglages", None).await
+    }
+
+    pub async fn rgpd_reglage_modifier(
+        &self,
+        b: &ReglageRgpdBody,
+    ) -> Result<ReglageRgpdDto, ApiError> {
+        self.appel(Methode::Post, "/rgpd/reglages", corps(b)?).await
+    }
+
     // ───────────── Remise, « Mes données », renvois (lot G3b-3) ─────────────
 
     /// `POST …/extraits/{extrait}/remise/defi` : défi de passkey récente du gestionnaire.
