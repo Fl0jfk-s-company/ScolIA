@@ -587,9 +587,10 @@ pub const CHAMPS_NOM: [(&str, &str); 3] = [
     ("prenoms", "Prénoms"),
 ];
 
-/// « Signaler une faute » : au personnel qui ne corrige pas lui-même (les autres ont la correction directe).
-pub fn peut_signaler_un_nom(personnel: bool, corrige_lui_meme: bool) -> bool {
-    personnel && !corrige_lui_meme
+/// « Signaler une faute » : au personnel qui ne corrige pas lui-même (les autres ont la correction directe), sur un
+/// élève de son périmètre (hors périmètre, fiche ouverte sur motif, le serveur refuse le dépôt).
+pub fn peut_signaler_un_nom(personnel: bool, corrige_lui_meme: bool, sur_motif: bool) -> bool {
+    personnel && !corrige_lui_meme && !sur_motif
 }
 
 /// Corps du signalement : une proposition au secrétariat, jamais une écriture sur la fiche.
@@ -743,9 +744,10 @@ mod tests_scolarite {
 
     #[test]
     fn un_personnel_signale_une_faute_sans_pouvoir_la_corriger() {
-        assert!(peut_signaler_un_nom(true, false));
-        assert!(!peut_signaler_un_nom(true, true));
-        assert!(!peut_signaler_un_nom(false, false));
+        assert!(peut_signaler_un_nom(true, false, false));
+        assert!(!peut_signaler_un_nom(true, true, false));
+        assert!(!peut_signaler_un_nom(false, false, false));
+        assert!(!peut_signaler_un_nom(true, false, true));
         let b = corps_signalement("prenoms", " Léa, Rose ", "").unwrap();
         assert_eq!(b.champs["prenoms"], serde_json::json!(["Léa", "Rose"]));
         assert!(b.commentaire.is_none());

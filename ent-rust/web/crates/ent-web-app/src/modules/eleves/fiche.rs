@@ -97,13 +97,13 @@ pub fn PageFicheHub() -> impl IntoView {
                     .into_any()
             }
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
-            Some(Ok(f)) => view! { <ContenuFiche fiche=f/> }.into_any(),
+            Some(Ok(f)) => view! { <ContenuFiche fiche=f sur_motif=motif.get_untracked().is_some()/> }.into_any(),
         }}
     }
 }
 
 #[component]
-fn ContenuFiche(fiche: EleveFicheDto) -> impl IntoView {
+fn ContenuFiche(fiche: EleveFicheDto, sur_motif: bool) -> impl IntoView {
     let id = fiche.id;
     let nom = designation(&fiche.prenom, &fiche.nom);
     let titre = format!("{nom} · fiche élève");
@@ -234,7 +234,7 @@ fn ContenuFiche(fiche: EleveFicheDto) -> impl IntoView {
         <Segmente nom="fiche-onglet" legende="Sections de la fiche" options=options valeur=valeur/>
         {move || match onglet.get() {
             Onglet::Synthese => view! { <SectionSynthese id=id synthese=synthese/> }.into_any(),
-            Onglet::Identite => view! { <SectionIdentite id=id fiche=fiche/> }.into_any(),
+            Onglet::Identite => view! { <SectionIdentite id=id fiche=fiche sur_motif=sur_motif/> }.into_any(),
             Onglet::Scolarite => view! { <super::scolarite::SectionScolarite id=id/> }.into_any(),
             Onglet::Historique => view! { <SectionHistorique id=id/> }.into_any(),
         }}
@@ -401,7 +401,7 @@ fn TuileDomaine(id: Uuid, tuile: TuileDto) -> impl IntoView {
 
 /// Faute vue dans un nom par un personnel : proposée au secrétariat, qui décide.
 #[component]
-fn SignalerFauteNom(id: Uuid) -> impl IntoView {
+fn SignalerFauteNom(id: Uuid, sur_motif: bool) -> impl IntoView {
     let droits = use_droits();
     let moteur = use_droits_moteur();
     let champ = RwSignal::new(CHAMPS_NOM[0].0.to_string());
@@ -433,7 +433,7 @@ fn SignalerFauteNom(id: Uuid) -> impl IntoView {
         });
     });
     view! {
-        {move || peut_signaler_un_nom(droits.get().personnel, moteur.get().a("eleves.identite.modifier")).then(|| view! {
+        {move || peut_signaler_un_nom(droits.get().personnel, moteur.get().a("eleves.identite.modifier"), sur_motif).then(|| view! {
             <details class="fiche-signalement">
                 <summary>"Signaler une faute dans un nom"</summary>
                 <RetourEcriture ecriture=ecriture/>
@@ -454,7 +454,7 @@ fn SignalerFauteNom(id: Uuid) -> impl IntoView {
 }
 
 #[component]
-fn SectionIdentite(id: Uuid, fiche: StoredValue<EleveFicheDto>) -> impl IntoView {
+fn SectionIdentite(id: Uuid, fiche: StoredValue<EleveFicheDto>, sur_motif: bool) -> impl IntoView {
     let f = fiche.get_value();
     let mut lignes: Vec<(&'static str, String)> =
         vec![("Prénom", f.prenom.clone()), ("Nom", f.nom.to_uppercase())];
@@ -513,7 +513,7 @@ fn SectionIdentite(id: Uuid, fiche: StoredValue<EleveFicheDto>) -> impl IntoView
                     })
                     .collect_view()}
             </dl>
-            <SignalerFauteNom id=id/>
+            <SignalerFauteNom id=id sur_motif=sur_motif/>
             {(!masques.is_empty())
                 .then(|| {
                     view! {
