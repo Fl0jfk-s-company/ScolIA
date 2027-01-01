@@ -1472,6 +1472,61 @@ impl PgEnt {
         ))
     }
 
+    /// EVA-248 : un seul fichier à imprimer pour un lot, enveloppe par enveloppe, un exemplaire par destinataire. Les
+    /// droits sont relus : s'ils ont changé depuis le lot, on refuse (le lot est à refaire).
+    pub async fn eva_v15_impression_lot_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        lot_id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(String, Vec<u8>), EntDbError> {
+        self.v15_exiger_secretariat(etab, acteur, role).await?;
+        self.v15_exiger_action(etab, acteur, role, Action::ResponsablesAdressesLire).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lot: Option<(String,)> =
+            sqlx::query_as("SELECT nature FROM eva_v15_lot WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(lot_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+        let (nature,) = lot.ok_or_else(introuvable)?;
+        let pieces: Vec<(Uuid, Uuid, Uuid, String)> = sqlx::query_as(
+            "SELECT p.personne_id, p.bulletin_id, b.eleve_id, b.statut
+               FROM eva_v15_lot_piece p
+               JOIN ent_bulletin b ON b.etablissement_id = p.etablissement_id AND b.id = p.bulletin_id
+              WHERE p.etablissement_id = $1 AND p.lot_id = $2
+              ORDER BY p.enveloppe, b.eleve_id, p.personne_id",
+        )
+        .bind(etab)
+        .bind(lot_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let perime = || conflit("les droits ou les bulletins ont changé depuis ce lot : refaites le lot");
+        for (personne, _, eleve, statut) in &pieces {
+            let calc = calculer_destinataires(&mut tx, etab, *eleve, maintenant).await?;
+            let retenu = calc.retenus.iter().any(|d| d.qualite == "responsable" && d.personne_id == Some(*personne));
+            if statut != "publie" || !retenu || self.eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, *eleve).await? {
+                return Err(perime());
+            }
+        }
+        tx.commit().await.map_err(db)?;
+        let habillage = self.habillage_documents(etab).await?;
+        let mention = (nature == "rectificatif").then_some("Bulletin rectifié");
+        let mut modeles = Vec::with_capacity(pieces.len());
+        for (_, bulletin, ..) in &pieces {
+            let (_, contenu, ..) = self.eva_bulletin_accessible(etab, acteur, role, *bulletin).await?;
+            let c: BulletinContenuDto = serde_json::from_value(contenu).map_err(|_| refus("bulletin illisible"))?;
+            modeles.push(crate::bulletin_reglages::modele_habille(&c, mention, Some(&habillage)));
+        }
+        let pdf = domain_eleve::bulletin_trame::rendre_groupe(&modeles, domain_eleve::bulletin_trame::Exemplaire::Famille)
+            .map_err(|_| refus("un bulletin du lot ne s'imprime pas en groupe : imprimez-les un par un"))?;
+        Ok((format!("bulletins-a-imprimer-{}.pdf", lot_id.simple()), pdf))
+    }
+
     // ── EVA-251 : duplicata ──
 
     /// Duplicata de la version publiée d'un bulletin, pour un demandeur dont les droits sont relus à l'instant (R-V39).
@@ -1765,6 +1820,30 @@ impl PgEnt {
             ]));
         }
         d.tableau(&t);
+        // EVA-254, seconde moitié : les procès-verbaux VALIDÉS des conseils de la classe dans l'année.
+        let pv: Vec<(NaiveDate, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT c.debut::date, p.texte_synthese, p.interventions_delegues
+               FROM cns_conseil c JOIN cns_pv p ON p.etablissement_id = c.etablissement_id AND p.conseil_id = c.id
+              WHERE c.etablissement_id = $1 AND c.classe_id = $2 AND p.etat = 'valide'
+                AND c.debut::date >= $3 AND c.debut::date <= $4
+              ORDER BY c.debut",
+        )
+        .bind(etab)
+        .bind(body.classe_id)
+        .bind(debut)
+        .bind(fin)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for (le, synthese, interventions) in &pv {
+            d.paragraphe(&format!("Procès-verbal du conseil de classe du {}", le.format("%d/%m/%Y")));
+            if let Some(x) = synthese {
+                d.paragraphe(x);
+            }
+            if let Some(x) = interventions {
+                d.paragraphe(&format!("Interventions des délégués : {x}"));
+            }
+        }
         let pdf = d.octets();
         let id = Uuid::new_v4();
         let key = ObjectStore::key_for(etab, "bulletins-registres", id, "pdf");

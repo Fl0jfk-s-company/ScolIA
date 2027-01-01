@@ -578,3 +578,53 @@ async fn ex16_journal_de_lecture_des_amenagements_et_donnees_eleve() {
             .await
     ));
 }
+
+#[tokio::test]
+async fn ex16_reussite_agregee_et_lectures_de_l_assistant() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (dir, adm) = (cast.direction.user_id, cast.administratif.user_id);
+    ent.referentiel_annee_courante_assuree(etab).await.unwrap();
+    let pool = ent.pool_verif();
+    let session = format!("S-{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(pool).await.unwrap();
+    // Six présents, quatre admis : 67 %.
+    for (i, decision) in ["admis", "admis", "admis", "admis_apres_second_groupe", "ajourne", "ajourne", "absent"].iter().enumerate() {
+        let eleve = Uuid::new_v4();
+        sqlx::query("INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, created_at, updated_at) VALUES ($1,$2,'Reussite',$3,'actif',now(),now())")
+            .bind(eleve).bind(etab).bind(format!("R{i}")).execute(pool).await.unwrap();
+        sqlx::query("INSERT INTO ent_exa_resultat_officiel (id, etablissement_id, eleve_id, examen_code, session_libelle, decision, date_resultat, source, saisi_par)
+                     VALUES ($1,$2,$3,'brevet',$4,$5,$6,'saisie',$7)")
+            .bind(Uuid::new_v4()).bind(etab).bind(eleve).bind(&session).bind(decision).bind(jour).bind(adm).execute(pool).await.unwrap();
+    }
+    let t = ent.examens_tableau_bord_for_actor(etab, dir, "direction").await.unwrap();
+    let r = t.reussite.iter().find(|r| r.session_libelle == session).expect("session dans le tableau");
+    assert_eq!((r.presents, r.admis, r.taux_pct), (Some(6), Some(4), Some(67)));
+
+    // Sous cinq présents : rien n'est montré.
+    let petite = format!("{session}-p");
+    let eleve = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, created_at, updated_at) VALUES ($1,$2,'Reussite','Seul','actif',now(),now())")
+        .bind(eleve).bind(etab).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO ent_exa_resultat_officiel (id, etablissement_id, eleve_id, examen_code, session_libelle, decision, date_resultat, source, saisi_par)
+                 VALUES ($1,$2,$3,'brevet',$4,'admis',$5,'saisie',$6)")
+        .bind(Uuid::new_v4()).bind(etab).bind(eleve).bind(&petite).bind(jour).bind(adm).execute(pool).await.unwrap();
+    let t = ent.examens_tableau_bord_for_actor(etab, dir, "direction").await.unwrap();
+    let r = t.reussite.iter().find(|r| r.session_libelle == petite).expect("petite session listée");
+    assert_eq!((r.presents, r.admis, r.taux_pct), (None, None, None));
+
+    // Assistant actif et fonctions ouvertes par l'établissement : sans modèle branché, la lecture seule répond.
+    let admin = cast.admin.user_id;
+    ent.ia_parametrer(etab, admin, "admin", &crate::ia_repo::IaReglageModif { actif: Some(true), formation_obligatoire: Some(false), ..Default::default() }).await.unwrap();
+    for code in ["examens.plan_controler", "examens.mesure_expliquer"] {
+        ent.ia_tache_ouvrir(etab, admin, "admin", code, ent_ia::Profil::Personnel, true, None).await.unwrap();
+    }
+    // Assistant : la gestion lit le contrôle des plans ; un parent ne peut pas ; le surveillant sans salle le sait.
+    let c = ent.ia_tache_executer(etab, dir, "direction", "examens.plan_controler").await.unwrap();
+    assert!(!c.avec_modele && !c.texte.is_empty(), "{c:?}");
+    assert!(ent.ia_tache_executer(etab, cast.parent_lea.user_id, "parent", "examens.plan_controler").await.is_err());
+    let m = ent.ia_tache_executer(etab, cast.cpe.user_id, "cpe", "examens.mesure_expliquer").await.unwrap();
+    assert!(m.texte.contains("aucune surveillance") || m.texte.contains("vos salles"), "{m:?}");
+}

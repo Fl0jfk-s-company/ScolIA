@@ -19,6 +19,8 @@ struct EcranAFaire: View {
                 Chargeur(modele: modele, cle: "afaire-\(version)", charger: {
                     Lecture(valeur: try await modele.client!.aFaire(), horsLigne: false, horodatage: Date())
                 }) { l, _ in
+                    // Les pièces demandées se déposent ici même.
+                    if (l.taches ?? []).contains(where: { $0.nature == AFaire.naturePiece }) { SectionPiecesDossier(modele: modele) }
                     Section {
                         Text(AFaire.resume(l))
                         if let m = l.mention { Text(m).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
@@ -27,7 +29,7 @@ struct EcranAFaire: View {
                                 Ligne(titre: t.titre ?? "", detail: AFaire.detail(t))
                                 if AFaire.estCarte(t) {
                                     Button(t.action?.libelle ?? "Voir") { ouverte = t }
-                                } else if let lien = AFaire.libelleLien(t) {
+                                } else if t.nature != AFaire.naturePiece, let lien = AFaire.libelleLien(t) {
                                     Text("\(lien) (à ouvrir sur le web)").font(Academie.police(.footnote)).foregroundStyle(.secondary)
                                 }
                             }

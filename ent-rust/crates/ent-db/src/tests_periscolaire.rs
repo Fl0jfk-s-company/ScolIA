@@ -530,3 +530,30 @@ async fn exclusion_exige_une_decision_et_bloque_la_reinscription() {
     assert_eq!(r.etat, "retire");
     assert!(c.inscrire(a.id, e, true).await.is_err());
 }
+
+#[tokio::test]
+async fn deux_propositions_echues_le_meme_jour_en_redonnent_deux() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let a = c.activite(Some(2), None, true).await;
+    c.ent.delai_attente_for_actor(c.etab, c.direction, "direction", Some(2)).await.unwrap();
+    let mut inscriptions = Vec::new();
+    for _ in 0..4 {
+        let e = eleve(&c.ent, c.etab).await;
+        inscriptions.push(c.inscrire(a.id, e, true).await.unwrap());
+    }
+    for i in &inscriptions[..2] {
+        c.ent.retirer_inscription_for_actor(c.etab, c.direction, "direction", i.id, &RetirerBody { motif: "famille".into(), decision: None }).await.unwrap();
+    }
+    let proposees = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_per_inscription WHERE etablissement_id = $1 AND activite_id = $2 AND propose_jusqu_au IS NOT NULL")
+            .bind(c.etab)
+            .bind(a.id)
+            .fetch_one(c.ent.pool_verif())
+            .await
+            .unwrap()
+    };
+    assert_eq!(proposees().await, 2);
+    let plus_tard = domain_eleve::horloge::jour_paris() + Duration::days(10);
+    assert_eq!(c.ent.periscolaire_relancer_propositions_au(c.etab, plus_tard).await.unwrap(), 2);
+    assert_eq!(proposees().await, 2, "les deux places libres sont de nouveau proposées");
+}

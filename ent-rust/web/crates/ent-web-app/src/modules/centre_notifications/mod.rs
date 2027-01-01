@@ -14,7 +14,7 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::session;
 use crate::noyau::temps::{date_complete, date_heure_paris};
-use modele::{lien_eleve, par_jour, resume};
+use modele::{lien_action, lien_eleve, par_jour, resume};
 
 #[component]
 pub fn PageCentreNotifications() -> impl IntoView {
@@ -63,6 +63,7 @@ pub fn PageCentreNotifications() -> impl IntoView {
                                             .into_iter()
                                             .map(|n| {
                                                 let lien = lien_eleve(&n, personnel);
+                                                let action = lien_action(&n.kind);
                                                 view! {
                                                     <li class="qualite-carte">
                                                         <p class="qualite-carte__entete">
@@ -71,6 +72,7 @@ pub fn PageCentreNotifications() -> impl IntoView {
                                                         </p>
                                                         <p>{n.corps.clone()}</p>
                                                         <p class="msg-suivi-eleve">{date_heure_paris(n.created_at)}</p>
+                                                        {action.map(|(h, l)| view! { <a href=h>{l}</a> })}
                                                         {lien.map(|h| view! { <a href=h>"Ouvrir la fiche de l'élève"</a> })}
                                                     </li>
                                                 }

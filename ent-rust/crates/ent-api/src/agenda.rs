@@ -71,6 +71,7 @@ pub fn routes() -> Router<AppState> {
             "/agenda/reservations",
             get(reservations_miennes).post(reserver),
         )
+        .route("/agenda/echanges-salle", post(echange_salle))
         .route(
             "/agenda/reservations/{id}/annuler",
             post(reservation_annuler),
@@ -564,6 +565,18 @@ async fn reserver(
         .await
         .map(Json)
         .map_err(map_db)
+}
+
+async fn echange_salle(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(n): Json<ent_types::agenda::DemandeEchangeSalle>,
+) -> Res<axum::http::StatusCode> {
+    s.ent
+        .agenda_demander_echange_salle(&acteur(&se), n)
+        .await
+        .map_err(map_db)?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 async fn reservation_annuler(

@@ -318,6 +318,15 @@ pub(crate) fn complet(regle: &str, requis: &[Titulaire], accords: &[LigneAccord]
     }
 }
 
+/// Sous `un_seul`, ce qui dispense d'un accord exprès : une réinscription (la confirmation de la famille en tient
+/// lieu) ou un dossier sans aucun accord ouvert, tant qu'aucun titulaire requis n'a refusé. Partagée par la garde et
+/// par l'écran, pour que l'écran dise ce que la validation fera.
+fn exempte_un_seul(regle: &str, nature: &str, requis: &[Titulaire], accords: &[LigneAccord]) -> bool {
+    regle == "un_seul"
+        && (nature == "reinscription" || accords.is_empty())
+        && !requis.iter().any(|t| accords.iter().any(|a| a.1 == t.id && a.3 == "refuse"))
+}
+
 /// Garde de la décision, de la confirmation et de la validation : le dossier n'est pas bloqué et ses accords
 /// sont complets. Un objet sans accord (affectés) ne se garde pas.
 pub(crate) async fn exiger_accords_tx(
@@ -340,10 +349,7 @@ pub(crate) async fn exiger_accords_tx(
     // Réinscription : la confirmation de la famille vaut accord sous la règle `un_seul` (elle repose sur le lien
     // du socle 4) ; on n'exige alors que l'absence de refus. Dossier dont aucun accord n'a jamais été ouvert
     // (écrit avant le lot I4) sous `un_seul` : de même.
-    if regle == "un_seul"
-        && (d.nature == "reinscription" || accords.is_empty())
-        && !requis.iter().any(|t| accords.iter().any(|a| a.1 == t.id && a.3 == "refuse"))
-    {
+    if exempte_un_seul(&regle, &d.nature, &requis, &accords) {
         return Ok(());
     }
     let a_confirmer = a_confirmer_tx(&mut *conn, etab, d, &regle, &toutes).await?;
@@ -750,12 +756,8 @@ pub(crate) async fn accords_dossier_tx(
     Ok(AccordsDossierDto {
         objet: objet.into(),
         regle: regle.clone(),
-        // Réinscription confirmée sous `un_seul` : même exemption qu'à la validation, sinon l'écran réclame un accord
-        // que rien n'exige.
-        complet: (regle == "un_seul"
-            && d.nature == "reinscription"
-            && d.depose_le.is_some()
-            && !accords.iter().any(|a| a.3 == "refuse"))
+        // Une réinscription pas encore confirmée par la famille n'est pas « complète » à l'écran.
+        complet: (exempte_un_seul(&regle, &d.nature, &requis, &accords) && (d.nature != "reinscription" || d.depose_le.is_some()))
             || (complet(&regle, &requis, &accords) && confirmes(&a_confirmer, &accords)),
         accords: dtos,
         bloque_desaccord: d.etat == "bloque_desaccord",

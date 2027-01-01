@@ -571,6 +571,10 @@ pub const MENUS_CUISINE: &str = "/web/repas/menus";
 pub const MENUS_CANTINE: &str = "/web/menus-cantine";
 /// Socle 40 (R4) : repas de son enfant (ou les siens) : compté, réservations, absences au self.
 pub const REPAS_FAMILLE: &str = "/web/repas/famille";
+/// Socle 5 (STR-100) : demande de changement d'enseignement ou de classe (famille, élève majeur).
+pub const CHANGEMENT_ENSEIGNEMENT: &str = "/web/changement-enseignement";
+/// Socle 5 (STR-100) : avis et décision sur les demandes de changement.
+pub const DEMANDES_CHANGEMENT: &str = "/web/referentiel/demandes-changement";
 pub const REGLAGES_RESTAURATION: &str = "/web/repas/reglages";
 /// Socle 40 : inscriptions (R1), mois (R6), commensaux (R7), paniers (R8), repas du personnel.
 pub const REPAS_INSCRIPTIONS: &str = "/web/repas/inscriptions";
@@ -2505,6 +2509,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Mon orientation", MON_ORIENTATION, NomIcone::Salle));
         v.push(entree("Repas à la cantine", REPAS_FAMILLE, NomIcone::Salle));
         v.push(entree(
+            "Changer d'enseignement",
+            CHANGEMENT_ENSEIGNEMENT,
+            NomIcone::Salle,
+        ));
+        v.push(entree(
             "Menus de la cantine",
             MENUS_CANTINE,
             NomIcone::Salle,
@@ -2519,6 +2528,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     // Professeur principal : activer les comptes de sa classe, lettres en main (MSE-291).
     if droits.mes_classes && moteur.a_sur_perimetre("conseils.gerer") {
+        v.push(entree(
+            "Demandes de changement",
+            DEMANDES_CHANGEMENT,
+            NomIcone::Personne,
+        ));
         v.push(entree(
             "Activer ma classe",
             ACTIVATION_CLASSE,
@@ -3237,6 +3251,7 @@ mod tests {
                 ETABLISSEMENT_EN_CHIFFRES,
                 MON_ORIENTATION,
                 REPAS_FAMILLE,
+                CHANGEMENT_ENSEIGNEMENT,
                 MENUS_CANTINE
             ],
             "une famille ne voit pas l'appel"
@@ -3347,6 +3362,7 @@ mod tests {
                 ETABLISSEMENT_EN_CHIFFRES,
                 MON_ORIENTATION,
                 REPAS_FAMILLE,
+                CHANGEMENT_ENSEIGNEMENT,
                 MENUS_CANTINE
             ]
         );
@@ -3992,6 +4008,7 @@ mod tests {
                 ETABLISSEMENT_EN_CHIFFRES,
                 MON_ORIENTATION,
                 REPAS_FAMILLE,
+                CHANGEMENT_ENSEIGNEMENT,
                 MENUS_CANTINE
             ]
         );

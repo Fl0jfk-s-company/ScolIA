@@ -77,6 +77,30 @@ data class JourRepas(
     val limite: String? = null,
 )
 
+/** Un plat proposé au choix (R4). */
+@Serializable
+data class PlatAuChoix(val id: String, val libelle: String, val vegetarien: Boolean = false)
+
+/** `GET /eleves/{id}/repas/choix` : un jour où l'élève mange et où plusieurs plats sont proposés. */
+@Serializable
+data class ChoixDuJour(
+    val jour: String,
+    @SerialName("activite_id") val activiteId: String,
+    val service: String = "",
+    val plats: List<PlatAuChoix> = emptyList(),
+    val choisi: String? = null,
+    val defaut: String,
+    val limite: String,
+    val modifiable: Boolean = false,
+)
+
+@Serializable
+data class ChoisirPlatBody(
+    @SerialName("activite_id") val activiteId: String,
+    val jour: String,
+    @SerialName("plat_id") val platId: String,
+)
+
 @Serializable
 data class ResultatReservation(val jour: String, val reservee: Boolean, val motif: String? = null)
 
@@ -222,6 +246,22 @@ object Restauration {
     fun refusReservation(r: List<ResultatReservation>): String? =
         r.filter { !it.reservee }.joinToString(" ; ") { "${libelleJour(LocalDate.parse(it.jour))} : ${it.motif.orEmpty()}" }.ifBlank { null }
 
+    fun choixDe(l: List<ChoixDuJour>, activiteId: String, jour: String): ChoixDuJour? =
+        l.firstOrNull { it.activiteId == activiteId && it.jour.take(10) == jour.take(10) }
+
+    /** Plat servi : celui choisi, sinon celui par défaut. */
+    fun platRetenu(c: ChoixDuJour): String = c.choisi ?: c.defaut
+
+    fun libellePlat(p: PlatAuChoix, c: ChoixDuJour): String = buildString {
+        if (p.id == platRetenu(c)) append("✓ ")
+        append(p.libelle)
+        if (p.vegetarien) append(" (végétarien)")
+        if (c.choisi == null && p.id == c.defaut) append(" — par défaut")
+    }
+
+    fun intentionChoix(eleveId: String, c: ChoisirPlatBody): String =
+        "repas-plat:$eleveId\u001F${c.activiteId}\u001F${c.jour}\u001F${c.platId}"
+
     /** Lundi de la semaine de `jour`. */
     fun lundi(jour: LocalDate): LocalDate = jour.with(DayOfWeek.MONDAY)
 
@@ -291,3 +331,9 @@ suspend fun ApiClient.reserverRepas(eleveId: String, corps: ReserverRepasBody, c
 
 suspend fun ApiClient.annulerReservationRepas(eleveId: String, reservationId: String, cle: String? = null) =
     envoyerSansReponse("POST", "/eleves/${ApiClient.seg(eleveId)}/repas/reservations/${ApiClient.seg(reservationId)}/annuler", "{}", cle = cle)
+
+suspend fun ApiClient.choixRepas(eleveId: String, du: String, au: String): List<ChoixDuJour> =
+    get("/eleves/${ApiClient.seg(eleveId)}/repas/choix?du=${ApiClient.q(du)}&au=${ApiClient.q(au)}", ListSerializer(ChoixDuJour.serializer()))
+
+suspend fun ApiClient.choisirPlatRepas(eleveId: String, corps: ChoisirPlatBody, cle: String? = null) =
+    envoyerSansReponse("POST", "/eleves/${ApiClient.seg(eleveId)}/repas/choix", json.encodeToString(ChoisirPlatBody.serializer(), corps), cle = cle)

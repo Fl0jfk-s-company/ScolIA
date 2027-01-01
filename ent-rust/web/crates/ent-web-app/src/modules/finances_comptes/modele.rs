@@ -659,6 +659,15 @@ pub fn libelle_geste(code: &str) -> String {
     match code {
         "guichet.rechercher" => "Recherche au guichet".to_string(),
         "guichet.consulter" => "Consultation au guichet".to_string(),
+        "compte.consulter_protege" => {
+            "Consultation d'un compte protégé ou de sa famille".to_string()
+        }
+        "compte.proteger" => "Compte protégé".to_string(),
+        "compte.deproteger" => "Protection d'un compte levée".to_string(),
+        "compte.protection_reglage" => "Réglage des comptes protégés".to_string(),
+        "lot.fichier" => "Fichier de prélèvements téléchargé".to_string(),
+        "lot_remboursement.generer" => "Fichier de virements produit".to_string(),
+        "lot_remboursement.telecharger" => "Fichier de virements téléchargé".to_string(),
         "designation.accepter" => "Répartition acceptée par un payeur".to_string(),
         "designation.refuser" => "Répartition refusée par un payeur".to_string(),
         "consequences.refuser" => "Conséquences refusées".to_string(),

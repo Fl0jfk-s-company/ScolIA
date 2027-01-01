@@ -104,7 +104,11 @@ async fn mesure_diffusee(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, code:
 impl PgEnt {
     /// Mes mesures expliquées (INC-282) : l'élève ou son titulaire (mineur).
     pub async fn inclusion_mes_mesures_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<MaMesure>, EntDbError> {
-        let lecteur = self.in3_famille(etab, acteur, role, eleve).await?;
+        // Titulaire ou élève ; à défaut, personne de confiance désignée (R-INC35), qui ne lit jamais les avis.
+        let lecteur = match self.in3_famille(etab, acteur, role, eleve).await {
+            Err(EntDbError::Forbidden) if self.inclusion_lecteur_delegue(etab, acteur, role, eleve).await? => "delegue",
+            autre => autre?,
+        };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(String, Option<String>)> = sqlx::query_as(
             "SELECT a.code,

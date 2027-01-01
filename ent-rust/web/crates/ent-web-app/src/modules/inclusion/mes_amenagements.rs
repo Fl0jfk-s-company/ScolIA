@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::composants_metier::confirmation_detaillee::ConfirmationDetaillee;
 
+use super::confiance::{ConfieAMoi, MaPersonneDeConfiance};
 use super::dispositifs_modele::{libelle_bilan_objectif, libelle_nature_dispositif};
 use super::mes_amenagements_modele::{
     avis_proposes, lecteur, libelle_avis, peut_donner_avis, phrase_avis, Lecteur,
@@ -47,7 +48,7 @@ pub fn PageMesAmenagements() -> impl IntoView {
                 let a = AccesInclusion::new(dto);
                 match lecteur(a.eleve(), m.eleve_id, a.famille()) {
                     Lecteur::Eleve(id) => view! { <Mesures eleve=id lecteur=Lecteur::Eleve(id)/> }.into_any(),
-                    Lecteur::Famille => view! { <ChoixFamille/> }.into_any(),
+                    Lecteur::Famille => view! { <ChoixFamille/> <ConfieAMoi/> }.into_any(),
                     Lecteur::Aucun => view! {
                         <AccesRefuse message="Cet écran est réservé aux élèves et aux responsables d'élèves."/>
                     }.into_any(),
@@ -87,7 +88,10 @@ fn ContenuFamille(enfants: Vec<Enfant>) -> impl IntoView {
             niveau=Niveau::Info
             titre="Vous voyez ici ce qui est mis en place pour votre enfant. L'avis que votre enfant donne sur ses mesures lui appartient : il ne vous est pas montré."
         />
-        {move || courant.get().map(|id| view! { <Mesures eleve=id lecteur=Lecteur::Famille/> })}
+        {move || courant.get().map(|id| view! {
+            <Mesures eleve=id lecteur=Lecteur::Famille/>
+            <MaPersonneDeConfiance eleve=id/>
+        })}
     }
 }
 

@@ -943,6 +943,51 @@ impl PgEnt {
         Ok(rows)
     }
 
+    /// Ancienne saisie courte d'une salle (`POST /salles`) : même droit et même journal que la saisie complète ;
+    /// le site est désigné par son code ou son nom, ou c'est le seul de l'établissement (RRM-02).
+    pub async fn structure_salle_creer_courte(
+        &self,
+        a: &Acteur<'_>,
+        code: &str,
+        libelle: &str,
+        capacite: Option<i32>,
+        site: Option<&str>,
+    ) -> Result<SalleDetail, EntDbError> {
+        self.exiger_referentiel(a, Action::ReferentielGerer).await?;
+        let mut t = tx(self, a).await?;
+        let sites: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ent_site WHERE etablissement_id = $1
+              AND ($2::text IS NULL OR lower(code) = lower(btrim($2)) OR lower(libelle) = lower(btrim($2)))
+              LIMIT 2",
+        )
+        .bind(a.etablissement_id)
+        .bind(site.filter(|s| !s.trim().is_empty()))
+        .fetch_all(&mut *t)
+        .await
+        .map_err(db)?;
+        t.commit().await.map_err(db)?;
+        let [site_id] = sites[..] else {
+            return Err(crate::cdi_pret::invalide("précisez le site de la salle"));
+        };
+        self.structure_salle_creer(
+            a,
+            SalleSaisie {
+                code: code.trim().to_ascii_uppercase(),
+                libelle: libelle.into(),
+                site_id,
+                batiment_id: None,
+                lieu_id: None,
+                etage: None,
+                type_salle: type_defaut(),
+                capacite,
+                equipements: Vec::new(),
+                accessible_pmr: None,
+                reservable: None,
+            },
+        )
+        .await
+    }
+
     /// STR-07 : crée une salle typée, liée à un site existant de l'établissement.
     pub async fn structure_salle_creer(
         &self,
@@ -1497,6 +1542,23 @@ impl PgEnt {
         en_lot: bool,
     ) -> Result<RapportIndisponibilite, EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
+        self.indisponibilite_ecrire(a, salles, lieu, du, au, motif_code, motif, evenement_ref, en_lot)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn indisponibilite_ecrire(
+        &self,
+        a: &Acteur<'_>,
+        salles: Vec<Uuid>,
+        lieu: Option<Uuid>,
+        du: DateTime<Utc>,
+        au: DateTime<Utc>,
+        motif_code: &str,
+        motif: Option<&str>,
+        evenement_ref: Option<Uuid>,
+        en_lot: bool,
+    ) -> Result<RapportIndisponibilite, EntDbError> {
         let motif = motif_valide(motif_code, motif)?;
         let distinctes: HashSet<Uuid> = salles.iter().copied().collect();
         if au <= du || (distinctes.is_empty() && lieu.is_none()) || distinctes.len() > 200 {
@@ -1563,6 +1625,20 @@ impl PgEnt {
             indisponibilites: crees,
             creneaux_touches,
         })
+    }
+
+    /// Fermeture d'une salle décidée depuis le matériel (44, RSM-165) : le droit est contrôlé par l'appelant.
+    pub(crate) async fn materiel_salle_indisponible(
+        &self,
+        a: &Acteur<'_>,
+        salle: Uuid,
+        du: DateTime<Utc>,
+        au: DateTime<Utc>,
+    ) -> Result<Uuid, EntDbError> {
+        let r = self
+            .indisponibilite_ecrire(a, vec![salle], None, du, au, "securite", None, None, false)
+            .await?;
+        Ok(r.indisponibilites[0].id)
     }
 
     /// Annule une indisponibilité (jamais supprimée) ; si elle appartient à un lot, `tout_le_lot`

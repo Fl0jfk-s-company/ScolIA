@@ -33,6 +33,7 @@ pub fn routes() -> Router<AppState> {
         // Famille (compte du titulaire)
         .route("/voyages-engagements", get(mes_engagements))
         .route("/voyages/{id}/engagement/{participant}", get(lire))
+        .route("/voyages/{id}/engagement/{participant}/pdf", get(pdf))
         .route("/voyages/{id}/engagement/{participant}/calendrier", get(calendrier))
         .route("/voyages/{id}/engagement/{participant}/signer", post(signer))
         .route("/voyages/{id}/engagement/{participant}/opposition", post(opposer))
@@ -100,6 +101,11 @@ async fn lire(State(s): State<AppState>, session: EntSession, Path((id, particip
 async fn calendrier(State(s): State<AppState>, session: EntSession, Path((id, participant)): Path<(Uuid, Uuid)>) -> Res<Response> {
     let ics = s.ent.voyage_engagement_ics(&acteur(&session), id, participant).await.map_err(map_db)?;
     crate::routes::attachment_response(ics.into_bytes(), "sortie.ics", "text/calendar")
+}
+
+async fn pdf(State(s): State<AppState>, session: EntSession, Path((id, participant)): Path<(Uuid, Uuid)>) -> Res<Response> {
+    let pdf = s.ent.voyage_engagement_pdf(&acteur(&session), id, participant).await.map_err(map_db)?;
+    crate::routes::attachment_response(pdf, "engagement.pdf", "application/pdf")
 }
 
 #[derive(Deserialize)]

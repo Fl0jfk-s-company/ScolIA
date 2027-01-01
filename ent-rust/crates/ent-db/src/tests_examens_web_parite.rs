@@ -141,6 +141,7 @@ fn ex2_les_vues_du_serveur_se_relisent_cote_web() {
         version: 2,
         epreuves: 1,
         candidats: 30,
+        calendrier_publie: true,
     };
     let _: web::SessionExamenDto = parite(&session);
     let epreuve = s2::EpreuveVue {

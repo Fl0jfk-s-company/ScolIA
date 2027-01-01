@@ -31,6 +31,18 @@ data class ConvocationExamen(
     val mesures: List<String> = emptyList(),
 )
 
+/** Une épreuve d'un calendrier publié (`GET /examens/mes-epreuves`) : connue avant la salle. */
+@Serializable
+data class EpreuveCalendrierExamen(
+    @SerialName("eleve_id") val eleveId: String? = null,
+    val session: String,
+    val libelle: String,
+    /** Instant UTC (ISO 8601). */
+    val debut: String,
+    @SerialName("duree_minutes") val dureeMinutes: Int,
+    val materiel: String? = null,
+)
+
 /** Un passage de certification non annulé (`GET /examens/eleves/{id}/certifications`). */
 @Serializable
 data class PassageCertification(
@@ -122,6 +134,15 @@ object Examens {
     /** Convocations de l'enfant, dans l'ordre chronologique (ordre stable à égalité). */
     fun convocationsDe(eleveId: String, l: List<ConvocationExamen>): List<ConvocationExamen> =
         l.filter { it.eleveId == eleveId }.sortedBy { runCatching { Instant.parse(it.debut) }.getOrDefault(Instant.EPOCH) }
+
+    /** Épreuves du calendrier de l'enfant, dans l'ordre chronologique. */
+    fun calendrierDe(eleveId: String, l: List<EpreuveCalendrierExamen>): List<EpreuveCalendrierExamen> =
+        l.filter { it.eleveId == eleveId }.sortedBy { runCatching { Instant.parse(it.debut) }.getOrDefault(Instant.EPOCH) }
+
+    fun detailEpreuve(e: EpreuveCalendrierExamen): String {
+        val base = "${dateHeure(e.debut)} · ${duree(e.dureeMinutes)} · ${e.session}"
+        return e.materiel?.takeIf { it.isNotBlank() }?.let { "$base · Matériel : $it" } ?: base
+    }
 
     fun detailConvocation(c: ConvocationExamen): String {
         val salle = if (c.salle.isBlank()) "Salle à venir" else "Salle ${c.salle}" + if (c.numeroTable > 0) ", table ${c.numeroTable}" else ""
@@ -254,6 +275,10 @@ object Examens {
 }
 
 // ---------- Appels ----------
+
+/** `GET /examens/mes-epreuves` : les épreuves des calendriers publiés. */
+suspend fun ApiClient.mesEpreuvesExamens(): List<EpreuveCalendrierExamen> =
+    get("/examens/mes-epreuves", ListSerializer(EpreuveCalendrierExamen.serializer()))
 
 /** `GET /examens/mes-convocations` : les convocations de l'élève ou de tous les enfants du responsable. */
 suspend fun ApiClient.mesConvocationsExamens(): List<ConvocationExamen> =

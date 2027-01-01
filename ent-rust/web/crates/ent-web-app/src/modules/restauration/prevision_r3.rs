@@ -91,7 +91,11 @@ fn Prevision(options: Vec<(String, String)>, gerer: bool) -> impl IntoView {
             <ChampTexte id="prev-jour" libelle="Jour" genre="date" valeur=jour/>
         </section>
         {move || choix.get().map(|(activite, j)| view! { <Jour activite=activite jour=j gerer=gerer/> })}
-        {gerer.then(|| view! { <Prestataire/> <Historique/> })}
+        {gerer.then(|| view! {
+            {move || choix.get().map(|(activite, j)| view! { <super::choix_r4::ChoixCuisine activite=activite jour=j/> })}
+            <super::choix_r4::Pannes/>
+            <Prestataire/> <Historique/>
+        })}
     }
 }
 

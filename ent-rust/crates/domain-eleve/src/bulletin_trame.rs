@@ -612,16 +612,10 @@ pub fn rendre(
         e.nom.clone()
     };
     let meta = || pdf_commun::meta(&titre_doc, Some(b.date_edition));
-    let pied = format!("{} — {} — version {}", e.nom, b.periode, b.version);
+    let pied = pied_de(b);
     let mut d = match &e.habillage {
         // L'en-tête (nom, logo, coordonnées) est celui de l'habillage ; le pied garde la version du bulletin.
         Some(h) => {
-            let mentions = h.mentions_pied.trim();
-            let pied = if mentions.is_empty() {
-                pied
-            } else {
-                format!("{pied} — {mentions}")
-            };
             let mut d = Document::habille(meta(), h).avec_pied(&pied);
             if exemplaire == Exemplaire::Apercu {
                 d.sous_titre("APERÇU, non publié");
@@ -641,6 +635,61 @@ pub fn rendre(
         }
     };
 
+    composer(&mut d, b, exemplaire);
+    let (pdf, avertissements) = d.octets_avec_avertissements();
+    let empreinte = Sha256::digest(&pdf)
+        .iter()
+        .map(|o| format!("{o:02x}"))
+        .collect();
+    Ok(RenduBulletin {
+        pdf,
+        empreinte,
+        avertissements,
+    })
+}
+
+/// Plusieurs bulletins d'un même établissement dans un seul fichier à imprimer, chacun sur sa page, avec son pied et
+/// sa pagination (EVA-254). Même mise en page que le bulletin seul ; l'en-tête est celui du premier.
+pub fn rendre_groupe(
+    bulletins: &[BulletinTrame],
+    exemplaire: Exemplaire,
+) -> Result<Vec<u8>, Vec<ErreurTrame>> {
+    let Some(premier) = bulletins.first() else {
+        return Ok(Vec::new());
+    };
+    for b in bulletins {
+        let erreurs = valider(b);
+        if !erreurs.is_empty() {
+            return Err(erreurs);
+        }
+    }
+    let e = &premier.etablissement;
+    let meta = pdf_commun::meta("Bulletins à imprimer", Some(premier.date_edition));
+    let mut d = match &e.habillage {
+        Some(h) => Document::habille(meta, h),
+        None => Document::new(meta).avec_en_tete(&e.nom),
+    }
+    .avec_pied(&pied_de(premier));
+    for (i, b) in bulletins.iter().enumerate() {
+        if i > 0 {
+            d.nouvelle_section_avec_pied(&pied_de(b));
+        }
+        composer(&mut d, b, exemplaire);
+    }
+    Ok(d.octets())
+}
+
+fn pied_de(b: &BulletinTrame) -> String {
+    let e = &b.etablissement;
+    let pied = format!("{} — {} — version {}", e.nom, b.periode, b.version);
+    match e.habillage.as_ref().map(|h| h.mentions_pied.trim()) {
+        Some(m) if !m.is_empty() => format!("{pied} — {m}"),
+        _ => pied,
+    }
+}
+
+fn composer(d: &mut Document, b: &BulletinTrame, exemplaire: Exemplaire) {
+    let e = &b.etablissement;
     let mut g = Glossaire::default();
 
     d.titre(b.trame.titre());
@@ -677,8 +726,8 @@ pub fn rendre(
     }
 
     match b.trame {
-        Trame::SansNote => enseignements_sans_note(&mut d, b, &mut g),
-        _ => enseignements_notes(&mut d, b, &mut g),
+        Trame::SansNote => enseignements_sans_note(d, b, &mut g),
+        _ => enseignements_notes(d, b, &mut g),
     }
 
     if !b.projets.is_empty() {
@@ -817,16 +866,6 @@ pub fn rendre(
         d.espace(8.0);
         d.paragraphe(p);
     }
-    let (pdf, avertissements) = d.octets_avec_avertissements();
-    let empreinte = Sha256::digest(&pdf)
-        .iter()
-        .map(|o| format!("{o:02x}"))
-        .collect();
-    Ok(RenduBulletin {
-        pdf,
-        empreinte,
-        avertissements,
-    })
 }
 
 fn ecart(x: f64) -> String {

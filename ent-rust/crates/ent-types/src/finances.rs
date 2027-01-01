@@ -368,6 +368,49 @@ pub struct ResultatAvoirsLotDto {
     pub total_centimes: i64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompteProtegeDto {
+    pub compte_id: Uuid,
+    pub libelle: String,
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProtectionsDto {
+    /// Les familles du personnel sont protégées d'office.
+    pub familles_personnel: bool,
+    pub comptes: Vec<CompteProtegeDto>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ProtectionCompteBody {
+    pub familles_personnel: Option<bool>,
+    pub compte_id: Option<Uuid>,
+    pub protege: bool,
+    pub motif: String,
+}
+
+/// Avoir encore en brouillon. `lot` réunit ceux nés d'un même clic.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AvoirBrouillonDto {
+    pub piece_id: Uuid,
+    pub lot: Uuid,
+    pub libelle: String,
+    pub facture: String,
+    pub compte: String,
+    pub cree_le: String,
+    pub montant_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SupprimerAvoirsBrouillonsBody {
+    /// Une même pièce peut porter des lignes de plusieurs lots : seules celles de ce lot sont retirées.
+    pub lot: Uuid,
+    pub pieces: Vec<Uuid>,
+}
+
 /// Ligne d'un brouillon (FAC-153) : pas encore émise, avec son origine.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LigneEnAttenteDto {

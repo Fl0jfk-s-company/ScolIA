@@ -10,9 +10,9 @@
 
 use ent_types::evaluations::PeriodeNotesDto;
 use ent_types::evaluations_v5::{
-    EnseignementExterneDto, MoyenneExterneDto, ParcoursPeriodeDto, PublierMoyenneExterneBody,
-    ResultatExterneDto, RetirerExterneBody, RetirerMoyenneExterneBody, VueMoyenneExterne,
-    ORGANISMES_EXTERNES, ORIGINES_EXTERNES,
+    EnseignementExterneDto, MoyenneExterneDto, ParcoursPeriodeDto, PoserMoyenneStatutBody,
+    PublierMoyenneExterneBody, ResultatExterneDto, RetirerExterneBody, RetirerMoyenneExterneBody,
+    VueMoyenneExterne, ORGANISMES_EXTERNES, ORIGINES_EXTERNES,
 };
 use ent_types::structure_cours::CoursDto;
 use ent_web_api::{ApiError, MatiereCatalogue};
@@ -112,15 +112,71 @@ fn Parcours(eleve: Uuid, referentiel: StoredValue<Referentiel>) -> impl IntoView
         }
     });
     let options = referentiel.with_value(|x| options_periodes(&x.periodes));
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| parcours.refetch()));
     view! {
         <section class="classe-section" aria-labelledby="evx-parcours">
             <h3 id="evx-parcours">"Parcours dans une période"</h3>
             <Selection id="evx-parcours-periode".to_string() libelle="Période".to_string() valeur=choisie options=options/>
             {move || parcours.get().flatten().map(|p| match p {
                 Err(e) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| parcours.refetch())/> }.into_any(),
-                Ok(p) => vue_parcours(p).into_any(),
+                Ok(p) => {
+                    let cours = p.enseignements.iter().map(|x| {
+                        let statut = p.statuts.iter().find(|s| s.cours_id == x.cours_id).map(|s| s.statut.clone()).unwrap_or_default();
+                        (x.cours_id, x.matiere_libelle.clone(), statut)
+                    }).collect::<Vec<_>>();
+                    let periode = p.periode_id;
+                    view! {
+                        {vue_parcours(p)}
+                        <h4>"Moyennes en attente ou non significatives"</h4>
+                        <ul class="eve-liste">
+                            {cours.into_iter().map(|(cours_id, matiere, statut)| view! {
+                                <li><StatutMoyenne eleve=eleve periode=periode cours_id=cours_id matiere=matiere statut=statut ecriture=ecriture/></li>
+                            }).collect_view()}
+                        </ul>
+                        <RetourEcriture ecriture=ecriture/>
+                    }.into_any()
+                }
             })}
         </section>
+    }
+}
+
+/// EVA-170 et EVA-171 : le serveur dit qui peut.
+#[component]
+fn StatutMoyenne(
+    eleve: Uuid,
+    periode: Uuid,
+    cours_id: Uuid,
+    matiere: String,
+    statut: String,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let choix = RwSignal::new(statut);
+    let options = [
+        ("", "Calculée"),
+        ("en_attente", "En attente"),
+        ("non_significative", "Non significative (direction)"),
+    ]
+    .iter()
+    .map(|(a, b)| (a.to_string(), b.to_string()))
+    .collect::<Vec<_>>();
+    let envoyer = move |_| {
+        let v = choix.get_untracked();
+        let body = PoserMoyenneStatutBody {
+            cours_id,
+            periode_id: periode,
+            statut: (!v.is_empty()).then_some(v),
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .eva5_moyenne_statut(eleve, &body)
+                .await
+                .map(|()| "Enregistré.".to_string())
+        });
+    };
+    view! {
+        <Selection id=format!("evx-statut-{cours_id}") libelle=matiere valeur=choix options=options/>
+        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(envoyer)>"Enregistrer"</Bouton>
     }
 }
 

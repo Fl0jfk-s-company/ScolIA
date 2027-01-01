@@ -3,11 +3,11 @@
 
 use ent_types::orientation::{
     AvisSaisieDto, CampagneCopieDto, CampagneDto, CampagneSaisieDto, CodeLienBody,
-    DefiOrientationDto, DepotSaisieDto, DestinationDto, DestinationMajDto, DestinationSaisieDto,
-    EntretienSaisieDto, EnvoiDto, EtapeSaisieDto, FicheDto, FicheLigneDto, GenerationDto,
-    JetonLienBody, LienPublicDto, MaFicheDto, ModeleCampagneDto, ModeleSaisieDto, PreuvePasskeyDto,
-    QuestionDto, QuestionSaisieDto, RedoublementSaisieDto, ReglagesCampagneDto, RemiseSaisieDto,
-    ReponsePapierDto,
+    CommissionPublicDto, DefiOrientationDto, DepotSaisieDto, DestinationDto, DestinationMajDto,
+    DestinationSaisieDto, EntretienSaisieDto, EnvoiDto, EtapeSaisieDto, FicheDto, FicheLigneDto,
+    GenerationDto, JetonLienBody, LienPublicDto, MaFicheDto, ModeleCampagneDto, ModeleSaisieDto,
+    PreuvePasskeyDto, QuestionDto, QuestionSaisieDto, RedoublementSaisieDto, ReglagesCampagneDto,
+    RemiseSaisieDto, ReponsePapierDto,
 };
 use uuid::Uuid;
 
@@ -446,12 +446,78 @@ impl ApiClient {
         id: Uuid,
         nom: &str,
         qualite: &str,
+        courriel: Option<String>,
     ) -> Result<(), ApiError> {
         self.fdo_post(
             format!("{BASE}/fiches/{id}/appel/membres"),
-            serde_json::json!({ "nom": nom, "qualite": qualite }),
+            serde_json::json!({ "nom": nom, "qualite": qualite, "courriel": courriel }),
         )
         .await
+    }
+
+    pub async fn fdo_commission_envoyer(&self, id: Uuid, membre: Uuid) -> Result<(), ApiError> {
+        self.fdo_post(
+            format!("{BASE}/fiches/{id}/commission/{membre}/envoyer"),
+            serde_json::json!({}),
+        )
+        .await
+    }
+
+    pub async fn fdo_piece_sous_pli(
+        &self,
+        id: Uuid,
+        piece: Uuid,
+        sous_pli: bool,
+    ) -> Result<(), ApiError> {
+        self.fdo_post(
+            format!("{BASE}/fiches/{id}/appel/pieces/{piece}/sous-pli"),
+            serde_json::json!({ "sous_pli": sous_pli }),
+        )
+        .await
+    }
+
+    // ── Membre de la commission d'appel sans compte. ──
+
+    pub async fn fdo_commission_consulter(
+        &self,
+        id: Uuid,
+        b: &JetonLienBody,
+    ) -> Result<CommissionPublicDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/orientation/commission/{id}/consulter"),
+            Some(Self::fdo_corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn fdo_commission_code(&self, id: Uuid, b: &JetonLienBody) -> Result<(), ApiError> {
+        self.fdo_post(
+            format!("/orientation/commission/{id}/code"),
+            Self::fdo_corps(b)?,
+        )
+        .await
+    }
+
+    pub async fn fdo_commission_dossier(
+        &self,
+        id: Uuid,
+        b: &CodeLienBody,
+    ) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) = crate::transport::envoyer_octets_post(
+            &self.url(&format!("/orientation/commission/{id}/dossier")),
+            self.auth(),
+            Some(Self::fdo_corps(b)?),
+        )
+        .await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
     }
 
     pub async fn fdo_commission_retirer(&self, id: Uuid, membre: Uuid) -> Result<(), ApiError> {

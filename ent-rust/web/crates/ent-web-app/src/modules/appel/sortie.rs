@@ -23,6 +23,15 @@ pub fn SortieDeCours(
     let lieu = RwSignal::new(String::new());
     let resultat = RwSignal::new(None::<Result<String, String>>);
     let envoi = RwSignal::new(false);
+    // La feuille n'est relue qu'à la fermeture de la fenêtre : la relire tout de suite recrée ce bloc et efface le
+    // message qui confirme l'exclusion au professeur.
+    let a_relire = RwSignal::new(false);
+    Effect::new(move |_| {
+        if !exclure.get() && a_relire.get_untracked() {
+            a_relire.set(false);
+            on_fait.run(());
+        }
+    });
     let noms: Vec<(String, String)> =
         std::iter::once((String::new(), "Choisir un élève".to_string()))
             .chain(eleves.into_iter().map(|(id, nom)| (id.to_string(), nom)))
@@ -68,7 +77,7 @@ pub fn SortieDeCours(
                     ))));
                     motif.set(String::new());
                     travail.set(String::new());
-                    on_fait.run(());
+                    a_relire.set(true);
                 }
                 Err(err) => resultat.set(Some(Err(format!(
                     "{} Exclusion non transmise : appelez la vie scolaire.",

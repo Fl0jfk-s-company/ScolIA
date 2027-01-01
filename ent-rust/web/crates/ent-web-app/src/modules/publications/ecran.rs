@@ -199,14 +199,14 @@ pub fn PageEcranHall() -> impl IntoView {
                     {(!f.horaires.is_empty()).then(|| view! {
                         <section>
                             <h2>"Horaires d'ouverture"</h2>
-                            <p style="white-space: pre-line">{f.horaires.clone()}</p>
+                            <p class="texte-lignes">{f.horaires.clone()}</p>
                         </section>
                     })}
                     {f.publications.into_iter().map(|a| view! {
                         <article>
                             <h2>{a.titre}</h2>
                             {a.chapeau.map(|c| view! { <p><strong>{c}</strong></p> })}
-                            <p style="white-space: pre-line">{a.corps}</p>
+                            <p class="texte-lignes">{a.corps}</p>
                         </article>
                     }).collect_view()}
                 }.into_any(),

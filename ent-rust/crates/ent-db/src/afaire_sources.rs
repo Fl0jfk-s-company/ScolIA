@@ -517,6 +517,58 @@ async fn absences(
         .collect())
 }
 
+/// Demandes de pièces ouvertes (élève ou parent). Une pièce déjà déposée et en cours de contrôle ne laisse rien à
+/// faire ; refusée ou écartée par l'analyse, la tâche revient.
+async fn pieces_a_deposer(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    objets: Option<&[Uuid]>,
+) -> Result<Vec<TacheSource>, EntDbError> {
+    let rows = sqlx::query(
+        "SELECT d.id, d.eleve_id, d.personne_id, d.echeance, COALESCE(e.prenom, p.prenom, '')
+           FROM ent_doc_piece_demande d
+           LEFT JOIN ent_eleve e ON e.etablissement_id = d.etablissement_id AND e.id = d.eleve_id
+           LEFT JOIN ent_personne p ON p.etablissement_id = d.etablissement_id AND p.id = d.personne_id
+          WHERE d.etablissement_id = $1 AND d.etat = 'ouverte' AND d.agent_id IS NULL
+            AND COALESCE((SELECT x.etat FROM ent_doc_piece x
+                           WHERE x.etablissement_id = d.etablissement_id AND x.demande_id = d.id
+                           ORDER BY x.deposee_le DESC, x.id LIMIT 1), '') NOT IN ('en_quarantaine', 'recue')
+            AND ($2::uuid[] IS NULL OR d.id = ANY($2))
+          ORDER BY d.cree_le, d.id",
+    )
+    .bind(etab)
+    .bind(objets)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let lignes: Vec<(Uuid, Option<Uuid>, Option<Uuid>, Option<NaiveDate>, String)> = rows
+        .into_iter()
+        .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4)))
+        .collect();
+    let eleves: Vec<Uuid> = lignes.iter().filter_map(|l| l.1).collect();
+    let dest = destinataires_decision(conn, etab, &eleves, ExigenceLien::Autorite).await?;
+    let mut out = Vec::new();
+    for (id, eleve, personne, echeance, prenom) in lignes {
+        let echeance_le = match echeance {
+            Some(j) => Some(fin_de_journee(conn, etab, j).await?),
+            None => None,
+        };
+        let destinataires = match (eleve, personne) {
+            (Some(e), _) => dest.get(&e).cloned().unwrap_or_default(),
+            (None, Some(p)) => vec![Destinataire::Personne(p)],
+            (None, None) => continue,
+        };
+        out.push(TacheSource {
+            objet_id: id,
+            eleve_id: eleve,
+            valeurs: vec![(Var::Prenom, prenom)],
+            destinataires,
+            echeance_le,
+        });
+    }
+    Ok(out)
+}
+
 /// Tâches ouvertes d'une nature **dérivée d'une lecture SQL** (toutes sauf l'appel, qui dépend du
 /// service de vie scolaire). `objets` restreint la lecture (revérification, réaction à un événement).
 pub async fn taches_ouvertes_sql(
@@ -650,6 +702,7 @@ pub async fn taches_ouvertes_sql(
         }
         "frm.repondre" => formulaires_moteur_a_faire(conn, etab, objets).await,
         "accord.decider" => accords_a_faire(conn, etab, objets).await,
+        "doc.deposer" => pieces_a_deposer(conn, etab, objets).await,
         "rdv.reserver" => {
             // Une rencontre ouverte, un enfant de la classe, aucun créneau réservé pour lui.
             let rows = sqlx::query(

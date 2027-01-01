@@ -2,6 +2,7 @@
 //! La famille et l'élève remplissent et signent ; le professeur principal prépare l'avis du conseil ;
 //! l'établissement règle les campagnes, décide et conduit les appels. Le serveur juge tous les droits.
 
+mod commission;
 mod fiche;
 mod gestion;
 mod lien;
@@ -20,6 +21,7 @@ use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
+pub use commission::PageCommissionAppel;
 pub use lien::PageFicheLien;
 
 pub const ADRESSE_FICHES_DIALOGUE: &str = "/web/fiches-dialogue";

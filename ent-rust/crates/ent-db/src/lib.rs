@@ -107,6 +107,7 @@ pub mod support_editeur;
 /// Socle 29, lots P2 et P3 : index des tâches (kit D-026), rapprochement, à-faire famille.
 pub mod afaire;
 pub mod afaire_files;
+mod afaire_reglages;
 pub mod recherche_globale;
 mod afaire_service;
 mod afaire_sources;
@@ -131,6 +132,7 @@ pub mod evaluations_v16;
 pub mod examens_ex1;
 pub mod examens_ex2;
 pub mod examens_ex2b;
+pub mod examens_ex2c;
 pub mod examens_ex3;
 pub mod examens_ex4;
 pub mod examens_ex4b;
@@ -148,6 +150,7 @@ pub mod examens_ex14;
 pub mod examens_ex15;
 pub mod examens_ex15_liens;
 pub mod examens_ex16;
+mod examens_ex16_ia;
 pub mod examens_ex13;
 pub mod examens_errata;
 pub mod orientation_or1;
@@ -250,6 +253,7 @@ pub mod sante_s8;
 pub mod sante_s6;
 pub mod sante_s10;
 pub mod sante_s9;
+pub mod inclusion_delegation;
 pub mod inclusion_in1;
 pub mod inclusion_in2;
 pub mod inclusion_in2b;
@@ -286,6 +290,7 @@ pub mod cdi_stock;
 mod cdi_unimarc;
 mod cdi_vie;
 mod cdi_places;
+mod cdi_frequentation;
 pub mod cdi_pret;
 pub mod cdi_reservation;
 pub mod cdi_bib3_suite;
@@ -840,10 +845,14 @@ mod restauration_r1;
 mod restauration_r2;
 mod restauration_r2_self;
 mod restauration_r3;
+pub mod restauration_commission;
 mod restauration_r9;
 mod restauration_r12;
 mod restauration_r4;
+mod restauration_r4_choix;
 pub mod instances_dem0;
+pub mod actes_appliques;
+pub mod pilotage_resume;
 pub mod elections_dem1;
 pub mod elections_ca;
 pub mod elections_listes;
@@ -959,6 +968,7 @@ pub mod pilotage_pi6;
 pub mod pilotage_pi7;
 pub mod pilotage_pi10;
 pub mod pilotage_pi8;
+pub mod pilotage_activite;
 pub mod pilotage_pi9;
 pub mod pilotage_reactions;
 pub mod pilotage_periodes;
@@ -1102,6 +1112,10 @@ mod orientation_b8a;
 /// Socle 23, lots B8b, B8c et B9 : fiches de dialogue (familles, conseil, décision, appel).
 mod orientation_fiches;
 mod orientation_preuve;
+mod orientation_commission;
+mod conseils_pv_document;
+mod comptabilite_auto;
+mod finances_comptes_proteges;
 mod orientation_liens;
 mod orientation_courriers;
 mod orientation_modeles;
@@ -1148,6 +1162,7 @@ pub mod structure_matieres_fichier;
 pub mod structure_previsions;
 pub mod structure_composition;
 pub mod structure_cours;
+pub mod structure_demandes;
 pub mod structure_enseignements;
 pub mod structure_groupes;
 pub mod structure_calendrier;
@@ -1307,6 +1322,7 @@ pub mod periscolaire_suites;
 pub mod association_sportive;
 mod periscolaire_reconduction;
 mod periscolaire_regles;
+pub mod periscolaire_places;
 mod periscolaire_tirage;
 pub mod periscolaire_services;
 pub mod partenariats_convention;
@@ -1600,6 +1616,10 @@ pub mod voyages_fijais;
 pub mod voyages_terrain;
 pub mod voyages_bilan;
 pub mod voyages_bilan_pieces;
+pub mod voyages_factures;
+pub mod voyages_natures;
+pub mod voyages_dossier_comptable;
+pub mod voyages_reclassement;
 pub mod voyages_tiers;
 pub mod voyages_conservation;
 pub mod voyages_ia;
@@ -1618,6 +1638,8 @@ pub mod materiel_pertes;
 pub mod materiel_pilotage;
 pub mod materiel_rentree;
 pub mod materiel_resa;
+pub mod materiel_salle;
+pub mod materiel_classement;
 pub mod materiel_sortie;
 pub mod materiel_conventions_preventif;
 pub mod voyages_repercussions;
@@ -1752,6 +1774,7 @@ pub use restauration_r8::{
     CommandeGroupe, CommandeGroupeSaisie, CommandeSortieRecue, LigneSortie, PanierAttendu, PaniersDuJour,
 };
 pub use restauration_r4::{JourRepas, ResultatReservation};
+pub use restauration_r4_choix::{ChoixJour, IncidentReservation, PlatChoix, PrevisionPlat};
 pub use restauration_r5::{PlatSaisi, PlatVue};
 pub use restauration_r5_menus::{
     JourSemaine, LigneMenuSaisie, LigneMenuVue, LigneSemaine, MenuVue, PublicationMenu, VersionMenuVue,
@@ -1936,6 +1959,8 @@ mod tests_notifications_n0b;
 mod tests_notifications_n1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n11;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n3;
 #[cfg(all(test, feature = "labo"))]
@@ -2255,6 +2280,8 @@ mod tests_examens_ex1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex2;
 #[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex2c;
+#[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex4;
@@ -2464,6 +2491,8 @@ mod tests_pilotage_pi5;
 mod tests_pilotage_pi7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_pilotage_pi8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_pilotage_pi9b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba5;
 #[cfg(all(test, feature = "labo"))]
@@ -2744,6 +2773,8 @@ mod tests_voyages_v9_etranger;
 mod tests_voyages_v5;
 #[cfg(test)]
 mod tests_voyages_v11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_voyages_factures;
 #[cfg(test)]
 mod tests_voyages_v15;
 #[cfg(test)]

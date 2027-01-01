@@ -54,6 +54,7 @@ pub fn routes() -> Router<AppState> {
         .route("/conseils/{id}/delegues-sortis", post(delegues_sortis))
         .route("/conseils/{id}/pv", get(apercu_pv).post(noter_pv))
         .route("/conseils/{id}/pv/valider", post(valider_pv))
+        .route("/conseils/{id}/pv/document", get(pv_document))
         .route("/conseils/{id}/synthese-delegues", get(synthese).post(noter_synthese))
         .route("/conseils/{id}/synthese-delegues/valider", post(valider_synthese))
         .route("/conseils/{id}/clore", post(clore))
@@ -506,6 +507,35 @@ async fn valider_pv(
     Json(b): Json<VersionVue>,
 ) -> Res<Json<PvDto>> {
     svc!(s, session, valider_pv_a, id, b.version, Utc::now()).map(Json)
+}
+
+async fn pv_document(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<impl axum::response::IntoResponse> {
+    let m = crate::moteur_documents::MoteurDocuments::depuis_env();
+    let a = ent_db::Acteur {
+        etablissement_id: session.etablissement_id,
+        user_id: session.user_id,
+        role: &session.role,
+    };
+    let pdf = s
+        .ent
+        .pv_document_pdf_a(&a, id, &m.moteur())
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "application/pdf"),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                "attachment; filename=\"proces-verbal.pdf\"",
+            ),
+            (axum::http::header::CACHE_CONTROL, "no-store"),
+        ],
+        pdf,
+    ))
 }
 
 async fn clore(

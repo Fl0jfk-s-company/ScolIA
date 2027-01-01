@@ -102,6 +102,22 @@ class RestaurationTest {
     }
 
     @Test
+    fun le_plat_se_choisit_avant_l_heure_limite() = runTest {
+        val s = FauxServeur(mapOf(
+            "GET /eleves/e1/repas/choix?du=2026-12-07&au=2026-12-11" to ReponseHttp(200,
+                """[{"jour":"2026-12-07","activite_id":"a1","service":"Déjeuner","plats":[{"id":"p1","libelle":"Poulet","vegetarien":false},{"id":"p2","libelle":"Gratin","vegetarien":true}],"choisi":null,"defaut":"p1","limite":"2026-12-06T18:00:00","modifiable":true}]"""),
+            "POST /eleves/e1/repas/choix" to ReponseHttp(204, ""),
+        ))
+        val c = client(s)
+        val jour = c.choixRepas("e1", "2026-12-07", "2026-12-11").single()
+        assertEquals("✓ Poulet — par défaut", Restauration.libellePlat(jour.plats[0], jour))
+        assertEquals("Gratin (végétarien)", Restauration.libellePlat(jour.plats[1], jour))
+        assertNotNull(Restauration.choixDe(listOf(jour), "a1", "2026-12-07"))
+        assertNull(Restauration.choixDe(listOf(jour), "a1", "2026-12-08"))
+        c.choisirPlatRepas("e1", ChoisirPlatBody("a1", "2026-12-07", "p2"), cle = "k5")
+    }
+
+    @Test
     fun les_activites_decodent() = runTest {
         val s = FauxServeur(mapOf("GET /repas/activites" to ReponseHttp(200, """[{"id":"a1","code":"midi","libelle":"Déjeuner","kind":"demi_pension","actif":true}]""")))
         assertEquals("Déjeuner", client(s).activitesRepas().single().libelle)

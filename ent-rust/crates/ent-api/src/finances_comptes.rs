@@ -11,6 +11,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::NaiveDate;
+use ent_types::finances::{ProtectionCompteBody, ProtectionsDto};
 use ent_types::finances_comptes::*;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -25,6 +26,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         // F1 : journal et guichet.
         .route("/finances/journal", get(journal))
+        .route("/finances/comptes-proteges", get(protections).post(regler_protection))
         .route("/finances/guichet/recherche", get(guichet_recherche))
         .route("/finances/guichet/comptes/{id}", get(guichet_compte))
         .route("/finances/guichet/quota", post(quota_guichet))
@@ -67,6 +69,7 @@ pub fn routes() -> Router<AppState> {
 #[derive(Debug, Deserialize)]
 struct LimiteQuery {
     limite: Option<i64>,
+    iban: Option<bool>,
 }
 
 async fn journal(
@@ -76,7 +79,13 @@ async fn journal(
 ) -> Res<Json<Vec<JournalLigneDto>>> {
     let r = st
         .ent
-        .journal_financier_for_actor(s.etablissement_id, s.user_id, &s.role, q.limite.unwrap_or(100))
+        .journal_financier_filtre_for_actor(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            q.limite.unwrap_or(100),
+            q.iban.unwrap_or(false),
+        )
         .await
         .map_err(map_db)?;
     tracer_acces(&st, &s, "facturation", "lecture", "Journal financier").await?;
@@ -119,6 +128,7 @@ async fn quota_guichet(
 #[derive(Debug, Deserialize)]
 struct AuthQuery {
     auth: AuthentificationGuichet,
+    motif: Option<String>,
 }
 
 async fn guichet_compte(
@@ -129,7 +139,7 @@ async fn guichet_compte(
 ) -> Res<Json<GuichetCompteDto>> {
     let r = st
         .ent
-        .guichet_compte_for_actor(s.etablissement_id, s.user_id, &s.role, id, q.auth)
+        .guichet_compte_motive_for_actor(s.etablissement_id, s.user_id, &s.role, id, q.auth, q.motif.as_deref())
         .await
         .map_err(map_db)?;
     tracer_acces(&st, &s, "facturation", "lecture", "Vue guichet d'un compte").await?;
@@ -149,10 +159,42 @@ async fn comptes(
     ))
 }
 
-async fn compte(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<CompteDto>> {
+#[derive(Debug, Deserialize)]
+struct MotifQuery {
+    motif: Option<String>,
+}
+
+async fn protections(State(st): State<AppState>, s: EntSession) -> Res<Json<ProtectionsDto>> {
+    Ok(Json(
+        st.ent
+            .protections_comptes_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn regler_protection(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<ProtectionCompteBody>,
+) -> Res<Json<ProtectionsDto>> {
+    Ok(Json(
+        st.ent
+            .regler_protection_compte_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn compte(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Query(q): Query<MotifQuery>,
+) -> Res<Json<CompteDto>> {
     let r = st
         .ent
-        .compte_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .compte_motive_for_actor(s.etablissement_id, s.user_id, &s.role, id, q.motif.as_deref())
         .await
         .map_err(map_db)?;
     tracer_acces(&st, &s, "facturation", "lecture", "Compte débiteur").await?;

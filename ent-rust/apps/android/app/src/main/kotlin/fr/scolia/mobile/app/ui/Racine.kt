@@ -109,6 +109,15 @@ fun RacineScolIA(modele: AppModele, onDeverrouiller: () -> Unit) {
             }
         }
     }
+    modele.deconnexionAConfirmer?.let { n ->
+        AlertDialog(
+            onDismissRequest = { modele.deconnexionAConfirmer = null },
+            title = { Text("Se déconnecter ?") },
+            text = { Text("$n saisie(s) ou pointage(s) pas encore envoyé(s) seront perdus.") },
+            confirmButton = { TextButton(onClick = { modele.confirmerDeconnexion() }) { Text("Se déconnecter quand même") } },
+            dismissButton = { TextButton(onClick = { modele.deconnexionAConfirmer = null }) { Text("Rester connecté") } },
+        )
+    }
 }
 
 /** L'ENT n'est pas encore ouvert à cette personne : une page claire, jamais une suite d'erreurs. */
@@ -241,11 +250,17 @@ fun EcranConnexion(modele: AppModele) {
             Text("Retirer cet établissement de l'appli")
         }
         if (confirmerOubli) {
+            val perdues = remember { modele.actif?.let { modele.saisiesDe(it) } ?: 0 }
             AlertDialog(properties = DIALOGUE_SECURISE, 
                 onDismissRequest = { confirmerOubli = false },
                 title = { Text("Retirer cet établissement ?") },
-                text = { Text("La session et les données gardées sur ce téléphone pour cet établissement seront effacées.") },
-                confirmButton = { TextButton(onClick = { confirmerOubli = false; modele.oublierEtablissement(modele.actif!!) }) { Text("Retirer") } },
+                text = {
+                    Text(
+                        "La session et les données gardées sur ce téléphone pour cet établissement seront effacées." +
+                            if (perdues > 0) " $perdues saisie(s) ou pointage(s) pas encore envoyé(s) seront perdus." else "",
+                    )
+                },
+                confirmButton = { TextButton(onClick = { confirmerOubli = false; modele.oublierEtablissement(modele.actif!!) }) { Text(if (perdues > 0) "Retirer quand même" else "Retirer") } },
                 dismissButton = { TextButton(onClick = { confirmerOubli = false }) { Text("Annuler") } },
             )
         }

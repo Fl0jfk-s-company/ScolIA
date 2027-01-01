@@ -39,9 +39,11 @@ public struct TuilePilotage: Decodable, Equatable, Sendable, Identifiable {
     public let epinglee: Bool?
     /// `nil` : indisponible (masqué, absent ou pas encore calculé), jamais un zéro.
     public let valeurs: [ValeurPilotage]?
+    /// « Simulation » pour un chiffre financier non officiel pendant le doublon.
+    public let mention: String?
     public var id: String { code }
-    public init(code: String, libelle: String, largeur: Int? = 1, epinglee: Bool? = false, valeurs: [ValeurPilotage]? = nil) {
-        self.code = code; self.libelle = libelle; self.largeur = largeur; self.epinglee = epinglee; self.valeurs = valeurs
+    public init(code: String, libelle: String, largeur: Int? = 1, epinglee: Bool? = false, valeurs: [ValeurPilotage]? = nil, mention: String? = nil) {
+        self.code = code; self.libelle = libelle; self.largeur = largeur; self.epinglee = epinglee; self.valeurs = valeurs; self.mention = mention
     }
 }
 
@@ -58,9 +60,20 @@ public struct ComparaisonPilotage: Decodable, Equatable, Sendable {
     /// `nil` : la période équivalente de l'an dernier n'a pas été calculée (jamais un zéro inventé).
     public let periodePrecedenteId: String?
     public let precedente: [ValeurPilotage]?
-    public init(code: String, actuelle: [ValeurPilotage]? = [], periodePrecedenteId: String? = nil, precedente: [ValeurPilotage]? = []) {
+    /// Chiffres repris de l'ancien logiciel quand ScolIA n'a rien pour l'an dernier.
+    public let externe: [ValeurExterne]?
+    public let mention: String?
+    public init(code: String, actuelle: [ValeurPilotage]? = [], periodePrecedenteId: String? = nil, precedente: [ValeurPilotage]? = [],
+                externe: [ValeurExterne]? = [], mention: String? = nil) {
         self.code = code; self.actuelle = actuelle; self.periodePrecedenteId = periodePrecedenteId; self.precedente = precedente
+        self.externe = externe; self.mention = mention
     }
+}
+
+public struct ValeurExterne: Decodable, Equatable, Sendable {
+    public let cellule: String
+    public let valeur: Double
+    public init(cellule: String, valeur: Double) { self.cellule = cellule; self.valeur = valeur }
 }
 
 /// Une alerte de vigie sur l'établissement (droit `pilotage.vigies.lire`) : un chiffre agrégé qui a franchi un seuil.
@@ -219,12 +232,16 @@ public enum Pilotage {
 
     /// Comparaison à l'an dernier ; jamais d'écart chiffré (il révélerait une cellule masquée).
     public static func lignesComparaison(_ c: ComparaisonPilotage) -> [String] {
-        var l = ["Cette période :"]
+        var l = c.mention.map { [$0] } ?? []
+        l.append("Cette période :")
         let actuelle = c.actuelle ?? []
         l += actuelle.isEmpty ? [nonDisponible] : actuelle.map(ligne)
         l.append("Même période l'an dernier :")
         let precedente = c.precedente ?? []
-        if c.periodePrecedenteId == nil { l.append(nonCalculee) } else { l += precedente.isEmpty ? [nonDisponible] : precedente.map(ligne) }
+        let externe = c.externe ?? []
+        if c.periodePrecedenteId == nil && !externe.isEmpty {
+            l += externe.map { "\($0.cellule) : \(nombre($0.valeur)) (source externe)" }
+        } else if c.periodePrecedenteId == nil { l.append(nonCalculee) } else { l += precedente.isEmpty ? [nonDisponible] : precedente.map(ligne) }
         return l
     }
 }

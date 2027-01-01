@@ -837,7 +837,7 @@ impl PgEnt {
     pub async fn deliberation_executoire(&self, etab: Uuid, objet_type: &str, objet_id: Uuid) -> Result<Option<NaiveDate>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r: (Option<NaiveDate>,) = sqlx::query_as(
-            "SELECT min(executoire_le) FROM ent_deliberation WHERE etablissement_id = $1 AND objet_type = $2 AND objet_id = $3 AND adoptee AND etat IN ('adoptee', 'transmise') AND executoire_le IS NOT NULL AND portee = 'decision'",
+            "SELECT min(executoire_le) FROM ent_deliberation WHERE etablissement_id = $1 AND ((objet_type = $2 AND objet_id = $3) OR id IN (SELECT deliberation_id FROM ent_acte_rattachement WHERE etablissement_id = $1 AND objet_type = $2 AND objet_id = $3)) AND adoptee AND etat IN ('adoptee', 'transmise') AND executoire_le IS NOT NULL AND portee = 'decision'",
         )
         .bind(etab)
         .bind(objet_type)

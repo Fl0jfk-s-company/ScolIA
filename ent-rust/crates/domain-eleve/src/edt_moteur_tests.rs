@@ -374,3 +374,29 @@ fn barrette_lv2(profs_a: &[u128], profs_b: &[u128]) -> (Entree, u128, u128) {
     }
     (e, 1, 2)
 }
+
+/// Équité : deux professeurs évitent les deux mêmes créneaux et la classe n'en a que quatre ; chacun en subit un.
+#[test]
+fn les_voeux_non_suivis_se_partagent() {
+    let mut e = Entree { jours: vec![1], demi_journees: vec!["matin".to_string(); 4], ..Default::default() };
+    for (n, prof) in [(1, 1), (2, 2)] {
+        e.cours.push(cours(n, 1, &[prof]));
+        pieces(&mut e, n, 2, 1);
+        e.evites.insert(id(2000 + prof), [(1, 2), (1, 3)].into_iter().collect());
+    }
+    for graine in 1..=8 {
+        let r = generer(&e, Reglage { mode: Mode::Recalculer, graine, budget: 200_000 });
+        assert_eq!(r.placements.len(), 4, "graine {graine}");
+        for prof in [1u128, 2] {
+            let subis = r
+                .placements
+                .iter()
+                .filter(|(p, pos)| {
+                    let c = e.pieces.iter().find(|x| x.id == *p).unwrap().cours_id;
+                    c == id(prof) && pos.debut >= 2
+                })
+                .count();
+            assert_eq!(subis, 1, "graine {graine}, professeur {prof}");
+        }
+    }
+}

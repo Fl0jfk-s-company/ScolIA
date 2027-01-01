@@ -16,7 +16,7 @@ pub(crate) async fn exiger_dossier(
     fiche: Uuid,
     destination: Uuid,
 ) -> Result<(), EntDbError> {
-    let (maintien, dialogue, avis, dossier, accord, college, deja): (bool, bool, bool, bool, bool, bool, bool) = sqlx::query_as(
+    let (maintien, dialogue, avis, dossier, accord, college, deja, declare): (bool, bool, bool, bool, bool, bool, bool, Option<bool>) = sqlx::query_as(
         "SELECT
            EXISTS (SELECT 1 FROM orn_destination WHERE etablissement_id = $1 AND id = $3 AND nature = 'maintien'),
            EXISTS (SELECT 1 FROM orn_entretien WHERE etablissement_id = $1 AND fiche_id = $2),
@@ -26,7 +26,8 @@ pub(crate) async fn exiger_dossier(
            c.gabarit_code LIKE 'college%'
              OR EXISTS (SELECT 1 FROM ent_niveau n WHERE n.etablissement_id = $1 AND n.id = c.niveau_id
                           AND upper(n.code) IN ('6E','5E','4E','3E','6EME','5EME','4EME','3EME')),
-           e.redoublant OR EXISTS (SELECT 1 FROM ent_eleve_inscription i WHERE i.etablissement_id = $1 AND i.eleve_id = e.id AND i.redoublement)
+           e.redoublant OR EXISTS (SELECT 1 FROM ent_eleve_inscription i WHERE i.etablissement_id = $1 AND i.eleve_id = e.id AND i.redoublement),
+           (SELECT deja_redouble FROM orn_redoublement WHERE etablissement_id = $1 AND fiche_id = $2)
          FROM orn_fiche f
          JOIN orn_campagne c ON c.etablissement_id = f.etablissement_id AND c.id = f.campagne_id
          JOIN ent_eleve e ON e.etablissement_id = f.etablissement_id AND e.id = f.eleve_id
@@ -54,7 +55,13 @@ pub(crate) async fn exiger_dossier(
             "redoublement : indiquez le dispositif d'accompagnement",
         ));
     }
-    if college && deja && !accord {
+    // Un historique muet ne vaut pas « jamais redoublé » : la direction le déclare.
+    if college && !deja && declare.is_none() {
+        return Err(refus(
+            "redoublement au collège : indiquez si l'élève a déjà redoublé et comment vous l'avez vérifié",
+        ));
+    }
+    if college && (deja || declare == Some(true)) && !accord {
         return Err(refus(
             "second redoublement au collège : joignez l'accord du DASEN",
         ));
@@ -76,6 +83,18 @@ impl PgEnt {
         if !(3..=2000).contains(&texte.chars().count()) {
             return Err(refus(
                 "dispositif d'accompagnement : de 3 à 2000 caractères",
+            ));
+        }
+        let verification = s
+            .verification
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty());
+        if s.deja_redouble.is_some()
+            && !verification.is_some_and(|v| (3..=500).contains(&v.chars().count()))
+        {
+            return Err(refus(
+                "redoublement antérieur : indiquez comment vous l'avez vérifié (3 à 500 caractères)",
             ));
         }
         let octets = s
@@ -118,10 +137,12 @@ impl PgEnt {
             None => None,
         };
         sqlx::query(
-            "INSERT INTO orn_redoublement (id, etablissement_id, fiche_id, accompagnement, document_id, saisi_par)
-             VALUES ($1,$2,$3,$4,$5,$6)
+            "INSERT INTO orn_redoublement (id, etablissement_id, fiche_id, accompagnement, document_id, saisi_par, deja_redouble, verification)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
              ON CONFLICT (etablissement_id, fiche_id) DO UPDATE SET accompagnement = excluded.accompagnement,
                  document_id = coalesce(excluded.document_id, orn_redoublement.document_id),
+                 deja_redouble = coalesce(excluded.deja_redouble, orn_redoublement.deja_redouble),
+                 verification = coalesce(excluded.verification, orn_redoublement.verification),
                  saisi_par = excluded.saisi_par, saisi_le = now()",
         )
         .bind(Uuid::new_v4())
@@ -130,6 +151,8 @@ impl PgEnt {
         .bind(texte)
         .bind(document)
         .bind(acteur)
+        .bind(s.deja_redouble)
+        .bind(verification)
         .execute(&mut *tx)
         .await
         .map_err(db)?;

@@ -36,7 +36,108 @@ pub struct ResultatReservationDto {
     pub motif: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PlatChoixDto {
+    pub id: Uuid,
+    pub libelle: String,
+    pub vegetarien: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ChoixJourDto {
+    pub jour: NaiveDate,
+    pub activite_id: Uuid,
+    pub service: String,
+    pub plats: Vec<PlatChoixDto>,
+    #[serde(default)]
+    pub choisi: Option<Uuid>,
+    pub defaut: Uuid,
+    pub limite: NaiveDateTime,
+    pub modifiable: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PrevisionPlatDto {
+    pub plat_id: Uuid,
+    pub libelle: String,
+    pub par_defaut: bool,
+    pub nb_choix: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct IncidentReservationDto {
+    pub id: Uuid,
+    pub debut: NaiveDateTime,
+    pub fin: NaiveDateTime,
+    pub motif: String,
+}
+
 impl ApiClient {
+    /// `GET /eleves/{id}/repas/choix?du=&au=` : les jours où plusieurs plats sont proposés.
+    pub async fn repas_choix(
+        &self,
+        eleve: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<Vec<ChoixJourDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eleves/{eleve}/repas/choix?du={du}&au={au}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /eleves/{id}/repas/choix`.
+    pub async fn repas_choisir(
+        &self,
+        eleve: Uuid,
+        activite_id: Uuid,
+        jour: NaiveDate,
+        plat_id: Uuid,
+    ) -> Result<(), ApiError> {
+        let corps =
+            serde_json::json!({ "activite_id": activite_id, "jour": jour, "plat_id": plat_id });
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/eleves/{eleve}/repas/choix"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `GET /repas/choix/previsions?activite_id=&jour=`.
+    pub async fn repas_choix_previsions(
+        &self,
+        activite: Uuid,
+        jour: NaiveDate,
+    ) -> Result<Vec<PrevisionPlatDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/repas/choix/previsions?activite_id={activite}&jour={jour}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /repas/indisponibilites`.
+    pub async fn repas_indisponibilites(&self) -> Result<Vec<IncidentReservationDto>, ApiError> {
+        self.appel(Methode::Get, "/repas/indisponibilites", None)
+            .await
+    }
+
+    /// `POST /repas/indisponibilites` : elle repousse les heures limites de sa durée.
+    pub async fn repas_declarer_indisponibilite(
+        &self,
+        debut: NaiveDateTime,
+        fin: NaiveDateTime,
+        motif: &str,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "debut": debut, "fin": fin, "motif": motif });
+        self.appel::<()>(Methode::Post, "/repas/indisponibilites", Some(corps))
+            .await
+    }
+
     /// `GET /eleves/{id}/repas/calendrier?du=&au=`.
     pub async fn repas_calendrier(
         &self,

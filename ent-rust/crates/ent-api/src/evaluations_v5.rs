@@ -58,6 +58,11 @@ pub fn routes() -> Router<AppState> {
             get(enseignements_eleve),
         )
         .route("/eva/v5/eleves/{id}/parcours", get(parcours))
+        .route("/eva/v5/eleves/{id}/moyennes-statut", post(moyenne_statut))
+        .route(
+            "/eva/v5/eleves/{id}/appreciations-externes-famille",
+            get(appreciations_externes_famille),
+        )
 }
 
 async fn jour(s: &AppState, session: &EntSession) -> Res<chrono::NaiveDate> {
@@ -296,6 +301,44 @@ async fn parcours(
             j,
             id,
             q.periode_id,
+        )
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn moyenne_statut(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::evaluations_v5::PoserMoyenneStatutBody>,
+) -> Res<axum::http::StatusCode> {
+    let j = jour(&s, &session).await?;
+    s.ent
+        .eva_v5_poser_moyenne_statut_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            j,
+            id,
+            &b,
+        )
+        .await
+        .map(|()| axum::http::StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn appreciations_externes_famille(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ent_types::evaluations_v5::AppreciationExterneFamilleDto>>> {
+    s.ent
+        .eva_v5_appreciations_externes_famille_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
         )
         .await
         .map(Json)

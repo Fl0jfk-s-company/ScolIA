@@ -23,15 +23,15 @@ pub(crate) const JOURNAL: &str = "INV";
 const EXTOURNEES: [&str; 6] = ["fnp", "avoir_a_recevoir", "cca", "pca", "charge_a_payer", "produit_a_recevoir"];
 
 pub(crate) async fn reglages_cloture(conn: &mut PgConnection, etab: Uuid) -> Result<ReglagesCloture, EntDbError> {
-    let r: Option<(bool, bool, bool)> = sqlx::query_as(
-        "SELECT inventaire_double_validation, extourne_automatique, cloture_exige_inventaire FROM ent_cg_entite WHERE etablissement_id = $1",
+    let r: Option<(bool, bool, bool, bool)> = sqlx::query_as(
+        "SELECT inventaire_double_validation, extourne_automatique, cloture_exige_inventaire, comptabilisation_auto FROM ent_cg_entite WHERE etablissement_id = $1",
     )
     .bind(etab)
     .fetch_optional(conn)
     .await
     .map_err(db)?;
-    let (d, e, c) = r.ok_or_else(|| refus("entité comptable absente"))?;
-    Ok(ReglagesCloture { inventaire_double_validation: d, extourne_automatique: e, cloture_exige_inventaire: c })
+    let (d, e, c, a) = r.ok_or_else(|| refus("entité comptable absente"))?;
+    Ok(ReglagesCloture { inventaire_double_validation: d, extourne_automatique: e, cloture_exige_inventaire: c, comptabilisation_auto: a })
 }
 
 /// Livraisons conformes reçues jusqu'au `au` moins les quantités facturées à cette date, par commande et compte, sans les
@@ -395,11 +395,14 @@ impl PgEnt {
     pub async fn cg_regler_cloture_a(&self, etab: Uuid, actor: Uuid, role: &str, r: &ReglagesCloture, maintenant: DateTime<Utc>) -> Result<ReglagesCloture, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query("UPDATE ent_cg_entite SET inventaire_double_validation = $2, extourne_automatique = $3, cloture_exige_inventaire = $4 WHERE etablissement_id = $1")
+        sqlx::query("UPDATE ent_cg_entite SET inventaire_double_validation = $2, extourne_automatique = $3, cloture_exige_inventaire = $4, \
+                     comptabilisation_auto_depuis = CASE WHEN $5 AND NOT comptabilisation_auto THEN ent_aujourdhui_etab($1) ELSE comptabilisation_auto_depuis END, \
+                     comptabilisation_auto = $5 WHERE etablissement_id = $1")
             .bind(etab)
             .bind(r.inventaire_double_validation)
             .bind(r.extourne_automatique)
             .bind(r.cloture_exige_inventaire)
+            .bind(r.comptabilisation_auto)
             .execute(&mut *tx)
             .await
             .map_err(db)?;

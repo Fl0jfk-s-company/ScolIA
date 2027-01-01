@@ -139,19 +139,74 @@ private struct DroitDe: View {
 
     var body: some View {
         Chargeur(modele: modele, cle: "droit-\(eleveId)-\(Restauration.iso(lundi))#\(version)", charger: {
-            direct(try await ouvertSinon([JourRepas]()) {
-                try await modele.client!.calendrierRepas(eleveId, du: Restauration.iso(lundi), au: Restauration.iso(Restauration.ajouterJours(lundi, 4)))
+            direct(try await ouvertSinon(SemaineDeRepas(lignes: [], choix: [])) {
+                let c = modele.client!
+                let du = Restauration.iso(lundi)
+                let au = Restauration.iso(Restauration.ajouterJours(lundi, 4))
+                let lignes = try await c.calendrierRepas(eleveId, du: du, au: au)
+                let choix = try await ouvertSinon([ChoixDuJour]()) { try await c.choixRepas(eleveId, du: du, au: au) }
+                return SemaineDeRepas(lignes: lignes, choix: choix)
             })
-        }) { (lignes: [JourRepas], _) in
+        }) { (s: SemaineDeRepas, _) in
+            let lignes = s.lignes
             if let m = message { MessageErreur(texte: m) }
             if lignes.isEmpty { Text("Ni repas compté ni réservation possible cette semaine.") }
             ForEach(Array(lignes.enumerated()), id: \.offset) { _, l in
                 LigneDeRepas(modele: modele, eleveId: eleveId, ligne: l) { retour in message = retour; version += 1 }
+                if let c = Restauration.choixDe(s.choix, activiteId: l.activiteId, jour: l.jour) {
+                    ChoisirPlat(modele: modele, eleveId: eleveId, choix: c) { retour in message = retour; version += 1 }
+                }
             }
             Text("L'heure limite et les règles sont celles de l'établissement : le serveur confirme chaque demande.").font(Academie.police(.footnote))
         }
         JoursHabituels(modele: modele, eleveId: eleveId)
         PreferencesEtRemises(modele: modele, eleveId: eleveId, lundi: lundi)
+    }
+}
+
+private struct SemaineDeRepas {
+    let lignes: [JourRepas]
+    let choix: [ChoixDuJour]
+}
+
+/// R4 : le plat du jour parmi ceux proposés. Sans choix, le plat par défaut est servi.
+private struct ChoisirPlat: View {
+    let modele: AppModele
+    let eleveId: String
+    let choix: ChoixDuJour
+    let termine: (String?) -> Void
+    @State private var envoi = false
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text("Plat").font(Academie.police(.headline))
+            ForEach(choix.plats, id: \.id) { p in
+                if choix.modifiable && p.id != choix.choisi {
+                    Button(Restauration.libellePlat(p, choix)) { choisir(p.id) }
+                        .buttonStyle(.bordered)
+                        .disabled(envoi)
+                        .accessibilityIdentifier("plat-\(choix.jour)-\(p.id)")
+                } else {
+                    Text(Restauration.libellePlat(p, choix))
+                }
+            }
+            Text(choix.modifiable ? Restauration.libelleLimite(choix.limite) : "Le choix du plat est clos.")
+                .font(Academie.police(.footnote))
+        }
+    }
+
+    private func choisir(_ platId: String) {
+        envoi = true
+        Task { @MainActor in
+            let corps = ChoisirPlatBody(activiteId: choix.activiteId, jour: String(choix.jour.prefix(10)), platId: platId)
+            let retour = await ecrireRepas(modele) {
+                try await modele.cles.executer(Restauration.intentionChoix(eleveId, corps)) { k in
+                    try await modele.client!.choisirPlatRepas(eleveId, corps, cle: k)
+                }
+            }
+            envoi = false
+            termine(retour)
+        }
     }
 }
 

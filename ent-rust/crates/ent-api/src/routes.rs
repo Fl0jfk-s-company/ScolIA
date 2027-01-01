@@ -101,7 +101,7 @@ use domain_eleve::{
     AjouterDossierConseil, CreerConseilClasse, PublierDocASigner,
     SignerDocASigner, CreerInfoCompChamp, UpsertInfoCompValeur,
     CreerPeriodeVacances, RechercherHomonymes, UpsertMenuCantine,
-    CreerTauxTva, UpsertQuotientFoyer, CreerSalle, UpsertParamEtab,
+    CreerTauxTva, UpsertQuotientFoyer, UpsertParamEtab,
     CreerFiliere, PoserVoeu, UpsertInscriptionSuivi, ExporterLsl, ExporterOnde,
     CreerTarifConso, ExporterNotanet, DeclarerAbsenceRh, AffecterEdtCreneau,
     ExporterLsun, ExporterParcoursup, CreerConventionStage, CreerEntreprise,
@@ -1213,6 +1213,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paie_rh9::routes());
     let r = r.merge(crate::inclusion_in11a::routes());
     let r = r.merge(crate::inclusion_in11b::routes());
+    let r = r.merge(crate::inclusion_delegation::routes());
     let r = r.merge(crate::reprise_fichiers::routes());
     // Personnels : agents, engagements, fonctions, annuaire (socle 6, lot P1 : `personnels.rs`).
     let r = r.merge(crate::personnels::routes());
@@ -7425,22 +7426,20 @@ async fn creer_salle(
     session: EntSession,
     Json(body): Json<CreerSalleBody>,
 ) -> Result<(StatusCode, Json<SalleDto>), (StatusCode, String)> {
+    let acteur = ent_db::Acteur {
+        etablissement_id: session.etablissement_id,
+        user_id: session.user_id,
+        role: &session.role,
+    };
     let s = state
         .ent
-        .creer_salle_for_actor(
-            &session.role,
-            CreerSalle {
-                etablissement_id: session.etablissement_id,
-                code: body.code,
-                libelle: body.libelle,
-                capacite: body.capacite,
-                site: body.site,
-                actor_user_id: session.user_id,
-            },
-        )
+        .structure_salle_creer_courte(&acteur, &body.code, &body.libelle, body.capacite, body.site.as_deref())
         .await
         .map_err(map_db)?;
-    Ok((StatusCode::CREATED, Json(SalleDto::from(&s))))
+    Ok((
+        StatusCode::CREATED,
+        Json(SalleDto { id: s.id, code: s.code, libelle: s.libelle, capacite: s.capacite, site: s.site_code }),
+    ))
 }
 
 async fn list_filieres(

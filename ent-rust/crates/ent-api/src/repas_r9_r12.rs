@@ -27,6 +27,9 @@ pub fn routes() -> Router<AppState> {
         .route("/repas/dons", get(dons).post(donner))
         .route("/repas/egalim", get(egalim).post(poser_egalim))
         .route("/repas/indicateurs", get(indicateurs))
+        .route("/repas/remarques", get(remarques).post(noter_remarque))
+        .route("/repas/remarques/{id}/suite", post(suite_remarque))
+        .route("/repas/signal-cpe", get(signal).post(regler_signal))
         .route("/repas/temoins", get(temoins).post(poser_temoin))
         .route("/repas/temoins/{id}/eliminer", post(eliminer))
         .route("/repas/temperatures", get(temperatures).post(relever))
@@ -52,6 +55,46 @@ async fn pesees(
             .await
             .map_err(map_db)?,
     ))
+}
+
+#[derive(Debug, Deserialize)]
+struct Remarque {
+    nature: String,
+    texte: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Suite {
+    suite: String,
+}
+
+#[derive(Debug, Deserialize, serde::Serialize)]
+struct Signal {
+    jours: i16,
+}
+
+async fn remarques(State(s): State<AppState>, se: EntSession, Query(q): Query<Periode>) -> Res<Json<Vec<ent_db::restauration_commission::RemarqueRepas>>> {
+    s.ent.repas_remarques_for_actor(se.etablissement_id, &se.role, q.du, q.au).await.map(Json).map_err(map_db)
+}
+
+async fn noter_remarque(State(s): State<AppState>, se: EntSession, Json(b): Json<Remarque>) -> Res<StatusCode> {
+    s.ent
+        .repas_remarque_noter_for_actor(se.etablissement_id, &se.role, se.user_id, &b.nature, &b.texte)
+        .await
+        .map(|_| StatusCode::CREATED)
+        .map_err(map_db)
+}
+
+async fn suite_remarque(State(s): State<AppState>, se: EntSession, axum::extract::Path(id): axum::extract::Path<Uuid>, Json(b): Json<Suite>) -> Res<StatusCode> {
+    s.ent.repas_remarque_suite_for_actor(se.etablissement_id, &se.role, id, &b.suite).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn signal(State(s): State<AppState>, se: EntSession) -> Res<Json<Signal>> {
+    s.ent.repas_signal_reglage_for_actor(se.etablissement_id, &se.role, se.user_id, None).await.map(|jours| Json(Signal { jours })).map_err(map_db)
+}
+
+async fn regler_signal(State(s): State<AppState>, se: EntSession, Json(b): Json<Signal>) -> Res<Json<Signal>> {
+    s.ent.repas_signal_reglage_for_actor(se.etablissement_id, &se.role, se.user_id, Some(b.jours)).await.map(|jours| Json(Signal { jours })).map_err(map_db)
 }
 
 #[derive(Debug, Deserialize)]

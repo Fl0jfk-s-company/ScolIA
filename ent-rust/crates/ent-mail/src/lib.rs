@@ -179,7 +179,17 @@ impl MailService {
         mail: OutgoingMail,
         entetes: Vec<(String, String)>,
     ) -> Result<MailReceipt, MailError> {
-        self.envoyer(mail, None, entetes).await
+        self.envoyer(mail, None, entetes, None).await
+    }
+
+    /// Comme [`send_avec_entetes`](Self::send_avec_entetes), avec une version HTML à côté du texte brut.
+    pub async fn send_compose(
+        &self,
+        mail: OutgoingMail,
+        html: String,
+        entetes: Vec<(String, String)>,
+    ) -> Result<MailReceipt, MailError> {
+        self.envoyer(mail, None, entetes, Some(html)).await
     }
 
     /// Comme [`send`](Self::send), avec une adresse de réponse (`Reply-To`). Une adresse illisible est
@@ -189,7 +199,7 @@ impl MailService {
         mail: OutgoingMail,
         reply_to: Option<&str>,
     ) -> Result<MailReceipt, MailError> {
-        self.envoyer(mail, reply_to, Vec::new()).await
+        self.envoyer(mail, reply_to, Vec::new(), None).await
     }
 
     async fn envoyer(
@@ -197,6 +207,7 @@ impl MailService {
         mail: OutgoingMail,
         reply_to: Option<&str>,
         entetes: Vec<(String, String)>,
+        html: Option<String>,
     ) -> Result<MailReceipt, MailError> {
         let entetes: Vec<(String, String)> = entetes
             .into_iter()
@@ -243,7 +254,7 @@ impl MailService {
             }
         } else {
             let cfg = self.config.as_ref().expect("is_live implies config");
-            match smtp::send_smtp(cfg, &mail, reply_to.as_deref(), &entetes).await {
+            match smtp::send_smtp(cfg, &mail, reply_to.as_deref(), &entetes, html.as_deref()).await {
                 Ok(message_id) => MailReceipt {
                     to: to.clone(),
                     subject: subject.clone(),

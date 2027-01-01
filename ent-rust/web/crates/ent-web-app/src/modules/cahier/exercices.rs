@@ -333,10 +333,11 @@ fn Tentative(t: TentativeEleveDto, appareil: Uuid, on_quitter: Callback<()>) -> 
     #[cfg(target_arch = "wasm32")]
     if let Ok(h) = set_interval_with_handle(
         move || {
-            if termine.get_untracked() {
+            // Lectures `try_` : le minuteur peut survivre à un écran chargé directement puis quitté.
+            if termine.try_get_untracked() != Some(false) {
                 return;
             }
-            if let Some(r) = restantes.get_untracked() {
+            if let Some(r) = restantes.try_get_untracked().flatten() {
                 let r = r - 1;
                 restantes.set(Some(r.max(0)));
                 if seuil_annonce(r) {
@@ -344,7 +345,7 @@ fn Tentative(t: TentativeEleveDto, appareil: Uuid, on_quitter: Callback<()>) -> 
                 }
                 if r == 0 {
                     annonce.set("Le temps est écoulé.".to_string());
-                    relire.run(());
+                    relire.try_run(());
                 }
             }
         },

@@ -190,34 +190,67 @@ pub async fn charger_annonces(
         if existantes.iter().any(|a| a.titre == titre) {
             continue;
         }
-        let audience = match l.get("audience") {
-            "eleves" => "tous",
-            a => a,
-        };
         let (auteur, role) = match ctx.session(l.get("auteur_id")).await {
             Ok(s) => s,
             Err(_) => (admin, "admin".to_string()),
         };
-        let cmd = |actor_user_id: Uuid| domain_eleve::CreerAnnonce {
-            etablissement_id: etab,
-            titre: titre.into(),
-            corps: l.get("contenu").into(),
-            audience: audience.into(),
-            cible_classe: None,
-            actor_user_id,
+        let public = match l.get("audience") {
+            "familles" => "responsables",
+            "eleves" => "eleves",
+            "personnels" => "personnels",
+            _ => "responsables_et_eleves",
         };
-        let r = match ent.publier_annonce_for_actor(&role, cmd(auteur)).await {
-            Err(ent_db::EntDbError::Forbidden) => {
-                ent.publier_annonce_for_actor("admin", cmd(admin)).await
-            }
-            r => r,
-        };
+        let mut r = publier_annonce_demo(ent, etab, (auteur, &role), (admin, "admin"), public, titre, l.get("contenu")).await;
+        if matches!(r, Err(ent_db::EntDbError::Forbidden)) {
+            // L'auteur du jeu n'a pas le droit de publier : la direction prend la plume, son adjoint valide.
+            let (adjoint, role_adjoint) = ctx.session("0a4e04cc-16bc-5e66-9259-6e4244cde1e4").await?;
+            r = publier_annonce_demo(ent, etab, (admin, "admin"), (adjoint, &role_adjoint), public, titre, l.get("contenu")).await;
+        }
         match r {
-            Ok(_) => n += 1,
+            Ok(()) => n += 1,
             Err(e) => refus.push(format!("annonce « {titre} » : {e}")),
         }
     }
     Ok((n, refus))
+}
+
+/// Une annonce par le circuit des publications (aperçu, validation par une autre personne si elle est exigée, envoi) :
+/// elle porte ainsi ses destinataires, contrairement à l'ancienne route qui les laissait à zéro dans les écrans.
+async fn publier_annonce_demo(
+    ent: &PgEnt,
+    etab: Uuid,
+    auteur: (Uuid, &str),
+    valideur: (Uuid, &str),
+    public: &str,
+    titre: &str,
+    corps: &str,
+) -> Result<(), ent_db::EntDbError> {
+    use domain_eleve::publication::{CreerPublication, CritereAudience, SensCritere, TypeCritere};
+    use ent_db::publications::ConfirmationPublication;
+    let p = ent
+        .pub_creer_for_actor(etab, auteur.0, auteur.1, CreerPublication {
+            etablissement_id: etab,
+            auteur_user_id: auteur.0,
+            nature: "annonce".into(),
+            rubrique_code: None,
+            titre: titre.into(),
+            chapeau: None,
+            corps: corps.into(),
+            public_vise: public.into(),
+            importance: "normale".into(),
+            justification_importance: None,
+            criteres: vec![CritereAudience { sens: SensCritere::Inclure, type_: TypeCritere::Etablissement, cible_id: None }],
+        })
+        .await?;
+    let apercu = ent.pub_apercu_for_actor(etab, auteur.0, auteur.1, p.id).await?;
+    let conf = || ConfirmationPublication { empreinte: apercu.empreinte.clone(), nb_destinataires: apercu.nb_destinataires };
+    if ent.pub_publier_for_actor(etab, auteur.0, auteur.1, p.id, conf()).await.is_ok() {
+        return Ok(());
+    }
+    ent.pub_soumettre_for_actor(etab, auteur.0, auteur.1, p.id).await?;
+    ent.pub_valider_for_actor(etab, valideur.0, valideur.1, p.id, conf()).await?;
+    ent.pub_publier_for_actor(etab, auteur.0, auteur.1, p.id, conf()).await?;
+    Ok(())
 }
 
 // ───────────────────────────── Messages (27) ─────────────────────────────
