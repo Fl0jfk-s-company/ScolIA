@@ -22,6 +22,7 @@ use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
+mod cahier;
 mod export;
 
 fn introuvable() -> EntDbError {

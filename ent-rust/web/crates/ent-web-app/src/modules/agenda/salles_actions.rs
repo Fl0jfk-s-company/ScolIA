@@ -1,6 +1,6 @@
 //! Actions sur une réservation : détail (clic dans la grille) et confirmation d'annulation, avec motif.
 
-use ent_types::agenda::ReservationVue;
+use ent_types::agenda::{DemandeEchangeSalle, ReservationVue};
 use ent_web_ui::{Bouton, ChampTexte, Dialogue, Variante};
 use leptos::prelude::*;
 
@@ -19,6 +19,9 @@ pub struct Actions {
     confirmation: RwSignal<bool>,
     motif: RwSignal<String>,
     erreur: RwSignal<Option<String>>,
+    /// Échange de salle avec un cours, à confirmer.
+    echange: RwSignal<Option<DemandeEchangeSalle>>,
+    echange_ouvert: RwSignal<bool>,
 }
 
 impl Actions {
@@ -30,12 +33,21 @@ impl Actions {
             confirmation: RwSignal::new(false),
             motif: RwSignal::new(String::new()),
             erreur: RwSignal::new(None),
+            echange: RwSignal::new(None),
+            echange_ouvert: RwSignal::new(false),
         }
     }
 
     pub fn ouvrir(&self, r: ReservationVue) {
         self.choisie.set(Some(r));
         self.detail.set(true);
+    }
+
+    /// La salle est prise par un cours : demander à l'échanger.
+    pub fn demander_echange(&self, d: DemandeEchangeSalle) {
+        self.motif.set(String::new());
+        self.echange.set(Some(d));
+        self.echange_ouvert.set(true);
     }
 
     /// Rien n'est envoyé avant la confirmation.
@@ -132,6 +144,23 @@ pub fn DialoguesReservation(
                     </div>
                 }
             })}
+        </Dialogue>
+        <Dialogue ouvert=actions.echange_ouvert titre="Demander l'échange de salle" id="sal-echange">
+            <p>"La salle est occupée par un cours. Les personnes qui gèrent l'emploi du temps reçoivent votre demande ; rien ne change tant qu'elles n'ont pas agi."</p>
+            <ChampTexte id="sal-echange-motif" libelle="Motif (facultatif)" valeur=actions.motif/>
+            <div class="sal-actions">
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    let Some(mut d) = actions.echange.get_untracked() else { return };
+                    d.motif = Some(actions.motif.get_untracked());
+                    actions.echange_ouvert.set(false);
+                    ecriture.lancer(async move {
+                        session::client().agenda_demander_echange_salle(&d).await?;
+                        Ok("Demande envoyée.".to_string())
+                    });
+                })>
+                    "Envoyer la demande"
+                </Bouton>
+            </div>
         </Dialogue>
         <Dialogue ouvert=actions.confirmation titre="Confirmer l'annulation" id="sal-annulation">
             {move || actions.a_annuler.get().map(|(r, serie)| {

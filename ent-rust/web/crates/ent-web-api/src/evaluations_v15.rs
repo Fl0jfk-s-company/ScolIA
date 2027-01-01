@@ -185,6 +185,11 @@ impl ApiClient {
     }
 
     /// `POST /eva/v15/duplicata` (EVA-251) : octets du PDF « Duplicata délivré le … ».
+    /// `GET /eva/v15/lots/{id}/impression` : tous les bulletins du lot en un fichier.
+    pub async fn eva15_impression_lot(&self, lot: Uuid) -> Result<Vec<u8>, ApiError> {
+        self.octets_de(&format!("/eva/v15/lots/{lot}/impression")).await
+    }
+
     pub async fn eva15_duplicata(&self, b: &DuplicataBody) -> Result<Vec<u8>, ApiError> {
         self.octets_post("/eva/v15/duplicata", corps(b)?).await
     }

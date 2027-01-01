@@ -3725,7 +3725,7 @@ fn evaluations_v7_famille_eleve_et_personnel_chacun_a_sa_place() {
     });
 }
 
-/// Lot V15 (secrétariat des bulletins) : les 11 routes `/eva/v15/*` répondent **403** à la famille, à l'élève et au
+/// Lot V15 (secrétariat des bulletins) : les 12 routes `/eva/v15/*` répondent **403** à la famille, à l'élève et au
 /// personnel sans `bulletins.publier` ni `livrets.exporter` (professeur, CPE, comptabilité, infirmerie, psychologue),
 /// avant toute lecture : aucun destinataire, aucune adresse, aucun bandeau de restriction ne sort.
 #[test]
@@ -3740,13 +3740,14 @@ fn evaluations_v15_secretariat_seulement_sur_les_routes() {
         ("POST", format!("/eva/v15/programmations/{id}/annuler"), Some(json!({"motif": "essai hors droit"}))),
         ("POST", "/eva/v15/lots".into(), Some(json!({"classe_id": id, "periode_id": id, "nature": "initial"}))),
         ("POST", "/eva/v15/duplicata".into(), Some(json!({"bulletin_id": id, "demandeur_qualite": "eleve"}))),
+        ("GET", format!("/eva/v15/lots/{id}/impression"), None),
         ("GET", format!("/eva/v15/eleves/{eleve}/guichet"), None),
         ("POST", "/eva/v15/archives/recherche".into(), Some(json!({"nom": "Potter"}))),
         ("POST", "/eva/v15/registres".into(), Some(json!({"annee_id": id, "classe_id": id}))),
         ("POST", format!("/eva/v15/eleves/{eleve}/transfert"), None),
         ("GET", format!("/eva/v15/fichiers/lot/{id}"), None),
     ];
-    assert_eq!(routes.len(), 11, "toutes les routes /eva/v15 de evaluations_v15.rs sont couvertes");
+    assert_eq!(routes.len(), 12, "toutes les routes /eva/v15 de evaluations_v15.rs sont couvertes");
     rt().block_on(async {
         for a in [Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux, Prof, Cpe, Compta, Infirmiere, Psy] {
             for (methode, chemin, corps) in &routes {

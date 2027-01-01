@@ -523,7 +523,7 @@ pub use absences_personnels_hrcd::SuiteRemontee;
 pub use alertes_suivi::{
     adresse_export_signalement, AlerteSuivi, BilanRecalculAlertes, ISSUES_ALERTE_SUIVI,
 };
-pub use appel_hors_ligne::ConflitHorsLigne;
+pub use appel_hors_ligne::{ConflitHorsLigne, OperationRevoquee, RefusRepetes};
 pub use assiduite::FiltreEpisodesApi;
 pub use assiduite_gestes::{
     ArretDuMois, DemandeAbsence, RelanceEpisode, TraceExport, LIEUX_LOCALISATION, REFUS_DEMANDE,

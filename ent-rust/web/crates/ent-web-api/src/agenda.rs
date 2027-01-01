@@ -257,6 +257,14 @@ impl ApiClient {
     }
 
     /// `POST /agenda/reservations/{id}/annuler`.
+    pub async fn agenda_demander_echange_salle(
+        &self,
+        n: &ent_types::agenda::DemandeEchangeSalle,
+    ) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/agenda/echanges-salle", Some(corps(n)?))
+            .await
+    }
+
     pub async fn agenda_annuler_reservation(
         &self,
         id: Uuid,
