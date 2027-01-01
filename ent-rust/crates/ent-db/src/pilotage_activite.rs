@@ -289,17 +289,22 @@ impl PgEnt {
             return Ok(Vec::new());
         };
         let lignes = if code == "delai_reponse" {
-            // Première réponse d'une autre personne que celle qui a écrit, après l'arrivée du fil dans la boîte. Les boîtes
-            // confidentielles (C3) n'y figurent jamais.
-            let l: Vec<(String, i64, i64, f64)> = sqlx::query_as(
-                "SELECT b.libelle, count(DISTINCT r.auteur_user_id), count(*), \
+            // Première réponse d'un **personnel** (jamais le second parent ni l'élève) après l'arrivée du fil dans la boîte ; les
+            // demandes restées sans réponse sont comptées à part. Les boîtes confidentielles (C3) n'y figurent jamais.
+            let l: Vec<(String, i64, i64, i64, Option<f64>)> = sqlx::query_as(
+                "SELECT b.libelle, count(DISTINCT r.auteur_user_id), count(r.auteur_user_id), count(*) - count(r.auteur_user_id), \
                         percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM r.created_at - t.cree_le) / 3600.0) \
                  FROM ent_msg_traitement t \
                  JOIN ent_msg_boite b ON b.etablissement_id = t.etablissement_id AND b.id = t.boite_id AND b.sensibilite = 'C2' \
                  JOIN ent_msg_fil f ON f.etablissement_id = t.etablissement_id AND f.id = t.fil_id \
-                 JOIN LATERAL (SELECT m.auteur_user_id, m.created_at FROM ent_msg m \
+                 LEFT JOIN LATERAL (SELECT m.auteur_user_id, m.created_at FROM ent_msg m \
                                 WHERE m.etablissement_id = t.etablissement_id AND m.fil_id = t.fil_id \
                                   AND m.created_at > t.cree_le AND m.auteur_user_id <> f.created_by_user_id \
+                                  AND EXISTS (SELECT 1 FROM ent_membership mb WHERE mb.etablissement_id = m.etablissement_id \
+                                              AND mb.user_id = m.auteur_user_id AND mb.role NOT IN ('eleve', 'parent')) \
+                                  AND NOT EXISTS (SELECT 1 FROM ent_msg_participant p JOIN ent_personne pe ON pe.id = p.personne_id \
+                                              WHERE p.etablissement_id = m.etablissement_id AND p.fil_id = m.fil_id \
+                                                AND p.cote = 'famille' AND pe.user_id = m.auteur_user_id) \
                                 ORDER BY m.created_at LIMIT 1) r ON true \
                  WHERE t.etablissement_id = $1 AND t.cree_le >= $2::date AND t.cree_le < $3::date \
                  GROUP BY b.libelle ORDER BY b.libelle",
@@ -311,9 +316,10 @@ impl PgEnt {
             .await
             .map_err(db)?;
             l.into_iter()
-                .map(|(lib, n, fils, heures)| {
+                .map(|(lib, n, repondues, sans, heures)| {
+                    let heures = heures.unwrap_or_default();
                     let v = if heures < 48.0 { format!("{} h", heures.round()) } else { format!("{} j", (heures / 24.0).round()) };
-                    ligne(lib, n, v, Some(format!("médiane sur {fils} demandes répondues")))
+                    ligne(lib, n, v, Some(format!("médiane sur {repondues} demandes répondues, {sans} sans réponse")))
                 })
                 .collect()
         } else {
