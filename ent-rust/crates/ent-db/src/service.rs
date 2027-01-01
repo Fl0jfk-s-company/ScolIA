@@ -895,6 +895,13 @@ impl PgEnt {
         actor_user_id: Option<Uuid>,
         attachments: Vec<MailAttachment>,
     ) -> Result<usize, EntDbError> {
+        // N11 : l'avis de facture passe par la brique de notification (préférences, heures calmes, avis dans l'ENT,
+        // dédoublonnage). La quittance (pièce jointe) et la pré-notification (obligation, tout de suite) restent directes.
+        if kind == "facture" && attachments.is_empty() {
+            return self
+                .aviser_payeurs_facture(etablissement_id, foyer_id, eleve_id, subject, body_text, source_id, actor_user_id)
+                .await;
+        }
         if !self.mailer.is_ready() {
             return Ok(0);
         }
@@ -923,6 +930,56 @@ impl PgEnt {
             Some(emails),
         )
         .await
+    }
+
+    /// Avis de facture aux payeurs joignables : la brique pour les comptes membres de l'établissement ; le courriel
+    /// direct, comme avant, pour un compte qui ne l'est pas (la brique ne saurait pas le joindre : rien ne se perd).
+    #[allow(clippy::too_many_arguments)]
+    async fn aviser_payeurs_facture(
+        &self,
+        etablissement_id: Uuid,
+        foyer_id: Uuid,
+        eleve_id: Uuid,
+        titre: &str,
+        corps: &str,
+        source_id: Uuid,
+        actor_user_id: Option<Uuid>,
+    ) -> Result<usize, EntDbError> {
+        let payeurs = self.foyers.payeurs_foyer_joignables(etablissement_id, foyer_id).await?;
+        let membres: Vec<Uuid> = payeurs.iter().filter(|p| p.2).map(|p| p.0).collect();
+        if !membres.is_empty() {
+            let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+            let avis = crate::notif_modules::Avis {
+                etablissement_id,
+                kind: "facture",
+                titre,
+                corps,
+                eleve_id: None,
+                objet_id: source_id,
+                cle: format!("facture:{source_id}"),
+            };
+            crate::notif_modules::notifier_comptes(&mut tx, &avis, &membres).await?;
+            tx.commit().await?;
+        }
+        let autres: Vec<String> = payeurs.into_iter().filter(|p| !p.2).map(|p| p.1).collect();
+        if autres.is_empty() || !self.mailer.is_ready() {
+            return Ok(membres.len());
+        }
+        let n = self
+            .envoyer_mail_parents(
+                etablissement_id,
+                eleve_id,
+                "facture",
+                titre,
+                corps,
+                "facture",
+                source_id,
+                actor_user_id,
+                Vec::new(),
+                Some(autres),
+            )
+            .await?;
+        Ok(membres.len() + n)
     }
 
     async fn diffusion_coupee(&self, etab: Uuid, eleve: Uuid, kind: &str, compte: Option<Uuid>) -> Result<bool, EntDbError> {
@@ -19356,9 +19413,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     "facture",
                     &format!("Facture {}", emise.numero),
                     &format!(
-                        "Votre facture {} d'un montant de {} est disponible dans le portail famille (rubrique Facturation).",
-                        emise.numero,
-                        domain_eleve::euros_centimes(emise.total_centimes)
+                        "Votre facture {} est disponible dans le portail famille (rubrique Facturation).",
+                        emise.numero
                     ),
                     "facture",
                     emise.id,

@@ -278,6 +278,34 @@ async fn l6c2_niveau_groupe_programmation_et_correctif() {
     assert_eq!(c.statut, "en_delai");
     let b = executer_dues(ent.pool(), etab, Utc::now() + Duration::days(1)).await.unwrap();
     assert_eq!(b.executees, 0);
+    // Le public a changé avant le départ : rien ne part, l'auteur est prévenu et peut encore confirmer.
+    sqlx::query("UPDATE ent_ntf_diffusion SET nb_personnes = 999 WHERE id = $1").bind(a.id).execute(ent.pool_verif()).await.unwrap();
+    let b = executer_dues(ent.pool(), etab, Utc::now() + Duration::days(3)).await.unwrap();
+    assert_eq!((b.executees, b.a_reconfirmer), (0, 1));
+    let prevenu: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'diffusion_non_partie'",
+    )
+    .bind(etab)
+    .bind(cpe)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(prevenu, 1);
+    let corps: String = sqlx::query_scalar("SELECT corps FROM ent_notification WHERE etablissement_id = $1 AND kind = 'diffusion_non_partie'")
+        .bind(etab)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(corps.contains("au lieu de 999") && corps.contains("/web/messages-a-tous"), "{corps}");
+    let liste = ent.ntf_diffusion_liste_for_actor(etab, cpe, cpe_role).await.unwrap();
+    let revenue = liste.iter().find(|d| d.id == a.id).unwrap();
+    assert_eq!((revenue.statut.as_str(), revenue.public_avant), ("apercu", Some(999)));
+    let empreinte: String = sqlx::query_scalar("SELECT empreinte FROM ent_ntf_diffusion WHERE id = $1")
+        .bind(a.id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &empreinte, None).await.unwrap();
     let b = executer_dues(ent.pool(), etab, Utc::now() + Duration::days(3)).await.unwrap();
     assert_eq!((b.executees, b.a_reconfirmer), (1, 0));
 

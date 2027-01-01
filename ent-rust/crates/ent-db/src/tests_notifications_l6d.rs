@@ -282,6 +282,28 @@ async fn l6d_relance_sms_garde_fous_et_rappels() {
     ent.ntf_bilan_matin_for_actor(etab, cpe, cpe_role)
         .await
         .unwrap();
+
+    // N14 : l'assistant rend le même bilan, en nombres, à qui a le droit ; pas à un enseignant.
+    ent.ia_parametrer(
+        etab,
+        cast.admin.user_id,
+        "admin",
+        &crate::ia_repo::IaReglageModif {
+            actif: Some(true),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let r = ent
+        .ia_tache_executer(etab, cpe, cpe_role, "notifications.bilan_du_matin")
+        .await
+        .unwrap();
+    assert!(r.texte.starts_with("Aujourd'hui : ") && !r.avec_modele, "{}", r.texte);
+    assert!(ent
+        .ia_tache_executer(etab, cast.prof.user_id, cast.prof.role.as_str(), "notifications.bilan_du_matin")
+        .await
+        .is_err());
 }
 
 /// Contre-revue : canal mobile coupé pour de bon, SMS non coupés faute d'accusés branchés, rebond retenté, avis retenu

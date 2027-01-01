@@ -85,6 +85,7 @@ async fn l6c1_exercice_deux_gestes_accuses_et_suivi() {
     let suivi = ent.ntf_urgence_suivi_for_actor(etab, dir, role, u.id).await.unwrap().unwrap();
     assert!(suivi.personnels.accuses >= 1 && suivi.personnels.total >= suivi.personnels.accuses);
     assert!(suivi.sans_accuse.is_empty());
+    assert!(suivi.delai_median_s.is_some_and(|d| d >= 0) && suivi.delai_dernier_s >= suivi.delai_median_s);
     assert_eq!(suivi.familles.total, 0);
     assert!(ent.ntf_urgence_suivi_for_actor(etab, dir, role, Uuid::new_v4()).await.unwrap().is_none());
     assert!(ent.ntf_urgence_suivi_for_actor(etab, prof, prof_role, u.id).await.is_err());

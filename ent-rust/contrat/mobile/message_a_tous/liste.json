@@ -22,6 +22,7 @@
       "nb_personnes": 240,
       "nb_sms_segments": 0,
       "peut_valider": false,
+      "public_avant": null,
       "quatre_yeux": false,
       "relance_de": null,
       "remise_simulee": true,

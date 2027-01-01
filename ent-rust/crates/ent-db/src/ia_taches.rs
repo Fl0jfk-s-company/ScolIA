@@ -39,6 +39,9 @@ impl ExecTache<'_> {
         if matches!(id, "notifications.a_faire.lire" | "portail.aujourdhui.lire") {
             return self.lire_portail(id).await;
         }
+        if id == "notifications.bilan_matin.lire" {
+            return self.lire_bilan_avis().await;
+        }
         // CH6a : même périmètre que les écrans, jamais celui du modèle. Lu avant d'ouvrir la transaction (une connexion à la fois).
         let perimetre = if id == "structure.classe.lire" {
             self.ent
@@ -58,6 +61,26 @@ impl ExecTache<'_> {
         };
         tx.commit().await.map_err(db)?;
         Ok(vue)
+    }
+
+    /// Socle 8 : le bilan du matin, lu par les mêmes services que l'écran de la vie scolaire. Des nombres seulement.
+    async fn lire_bilan_avis(&self) -> Result<(String, u32), EntDbError> {
+        let b = self
+            .ent
+            .ntf_bilan_matin_for_actor(self.etab, self.acteur, self.role)
+            .await?;
+        let a_appeler = self
+            .ent
+            .ntf_a_prevenir_for_actor(self.etab, self.acteur, self.role)
+            .await?
+            .len();
+        Ok((
+            format!(
+                "Aujourd'hui : {} destinataire(s) prévenu(s), {} ont ouvert, {} à vérifier, {} non joint(s). {a_appeler} à prévenir autrement.",
+                b.prevenues, b.lues, b.a_verifier, b.non_jointes
+            ),
+            1,
+        ))
     }
 
     /// Socle 29, lot P13 : l'accueil de la personne, lu par le **même service** que son écran, sans modèle. Celui qui a

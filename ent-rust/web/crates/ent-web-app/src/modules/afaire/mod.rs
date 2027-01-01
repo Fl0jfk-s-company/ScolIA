@@ -45,6 +45,51 @@ pub fn PageAFaire() -> impl IntoView {
             }.into_any(),
             Some(Ok(a)) => view! { <Contenu a_faire=a ecriture=ecriture/> }.into_any(),
         }}
+        <PlageCalme/>
+    }
+}
+
+/// La liste publiée des démarches visibles le soir et le week-end ; la direction la coche ici.
+#[component]
+fn PlageCalme() -> impl IntoView {
+    let reglages = LocalResource::new(|| async { session::client().a_faire_reglages().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| reglages.refetch()));
+    move || {
+        match reglages.get() {
+        Some(Ok(r)) if r.peut_modifier => view! {
+            <details>
+                <summary>"Le soir et le week-end"</summary>
+                <p class="texte-attenue">
+                    "Une démarche nouvelle n'apparaît aux familles qu'à 7 h (le lundi après le week-end). Cochez celles qui doivent apparaître tout de suite ; aucune notification n'est envoyée."
+                </p>
+                <RetourEcriture ecriture=ecriture/>
+                {r.natures.into_iter().map(|n| {
+                    let code = n.code.clone();
+                    view! {
+                        <label>
+                            <input type="checkbox" prop:checked=n.visible_pendant_calme
+                                on:change=move |ev| {
+                                    let coche = event_target_checked(&ev);
+                                    let code = code.clone();
+                                    ecriture.lancer(async move {
+                                        session::client().a_faire_regler(&code, coche).await.map(|_| "Enregistré.".to_string())
+                                    });
+                                }/>
+                            " " {n.libelle}
+                        </label>
+                        <br/>
+                    }
+                }).collect_view()}
+            </details>
+        }.into_any(),
+        Some(Ok(r)) => {
+            let visibles: Vec<String> = r.natures.into_iter().filter(|n| n.visible_pendant_calme).map(|n| n.libelle).collect();
+            (!visibles.is_empty()).then(|| view! {
+                <p class="texte-attenue">"Visibles aussi le soir et le week-end : " {visibles.join(", ")} "."</p>
+            }).into_any()
+        }
+        _ => ().into_any(),
+    }
     }
 }
 

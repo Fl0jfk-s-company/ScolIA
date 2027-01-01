@@ -189,6 +189,9 @@ pub struct Diffusion {
     pub bloquants: Vec<String>,
     pub avertissements: Vec<String>,
     pub remise_simulee: bool,
+    /// Envoi programmé revenu à confirmer : le nombre de destinataires vu auparavant.
+    #[serde(default)]
+    pub public_avant: Option<i32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -286,6 +289,10 @@ pub struct SuiviUrgence {
     pub sans_accuse: Vec<SansAccuse>,
     pub non_joignables: i64,
     pub exclus: i64,
+    #[serde(default)]
+    pub delai_median_s: Option<i64>,
+    #[serde(default)]
+    pub delai_dernier_s: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

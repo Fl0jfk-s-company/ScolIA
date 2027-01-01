@@ -1259,6 +1259,17 @@ impl PgEnt {
             Some(&motif),
         )
         .await?;
+        // La tâche « Pièce à déposer » se ferme tout de suite, sans attendre le rapprochement.
+        crate::afaire_service::resynchroniser_objet(
+            &mut tx,
+            a.etablissement_id,
+            "doc.deposer",
+            demande_id,
+            crate::afaire::MotifClotureAfaire::SansObjet,
+            Some(a.user_id),
+            chrono::Utc::now(),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }

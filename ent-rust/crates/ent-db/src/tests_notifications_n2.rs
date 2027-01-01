@@ -389,3 +389,52 @@ async fn n2_liens_nominatifs() {
         .unwrap();
     assert_eq!(en_clair, 0);
 }
+
+/// N6 : une personne avec un compte reçoit aussi le lien ; le suivre coupe l'e-mail de la ligne concernée, visible dans
+/// ses préférences, sans toucher au reste.
+#[tokio::test]
+async fn n6_desabonnement_d_une_personne_avec_compte() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let compte = cast.cpe.user_id;
+    let maintenant = chrono::Utc::now();
+    let mut tx = TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let envoi = crate::notifications::EnvoiAPlanifier {
+        etablissement_id: etab,
+        user_id: compte,
+        kind: "absence_constatee",
+        titre: "Absence",
+        corps: "Une absence a été constatée.",
+        eleve_id: None,
+        notification_id: None,
+        source_type: "systeme",
+        source_id: Uuid::new_v4(),
+        cle_dedup: "n6:compte".into(),
+        droit_requis: None,
+        regroupable: false,
+        canaux_voulus: &["email"],
+    };
+    crate::notifications::planifier_envois(&mut tx, &envoi, maintenant).await.unwrap();
+    tx.commit().await.unwrap();
+    let exp = ent.expediteur(ConfigExpedition { etablissement: Some(etab), ..ConfigExpedition::default() });
+    // Le lendemain midi : hors de toute plage calme.
+    exp.expedier(maintenant + Duration::days(2)).await.unwrap();
+    let marque = format!("/notifications/desabonnement/{etab}/");
+    let texte = ent.mailer().dry_run_corps().into_iter().rev().find(|(_, _, t)| t.contains(&marque)).expect("lien").2;
+    let jeton = texte.split_once(&marque).unwrap().1.split_whitespace().next().unwrap().to_string();
+    let garde: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_mail_outbox WHERE etablissement_id = $1 AND position($2 in body_text) > 0")
+        .bind(etab)
+        .bind(&jeton)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(garde, 0, "le jeton n'est jamais conservé");
+    assert!(ent.ntf_desabonner(etab, &jeton).await.unwrap());
+    assert!(ent.ntf_desabonner(etab, &jeton).await.unwrap(), "rejouable");
+    let r = ent.mes_reglages_fins_notification(etab, compte).await.unwrap();
+    let absences = r.lignes.iter().find(|l| l.ligne == "absences").unwrap();
+    assert!(absences.personnalise && !absences.email);
+    assert!(ent.mes_preferences_notification(etab, compte).await.unwrap().email, "le reste de l'e-mail continue");
+}
