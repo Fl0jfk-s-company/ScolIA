@@ -225,7 +225,9 @@ pub async fn charger_socle(
         .map(|s| s.code)
         .collect();
     if let Some(t) = jeu.tables.get("04_salles") {
-        for (code, lib) in t.colonne("code").into_iter().zip(t.colonne("libelle")) {
+        // Colonne absente d'un jeu plus ancien : salle créée sans capacité.
+        let places = t.colonne("capacite");
+        for (i, (code, lib)) in t.colonne("code").into_iter().zip(t.colonne("libelle")).enumerate() {
             if salles_existantes.iter().any(|e| e == code) {
                 continue;
             }
@@ -233,7 +235,7 @@ pub async fn charger_socle(
                 etablissement_id: etab,
                 code: code.into(),
                 libelle: lib.into(),
-                capacite: None,
+                capacite: places.get(i).and_then(|c| c.parse().ok()),
                 site: Some(SITE.into()),
                 actor_user_id: admin,
             };
@@ -1093,6 +1095,7 @@ pub async fn charger_enseignements(
         .map_err(etape("cours existants"))?;
 
     let mut profs: std::collections::HashMap<String, Uuid> = std::collections::HashMap::new();
+    let mut principaux: Vec<(Uuid, Uuid)> = Vec::new();
     let (mut cours_crees, mut services) = (0, 0);
     let (c_classe, c_mat, c_ens, c_h, c_pp) = (
         t.colonne("classe"),
@@ -1154,8 +1157,68 @@ pub async fn charger_enseignements(
                 .map_err(etape("service du professeur"))?;
             services += 1;
         }
+        if c_pp[i] == "1" {
+            principaux.push((classe.id, prof));
+        }
     }
+    nommer_principaux(ent, etab, admin, annee, &principaux).await?;
     Ok((cours_crees, services))
+}
+
+/// La mission de professeur principal, que lisent « Ma classe », l'orientation ou les stages : le service
+/// d'enseignement seul ne la donne pas. Rejouable (une classe qui a déjà son professeur principal est laissée).
+async fn nommer_principaux(
+    ent: &PgEnt,
+    etab: Uuid,
+    admin: Uuid,
+    annee: Uuid,
+    principaux: &[(Uuid, Uuid)],
+) -> Result<(), ErreurDemo> {
+    let tableau = ent
+        .tableau_pp_for_actor(etab, admin, "admin", Some(annee))
+        .await
+        .map_err(etape("professeurs principaux"))?;
+    let debut = ent
+        .ref_annees(&Acteur {
+            etablissement_id: etab,
+            user_id: admin,
+            role: "admin",
+        })
+        .await
+        .map_err(etape("années"))?
+        .into_iter()
+        .find(|a| a.id == annee)
+        .ok_or(ErreurDemo::Manifeste)?
+        .date_debut;
+    let mut nominations = Vec::new();
+    for (classe, prof) in principaux {
+        if !tableau.classes_sans_pp.contains(classe) {
+            continue;
+        }
+        if let Some(agent) = ent
+            // Au jour du chargement : les engagements du jeu peuvent commencer après la rentrée.
+            .agent_du_compte(etab, *prof, chrono::Utc::now().date_naive())
+            .await
+            .map_err(etape("agent du professeur principal"))?
+        {
+            nominations.push(ent_types::personnels_missions::PpClasseBody {
+                classe_id: *classe,
+                agent_id: agent.agent_id,
+            });
+        }
+    }
+    if !nominations.is_empty() {
+        let corps = ent_types::personnels_missions::NommerPpLotBody {
+            nominations,
+            du: Some(debut),
+            au: None,
+            annee_id: Some(annee),
+        };
+        ent.nommer_pp_lot_for_actor(etab, admin, "admin", &corps)
+            .await
+            .map_err(etape("nomination des professeurs principaux"))?;
+    }
+    Ok(())
 }
 
 /// Palier 10 : grille horaire du jeu, version d'emploi du temps « de démonstration » et publication (fichier 06). Les
