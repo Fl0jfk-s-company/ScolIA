@@ -35,6 +35,7 @@ object RegistreModules {
         CourrierPersonnel.DECLARATION,
         AssistantIa.DECLARATION,
         Cdi.DECLARATION,
+        ChangementScolarite.DECLARATION,
         Collegues.DECLARATION,
         FilsClasse.DECLARATION,
         ConseilClasse.DECLARATION,

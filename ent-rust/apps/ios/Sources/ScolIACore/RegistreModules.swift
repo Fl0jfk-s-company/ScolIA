@@ -35,6 +35,7 @@ public enum RegistreModules {
             CourrierPersonnel.declaration,
             AssistantIa.declaration,
             Cdi.declaration,
+            ChangementScolarite.declaration,
             ConseilClasse.declaration,
             ComptoirCdi.declaration,
             RecolementCdiRegles.declaration,
