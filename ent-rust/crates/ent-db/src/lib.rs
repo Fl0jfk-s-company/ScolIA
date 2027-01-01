@@ -1900,6 +1900,8 @@ mod tests_notifications_n1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n2;
 #[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n11;
+#[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n8;

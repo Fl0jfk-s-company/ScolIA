@@ -816,9 +816,24 @@ impl PgFoyerRepo {
         etablissement_id: Uuid,
         foyer_id: Uuid,
     ) -> Result<Vec<String>, DomainError> {
-        let rows: Vec<(String,)> = sqlx::query_as(
+        Ok(self
+            .payeurs_foyer_joignables(etablissement_id, foyer_id)
+            .await?
+            .into_iter()
+            .map(|(_, email, _)| email)
+            .collect())
+    }
+
+    /// Payeurs d'un foyer à qui l'on peut écrire : `(compte, adresse, membre de l'établissement)`.
+    pub async fn payeurs_foyer_joignables(
+        &self,
+        etablissement_id: Uuid,
+        foyer_id: Uuid,
+    ) -> Result<Vec<(Uuid, String, bool)>, DomainError> {
+        sqlx::query_as(
             r#"
-            SELECT DISTINCT u.email
+            SELECT DISTINCT u.id, u.email,
+                   EXISTS (SELECT 1 FROM ent_membership m WHERE m.etablissement_id = $1 AND m.user_id = u.id)
             FROM ent_eleve_lien_communicant l
             JOIN ent_user u ON u.id = l.user_id
             JOIN ent_fin_payeur_compte pc ON pc.etablissement_id = l.etablissement_id AND pc.lien_id = l.id AND pc.foyer_id = $2
@@ -840,8 +855,7 @@ impl PgFoyerRepo {
         .bind(foyer_id)
         .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
-        .map_err(map_sqlx)?;
-        Ok(rows.into_iter().map(|(e,)| e).collect())
+        .map_err(map_sqlx)
     }
 
     // Façade conservée (socle 4, lot A0-c, docs/socles/04_ADMINISTRATIF.md) : exercée par les tests, les envois passent par le port `destinataires`.
