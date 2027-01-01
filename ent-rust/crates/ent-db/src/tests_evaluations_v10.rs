@@ -113,6 +113,22 @@ async fn v10_evaluation_commune_regles_de_rattachement_et_comparaison_r_v44() {
         .unwrap();
     assert_eq!(rattachees, 0, "un refus n'a rien rattaché");
 
+    // 21 V10 : la direction voit ce qu'elle peut rattacher, et seulement cela (date, barème, notée, libre).
+    let vide = creer_commune(&ent, &w, vec![]).await;
+    let proposees: Vec<Uuid> = ent
+        .eva_v10_candidates_for_actor(w.etab, w.direction, DIR, vide)
+        .await
+        .unwrap()
+        .iter()
+        .map(|e| e.evaluation_id)
+        .collect();
+    assert!(proposees.contains(&ex_a) && proposees.contains(&ex_d) && proposees.contains(&doublon));
+    assert!(!proposees.contains(&mauvaise_date) && !proposees.contains(&sur_dix));
+    assert!(matches!(
+        ent.eva_v10_candidates_for_actor(w.etab, w.prof, PROF, vide).await,
+        Err(EntDbError::Forbidden)
+    ));
+
     let c = ent.eva_v10_creer_commune_for_actor(w.etab, w.direction, DIR, &corps).await.unwrap();
     assert_eq!(c.evaluations.len(), 2);
     assert!(c.examen_blanc);

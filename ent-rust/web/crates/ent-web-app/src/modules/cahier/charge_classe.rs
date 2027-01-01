@@ -3,8 +3,8 @@
 //! comptées et, pour la direction, le choix de la position des repères. Aucun blocage : c'est une discussion d'équipe.
 
 use ent_web_ui::{
-    AccesRefuse, Alerte, Annonce, Bouton, EnTetePage, EtatVide, Niveau, OptionSegment, Segmente,
-    Selection, Squelette, Variante,
+    AccesRefuse, Alerte, Annonce, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, OptionSegment,
+    Segmente, Selection, Squelette, Variante,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -13,7 +13,8 @@ use uuid::Uuid;
 
 use super::gestionnaire_echec;
 use super::modele_c3::fin_de_semaine;
-use crate::noyau::coquille::use_droits;
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::{aujourdhui, date_longue};
@@ -38,6 +39,7 @@ pub fn PageChargeClasses() -> impl IntoView {
 
 #[component]
 fn Contenu() -> impl IntoView {
+    let moteur = use_droits_moteur();
     let classes =
         LocalResource::new(|| async { session::client().mes_classes(aujourdhui()).await });
     view! {
@@ -56,11 +58,71 @@ fn Contenu() -> impl IntoView {
                 view! {
                     <Selection id="cdt-charge-classe" libelle="Classe" valeur=choix options=options/>
                     {move || choix.get().parse::<Uuid>().ok().map(|id| view! { <CalendrierClasse classe=id/> })}
+                    {move || (moteur.get().a_etablissement("cahier.retirer"))
+                        .then(|| choix.get().parse::<Uuid>().ok())
+                        .flatten()
+                        .map(|id| view! { <RetraitTravaux classe=id/> })}
                     <Reperes/>
                     <Alertes/>
                 }.into_any()
             }
         }}
+    }
+}
+
+/// Direction : tous les travaux d'une classe, y compris ceux d'un collègue, pour retirer de la diffusion un travail
+/// inapproprié (motif obligatoire ; le serveur vérifie le droit et prévient).
+#[component]
+fn RetraitTravaux(classe: Uuid) -> impl IntoView {
+    let auj = aujourdhui();
+    let travaux = LocalResource::new(move || async move {
+        session::client()
+            .cahier_travaux(
+                Some(classe),
+                None,
+                auj - chrono::Duration::days(14),
+                auj + chrono::Duration::days(28),
+            )
+            .await
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| travaux.refetch()));
+    view! {
+        <details class="cdt-retrait">
+            <summary>"Retirer un travail de la diffusion"</summary>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match travaux.get() {
+                None => view! { <Squelette lignes=3 libelle="Chargement des travaux…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| travaux.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucun travail sur cette période."</p> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="cdt-liste">
+                        {l.into_iter().map(|t| {
+                            let id = t.id;
+                            let motif = RwSignal::new(String::new());
+                            view! {
+                                <li class="cdt-travail__detail">
+                                    <p>{format!("{} · {} — {} ({})", date_longue(t.pour_le), t.matiere_libelle, t.titre, t.auteur)}</p>
+                                    <ChampTexte id=format!("cdt-retrait-{id}") libelle="Motif du retrait (obligatoire)" valeur=motif/>
+                                    <Bouton variante=Variante::Danger en_cours=ecriture.en_cours
+                                        libelle_accessible=format!("Retirer {}", t.titre)
+                                        on_click=Callback::new(move |_| {
+                                            let m = motif.get_untracked();
+                                            if m.trim().chars().count() < 3 {
+                                                ecriture.manque("Indiquez le motif du retrait.");
+                                                return;
+                                            }
+                                            ecriture.lancer(async move {
+                                                session::client().cdt_travail_retirer(id, m.trim()).await?;
+                                                Ok("Travail retiré de la diffusion.".to_string())
+                                            });
+                                        })>"Retirer"</Bouton>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </details>
     }
 }
 

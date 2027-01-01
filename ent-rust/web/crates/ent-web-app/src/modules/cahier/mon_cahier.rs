@@ -21,7 +21,8 @@ use uuid::Uuid;
 use super::gestionnaire_echec;
 use super::modele_c3::{
     fin_de_semaine, grouper_par_jour, libelle_duree, libelle_genre, libelle_semaine,
-    libelle_statut, periode_manque, semaine_demandee, semaine_voisine, synthese, ton_genre, Onglet,
+    libelle_statut, periode_manque, phrases_charge, semaine_demandee, semaine_voisine, synthese,
+    ton_genre, Onglet,
 };
 use crate::noyau::coquille::use_droits;
 use crate::noyau::erreurs::ErreurChargement;
@@ -476,10 +477,35 @@ fn VueSemaine(eleve: Option<Uuid>, lundi: chrono::NaiveDate) -> impl IntoView {
                         <li class="cdt-resume">{format!("{} sortie(s) ou épreuve(s)", r.nb_autres)}</li>
                     </ul>
                     {duree.map(|d| view! { <p class="cdt-resume">{d}</p> })}
+                    <ChargeDeLaSemaine eleve=eleve lundi=lundi/>
                     <SemaineAgenda lignes=r.lignes peut_cocher=false eleve=eleve/>
                 }.into_any()
             }
         }}
+    }
+}
+
+/// Le travail du soir, jour par jour, et les jours chargés selon les repères de l'établissement (R-C32). Une panne de
+/// cette lecture n'empêche pas de voir la semaine : le bloc reste alors absent.
+#[component]
+fn ChargeDeLaSemaine(eleve: Option<Uuid>, lundi: chrono::NaiveDate) -> impl IntoView {
+    let charge = LocalResource::new(move || async move {
+        session::client()
+            .cdt_charge_eleve(eleve, lundi, fin_de_semaine(lundi))
+            .await
+    });
+    view! {
+        {move || charge.get().and_then(Result::ok).map(|c| {
+            let jours = phrases_charge(&c.jours);
+            (!jours.is_empty()).then(|| view! {
+                <section aria-label="Charge de la semaine">
+                    <h3>"Charge de la semaine"</h3>
+                    <ul class="cdt-liste">
+                        {jours.into_iter().map(|p| view! { <li class="cdt-resume">{p}</li> }).collect_view()}
+                    </ul>
+                </section>
+            })
+        })}
     }
 }
 
