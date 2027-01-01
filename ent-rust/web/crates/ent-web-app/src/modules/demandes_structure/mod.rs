@@ -90,7 +90,7 @@ pub fn PageDemandesStructure() -> impl IntoView {
                         let attente = d.etat == "deposee";
                         let id = d.id;
                         let de_classe = d.nature == "classe";
-                        view! { <Fiche d=d>{attente.then(|| view! { <Traiter id=id de_classe=de_classe ecriture=ecriture decide=decide/> })}</Fiche> }
+                        view! { <Fiche d=d>{attente.then(|| view! { <Traiter id=id de_classe=de_classe ecriture=ecriture decide=decide recharger=Callback::new(move |_| demandes.refetch())/> })}</Fiche> }
                     }).collect_view()}
                 </ul>
             }.into_any(),
@@ -99,7 +99,15 @@ pub fn PageDemandesStructure() -> impl IntoView {
 }
 
 #[component]
-fn Traiter(id: Uuid, de_classe: bool, ecriture: Ecriture, decide: Signal<bool>) -> impl IntoView {
+fn Traiter(
+    id: Uuid,
+    de_classe: bool,
+    ecriture: Ecriture,
+    decide: Signal<bool>,
+    recharger: Callback<()>,
+) -> impl IntoView {
+    // Un refus des règles ou un aperçu n'écrivent rien : la liste n'est pas rechargée, sinon la réponse disparaît.
+    let essai = Ecriture::nouveau(Callback::new(|_| {}));
     let avis = RwSignal::new("favorable".to_string());
     let avis_texte = RwSignal::new(String::new());
     let motif = RwSignal::new(String::new());
@@ -125,7 +133,7 @@ fn Traiter(id: Uuid, de_classe: bool, ecriture: Ecriture, decide: Signal<bool>) 
             entrer_dans: Vec::new(),
         };
         blocages.set(Vec::new());
-        ecriture.lancer(async move {
+        essai.lancer(async move {
             let r = session::client().demande_structure_decider(id, &s).await?;
             if !r.decidee {
                 blocages.set(r.blocages);
@@ -133,6 +141,7 @@ fn Traiter(id: Uuid, de_classe: bool, ecriture: Ecriture, decide: Signal<bool>) 
                     "La demande reste en attente : une règle de choix s'y oppose.".to_string(),
                 );
             }
+            recharger.run(());
             Ok("Décision enregistrée.".to_string())
         });
     };
@@ -149,10 +158,12 @@ fn Traiter(id: Uuid, de_classe: bool, ecriture: Ecriture, decide: Signal<bool>) 
                 <ChampTexte id=format!("dem-motif-{id}") libelle="Motif (obligatoire pour refuser)" valeur=motif/>
                 <ChampTexte id=format!("dem-effet-{id}") libelle="Effet à partir du (vide : aujourd'hui)" valeur=effet genre="date"/>
                 {(!de_classe).then(|| view! { <Bouton desactive=occupe on_click=Callback::new(move |_| decider("accepter"))>"Accepter"</Bouton> })}
-                <Bouton variante=Variante::Discret desactive=occupe on_click=Callback::new(move |_| decider("refuser"))>"Refuser"</Bouton>
+                <Bouton variante=Variante::Discret desactive=Signal::derive(move || occupe.get() || motif.get().trim().is_empty())
+                    on_click=Callback::new(move |_| decider("refuser"))>"Refuser"</Bouton>
             </div>
         })}
-        {move || (de_classe && decide.get()).then(|| view! { <ChangerDeClasse id=id effet=effet motif=motif ecriture=ecriture/> })}
+        {move || (de_classe && decide.get()).then(|| view! { <ChangerDeClasse id=id effet=effet motif=motif ecriture=ecriture essai=essai/> })}
+        <RetourEcriture ecriture=essai/>
         {move || (!blocages.get().is_empty()).then(|| view! {
             <Alerte niveau=Niveau::Avertissement titre="Règle de choix">{blocages.get().join(" ")}</Alerte>
         })}
@@ -166,6 +177,7 @@ fn ChangerDeClasse(
     effet: RwSignal<String>,
     motif: RwSignal<String>,
     ecriture: Ecriture,
+    essai: Ecriture,
 ) -> impl IntoView {
     let classes = LocalResource::new(|| async { session::client().classes(aujourdhui()).await });
     let classe = RwSignal::new(String::new());
@@ -196,7 +208,7 @@ fn ChangerDeClasse(
     };
     let voir = Callback::new(move |_| {
         let Some(s) = saisie(true) else { return };
-        ecriture.lancer(async move {
+        essai.lancer(async move {
             let r = session::client().demande_structure_decider(id, &s).await?;
             if let Some(a) = r.apercu {
                 entrer.set(a.groupes_proposes.iter().map(|g| g.id).collect());

@@ -43,7 +43,12 @@ impl PgEnt {
     pub async fn voyage_nature_demande(&self, a: &Acteur<'_>, id: Uuid) -> Result<NatureDemandeVue, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
-        if !acces.porteur && !acces.encadrant && !acces.a(Action::VoyagesValider) && !acces.gere(Action::VoyagesModifier) {
+        if !acces.porteur
+            && !acces.encadrant
+            && !acces.a(Action::VoyagesValider)
+            && !acces.gere(Action::VoyagesModifier)
+            && !crate::voyages_argent_repo::peut_argent(&acces)
+        {
             return Err(interdit());
         }
         let nature: Option<String> =

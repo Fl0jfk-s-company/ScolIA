@@ -66,7 +66,7 @@ pub fn PageRepasFamille() -> impl IntoView {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(m) if m.role == "parent" => view! { <Enfants lundi=lundi/> }.into_any(),
             Some(m) => match m.eleve_id {
-                Some(id) => view! { <Calendrier eleve=id lundi=lundi/> <super::choix_r4::ChoixDuPlat eleve=id lundi=lundi/> <JoursDeRepas eleve=id/> <crate::modules::restauration_gestion::PreferencesEtRemises eleve=id/> }.into_any(),
+                Some(id) => view! { <CalendrierEtPlats eleve=id lundi=lundi/> <JoursDeRepas eleve=id/> <crate::modules::restauration_gestion::PreferencesEtRemises eleve=id/> }.into_any(),
                 None => view! { <EtatVide titre="Rien à afficher" message="Aucun dossier d'élève n'est rattaché à ce compte."/> }.into_any(),
             },
         }}
@@ -84,13 +84,22 @@ fn Enfants(lundi: RwSignal<Option<NaiveDate>>) -> impl IntoView {
             Some(Ok(l)) => l.into_iter().map(|e| view! {
                 <section class="fgc-section">
                     <h2 class="vs-section-titre">{format!("{} {}", e.prenom, e.nom)}</h2>
-                    <Calendrier eleve=e.id lundi=lundi/>
-                    <super::choix_r4::ChoixDuPlat eleve=e.id lundi=lundi/>
+                    <CalendrierEtPlats eleve=e.id lundi=lundi/>
                     <JoursDeRepas eleve=e.id/>
                     <crate::modules::restauration_gestion::PreferencesEtRemises eleve=e.id/>
                 </section>
             }).collect_view().into_any(),
         }}
+    }
+}
+
+/// Calendrier puis choix du plat : un repas retiré ou ajouté met aussitôt la liste des plats à jour.
+#[component]
+fn CalendrierEtPlats(eleve: Uuid, lundi: RwSignal<Option<NaiveDate>>) -> impl IntoView {
+    let maj = RwSignal::new(0u32);
+    view! {
+        <Calendrier eleve=eleve lundi=lundi maj=maj/>
+        <super::choix_r4::ChoixDuPlat eleve=eleve lundi=lundi maj=maj/>
     }
 }
 
@@ -151,7 +160,11 @@ fn Service(eleve: Uuid, s: JoursRepasEleveDto, ecriture: Ecriture) -> impl IntoV
 }
 
 #[component]
-fn Calendrier(eleve: Uuid, lundi: RwSignal<Option<NaiveDate>>) -> impl IntoView {
+fn Calendrier(
+    eleve: Uuid,
+    lundi: RwSignal<Option<NaiveDate>>,
+    maj: RwSignal<u32>,
+) -> impl IntoView {
     let jours = LocalResource::new(move || {
         let l = lundi.get();
         async move {
@@ -164,7 +177,10 @@ fn Calendrier(eleve: Uuid, lundi: RwSignal<Option<NaiveDate>>) -> impl IntoView 
             }
         }
     });
-    let ecriture = Ecriture::nouveau(Callback::new(move |_| jours.refetch()));
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        jours.refetch();
+        maj.update(|n| *n += 1);
+    }));
     view! {
         <RetourEcriture ecriture=ecriture/>
         {move || match jours.get() {
