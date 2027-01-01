@@ -3386,6 +3386,48 @@ pub(crate) async fn annees_facturees(
     Ok(rows.into_iter().map(|r| r.0).collect())
 }
 
+/// Les factures émises portant l'élève (les plus anciennes d'abord), pour le relevé remis au départ.
+async fn releve_de_sortie(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<Vec<LigneReleveSortieDto>, EntDbError> {
+    let factures: Vec<FactureRow> = sqlx::query_as(&format!(
+        "{SELECT_FACTURE} WHERE f.etablissement_id = $1 AND f.statut = 'emise' AND f.type_piece = 'facture'
+            AND EXISTS (SELECT 1 FROM ent_fac_ligne l WHERE l.etablissement_id = f.etablissement_id AND l.facture_id = f.id AND l.eleve_id = $2)
+          ORDER BY f.emise_at, f.numero LIMIT 500"
+    ))
+    .bind(etab)
+    .bind(eleve)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let partagees: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND facture_id = ANY($2)
+            AND eleve_id IS NOT NULL AND eleve_id <> $3",
+    )
+    .bind(etab)
+    .bind(factures.iter().map(|f| f.id).collect::<Vec<_>>())
+    .bind(eleve)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(factures
+        .into_iter()
+        .map(|f| LigneReleveSortieDto {
+            numero: f.numero.clone(),
+            foyer_id: f.foyer_id,
+            foyer: crate::paiements_creancier::nom_foyer(&f.foyer, f.foyer_id),
+            libelle: f.libelle.clone(),
+            emise_le: f.emise_at.map(|e| e.date_naive()),
+            total_centimes: f.total_centimes,
+            regle_centimes: f.regle(),
+            reste_centimes: f.reste(),
+            partagee: partagees.contains(&f.id),
+        })
+        .collect())
+}
+
 /// Sortie de l'élève à `date` : avoir de tous les mois postérieurs.
 pub(crate) async fn facturer_sortie(
     conn: &mut PgConnection,
@@ -3961,7 +4003,8 @@ pub(crate) async fn echeances_couvertes(
                     AND p.statut IN ('prevu', 'exporte', 'execute') LIMIT 1) AS prelevement,
                 public.ent_pay_echeance_gelee(e.etablissement_id, $3, e.date_echeance) AS gelee,
                 EXISTS (SELECT 1 FROM ent_pay_creance_perte cp
-                         WHERE cp.etablissement_id = e.etablissement_id AND cp.facture_id = e.facture_id) AS perdue,
+                         WHERE cp.etablissement_id = e.etablissement_id AND cp.facture_id = e.facture_id
+                           AND (cp.recevabilite IS NULL OR e.date_echeance <= cp.recevabilite)) AS perdue,
                 -- « representation » ne vaut que si la préparation reprendra vraiment l'échéance : foyer resté en
                 -- prélèvement et mandat actif. Sinon la famille attendrait un prélèvement qui ne viendra pas.
                 (SELECT CASE WHEN r.suite = 'representation'
@@ -4772,8 +4815,10 @@ impl PgEnt {
             .map_err(db)?;
         let mut out = Vec::new();
         for r in rows {
-            let eleves: Vec<(Uuid,)> = sqlx::query_as(
-                "SELECT eleve_id FROM ent_fin_reduction_eleve WHERE etablissement_id = $1 AND reduction_id = $2",
+            let eleves: Vec<(Uuid, String, String, Option<NaiveDate>, Option<NaiveDate>)> = sqlx::query_as(
+                "SELECT x.eleve_id, e.nom, e.prenom, x.du, x.au FROM ent_fin_reduction_eleve x
+                   JOIN ent_eleve e ON e.etablissement_id = x.etablissement_id AND e.id = x.eleve_id
+                  WHERE x.etablissement_id = $1 AND x.reduction_id = $2 ORDER BY e.nom, e.prenom, x.eleve_id",
             )
             .bind(etab)
             .bind(r.0)
@@ -4790,7 +4835,11 @@ impl PgEnt {
                 taux_bps: r.6,
                 categories: r.7,
                 montant_centimes: r.8,
-                eleves: eleves.into_iter().map(|e| e.0).collect(),
+                eleves: eleves.iter().map(|e| e.0).collect(),
+                beneficiaires: eleves
+                    .into_iter()
+                    .map(|(eleve_id, nom, prenom, du, au)| ent_types::finances::BeneficiaireReductionDto { eleve_id, nom: format!("{prenom} {nom}"), du, au })
+                    .collect(),
             });
         }
         tx.commit().await.map_err(db)?;
@@ -4902,6 +4951,7 @@ impl PgEnt {
             montant_centimes: b.montant_centimes,
             categories,
             eleves: vec![],
+            beneficiaires: Vec::new(),
         })
     }
 
@@ -6061,6 +6111,9 @@ impl PgEnt {
             }
         }
         completer_prelevements_depart(&mut tx, etab, eleve, date, &mut r).await?;
+        if self.fin_exiger(etab, actor, role, Action::FacturationLire).await.is_ok() {
+            r.releve = releve_de_sortie(&mut tx, etab, eleve).await?;
+        }
         r.arret_automatique = sqlx::query_as::<_, (bool,)>(
             "SELECT COALESCE((SELECT arret_prelevements_depart_auto FROM ent_fin_parametres WHERE etablissement_id = $1), false)",
         )

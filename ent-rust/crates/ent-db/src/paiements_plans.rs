@@ -13,6 +13,7 @@
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use ent_auth::Action;
 use ent_types::paiements_plans::*;
+use ent_types::paiements_surendettement::EcheancierCommissionBody;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -330,6 +331,131 @@ async fn creer_plan_tx(
     )
     .await?;
     Ok(id)
+}
+
+/// La décision de la commission met fin au plan en cours du foyer.
+pub(crate) async fn remplacer_par_la_commission(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    foyer: Uuid,
+) -> Result<(), EntDbError> {
+    let vivants: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, statut FROM ent_pay_plan WHERE etablissement_id = $1 AND foyer_id = $2
+            AND statut IN ('demande', 'propose', 'actif', 'revocation_proposee') FOR UPDATE",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    for (id, statut) in vivants {
+        let fin = if matches!(statut.as_str(), "actif" | "revocation_proposee") { "revoque" } else { "refuse" };
+        clore_plan_tx(conn, etab, actor, id, fin, "Remplacé par la décision de la commission de surendettement").await?;
+    }
+    Ok(())
+}
+
+/// Échéancier fixé par la commission : plan actif d'emblée, sans signature de la famille, sur ce qui reste gelé.
+pub(crate) async fn creer_plan_commission_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    foyer: Uuid,
+    surendettement: Uuid,
+    commission: &str,
+    e: &EcheancierCommissionBody,
+) -> Result<(), EntDbError> {
+    let nb = e.nb_echeances;
+    if !(1..=84).contains(&nb) {
+        return Err(invalide("l'échéancier de la commission compte de 1 à 84 mensualités"));
+    }
+    if e.premiere_echeance < aujourd_hui() {
+        return Err(invalide("la première mensualité est aujourd'hui ou un jour à venir"));
+    }
+    let du = du_gele(conn, etab, foyer).await?;
+    if du <= 0 {
+        return Err(conflit("il ne reste rien à rembourser sur la créance déclarée : pas d'échéancier à poser"));
+    }
+    let total = e.montant_centimes.unwrap_or(du);
+    if total > du {
+        return Err(invalide("le total de l'échéancier dépasse ce qui reste dû à la recevabilité"));
+    }
+    if total < 100 * i64::from(nb) {
+        return Err(invalide("mensualités trop petites : au moins 1 € par mensualité"));
+    }
+    let (libelle,): (Option<String>,) =
+        sqlx::query_as("SELECT libelle FROM ent_foyer WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(foyer)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
+    let ech = repartir_echeances(total, nb, e.premiere_echeance);
+    let mut texte = format!(
+        "Échéancier fixé par la commission de surendettement ({commission}).\n{}",
+        texte_plan(&nom_foyer(&libelle, foyer), total, &ech)
+    );
+    // La base borne le texte à 4 000 caractères.
+    texte = texte.chars().take(4000).collect();
+    let sha = sha256_hex(texte.as_bytes());
+    let id = Uuid::new_v4();
+    let numero = prochain_numero(conn, etab, "pay_plan").await?;
+    let situation = if situation_ouverte(conn, etab, foyer, "plan").await? {
+        None
+    } else {
+        let sit = Uuid::new_v4();
+        let n = prochain_numero(conn, etab, "pay_situation").await?;
+        sqlx::query(
+            "INSERT INTO ent_pay_situation (id, etablissement_id, numero, foyer_id, code, suspend_relances, motif, debut, ouverte_par)
+             VALUES ($1, $2, $3, $4, 'plan', true, 'Échéancier de la commission de surendettement', $5, $6)",
+        )
+        .bind(sit)
+        .bind(etab)
+        .bind(n)
+        .bind(foyer)
+        .bind(aujourd_hui())
+        .bind(actor)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+        Some(sit)
+    };
+    sqlx::query(
+        "INSERT INTO ent_pay_plan (id, etablissement_id, numero, foyer_id, origine, statut, total_centimes, nb_echeances,
+                premiere_echeance, texte, texte_sha256, propose_par, situation_id, surendettement_id)
+         VALUES ($1, $2, $3, $4, 'comptabilite', 'actif', $5, $6, $7, $8, $9, $10, $11, $12)",
+    )
+    .bind(id)
+    .bind(etab)
+    .bind(numero)
+    .bind(foyer)
+    .bind(total)
+    .bind(nb)
+    .bind(e.premiere_echeance)
+    .bind(&texte)
+    .bind(sha)
+    .bind(actor)
+    .bind(situation)
+    .bind(surendettement)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    for (rang, date, montant) in ech {
+        sqlx::query("INSERT INTO ent_pay_plan_echeance (id, etablissement_id, plan_id, rang, date_echeance, montant_centimes) VALUES ($1, $2, $3, $4, $5, $6)")
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(id)
+            .bind(rang)
+            .bind(date)
+            .bind(montant)
+            .execute(&mut *conn)
+            .await
+            .map_err(db)?;
+    }
+    evt(conn, etab, &format!("{EVT_PLAN}_actif"), id, Some(actor), &[]).await?;
+    Ok(())
 }
 
 async fn clore_plan_tx(
@@ -795,7 +921,7 @@ impl PgEnt {
             .await?;
         let mut tx = self.fin_tx(etab).await?;
         let plans: Vec<(Uuid, Uuid, DateTime<Utc>, i64, Option<DateTime<Utc>>, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT id, foyer_id, signe_le, total_centimes, maintenu_le, cree_le FROM ent_pay_plan WHERE etablissement_id = $1 AND statut = 'actif' ORDER BY numero FOR UPDATE",
+            "SELECT id, foyer_id, coalesce(signe_le, cree_le), total_centimes, maintenu_le, cree_le FROM ent_pay_plan WHERE etablissement_id = $1 AND statut = 'actif' ORDER BY numero FOR UPDATE",
         )
         .bind(etab)
         .fetch_all(&mut *tx)

@@ -563,12 +563,14 @@ fn LigneEnveloppe(e: EnveloppeDto, ecriture: Ecriture) -> impl IntoView {
 fn Remises(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
     let moteur = use_droits_moteur();
     let reglements = a_remettre(version, "cheque");
+    let ouverte = RwSignal::new(None::<Uuid>);
     let liste = LocalResource::new(move || {
         let _ = version.get();
         async { session::client().gch_remises().await }
     });
     view! {
         {move || moteur.get().a("facturation.gerer").then(|| view! { <NouvelleRemise ecriture=ecriture reglements=reglements/> })}
+        {move || ouverte.get().map(|id| view! { <Bordereau id=id fermer=Callback::new(move |()| ouverte.set(None))/> })}
         <section aria-labelledby="gch-r">
             <h2 id="gch-r" class="vs-section-titre">"Bordereaux de remise"</h2>
             {move || match liste.get() {
@@ -579,7 +581,15 @@ fn Remises(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
                     <ul class="voy-liste voy-liste--simple">
                         {l.into_iter().map(|r| {
                             let t = phrase_remise(&r);
-                            view! { <li class="voy-ligne"><span>{t}</span></li> }
+                            let (id, numero) = (r.id, r.numero);
+                            view! {
+                                <li class="voy-ligne">
+                                    <span>{t}</span>
+                                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouverte.set(Some(id)))>
+                                        {format!("Ouvrir le bordereau n° {numero}")}
+                                    </Bouton>
+                                </li>
+                            }
                         }).collect_view()}
                     </ul>
                 }.into_any(),
@@ -587,6 +597,53 @@ fn Remises(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
         </section>
     }
 }
+
+/// Le bordereau à porter à la banque : seul ce bloc s'imprime.
+#[component]
+fn Bordereau(id: Uuid, fermer: Callback<()>) -> impl IntoView {
+    let detail = LocalResource::new(move || async move { session::client().gch_remise(id).await });
+    view! {
+        {move || match detail.get() {
+            None => view! { <Squelette lignes=4 libelle="Ouverture du bordereau…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| detail.refetch())/> }.into_any(),
+            Some(Ok(r)) => view! {
+                <section class="pile carte impression" aria-labelledby="gch-bord">
+                    <h2 id="gch-bord" class="vs-section-titre">{format!("Remise de chèques n° {}", r.numero)}</h2>
+                    <p>{r.etablissement.clone()}" — préparée le "{r.cree_le.format("%d/%m/%Y").to_string()}</p>
+                    <table class="ui-tableau">
+                        <thead><tr><th scope="col">"Famille"</th><th scope="col">"Chèque"</th><th scope="col">"Reçu le"</th><th scope="col">"Montant"</th></tr></thead>
+                        <tbody>
+                            {r.lignes.iter().map(|l| view! {
+                                <tr>
+                                    <td>{l.famille.clone()}</td>
+                                    <td>{l.reference.clone().unwrap_or_else(|| "numéro non saisi".into())}</td>
+                                    <td>{l.recu_le.format("%d/%m/%Y").to_string()}</td>
+                                    <td>{euros(l.montant_centimes)}</td>
+                                </tr>
+                            }).collect_view()}
+                        </tbody>
+                    </table>
+                    <p><strong>{format!("{} chèque(s), total {}", r.nombre, euros(r.total_centimes))}</strong></p>
+                    <p>"Compte à créditer : ________________   Date de dépôt : ________   Signature : ________________"</p>
+                    <div class="rangee sans-impression">
+                        <Bouton on_click=Callback::new(move |_| imprimer())>"Imprimer"</Bouton>
+                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| fermer.run(()))>"Fermer"</Bouton>
+                    </div>
+                </section>
+            }.into_any(),
+        }}
+    }
+}
+
+#[cfg(feature = "hydrate")]
+fn imprimer() {
+    if let Some(w) = web_sys::window() {
+        let _ = w.print();
+    }
+}
+
+#[cfg(not(feature = "hydrate"))]
+fn imprimer() {}
 
 #[component]
 fn NouvelleRemise(ecriture: Ecriture, reglements: Reglements) -> impl IntoView {

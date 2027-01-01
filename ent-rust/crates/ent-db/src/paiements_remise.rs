@@ -133,6 +133,8 @@ impl PgEnt {
             total_centimes: total,
             cree_le: chrono::Utc::now(),
             reglement_ids: ids,
+            lignes: Vec::new(),
+            etablissement: String::new(),
         };
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -157,6 +159,8 @@ impl PgEnt {
                 total_centimes,
                 cree_le,
                 reglement_ids: Vec::new(),
+                lignes: Vec::new(),
+                etablissement: String::new(),
             })
             .collect())
     }
@@ -173,21 +177,41 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        let lignes: Vec<(Uuid,)> = sqlx::query_as(
-            "SELECT reglement_id FROM ent_fin_remise_ligne WHERE etablissement_id = $1 AND remise_id = $2 ORDER BY reglement_id",
+        let lignes: Vec<(Uuid, Option<String>, Option<String>, i64, chrono::NaiveDate)> = sqlx::query_as(
+            "SELECT l.reglement_id, fo.libelle, r.reference, l.montant_centimes, r.recu_le
+               FROM ent_fin_remise_ligne l
+               JOIN ent_fin_reglement r ON r.etablissement_id = l.etablissement_id AND r.id = l.reglement_id
+               LEFT JOIN ent_foyer fo ON fo.etablissement_id = r.etablissement_id AND fo.id = r.foyer_id
+              WHERE l.etablissement_id = $1 AND l.remise_id = $2
+              ORDER BY fo.libelle, r.recu_le, l.reglement_id",
         )
         .bind(etab)
         .bind(id)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let (etablissement,): (String,) = sqlx::query_as("SELECT name FROM ent_etablissement WHERE id = $1")
+            .bind(etab)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         Ok(RemiseDto {
             id,
             numero,
             nombre,
             total_centimes: total,
             cree_le,
-            reglement_ids: lignes.into_iter().map(|(r,)| r).collect(),
+            reglement_ids: lignes.iter().map(|l| l.0).collect(),
+            lignes: lignes
+                .into_iter()
+                .map(|(_, famille, reference, montant_centimes, recu_le)| RemiseLigneDto {
+                    famille: famille.unwrap_or_else(|| "Famille sans nom".into()),
+                    reference,
+                    montant_centimes,
+                    recu_le,
+                })
+                .collect(),
+            etablissement,
         })
     }
 }

@@ -21,7 +21,9 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use ent_web_ui::Confirmation;
-use modele::{lire_date, phrase_arret, phrase_prelevements, phrase_synthese};
+use modele::{
+    lire_date, phrase_arret, phrase_prelevements, phrase_solde, phrase_synthese, restes_par_foyer,
+};
 
 pub const ADRESSE_SOLDE_SORTIE: &str = "/web/comptabilite/solde-sortie";
 
@@ -45,6 +47,96 @@ pub fn PageSoldeSortie() -> impl IntoView {
         <p><a href="/web/comptabilite">"← Comptabilité"</a></p>
     }
 }
+
+/// Relevé de sortie imprimable et échéancier du solde restant, foyer par foyer.
+#[component]
+fn Releve(apercu: ApercuSortieDto, nom: String, gere: bool, ecriture: Ecriture) -> impl IntoView {
+    let foyers = restes_par_foyer(&apercu.releve);
+    let titre = format!(
+        "Relevé de sortie de {nom} au {}",
+        apercu.date_sortie.format("%d/%m/%Y")
+    );
+    view! {
+        <section class="pile carte impression" aria-label=titre.clone()>
+            <h3 class="vs-section-titre">{titre.clone()}</h3>
+            <table>
+                <thead><tr><th>"Facture"</th><th>"Objet"</th><th>"Montant"</th><th>"Réglé ou avoir"</th><th>"Reste dû"</th></tr></thead>
+                <tbody>
+                    {apercu.releve.iter().map(|l| view! {
+                        <tr>
+                            <td>{l.numero.clone()}{l.emise_le.map(|d| format!(" du {}", d.format("%d/%m/%Y")))}</td>
+                            <td>{l.libelle.clone()}{l.partagee.then_some(" (facture partagée avec la fratrie)")}</td>
+                            <td>{euros(l.total_centimes)}</td>
+                            <td>{euros(l.regle_centimes)}</td>
+                            <td>{euros(l.reste_centimes)}</td>
+                        </tr>
+                    }).collect_view()}
+                </tbody>
+            </table>
+            <p>{phrase_solde(&apercu)}</p>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| imprimer())>"Imprimer le relevé"</Bouton>
+        </section>
+        {gere.then(|| foyers.into_iter().map(|(foyer, libelle, reste)| view! {
+            <Echeancier foyer=foyer libelle=libelle reste=reste ecriture=ecriture/>
+        }).collect_view())}
+    }
+}
+
+#[component]
+fn Echeancier(foyer: Uuid, libelle: String, reste: i64, ecriture: Ecriture) -> impl IntoView {
+    let nb = RwSignal::new("3".to_string());
+    let premiere = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let proposer = move || {
+        let Some(n) = nb
+            .get_untracked()
+            .trim()
+            .parse::<i32>()
+            .ok()
+            .filter(|n| (2..=36).contains(n))
+        else {
+            return erreur.set(Some("Un échéancier compte de 2 à 36 mensualités.".into()));
+        };
+        let d = match lire_date(&premiere.get_untracked()) {
+            Ok(d) => d,
+            Err(m) => return erreur.set(Some(m)),
+        };
+        erreur.set(None);
+        ecriture.lancer(async move {
+            let p = session::client()
+                .plan_proposer(foyer, n, &d.to_string())
+                .await?;
+            Ok(format!(
+                "Échéancier n° {} proposé à la famille pour {} : il s'active à sa signature.",
+                p.numero,
+                euros(p.total_centimes)
+            ))
+        });
+    };
+    view! {
+        <details>
+            <summary>{format!("Proposer un échéancier à {libelle} ({} restent dus sur ces factures)", euros(reste))}</summary>
+            <div class="pile">
+                <p class="texte-attenue">"L'échéancier porte sur tout ce que le foyer doit. Enregistrez d'abord la sortie et validez ses avoirs : le montant sera alors le bon."</p>
+                <ChampTexte id=format!("sortie-nb-{foyer}") libelle="Nombre de mensualités".to_string() valeur=nb requis=true/>
+                <ChampTexte id=format!("sortie-prem-{foyer}") libelle="Première mensualité (AAAA-MM-JJ)".to_string() valeur=premiere requis=true/>
+                {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+                    on_click=Callback::new(move |_| proposer())>"Proposer l'échéancier"</Bouton>
+            </div>
+        </details>
+    }
+}
+
+#[cfg(feature = "hydrate")]
+fn imprimer() {
+    if let Some(w) = web_sys::window() {
+        let _ = w.print();
+    }
+}
+
+#[cfg(not(feature = "hydrate"))]
+fn imprimer() {}
 
 #[component]
 fn Apercu() -> impl IntoView {
@@ -149,6 +241,9 @@ fn Apercu() -> impl IntoView {
                         <p>{phrase_synthese(&a)}</p>
                         <ul>{a.avoirs.iter().map(|l| view! { <li>{format!("{} · {}", l.libelle, euros(l.credit_centimes))}</li> }).collect_view()}</ul>
                         {prelev.map(|p| view! { <Alerte niveau=Niveau::Avertissement titre=p/> })}
+                        {(!a.releve.is_empty()).then(|| view! {
+                            <Releve apercu=a.clone() nom=affiche.get().map(|(_, n, _)| n).unwrap_or_default() gere=gere ecriture=ecriture/>
+                        })}
                         {a_arreter.then(|| view! {
                             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
                                 on_click=Callback::new(move |_| confirmer.set(true))>"Arrêter ces prélèvements"</Bouton>

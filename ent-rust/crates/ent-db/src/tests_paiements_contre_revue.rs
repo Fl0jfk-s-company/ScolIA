@@ -21,7 +21,7 @@ use ent_types::paiements_porte_monnaie::{OuvrirPorteMonnaieBody, RechargeBody};
 use ent_types::paiements_prelevements::{PreparerLotBody, RemettreLotBody, RemiseCourrierBody};
 use ent_types::paiements_recouvrement::*;
 use ent_types::paiements_reglement::*;
-use ent_types::paiements_surendettement::{DecisionSurendettementBody, DeclarerSurendettementBody};
+use ent_types::paiements_surendettement::{DecisionSurendettementBody, DeclarerSurendettementBody, EcheancierCommissionBody};
 use uuid::Uuid;
 
 fn reglement(foyer: Uuid, moyen: &str, montant: i64, cle: Option<String>) -> EncaisserBody {
@@ -644,6 +644,7 @@ async fn une_dette_effacee_ne_se_reclame_plus() {
                 decision: "efface".into(),
                 motif: "Effacement partiel".into(),
                 perte_centimes: Some(30_000),
+                echeancier: None,
             };
             assert!(ent.decider_surendettement_for_actor(etab, gu, gr, s.id, &par_l_ouvreur).await.is_err());
             ent.decider_surendettement_for_actor(
@@ -655,6 +656,7 @@ async fn une_dette_effacee_ne_se_reclame_plus() {
                     decision: "efface".into(),
                     motif: "Effacement partiel".into(),
                     perte_centimes: Some(30_000),
+                    echeancier: None,
                 },
             )
             .await
@@ -1471,6 +1473,7 @@ async fn famille_apres_effacement(ent: &PgEnt, c: &LaboCast, avant: bool) -> (Fa
             decision: "efface".into(),
             motif: "Effacement".into(),
             perte_centimes: Some(30_000),
+            echeancier: None,
         },
     )
     .await
@@ -1643,4 +1646,93 @@ async fn la_ligne_d_un_prelevement_ne_devient_pas_un_reglement() {
         .await,
         1
     );
+}
+
+/// 25 P13 — l'échéancier fixé par la commission donne à la famille de quoi payer, puis l'effacement passe en perte ce qui est gelé,
+/// sans toucher à l'échéance postérieure à la recevabilité.
+#[tokio::test]
+async fn la_commission_fixe_un_echeancier_puis_efface() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (gu, gr) = compta(&c);
+    let (du, dr) = direction(&c);
+    let jour = |n: i64| aujourd_hui() - Duration::days(n);
+    let f = famille(&ent, &c, c.parent_lea.user_id, &[(1, 30_000, jour(40)), (2, 10_000, jour(31))]).await;
+    let s = ent
+        .declarer_surendettement_for_actor(
+            etab,
+            gu,
+            gr,
+            &DeclarerSurendettementBody { foyer_id: f.foyer, commission: "Rouen".into(), date_recevabilite: jour(35), date_bodacc: None },
+        )
+        .await
+        .unwrap();
+    let decision = |decision: &str, perte: Option<i64>, echeancier: Option<EcheancierCommissionBody>| DecisionSurendettementBody {
+        decision: decision.into(),
+        motif: "Décision de la commission".into(),
+        perte_centimes: perte,
+        echeancier,
+    };
+    let sans = decision("plan", None, None);
+    assert!(ent.decider_surendettement_for_actor(etab, du, dr, s.id, &sans).await.is_err(), "un plan sans échéancier");
+    let trop = EcheancierCommissionBody { nb_echeances: 3, premiere_echeance: aujourd_hui() + Duration::days(30), montant_centimes: Some(40_000) };
+    let trop = decision("plan", None, Some(trop));
+    assert!(ent.decider_surendettement_for_actor(etab, du, dr, s.id, &trop).await.is_err(), "plus que la créance gelée");
+    let ech = EcheancierCommissionBody { nb_echeances: 60, premiere_echeance: aujourd_hui() + Duration::days(30), montant_centimes: None };
+    let r = ent.decider_surendettement_for_actor(etab, du, dr, s.id, &decision("plan", None, Some(ech))).await.unwrap();
+    assert_eq!(r.statut, "plan");
+    let numero = r.plan_numero.expect("un plan");
+    let plan = ent.plans_for_actor(etab, gu, gr, None).await.unwrap().into_iter().find(|p| p.numero == numero).unwrap();
+    assert_eq!((plan.statut.as_str(), plan.total_centimes), ("actif", 30_000));
+    // L'évaluation lit un plan jamais signé sans échouer.
+    ent.evaluer_plans(etab, gu, gr, aujourd_hui() + Duration::days(100)).await.unwrap();
+
+    let trop_perdu = decision("efface", Some(35_000), None);
+    assert!(est_conflit(ent.decider_surendettement_for_actor(etab, du, dr, s.id, &trop_perdu).await), "plus que la créance gelée");
+    let r = ent.decider_surendettement_for_actor(etab, du, dr, s.id, &decision("efface", Some(12_000), None)).await.unwrap();
+    assert_eq!((r.statut.as_str(), r.plan_numero), ("efface", None));
+    let (perte, recevabilite): (i64, Option<NaiveDate>) = sqlx::query_as(
+        "SELECT SUM(montant_centimes)::BIGINT, MAX(recevabilite) FROM ent_pay_creance_perte WHERE etablissement_id = $1 AND facture_id = $2",
+    )
+    .bind(etab)
+    .bind(f.facture)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!((perte, recevabilite), (12_000, Some(jour(35))));
+    // L'échéance postérieure reste relancée.
+    let relances = relances_de(&ent, &c, &f).await;
+    assert_eq!(relances.iter().map(|x| x.1).collect::<Vec<_>>(), vec![10_000]);
+}
+
+/// 24 F16 — le relevé de sortie reprend les factures de l'élève avec ce qui reste dû.
+#[tokio::test]
+async fn le_releve_de_sortie_dit_ce_qui_reste_du() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (gu, gr) = compta(&c);
+    let f = famille(&ent, &c, c.parent_lea.user_id, &[(1, 30_000, aujourd_hui() - Duration::days(40))]).await;
+    let (eleve,): (Uuid,) = sqlx::query_as("SELECT eleve_id FROM ent_eleve_lien WHERE etablissement_id = $1 AND foyer_id = $2")
+        .bind(etab)
+        .bind(f.foyer)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    // La facture du jeu d'essai est déjà émise : ses lignes sont figées, la garde est levée le temps de poser celle-ci.
+    let mut conn = ent.pool_verif().acquire().await.unwrap();
+    sqlx::query("SET session_replication_role = replica").execute(&mut *conn).await.unwrap();
+    sqlx::query("INSERT INTO ent_fac_ligne (id, etablissement_id, facture_id, eleve_id, libelle, quantite, montant_unitaire_centimes, categorie) VALUES ($1,$2,$3,$4,'Scolarité',1,30000,'scolarite')")
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(f.facture)
+        .bind(eleve)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    sqlx::query("SET session_replication_role = DEFAULT").execute(&mut *conn).await.unwrap();
+    drop(conn);
+    let a = ent.apercu_sortie_for_actor(etab, gu, gr, eleve, aujourd_hui()).await.unwrap();
+    assert_eq!(a.releve.len(), 1);
+    assert_eq!((a.releve[0].total_centimes, a.releve[0].regle_centimes, a.releve[0].reste_centimes), (30_000, 0, 30_000));
+    assert!(!a.releve[0].partagee);
 }

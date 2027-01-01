@@ -30,6 +30,18 @@ pub struct DecisionSurendettementBody {
     /// Montant perdu, obligatoire pour `efface` (perte sans reprise).
     #[serde(default)]
     pub perte_centimes: Option<i64>,
+    /// Échéancier fixé par la commission : obligatoire pour `plan`, facultatif pour `mesures`.
+    #[serde(default)]
+    pub echeancier: Option<EcheancierCommissionBody>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct EcheancierCommissionBody {
+    pub nb_echeances: i32,
+    pub premiere_echeance: NaiveDate,
+    /// Total à rembourser, au plus ce qui reste dû à la recevabilité ; absent : ce reste en entier.
+    #[serde(default)]
+    pub montant_centimes: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -47,6 +59,9 @@ pub struct SurendettementDto {
     pub creance_centimes: i64,
     pub nb_pieces: i32,
     pub perte_centimes: Option<i64>,
+    /// Numéro du plan de paiement en cours fixé par la commission.
+    #[serde(default)]
+    pub plan_numero: Option<i64>,
     pub decision_motif: Option<String>,
     pub ouvert_le: DateTime<Utc>,
     pub decision_le: Option<DateTime<Utc>>,
