@@ -15723,6 +15723,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?
             || self
                 .a_action_etablissement(etablissement_id, actor_user_id, role, Action::StagesLire)
+                .await?
+            // Socle 51 : saisir un contrat d'apprentissage demande de choisir l'employeur au carnet.
+            || self
+                .a_action_etablissement(etablissement_id, actor_user_id, role, Action::ApprentissageContrats)
                 .await?;
         if !peut {
             return Err(EntDbError::Forbidden);

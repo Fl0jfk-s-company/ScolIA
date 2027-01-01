@@ -770,8 +770,8 @@ pub use apprentissage_suivi::{
     ContactEmployeurApi, ContratASignerApi, ContratSuiviApi, DerogationTravaux, DesignationMaitre,
     EchangeCfa, EcheanceDerogation, EmployeurApprentissageApi, EssaiApprentissage, ExportCfa,
     GroupeOptionApi, IndicateurPublieApi, IndicateursCalcules, LienOuvert, MaitreApprentissageApi,
-    OptionsAlternanceApi, ReferentApprentissage, SignatureTitulaireApi, StatutEffectif,
-    TauxCentreApi,
+    NouveauContratApi, OptionsAlternanceApi, ReferentApprentissage, SignatureTitulaireApi,
+    StatutEffectif, TauxCentreApi,
 };
 pub use bourses::{
     lien_piece_bourse, AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse,

@@ -564,6 +564,16 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /apprentissage/contrats` (PBA-190) : saisie d'un contrat à la main.
+    pub async fn apprentissage_creer_contrat(
+        &self,
+        c: &NouveauContratApi,
+    ) -> Result<Uuid, ApiError> {
+        let corps = serde_json::to_value(c).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, "/apprentissage/contrats", Some(corps))
+            .await
+    }
+
     pub async fn apprentissage_contrats(&self) -> Result<Vec<ContratSuiviApi>, ApiError> {
         self.appel(Methode::Get, "/apprentissage/contrats", None)
             .await
@@ -680,4 +690,23 @@ impl ApiClient {
         self.appel(Methode::Get, "/apprentissage/referents", None)
             .await
     }
+}
+
+/// Corps de `POST /apprentissage/contrats`.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct NouveauContratApi {
+    pub eleve_id: Uuid,
+    pub source: String,
+    pub reference_source: Option<String>,
+    pub employeur_entreprise_id: Uuid,
+    pub siret_execution: String,
+    pub diplome_code: String,
+    pub rncp_code: Option<String>,
+    pub opco_code: Option<String>,
+    pub debut: chrono::NaiveDate,
+    pub fin: chrono::NaiveDate,
+    pub debut_formation: Option<chrono::NaiveDate>,
+    pub numero_depot: Option<String>,
+    pub etat_initial: String,
+    pub duree_derogatoire: bool,
 }

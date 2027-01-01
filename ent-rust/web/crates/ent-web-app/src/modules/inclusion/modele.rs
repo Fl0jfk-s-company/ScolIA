@@ -36,6 +36,9 @@ pub fn liens(acces: &AccesInclusion) -> Vec<(&'static str, &'static str)> {
         v.push(("Reprise de l'ancien suivi", "/web/inclusion/reprise"));
         v.push(("Référents, invités et journal", "/web/inclusion/acces"));
     }
+    if acces.gere() || acces.accompagnant() || acces.lecture_mesures() {
+        v.push(("Signaler un besoin", "/web/inclusion/signaler"));
+    }
     if acces.gere() || acces.famille() || acces.eleve() {
         v.push(("Documents à signer", "/web/inclusion/a-signer"));
     }
