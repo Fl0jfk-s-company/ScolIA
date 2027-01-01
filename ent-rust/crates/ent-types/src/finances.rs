@@ -368,6 +368,29 @@ pub struct ResultatAvoirsLotDto {
     pub total_centimes: i64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompteProtegeDto {
+    pub compte_id: Uuid,
+    pub libelle: String,
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProtectionsDto {
+    /// Les familles du personnel sont protégées d'office.
+    pub familles_personnel: bool,
+    pub comptes: Vec<CompteProtegeDto>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ProtectionCompteBody {
+    pub familles_personnel: Option<bool>,
+    pub compte_id: Option<Uuid>,
+    pub protege: bool,
+    pub motif: String,
+}
+
 /// Avoir encore en brouillon. `lot` réunit ceux nés d'un même clic.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AvoirBrouillonDto {

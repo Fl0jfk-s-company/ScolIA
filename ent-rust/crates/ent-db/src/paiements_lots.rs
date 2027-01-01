@@ -1334,8 +1334,9 @@ impl PgEnt {
             .objet(id)
             .montant(l.total_centimes)
             .detail(&format!(
-                "fichier {} téléchargé (empreinte {})",
+                "fichier {} téléchargé, {} IBAN déchiffré(s) (empreinte {})",
                 remise.nom_fichier,
+                lignes.len(),
                 &remise.sha256[..12]
             )),
         )

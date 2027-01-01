@@ -245,6 +245,18 @@ impl PgEnt {
         role: &str,
         limite: i64,
     ) -> Result<Vec<JournalLigneDto>, EntDbError> {
+        self.journal_financier_filtre_for_actor(etab, actor, role, limite, false).await
+    }
+
+    /// `iban` : ne garde que les fichiers bancaires produits ou retéléchargés, ceux qui déchiffrent des IBAN.
+    pub async fn journal_financier_filtre_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        limite: i64,
+        iban: bool,
+    ) -> Result<Vec<JournalLigneDto>, EntDbError> {
         let tout = self
             .a_action_etablissement(etab, actor, role, Action::FacturationJournal)
             .await?;
@@ -261,12 +273,14 @@ impl PgEnt {
                         eleve_id, montant_centimes, motif, detail
                    FROM ent_fin_journal
                   WHERE etablissement_id = $1 AND ($2 OR acteur_user_id = $3)
+                    AND (NOT $5 OR action IN ('lot.fichier', 'lot_remboursement.generer', 'lot_remboursement.telecharger'))
                   ORDER BY le DESC, id LIMIT $4",
             )
             .bind(etab)
             .bind(tout)
             .bind(actor)
             .bind(limite)
+            .bind(iban)
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
@@ -453,10 +467,24 @@ impl PgEnt {
         compte: Uuid,
         auth: AuthentificationGuichet,
     ) -> Result<GuichetCompteDto, EntDbError> {
+        self.guichet_compte_motive_for_actor(etab, actor, role, compte, auth, None).await
+    }
+
+    /// Même vue, avec le motif exigé pour un compte protégé.
+    pub async fn guichet_compte_motive_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        compte: Uuid,
+        auth: AuthentificationGuichet,
+        motif: Option<&str>,
+    ) -> Result<GuichetCompteDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationGuichet).await?;
         self.controler_quota_guichet(etab, actor, role).await?;
         let mut tx = self.fin_tx(etab).await?;
         let c = compte_row(&mut tx, etab, compte).await?;
+        self.garder_consultation_compte(&mut tx, etab, actor, role, compte, c.foyer_id, motif).await?;
         let vue: CompteFoyerDto = compte_tx(&mut tx, etab, c.foyer_id, false).await?;
         let soldes_comptabilite =
             crate::finances_cohabitation::soldes_externes(&mut tx, etab, c.foyer_id, None).await?;
@@ -588,9 +616,21 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<CompteDto, EntDbError> {
+        self.compte_motive_for_actor(etab, actor, role, id, None).await
+    }
+
+    pub async fn compte_motive_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        motif: Option<&str>,
+    ) -> Result<CompteDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
         let mut tx = self.fin_tx(etab).await?;
         let c = compte_row(&mut tx, etab, id).await?;
+        self.garder_consultation_compte(&mut tx, etab, actor, role, id, c.foyer_id, motif).await?;
         // R-F36 : toute lecture nominative d'un compte par le personnel est journalisée.
         journaliser_tx(
             &mut tx,
