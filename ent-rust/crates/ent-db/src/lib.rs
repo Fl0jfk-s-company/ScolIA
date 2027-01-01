@@ -954,6 +954,7 @@ pub mod pilotage_pi6;
 pub mod pilotage_pi7;
 pub mod pilotage_pi10;
 pub mod pilotage_pi8;
+pub mod pilotage_activite;
 pub mod pilotage_pi9;
 pub mod pilotage_reactions;
 pub mod pilotage_periodes;
@@ -2441,6 +2442,8 @@ mod tests_pilotage_pi5;
 mod tests_pilotage_pi7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_pilotage_pi8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_pilotage_pi9b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba5;
 #[cfg(all(test, feature = "labo"))]

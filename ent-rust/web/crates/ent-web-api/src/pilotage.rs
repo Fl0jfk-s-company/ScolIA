@@ -518,6 +518,54 @@ impl ApiClient {
             .await
     }
 
+    pub async fn pil_activite_liste(&self) -> Result<Vec<ActiviteIndicateurDto>, ApiError> {
+        self.appel(Methode::Get, "/pilotage/activite-personnels", None)
+            .await
+    }
+
+    pub async fn pil_activite_valeurs(
+        &self,
+        code: &str,
+    ) -> Result<Vec<LigneActiviteDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/pilotage/activite-personnels/{code}/valeurs"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn pil_activite_attester(
+        &self,
+        code: &str,
+        b: &AttesterActiviteBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/pilotage/activite-personnels/{code}/attestations"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn pil_activite_retirer_attestation(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/pilotage/attestations-activite/{id}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn pil_activite_activer(&self, code: &str, actif: bool) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/pilotage/activite-personnels/{code}"),
+            Some(corps(&ActiverActiviteBody { actif })?),
+        )
+        .await
+    }
+
     pub async fn pil_publiables(&self, periode: Uuid) -> Result<Vec<ChiffrePublieDto>, ApiError> {
         self.appel(
             Methode::Get,

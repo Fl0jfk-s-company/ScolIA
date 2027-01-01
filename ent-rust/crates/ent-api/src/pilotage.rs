@@ -74,6 +74,11 @@ pub fn routes() -> Router<AppState> {
         .route("/pilotage/objectifs/{id}", put(statut_objectif))
         .route("/pilotage/exports", get(exports))
         .route("/pilotage/mon-activite", get(mon_activite))
+        .route("/pilotage/activite-personnels", get(activite_liste))
+        .route("/pilotage/activite-personnels/{code}", put(activite_activer))
+        .route("/pilotage/activite-personnels/{code}/attestations", post(activite_attester))
+        .route("/pilotage/activite-personnels/{code}/valeurs", get(activite_valeurs))
+        .route("/pilotage/attestations-activite/{id}", axum::routing::delete(activite_retirer_attestation))
         .route("/pilotage/publiables", get(publiables))
         .route("/pilotage/publications", get(publications).post(publier))
         .route("/pilotage/publications/{id}", axum::routing::delete(retirer_publication))
@@ -491,6 +496,58 @@ async fn desepingler(
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn activite_liste(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ActiviteIndicateurDto>>> {
+    let l = st.ent.pilotage_activite_liste(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|i| ActiviteIndicateurDto {
+                code: i.code,
+                libelle: i.libelle,
+                actif: i.actif,
+                attestations: i
+                    .attestations
+                    .into_iter()
+                    .map(|a| AttestationActiviteDto { id: a.id, nature: a.nature, date_acte: a.date_acte, instance_libelle: a.instance_libelle })
+                    .collect(),
+                manque: i.manque,
+            })
+            .collect(),
+    ))
+}
+
+async fn activite_attester(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(code): Path<String>,
+    Json(b): Json<AttesterActiviteBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .pilotage_activite_attester(s.etablissement_id, s.user_id, &s.role, &code, &b.nature, b.date_acte, b.instance.as_deref())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn activite_retirer_attestation(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.pilotage_activite_retirer_attestation(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn activite_activer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(code): Path<String>,
+    Json(b): Json<ActiverActiviteBody>,
+) -> Res<StatusCode> {
+    st.ent.pilotage_activite_activer(s.etablissement_id, s.user_id, &s.role, &code, b.actif).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn activite_valeurs(State(st): State<AppState>, s: EntSession, Path(code): Path<String>) -> Res<Json<Vec<LigneActiviteDto>>> {
+    let l = st.ent.pilotage_activite_valeurs(s.etablissement_id, s.user_id, &s.role, &code).await.map_err(map_db)?;
+    Ok(Json(l.into_iter().map(|l| LigneActiviteDto { libelle: l.libelle, masque: l.masque, valeur: l.valeur, detail: l.detail }).collect()))
 }
 
 async fn mon_activite(State(st): State<AppState>, s: EntSession) -> Res<Json<MonActiviteDto>> {

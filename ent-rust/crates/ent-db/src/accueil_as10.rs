@@ -95,7 +95,7 @@ pub(crate) async fn remettre(
     Ok(())
 }
 
-async fn personnels(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+pub(crate) async fn personnels(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<Uuid>, EntDbError> {
     let membres: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT user_id, role FROM ent_membership WHERE etablissement_id = $1 ORDER BY user_id",
     )

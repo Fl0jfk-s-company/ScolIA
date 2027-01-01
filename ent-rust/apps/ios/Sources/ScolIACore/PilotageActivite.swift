@@ -19,6 +19,32 @@ public struct MonActivitePilotage: Decodable, Equatable, Sendable {
     }
 }
 
+/// Indicateur collectif d'activité des personnels ; visible de tous les personnels (activation : sur le web).
+public struct IndicateurActivite: Decodable, Equatable, Sendable, Identifiable {
+    public let code: String
+    public let libelle: String
+    public let actif: Bool
+    public var id: String { code }
+    public init(code: String, libelle: String, actif: Bool) { self.code = code; self.libelle = libelle; self.actif = actif }
+}
+
+public struct LigneActivite: Decodable, Equatable, Sendable {
+    public let libelle: String
+    public let masque: Bool
+    public let valeur: String?
+    public let detail: String?
+    public init(libelle: String, masque: Bool = false, valeur: String? = nil, detail: String? = nil) {
+        self.libelle = libelle; self.masque = masque; self.valeur = valeur; self.detail = detail
+    }
+}
+
+/// Un indicateur et, s'il est activé et qu'on a le droit de les lire, ses valeurs collectives.
+public struct ActiviteCollective: Equatable, Sendable, Identifiable {
+    public let indicateur: IndicateurActivite
+    public let valeurs: [LigneActivite]?
+    public var id: String { indicateur.code }
+}
+
 /// Un chiffre figé à la publication : `valeur` est déjà le texte à afficher.
 public struct ChiffrePublieDto: Decodable, Equatable, Sendable, Identifiable {
     public let indicateurCode: String
@@ -52,6 +78,21 @@ public extension ApiClient {
 
     /// Les pages publiées, de la plus récente à la plus ancienne (vingt au plus, ordre du serveur).
     func publicationsChiffres() async throws -> [PublicationChiffres] { try await get(PilotageChiffres.chemin) }
+
+    /// La liste, puis les valeurs des seuls indicateurs activés ; sans le droit de les lire, la liste reste seule.
+    func activiteCollective() async throws -> [ActiviteCollective] {
+        let liste: [IndicateurActivite] = try await get("/pilotage/activite-personnels")
+        var sortie: [ActiviteCollective] = []
+        for i in liste {
+            var valeurs: [LigneActivite]?
+            if i.actif {
+                do { valeurs = try await get("/pilotage/activite-personnels/\(seg(i.code))/valeurs") }
+                catch ErreurApi.interdit {}
+            }
+            sortie.append(ActiviteCollective(indicateur: i, valeurs: valeurs))
+        }
+        return sortie
+    }
 }
 
 public enum PilotageActivite {
@@ -74,6 +115,13 @@ public enum PilotageActivite {
             ("Séances renseignées au cahier de textes", phrase(a.cahierMois, a.cahierAnnee)),
             ("Notes saisies", phrase(a.notesMois, a.notesAnnee)),
         ]
+    }
+
+    public static func etat(_ i: IndicateurActivite) -> String { i.actif ? "Activé" : "Désactivé" }
+
+    public static func ligne(_ l: LigneActivite) -> String {
+        if l.masque { return "\(l.libelle) : masqué (moins de trois personnes)" }
+        return "\(l.libelle) : \(l.valeur ?? "")" + (l.detail.map { " (\($0))" } ?? "")
     }
 }
 

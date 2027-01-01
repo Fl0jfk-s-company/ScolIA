@@ -17,6 +17,7 @@ import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.PilotageActivite
 import fr.scolia.mobile.core.PilotageChiffres
+import fr.scolia.mobile.core.activiteCollective
 import fr.scolia.mobile.core.monActivite
 import fr.scolia.mobile.core.publicationsChiffres
 
@@ -37,6 +38,16 @@ fun EcranPilotageActivite(modele: AppModele) {
             PilotageActivite.lignes(activite).forEach { (libelle, phrase) ->
                 Text(libelle, style = MaterialTheme.typography.labelMedium)
                 Text(phrase, Modifier.testTag("pilotage-activite-$libelle"))
+                HorizontalDivider()
+            }
+        }
+        Titre("Indicateurs collectifs des personnels")
+        Chargeur("pilotage-activite-collective", modele::sessionPerdue, {
+            Lecture(modele.client!!.activiteCollective(), false, System.currentTimeMillis())
+        }) { liste, _ ->
+            liste.forEach { a ->
+                Text("${a.indicateur.libelle} : ${PilotageActivite.etat(a.indicateur).lowercase()}", Modifier.testTag("pilotage-collectif-${a.indicateur.code}"))
+                a.valeurs?.forEach { Text(PilotageActivite.ligne(it), style = MaterialTheme.typography.bodySmall) }
                 HorizontalDivider()
             }
         }

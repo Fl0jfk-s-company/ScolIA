@@ -453,6 +453,46 @@ pub struct MonActiviteDto {
     pub notes_mois: i64,
 }
 
+/// Indicateur collectif d'activité des personnels (R-PI21) : désactivé tant que les personnels ne sont pas informés.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ActiviteIndicateurDto {
+    pub code: String,
+    pub libelle: String,
+    pub actif: bool,
+    pub attestations: Vec<AttestationActiviteDto>,
+    /// Natures d'attestation encore exigées avant d'activer.
+    pub manque: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AttestationActiviteDto {
+    pub id: Uuid,
+    pub nature: String,
+    pub date_acte: NaiveDate,
+    pub instance_libelle: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AttesterActiviteBody {
+    pub nature: String,
+    pub date_acte: NaiveDate,
+    pub instance: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ActiverActiviteBody {
+    pub actif: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LigneActiviteDto {
+    pub libelle: String,
+    /// Moins de trois personnes : aucune valeur.
+    pub masque: bool,
+    pub valeur: Option<String>,
+    pub detail: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ChiffrePublieDto {
     pub indicateur_code: String,
