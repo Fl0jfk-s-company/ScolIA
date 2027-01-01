@@ -9,7 +9,6 @@
 
 mod actions;
 pub mod appel_famille;
-mod appel_famille;
 mod conflit;
 mod deces;
 mod interdictions;
