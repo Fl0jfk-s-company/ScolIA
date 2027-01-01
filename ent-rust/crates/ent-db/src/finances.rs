@@ -5462,7 +5462,8 @@ impl PgEnt {
         let mut parts: Vec<(Uuid, i64)> = lus.rang1().map(|p| (p.foyer_id, p.part_bps)).collect();
         // FAC-219 : consommation d'un seul jour, option « selon la garde » de l'élève : au parent de ce jour.
         let un_jour = b.periode_debut.filter(|d| b.periode_fin.is_none_or(|f| f == *d));
-        if let Some(jour) = un_jour {
+        // Ni la scolarité ni les frais (caution, dossier) ne suivent la garde : ils gardent les pourcentages.
+        if let Some(jour) = un_jour.filter(|_| matches!(categorie.as_str(), "restauration" | "activite" | "internat")) {
             if !lus.rang1().any(|p| p.type_debiteur == "organisme")
                 && crate::finances_alternance::alternance_active(&mut tx, etab, b.eleve_id).await?
             {
