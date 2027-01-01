@@ -354,12 +354,12 @@ async fn passkey_obligatoire_a_partir_d_une_date() {
     let Some(ent) = ent().await else { return };
     let etab = Uuid::new_v4();
     let dir = compte(&ent, etab, Role::Direction).await;
-    let demain = chrono::Utc::now().date_naive() + chrono::Duration::days(3);
+    let demain = domain_eleve::horloge::jour_paris() + chrono::Duration::days(3);
     assert!(matches!(ent.definir_date_passkey_for_actor(etab, "prof", Some(demain)).await, Err(EntDbError::Forbidden)));
     ent.definir_date_passkey_for_actor(etab, "direction", Some(demain)).await.unwrap();
     ent.definir_politique_securite_for_actor(etab, dir.id, "direction", &["prof".into()], None).await.unwrap();
     assert!(!ent.passkey_obligatoire(etab, "prof").await.unwrap(), "pas avant la date");
-    let hier = chrono::Utc::now().date_naive() - chrono::Duration::days(3);
+    let hier = domain_eleve::horloge::jour_paris() - chrono::Duration::days(3);
     ent.definir_date_passkey_for_actor(etab, "direction", Some(hier)).await.unwrap();
     assert!(ent.passkey_obligatoire(etab, "prof").await.unwrap());
 }
