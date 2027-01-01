@@ -80,6 +80,11 @@ async fn piece_demandee_devient_une_tache_de_la_famille() {
     .await
     .unwrap();
     assert_eq!(taches(&ent, etab, parent, "doc.deposer", eleve).await, 1);
+    // Le lien mène à la page de la famille, pas au contrôle des pièces réservé au personnel.
+    assert!(matches!(
+        crate::afaire::NATURES.iter().find(|n| n.code == "doc.deposer").and_then(|n| n.action.as_ref()),
+        Some(crate::afaire::ActionDeclaree::Lien { lien: "/web/mes-documents", .. })
+    ));
     // La demande close, il n'y a plus rien à faire.
     sqlx::raw_sql(&format!(
         "UPDATE ent_doc_piece_demande SET etat = 'sans_objet', cloturee_le = now() WHERE id = '{demande}'"
