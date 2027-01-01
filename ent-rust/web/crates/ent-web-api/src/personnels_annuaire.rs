@@ -2,7 +2,9 @@
 //! `/personnels/annuaire` et `/personnels/agents/{id}` d'`ent-api`, inchangées. Les droits (annuaire pour tout le
 //! personnel, fiche pour `personnels.lire`) sont décidés par le serveur ; types d'`ent-types::personnels`.
 
-use ent_types::personnels::{AgentResumeDto, FicheAgentDto, InvitationDto};
+use ent_types::personnels::{
+    AgentResumeDto, FicheAgentDto, IdentifiantAgentBody, IdentifiantAgentDto, InvitationDto,
+};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -52,6 +54,30 @@ impl ApiClient {
             Methode::Post,
             &format!("/personnels/agents/{agent}/invitations"),
             Some(json!({ "canal": "email", "profil": profil })),
+        )
+        .await
+    }
+
+    /// `POST /personnels/agents/{id}/identifiants` (201) : identifiant externe (STS, GAR…).
+    pub async fn ajouter_identifiant_agent(
+        &self,
+        agent: Uuid,
+        b: &IdentifiantAgentBody,
+    ) -> Result<IdentifiantAgentDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/personnels/agents/{agent}/identifiants"),
+            Some(json!(b)),
+        )
+        .await
+    }
+
+    /// `POST /personnels/identifiants/{id}/clore` (204).
+    pub async fn clore_identifiant_agent(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/personnels/identifiants/{id}/clore"),
+            None,
         )
         .await
     }

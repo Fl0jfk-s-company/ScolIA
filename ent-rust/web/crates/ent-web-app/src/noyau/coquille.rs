@@ -362,6 +362,20 @@ pub fn AppCoquille() -> impl IntoView {
                     .is_ok_and(|l| !l.is_empty())
         }
     });
+    // Liens de responsabilité déclarés par l'établissement et sans réponse : relus à chaque changement de page.
+    let liens_a_confirmer = {
+        let chemin = Memo::new(move |_| location.pathname.get());
+        LocalResource::new(move || {
+            chemin.track();
+            async move {
+                session::client()
+                    .mes_liens_en_attente()
+                    .await
+                    .map(|l| l.len())
+                    .ok()
+            }
+        })
+    };
     let entrees = Signal::derive(move || {
         let mut base = navigation::entrees_avec_moteur(droits.get(), &moteur.get());
         if !ecole.get() {
@@ -384,6 +398,7 @@ pub fn AppCoquille() -> impl IntoView {
             ),
             total_non_lus.get(),
         );
+        v = navigation::avec_liens_a_confirmer(v, liens_a_confirmer.get().flatten().unwrap_or(0));
         // Socle 28 : un module fermé quitte le menu ; qui peut le rouvrir le garde, pour consulter.
         if !moteur.get().a_etablissement("modules.activer") {
             v = navigation::sans_modules_fermes(v, &portail.modules().fermes);

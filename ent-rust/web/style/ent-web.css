@@ -611,6 +611,7 @@
 .ra-etapes { list-style: decimal; padding-left: var(--esp-6); display: grid; gap: var(--esp-2); }
 .ra-etape { display: flex; flex-wrap: wrap; gap: var(--esp-2); align-items: center; justify-content: space-between; }
 .ra-formulaire { display: grid; gap: var(--esp-3); max-width: 36rem; margin-block: var(--esp-4); }
+.ra-cibles { display: flex; flex-wrap: wrap; gap: var(--esp-2) var(--esp-3); max-height: 12rem; overflow-y: auto; }
 .ra-apercu { margin-block: var(--esp-3); padding: var(--esp-3); border-radius: var(--rayon); background: var(--c-surface-2); border: 1px solid var(--c-ligne); }
 .ra-tableau-conteneur { overflow-x: auto; margin-block: var(--esp-2); border-radius: var(--rayon); border: 1px solid var(--c-ligne); background: var(--c-surface); }
 .ra-tableau { width: 100%; border-collapse: collapse; font-size: var(--taille-s); }

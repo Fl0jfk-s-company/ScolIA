@@ -13,6 +13,7 @@ use std::net::SocketAddr;
 
 use chrono::{Datelike, Duration, NaiveDate};
 use ent_web_api::{ApiClient, ApiError};
+use ent_web_app::modules::calendrier_structure::modele::{composer_evenement, DIFFUSION_INITIALE};
 use ent_web_app::modules::referentiel_admin::modele::{
     annee_courante, composer_grille, composer_periodes, composer_plage, composer_site,
     lignes_depuis_grille, lignes_depuis_periodes, periodes_modele, regrouper_calendrier,
@@ -555,4 +556,36 @@ async fn signalements_d_assiduite() {
         prof.proposer_signalements(mois).await,
         Err(ApiError::Interdit(_))
     ));
+}
+
+/// Le geste de tous les jours : ajouter un événement en laissant les cases telles qu'elles s'ouvrent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn un_evenement_se_cree_sans_toucher_aux_cases() {
+    let Some(base) = demarrer().await else { return };
+    let l = labo::bootstrap(&base).await.expect("labo");
+    let admin = personnel(&base, &l, "admin").await;
+    let _ = admin.amorcer_referentiel().await;
+    let annees = admin.annees_statut().await.expect("années");
+    let courante = annee_courante(&annees).expect("une année courante").clone();
+    let jour = (courante.date_debut + Duration::days(30)).to_string();
+    let (familles, personnels) = DIFFUSION_INITIALE;
+    let saisie = composer_evenement(
+        courante.id,
+        "vacances",
+        &format!("Pont {}", suffixe()),
+        &jour,
+        &jour,
+        "",
+        "",
+        "",
+        "",
+        familles,
+        personnels,
+        "",
+    )
+    .expect("saisie valide");
+    admin
+        .creer_evenement_calendrier(&saisie)
+        .await
+        .expect("événement créé avec les cases par défaut");
 }

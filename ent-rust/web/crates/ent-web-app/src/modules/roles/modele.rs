@@ -13,6 +13,12 @@ use uuid::Uuid;
 
 /// Portée sans cible explicite : les classes ou groupes sont choisis dans le rôle.
 pub const PORTEE_DESIGNES: &str = "designes";
+pub const PORTEE_SITES: &str = "sites_designes";
+
+/// Portées qui exigent de choisir des cibles (le serveur en demande au moins une).
+pub fn portee_a_cibles(portee: &str) -> bool {
+    portee == PORTEE_DESIGNES || portee == PORTEE_SITES
+}
 /// Action et portée du droit de gérer les rôles.
 pub const ACTION_ROLES_GERER: &str = "roles.gerer";
 pub const PORTEE_ETABLISSEMENT: &str = "etablissement";
@@ -262,17 +268,27 @@ impl EditionRole {
 
     /// Classes et groupes désignés pour cette action.
     pub fn cibles(&self, action: &str) -> BTreeSet<Uuid> {
+        self.cibles_de(action, PORTEE_DESIGNES)
+    }
+
+    /// Cibles choisies pour ce droit (classes et groupes, ou sites).
+    pub fn cibles_de(&self, action: &str, portee: &str) -> BTreeSet<Uuid> {
         self.droits
-            .get(&(action.to_string(), PORTEE_DESIGNES.to_string()))
+            .get(&(action.to_string(), portee.to_string()))
             .cloned()
             .unwrap_or_default()
     }
 
     /// Coche ou décoche une cible ; sans effet si la portée « désignés » n'est pas cochée.
     pub fn definir_cible(&mut self, action: &str, cible: Uuid, coche: bool) {
+        self.definir_cible_de(action, PORTEE_DESIGNES, cible, coche);
+    }
+
+    /// Coche ou décoche une cible d'un droit coché.
+    pub fn definir_cible_de(&mut self, action: &str, portee: &str, cible: Uuid, coche: bool) {
         if let Some(c) = self
             .droits
-            .get_mut(&(action.to_string(), PORTEE_DESIGNES.to_string()))
+            .get_mut(&(action.to_string(), portee.to_string()))
         {
             if coche {
                 c.insert(cible);
@@ -294,7 +310,7 @@ impl EditionRole {
             .map(|((action, portee), cibles)| DroitApi {
                 action: action.clone(),
                 portee: portee.clone(),
-                cibles: if portee == PORTEE_DESIGNES {
+                cibles: if portee_a_cibles(portee) {
                     cibles.iter().copied().collect()
                 } else {
                     Vec::new()
@@ -344,6 +360,16 @@ impl EditionRole {
                 "droits",
                 "Choisissez au moins une classe ou un groupe pour chaque droit « désignés »."
                     .into(),
+            ));
+        }
+        if self
+            .droits
+            .iter()
+            .any(|((_, p), c)| p == PORTEE_SITES && c.is_empty())
+        {
+            v.push((
+                "droits",
+                "Choisissez au moins un site pour chaque droit « sites désignés ».".into(),
             ));
         }
         v
@@ -435,6 +461,7 @@ pub fn libelle_court_portee(code: &str) -> &'static str {
         "mes_classes" => "Mes classes",
         "mes_groupes" => "Mes groupes",
         "designes" => "Désignés",
+        "sites_designes" => "Sites désignés",
         _ => "Autre",
     }
 }
@@ -446,6 +473,7 @@ pub fn aide_portee(code: &str) -> &'static str {
         "mes_classes" => "Les élèves que la personne enseigne.",
         "mes_groupes" => "Les élèves des groupes et ateliers dont la personne est responsable.",
         "designes" => "Les élèves des classes ou groupes choisis ci-dessous.",
+        "sites_designes" => "Les élèves des sites choisis ci-dessous.",
         _ => "",
     }
 }
@@ -892,5 +920,18 @@ mod tests {
         assert_eq!(libelle_portee(&cat, "xyz"), "xyz");
         assert_eq!(libelle_court_portee("mes_groupes"), "Mes groupes");
         assert!(!aide_portee("designes").is_empty());
+    }
+
+    #[test]
+    fn un_droit_sur_des_sites_designes_part_avec_ses_sites() {
+        let cle = ("notes.lire".to_string(), PORTEE_SITES.to_string());
+        let mut e = EditionRole::vide();
+        e.nom = "Site nord".into();
+        e.droits.insert(cle, BTreeSet::new());
+        assert!(e.erreurs()[0].1.contains("un site"));
+        e.definir_cible_de("notes.lire", PORTEE_SITES, id(9), true);
+        assert!(e.erreurs().is_empty());
+        assert_eq!(e.droits_a_envoyer()[0].cibles, [id(9)]);
+        assert_eq!(libelle_court_portee(PORTEE_SITES), "Sites désignés");
     }
 }
