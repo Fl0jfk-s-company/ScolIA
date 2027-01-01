@@ -133,6 +133,7 @@ private fun FicheAllegee(modele: AppModele, ligne: EleveLigne, fermer: () -> Uni
                 Ligne(p.libelle, listOfNotNull(FicheEleve.echeance(p, ::dateFr), p.valeurCode).joinToString(" — ").ifBlank { null }, droite = FicheEleve.libelleGravite(p.gravite))
             }
         }
+        FaitsAccueilDeLEleve(modele, ligne.id)
         AppelerFamille(modele, ligne.id)
         OutlinedButton(onClick = fermer, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Retour") }
     }
