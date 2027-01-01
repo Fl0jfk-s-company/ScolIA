@@ -394,8 +394,12 @@ impl ApiClient {
         &self,
         eleve: Uuid,
     ) -> Result<Vec<ent_types::messagerie_boites::ProfesseurJoignableDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/messagerie/eleves/{eleve}/professeurs"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/messagerie/eleves/{eleve}/professeurs"),
+            None,
+        )
+        .await
     }
 
     /// Ouvre un fil avec un professeur ; rend l'identifiant du fil.

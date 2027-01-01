@@ -44,7 +44,12 @@ pub fn libelle_statut(statut: &str) -> &'static str {
 /// Dans les listes : une demande close dit son issue (« Accordée », « Refusée »…) quand le service l'a choisie.
 pub fn libelle_resultat(statut: &str, issue: Option<&str>) -> &'static str {
     (statut == "close")
-        .then(|| ISSUES.iter().find(|(c, _)| Some(*c) == issue).map(|(_, l)| *l))
+        .then(|| {
+            ISSUES
+                .iter()
+                .find(|(c, _)| Some(*c) == issue)
+                .map(|(_, l)| *l)
+        })
         .flatten()
         .unwrap_or_else(|| libelle_statut(statut))
 }
@@ -343,7 +348,10 @@ mod tests {
         assert_eq!(libelle_statut("inconnu"), "En cours");
         assert_eq!(libelle_resultat("close", Some("refusee")), "Refusée");
         assert_eq!(libelle_resultat("close", None), "Terminée");
-        assert_eq!(libelle_resultat("prise", Some("refusee")), "Prise en charge");
+        assert_eq!(
+            libelle_resultat("prise", Some("refusee")),
+            "Prise en charge"
+        );
         assert!(peut_annuler("deposee") && !peut_annuler("prise") && !peut_annuler("close"));
     }
 

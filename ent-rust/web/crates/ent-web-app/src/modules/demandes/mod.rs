@@ -32,8 +32,8 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
     controler_hse, filtrer_natures, heures_vers_quarts, libelle_champ, libelle_decision,
-    libelle_motif_hse, libelle_option, libelle_resultat, libelle_statut, lire_champ, peut_annuler, quarts_vers_texte,
-    sujet_demande, MOTIFS_DECISION, MOTIFS_HSE,
+    libelle_motif_hse, libelle_option, libelle_resultat, libelle_statut, lire_champ, peut_annuler,
+    quarts_vers_texte, sujet_demande, MOTIFS_DECISION, MOTIFS_HSE,
 };
 
 // ───────────────────────── Faire une demande (porte unique) ─────────────────────────

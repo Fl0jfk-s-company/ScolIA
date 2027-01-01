@@ -183,7 +183,9 @@ impl ApiClient {
         struct Acces {
             ouvert: bool,
         }
-        let r: Acces = self.appel(Methode::Get, "/messagerie/vigilance/acces", None).await?;
+        let r: Acces = self
+            .appel(Methode::Get, "/messagerie/vigilance/acces", None)
+            .await?;
         Ok(r.ouvert)
     }
 

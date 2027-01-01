@@ -392,7 +392,10 @@ fn DetailClasse(detail: ClasseDetailApi) -> impl IntoView {
 /// Absences et retards du jour, montrés au seul professeur principal : le serveur répond « non visible » aux autres.
 #[component]
 fn AbsencesDuJour(classe_id: Uuid) -> impl IntoView {
-    let jour = LocalResource::new(move || async move { session::client().classe_jour(classe_id).await.ok() });
+    let jour =
+        LocalResource::new(
+            move || async move { session::client().classe_jour(classe_id).await.ok() },
+        );
     move || {
         jour.get().flatten().filter(|j| j.visible).map(|j| view! {
             <section class="classe-section" aria-labelledby="classe-jour">
@@ -433,10 +436,16 @@ fn resume_du_jour(l: &ent_types::assiduite::LigneClasseJourDto) -> String {
         }
     }
     if l.non_justifiees > 0 {
-        morceaux.push(format!("{} demi-journée(s) non justifiée(s) cette année", l.non_justifiees));
+        morceaux.push(format!(
+            "{} demi-journée(s) non justifiée(s) cette année",
+            l.non_justifiees
+        ));
     }
     if l.recentes >= 4 {
-        morceaux.push(format!("{} demi-journée(s) d'absence en 30 jours", l.recentes));
+        morceaux.push(format!(
+            "{} demi-journée(s) d'absence en 30 jours",
+            l.recentes
+        ));
     }
     morceaux.join(" · ")
 }

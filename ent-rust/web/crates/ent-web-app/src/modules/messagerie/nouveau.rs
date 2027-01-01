@@ -285,7 +285,10 @@ fn Formulaire(mode: Mode) -> impl IntoView {
                             }
                             notifications.succes("Message envoyé.".to_string());
                             en_envoi.set(false);
-                            navigate(&format!("{}/{}", navigation::MESSAGES, fil), Default::default());
+                            navigate(
+                                &format!("{}/{}", navigation::MESSAGES, fil),
+                                Default::default(),
+                            );
                         }
                         Err(e) => {
                             erreur_envoi.set(Some(traiter_echec(&e)));
