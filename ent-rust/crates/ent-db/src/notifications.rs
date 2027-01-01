@@ -2028,7 +2028,13 @@ impl Expediteur {
             tx.rollback().await.map_err(db)?;
             return Ok(Some("plafond_personne"));
         }
-        if etab_jour >= i64::from(plafonds.sms_par_jour) {
+        // Une part du plafond du jour reste aux envois qui ne peuvent pas attendre (absence, santé, sécurité).
+        let mut limite = i64::from(plafonds.sms_par_jour);
+        if !crate::notification_reglages::jamais_retardee(&e.kind) {
+            let part = crate::structure_etab::structure::entier(&mut tx, e.etablissement_id, "notifications.sms_reserve_urgences_pct").await?;
+            limite -= limite * part / 100;
+        }
+        if etab_jour >= limite {
             tx.rollback().await.map_err(db)?;
             return Ok(Some("plafond_etablissement"));
         }
