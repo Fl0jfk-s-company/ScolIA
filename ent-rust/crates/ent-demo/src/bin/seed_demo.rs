@@ -71,6 +71,28 @@ async fn compte_du_profil(
         .map_err(|e| format!("connexion ({profil}) : {e}"))
 }
 
+/// Les premiers comptes de famille du jeu qui se connectent.
+async fn comptes_famille(
+    ent: &ent_db::PgEnt,
+    jeu: &ent_demo::Jeu,
+    etab: uuid::Uuid,
+    mdp: &str,
+    combien: usize,
+) -> Result<Vec<uuid::Uuid>, String> {
+    let t = jeu.tables.get("14_comptes").ok_or("14_comptes absent")?;
+    let (courriels, profils) = (t.colonne("courriel"), t.colonne("profil"));
+    let mut comptes = Vec::new();
+    for (i, _) in profils.iter().enumerate().filter(|(_, p)| **p == "famille") {
+        if comptes.len() == combien {
+            break;
+        }
+        if let Ok(s) = ent.login(courriels[i], mdp, etab).await {
+            comptes.push(s.user_id);
+        }
+    }
+    Ok(comptes)
+}
+
 /// Premier compte de direction du jeu : certains droits (autorisations) ne sont pas donnés à l'administrateur.
 async fn compte_de_direction(
     ent: &ent_db::PgEnt,
@@ -106,6 +128,10 @@ async fn services(
     // Une place de périscolaire proposée et une salle sur validation, pour les montrer à l'écran.
     let prof = compte_du_profil(ent, jeu, etab, mdp, "prof").await?;
     ent_demo::charger_attente_salle::charger_attente_salle(ent, jeu, etab, direction, prof)
+        .await
+        .map_err(|e| e.to_string())?;
+    let familles = comptes_famille(ent, jeu, etab, mdp, 10).await?;
+    ent_demo::charger_attente_salle::charger_covoiturage(ent, etab, direction, &familles)
         .await
         .map_err(|e| e.to_string())?;
     Ok(())

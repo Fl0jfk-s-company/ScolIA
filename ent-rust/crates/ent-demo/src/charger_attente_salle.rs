@@ -6,6 +6,7 @@ use chrono::{Duration, NaiveTime, Utc};
 use ent_db::{Acteur, PgEnt};
 use ent_types::agenda::RegleLieu;
 use ent_types::periscolaire::{CreerActiviteBody, InscrireBody, RetirerBody};
+use ent_types::periscolaire_services::AnnonceCovoitBody;
 use uuid::Uuid;
 
 use crate::{ErreurDemo, Jeu};
@@ -134,4 +135,45 @@ pub async fn charger_attente_salle(
         .map_err(etape("désistement"))?;
     }
     Ok(())
+}
+
+/// Un compte de famille qui a republié trois annonces de covoiturage en un mois : la direction le voit dans
+/// « Covoiturages à regarder ». Essaie les comptes dans l'ordre (tous n'ont pas le droit de covoiturer) et ne refait
+/// rien si la liste n'est plus vide.
+pub async fn charger_covoiturage(
+    ent: &PgEnt,
+    etab: Uuid,
+    direction: Uuid,
+    familles: &[Uuid],
+) -> Result<(), ErreurDemo> {
+    let deja = ent
+        .covoiturage_a_regarder_for_actor(etab, direction, "direction")
+        .await
+        .map_err(etape("covoiturages à regarder"))?;
+    if !deja.is_empty() {
+        return Ok(());
+    }
+    let annonce = AnnonceCovoitBody {
+        role: "propose".into(),
+        sens: "aller_retour".into(),
+        jours: vec![1, 2, 4],
+        zone: "Quartier de la gare".into(),
+        places: 2,
+        consentement: true,
+    };
+    for parent in familles {
+        if ent.publier_annonce_covoit_for_actor(etab, *parent, &annonce).await.is_err() {
+            continue;
+        }
+        for _ in 0..2 {
+            ent.retirer_annonce_covoit_for_actor(etab, *parent)
+                .await
+                .map_err(etape("retrait d'annonce"))?;
+            ent.publier_annonce_covoit_for_actor(etab, *parent, &annonce)
+                .await
+                .map_err(etape("annonce de covoiturage"))?;
+        }
+        return Ok(());
+    }
+    Err(ErreurDemo::Ecriture("aucun compte de famille ne peut publier un covoiturage".into()))
 }
