@@ -1018,6 +1018,16 @@ async fn as6_aucun_appel_manquant_pendant_les_vacances() {
 
 // ───────────────────────── Rappel de fin de journée (AS-228) et incohérences traitées (AS-153) ─────────────
 
+async fn regler_heure_rappel(ent: &PgEnt, cast: &LaboCast, minutes: i32) {
+    let corps = ent_types::automatismes::ReglerAutomatismeBody {
+        actif: None,
+        params: vec![ent_types::automatismes::ValeurParamBody { code: "heure_rappel_fin_journee".into(), valeur: minutes }],
+    };
+    ent.regler_automatisme_for_actor(cast.etablissement_id, cast.direction.user_id, "direction", "assiduite.relance_appel", &corps)
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn as6_rappel_groupe_de_fin_de_journee_un_seul_par_intervenant() {
     let Some((ent, cast)) = labo().await else {
@@ -1039,6 +1049,11 @@ async fn as6_rappel_groupe_de_fin_de_journee_un_seul_par_intervenant() {
         .await
         .unwrap()
     };
+    // Réglé à 18 h par l'établissement : rien à 17 h 31, le défaut ne vaut plus.
+    regler_heure_rappel(&ent, &cast, 18 * 60).await;
+    ent.verifier_jour_systeme(etab, instant(&ent, &cast, jour, 17, 31).await).await.unwrap();
+    assert_eq!(rappels().await, 0, "avant l'heure réglée : aucun rappel groupé");
+    regler_heure_rappel(&ent, &cast, 17 * 60 + 30).await;
     ent.verifier_jour_systeme(etab, instant(&ent, &cast, jour, 17, 29).await).await.unwrap();
     assert_eq!(rappels().await, 0, "avant 17 h 30 : aucun rappel groupé");
     for m in [30, 31] {
