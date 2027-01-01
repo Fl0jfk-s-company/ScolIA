@@ -513,6 +513,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "repas.rappels",
+        40,
+        "Rappel du jeudi aux familles qui n'ont rien réservé pour la semaine suivante",
+        3600,
+        true,
+    ),
+    t(
         "rgpd.conformite",
         27,
         "Gels, sorties d'élèves et effacements validés",
