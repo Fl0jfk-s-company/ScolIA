@@ -12,6 +12,7 @@ use leptos_meta::Title;
 
 use crate::modules::finances::modele::euros;
 use crate::modules::finances::reductions::CATEGORIES;
+use crate::modules::finances_comptes::modele::annee_scolaire_de;
 use crate::modules::finances_grilles::modele::lire_date;
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
@@ -83,7 +84,7 @@ pub fn PageAvoirsLot() -> impl IntoView {
 
 #[component]
 fn Lot() -> impl IntoView {
-    let annee = RwSignal::new(String::new());
+    let annee = RwSignal::new(annee_scolaire_de(chrono::Utc::now().date_naive()));
     let categorie = RwSignal::new(String::new());
     let debut = RwSignal::new(String::new());
     let fin = RwSignal::new(String::new());
@@ -198,13 +199,14 @@ fn Brouillons(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
         version.track();
         async move { session::client().avoirs_brouillons().await }
     });
-    // Les pièces dont la suppression attend confirmation.
-    let a_supprimer = RwSignal::new(Vec::<uuid::Uuid>::new());
+    // Le lot et les pièces dont la suppression attend confirmation.
+    let a_supprimer = RwSignal::new(None::<(uuid::Uuid, Vec<uuid::Uuid>)>);
     let supprimer = move || {
-        let b = SupprimerAvoirsBrouillonsBody {
-            pieces: a_supprimer.get_untracked(),
+        let Some((lot, pieces)) = a_supprimer.get_untracked() else {
+            return;
         };
-        a_supprimer.set(Vec::new());
+        let b = SupprimerAvoirsBrouillonsBody { lot, pieces };
+        a_supprimer.set(None);
         ecriture.lancer(async move {
             let r = session::client().supprimer_avoirs_brouillons(&b).await?;
             Ok(format!(
@@ -218,13 +220,12 @@ fn Brouillons(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
         <section class="pile" aria-labelledby="avoirs-brouillons">
             <h2 id="avoirs-brouillons">"Avoirs en brouillon"</h2>
             {move || {
-                let choisis = a_supprimer.get();
-                (!choisis.is_empty()).then(|| view! {
+                a_supprimer.get().map(|(_, choisis)| view! {
                     <div class="carte pile" role="alert">
                         <p>{format!("Supprimer {} avoir(s) en brouillon ? Rien n'a été émis.", choisis.len())}</p>
                         <Bouton desactive=Signal::derive(move || ecriture.en_cours.get())
                             on_click=Callback::new(move |_| supprimer())>"Confirmer la suppression"</Bouton>
-                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| a_supprimer.set(Vec::new()))>"Annuler"</Bouton>
+                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| a_supprimer.set(None))>"Annuler"</Bouton>
                     </div>
                 })
             }}
@@ -235,13 +236,14 @@ fn Brouillons(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
                     let ids: Vec<_> = lot.iter().map(|a| a.piece_id).collect();
                     let total: i64 = lot.iter().map(|a| a.montant_centimes).sum();
                     let nb = lot.len();
+                    let id_lot = lot[0].lot;
                     let titre = format!("{} · {nb} avoir(s), {}", lot[0].cree_le, euros(total));
                     view! {
                         <section class="carte pile">
                             <h3>{titre}</h3>
                             {(nb > 1).then(|| view! {
                                 <Bouton variante=Variante::Secondaire
-                                    on_click=Callback::new(move |_| a_supprimer.set(ids.clone()))>{format!("Supprimer les {nb}")}</Bouton>
+                                    on_click=Callback::new(move |_| a_supprimer.set(Some((id_lot, ids.clone()))))>{format!("Supprimer les {nb}")}</Bouton>
                             })}
                             <ul class="pile">
                                 {lot.into_iter().map(|a| {
@@ -250,7 +252,7 @@ fn Brouillons(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
                                         <li>
                                             <span>{format!("{} · facture {} · {}", a.compte, a.facture, euros(a.montant_centimes))}</span>" "
                                             <Bouton variante=Variante::Secondaire
-                                                on_click=Callback::new(move |_| a_supprimer.set(vec![id]))>"Supprimer"</Bouton>
+                                                on_click=Callback::new(move |_| a_supprimer.set(Some((id_lot, vec![id]))))>"Supprimer"</Bouton>
                                         </li>
                                     }
                                 }).collect_view()}

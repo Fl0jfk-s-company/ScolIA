@@ -302,10 +302,11 @@ impl PgEnt {
             "SELECT count(*) FROM (SELECT f.id FROM ent_fac_facture f
               WHERE f.etablissement_id = $1 AND f.id = ANY($2) AND f.type_piece = 'avoir' AND f.statut = 'brouillon'
                 AND EXISTS (SELECT 1 FROM ent_fac_ligne l WHERE l.etablissement_id = $1 AND l.facture_id = f.id
-                              AND l.source_cle LIKE 'avoir:%') FOR UPDATE) x",
+                              AND l.source_cle LIKE $3) FOR UPDATE) x",
         )
         .bind(etab)
         .bind(&pieces)
+        .bind(format!("avoir:{}:%", b.lot))
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
@@ -314,7 +315,7 @@ impl PgEnt {
                 "un avoir de la liste est déjà émis ou supprimé : rien n'a été retiré, actualisez la liste",
             ));
         }
-        let retirees = crate::finances_auto::retirer_lignes_avoirs_brouillons(&mut tx, etab, &pieces).await?;
+        let retirees = crate::finances_auto::retirer_lignes_avoirs_brouillons(&mut tx, etab, &pieces, b.lot).await?;
         let total: i64 = retirees.iter().map(|r| r.1).sum();
         crate::finances_auto::solder_brouillons(&mut tx, etab, &pieces).await?;
         journaliser_tx(

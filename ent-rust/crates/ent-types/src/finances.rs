@@ -406,6 +406,8 @@ pub struct AvoirBrouillonDto {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SupprimerAvoirsBrouillonsBody {
+    /// Une même pièce peut porter des lignes de plusieurs lots : seules celles de ce lot sont retirées.
+    pub lot: Uuid,
     pub pieces: Vec<Uuid>,
 }
 
