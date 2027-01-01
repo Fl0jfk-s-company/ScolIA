@@ -250,7 +250,7 @@ fn LienVigilance() -> impl IntoView {
         async move {
             d.messagerie_personnel
                 && !d.direction
-                && session::client().vigilance_messagerie().await.is_ok()
+                && session::client().vigilance_ouverte().await == Ok(true)
         }
     });
     view! {

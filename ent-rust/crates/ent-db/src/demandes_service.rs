@@ -796,6 +796,23 @@ pub(crate) async fn avis_demande(
     .bind(demande)
     .fetch_one(&mut *conn)
     .await?;
+    // Le demandeur lit le sens de la réponse dans l'avis : accordée ou refusée, sans autre détail.
+    let corps = match evenement {
+        "close" => {
+            let issue: Option<String> =
+                sqlx::query_scalar("SELECT issue FROM ent_dem_demande WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(demande)
+                    .fetch_one(&mut *conn)
+                    .await?;
+            match issue.as_deref() {
+                Some("accordee") => format!("Votre demande {numero} est accordée."),
+                Some("refusee") => format!("Votre demande {numero} est refusée."),
+                _ => corps,
+            }
+        }
+        _ => corps,
+    };
     // La personne visée n'est jamais prévenue, même membre du service ou attributaire (R-DM47).
     let vises = if vers_service { crate::demandes_prise::vises_de(&mut *conn, etab, demande).await? } else { vec![] };
     // Un retard s'adresse au responsable de la file (et à l'agent qui l'a prise), pas à tout le service.

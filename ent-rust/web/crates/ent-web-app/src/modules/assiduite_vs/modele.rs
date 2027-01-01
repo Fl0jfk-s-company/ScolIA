@@ -292,6 +292,7 @@ pub fn libelle_cause(code: Option<&str>) -> &'static str {
         Some("correction") => "l'appel a été corrigé",
         Some("sujet_gele") => "dossier gelé",
         Some("absence_levee") => "l'absence a été levée",
+        Some("excusee") => "la vie scolaire a excusé l'absence",
         Some(_) => "situation modifiée",
         None => "",
     }

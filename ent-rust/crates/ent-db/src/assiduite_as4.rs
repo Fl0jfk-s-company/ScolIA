@@ -1145,6 +1145,125 @@ impl PgEnt {
 
     // ── Vue de classe du professeur principal (AS-237) ────────────────────────────────────────
 
+    /// Absences et retards du jour d'une classe, pour son professeur principal seulement. Le motif de santé ou
+    /// réservé à la vie scolaire n'est pas communiqué ; le texte écrit par la famille n'est jamais lu ici.
+    pub async fn assiduite_classe_jour_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, classe_id: Uuid)
+        -> Result<ent_types::assiduite::ClasseJourDto, EntDbError> {
+        if matches!(role, "parent" | "eleve") {
+            return Err(EntDbError::Forbidden);
+        }
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let ferme = ent_types::assiduite::ClasseJourDto { visible: false, jour, lignes: Vec::new() };
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if !crate::structure_etab::structure::booleen(&mut tx, etab, "absences.pp_voit_jour").await? {
+            tx.commit().await.map_err(db)?;
+            return Ok(ferme);
+        }
+        let principal: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_mission m
+               JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'professeur_principal'
+               JOIN ent_agent ag ON ag.etablissement_id = m.etablissement_id AND ag.id = m.agent_id
+               JOIN ent_personne pe ON pe.etablissement_id = ag.etablissement_id AND pe.id = ag.personne_id
+               JOIN ent_mission_perimetre p ON p.etablissement_id = m.etablissement_id AND p.mission_id = m.id
+                    AND p.nature = 'classe' AND p.cible_id = $3
+              WHERE m.etablissement_id = $1 AND pe.user_id = $2 AND m.annule_le IS NULL
+                AND m.du <= $4 AND (m.au IS NULL OR m.au >= $4))",
+        )
+        .bind(etab)
+        .bind(acteur)
+        .bind(classe_id)
+        .bind(jour)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !principal {
+            tx.commit().await.map_err(db)?;
+            return Ok(ferme);
+        }
+        const DE_LA_CLASSE: &str = "SELECT e.id FROM ent_eleve e JOIN ent_classe c ON c.etablissement_id = e.etablissement_id AND c.id = $3
+              WHERE e.etablissement_id = $1 AND (e.date_sortie IS NULL OR e.date_sortie > $2)
+                AND (e.classe IN (c.code, c.libelle) OR EXISTS (SELECT 1 FROM ent_affectation a
+                     WHERE a.etablissement_id = c.etablissement_id AND a.classe_id = c.id AND a.eleve_id = e.id
+                       AND a.date_debut <= $2 AND (a.date_fin IS NULL OR a.date_fin >= $2)))";
+        // (élève, nom, moment, qualification, motif, motif masqué)
+        let absences: Vec<(Uuid, String, String, String, Option<String>, bool)> = sqlx::query_as(&format!(
+            "SELECT e.id, btrim(concat_ws(' ', e.nom, e.prenom)),
+                    CASE WHEN s.kind = 'demi_journee' THEN CASE s.periode WHEN 'matin' THEN 'matin' ELSE 'après-midi' END
+                         ELSE to_char(s.heure_debut, 'HH24:MI') || ' à ' || to_char(s.heure_fin, 'HH24:MI') END,
+                    a.qualification,
+                    CASE WHEN m.visible_famille AND NOT COALESCE(n.medical, false) THEN m.libelle END,
+                    COALESCE(NOT m.visible_famille OR COALESCE(n.medical, false), false)
+               FROM ent_asd_absence_seance s
+               JOIN ent_asd_absence a ON a.etablissement_id = s.etablissement_id AND a.id = s.absence_id
+               JOIN ent_eleve e ON e.etablissement_id = s.etablissement_id AND e.id = s.eleve_id
+               LEFT JOIN ent_asd_motif m ON m.etablissement_id = a.etablissement_id AND m.id = a.motif_id
+               LEFT JOIN ref_asd_nature_motif n ON n.code = COALESCE(m.nature_code, a.nature_code)
+              WHERE s.etablissement_id = $1 AND s.jour = $2 AND s.retiree_le IS NULL AND a.etat <> 'retire'
+                AND s.eleve_id IN ({DE_LA_CLASSE})
+              ORDER BY 2, 1, s.heure_debut NULLS FIRST, s.periode DESC"
+        ))
+        .bind(etab)
+        .bind(jour)
+        .bind(classe_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let retards: Vec<(Uuid, String, String)> = sqlx::query_as(&format!(
+            "SELECT e.id, btrim(concat_ws(' ', e.nom, e.prenom)),
+                    COALESCE(r.minutes::text || ' min', 'retard')
+               FROM ent_retard r JOIN ent_eleve e ON e.etablissement_id = r.etablissement_id AND e.id = r.eleve_id
+              WHERE r.etablissement_id = $1 AND r.jour = $2 AND r.eleve_id IN ({DE_LA_CLASSE}) ORDER BY 2, 1"
+        ))
+        .bind(etab)
+        .bind(jour)
+        .bind(classe_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let mut lignes: Vec<ent_types::assiduite::LigneClasseJourDto> = Vec::new();
+        fn ligne<'a>(l: &'a mut Vec<ent_types::assiduite::LigneClasseJourDto>, id: Uuid, nom: String)
+            -> &'a mut ent_types::assiduite::LigneClasseJourDto {
+            let i = l.iter().position(|x| x.eleve_id == id).unwrap_or_else(|| {
+                l.push(ent_types::assiduite::LigneClasseJourDto {
+                    eleve_id: id, nom, absences: Vec::new(), retards: Vec::new(), etat: None, motif: None,
+                    motif_masque: false, demi_journees: 0, non_justifiees: 0, recentes: 0,
+                });
+                l.len() - 1
+            });
+            &mut l[i]
+        }
+        for (id, nom, moment, qualification, motif, masque) in absences {
+            let l = ligne(&mut lignes, id, nom);
+            if !l.absences.contains(&moment) {
+                l.absences.push(moment);
+            }
+            let etat = match qualification.as_str() {
+                "en_attente" => "À régulariser",
+                "excuse_valable" | "reputee_legitime" => "Excusée",
+                _ => "Non justifiée",
+            };
+            // Plusieurs épisodes le même jour : celui qui reste à régulariser l'emporte.
+            if l.etat.as_deref() != Some("À régulariser") {
+                l.etat = Some(etat.into());
+            }
+            l.motif = l.motif.take().or(motif);
+            l.motif_masque |= masque;
+        }
+        for (id, nom, duree) in retards {
+            ligne(&mut lignes, id, nom).retards.push(duree);
+        }
+        if !lignes.is_empty() {
+            for c in self.assiduite_ma_classe_for_actor(etab, acteur, role).await? {
+                if let Some(l) = lignes.iter_mut().find(|l| l.eleve_id == c.eleve_id) {
+                    (l.demi_journees, l.non_justifiees, l.recentes) = (c.demi_journees, c.non_justifiees, c.recentes);
+                }
+            }
+        }
+        lignes.sort_by(|a, b| a.nom.cmp(&b.nom));
+        Ok(ent_types::assiduite::ClasseJourDto { visible: true, jour, lignes })
+    }
+
     /// Élèves des classes dont l'acteur est professeur principal aujourd'hui, avec leurs comptes de l'année scolaire.
     /// Liste vide pour qui n'est pas professeur principal ; aucun motif ni détail d'absence.
     pub async fn assiduite_ma_classe_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)

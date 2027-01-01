@@ -258,6 +258,19 @@ impl ApiClient {
         self.appel(Methode::Get, "/pilotage/ma-classe", None).await
     }
 
+    /// `GET /assiduite/ma-classe/{classe}/jour` : absences et retards du jour (professeur principal).
+    pub async fn classe_jour(
+        &self,
+        classe_id: Uuid,
+    ) -> Result<ent_types::assiduite::ClasseJourDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/assiduite/ma-classe/{classe_id}/jour"),
+            None,
+        )
+        .await
+    }
+
     pub async fn ma_classe(&self) -> Result<Vec<LigneMaClasseDto>, ApiError> {
         self.appel(Methode::Get, "/assiduite/ma-classe", None).await
     }

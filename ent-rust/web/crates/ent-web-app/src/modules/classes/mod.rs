@@ -282,6 +282,7 @@ pub fn PageClasse() -> impl IntoView {
 #[component]
 fn DetailClasse(detail: ClasseDetailApi) -> impl IntoView {
     let titre = detail.classe.code.clone();
+    let classe_id = detail.classe.id;
     let description = description_classe(&detail.classe);
     let avec_naissance = a_des_dates_naissance(&detail.eleves);
     let eleves = detail.eleves;
@@ -291,6 +292,7 @@ fn DetailClasse(detail: ClasseDetailApi) -> impl IntoView {
         <EnTetePage titre=titre sous_titre=description>
             <LienBouton href=navigation::EMPLOI_DU_TEMPS variante=Variante::Secondaire>"Emploi du temps"</LienBouton>
         </EnTetePage>
+        <AbsencesDuJour classe_id=classe_id/>
         <section class="classe-section" aria-labelledby="classe-eleves">
             <h2 id="classe-eleves">"Élèves"</h2>
             {if eleves.is_empty() {
@@ -385,4 +387,56 @@ fn DetailClasse(detail: ClasseDetailApi) -> impl IntoView {
             </section>
         })}
     }
+}
+
+/// Absences et retards du jour, montrés au seul professeur principal : le serveur répond « non visible » aux autres.
+#[component]
+fn AbsencesDuJour(classe_id: Uuid) -> impl IntoView {
+    let jour = LocalResource::new(move || async move { session::client().classe_jour(classe_id).await.ok() });
+    move || {
+        jour.get().flatten().filter(|j| j.visible).map(|j| view! {
+            <section class="classe-section" aria-labelledby="classe-jour">
+                <h2 id="classe-jour">"Absences et retards du jour"</h2>
+                {if j.lignes.is_empty() {
+                    view! { <p>"Aucune absence ni retard enregistré aujourd'hui."</p> }.into_any()
+                } else {
+                    view! {
+                        <ul>
+                            {j.lignes.into_iter().map(|l| view! {
+                                <li>
+                                    <a href=format!("{}/{}", navigation::ELEVES, l.eleve_id)>{l.nom.clone()}</a>
+                                    {" : "}{resume_du_jour(&l)}
+                                </li>
+                            }).collect_view()}
+                        </ul>
+                    }.into_any()
+                }}
+            </section>
+        })
+    }
+}
+
+fn resume_du_jour(l: &ent_types::assiduite::LigneClasseJourDto) -> String {
+    let mut morceaux = Vec::new();
+    if !l.absences.is_empty() {
+        morceaux.push(format!("absent(e) {}", l.absences.join(", ")));
+    }
+    if !l.retards.is_empty() {
+        morceaux.push(format!("retard {}", l.retards.join(", ")));
+    }
+    if let Some(etat) = &l.etat {
+        morceaux.push(etat.to_lowercase());
+        match &l.motif {
+            Some(m) => morceaux.push(format!("motif : {m}")),
+            None if l.motif_masque => morceaux.push("motif non communiqué".into()),
+            None => {}
+        }
+    }
+    if l.non_justifiees > 0 {
+        morceaux.push(format!("{} demi-journée(s) non justifiée(s) cette année", l.non_justifiees));
+    }
+    if l.recentes >= 4 {
+        morceaux.push(format!("{} demi-journée(s) d'absence en 30 jours", l.recentes));
+    }
+    morceaux.join(" · ")
 }

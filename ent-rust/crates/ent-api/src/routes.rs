@@ -720,6 +720,7 @@ pub fn router() -> Router<AppState> {
         .route("/messagerie/mon-export", get(exporter_mes_echanges))
         // M10a : référents de la vigilance (désignés par la direction) et indicateur sans contenu (MSG-228).
         .route("/messagerie/vigilance", get(vigilance_messagerie))
+        .route("/messagerie/vigilance/acces", get(vigilance_acces))
         .route("/messagerie/vigilance/referents/{user_id}", post(designer_referent_vigilance).delete(retirer_referent_vigilance))
         // M8a : gestes sur ses fils (muet, sortie de l'élève), mention d'encadrement, alerte de rédaction (majorité).
         .route("/messages/fils/{id}/muet", post(rendre_fil_muet))
@@ -10770,6 +10771,18 @@ async fn flux_messagerie(
 }
 
 /// MSG-228 : l'indicateur de vigilance, pour le seul référent désigné.
+async fn vigilance_acces(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let ouvert = state
+        .ent
+        .vigilance_ouverte_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "ouvert": ouvert })))
+}
+
 async fn vigilance_messagerie(
     State(state): State<AppState>,
     session: EntSession,

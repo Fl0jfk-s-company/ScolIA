@@ -19,6 +19,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/repas/prevision", get(effectif))
+        .route("/repas/prevision/prochain-jour", get(prochain_jour))
         .route("/repas/prevision/figer", post(figer))
         .route("/repas/prevision/secours", get(secours))
         .route("/repas/prevision/assiettes", get(assiettes))
@@ -42,6 +43,30 @@ pub fn routes() -> Router<AppState> {
 struct ServiceJour {
     activite_id: Uuid,
     jour: NaiveDate,
+}
+
+#[derive(Debug, Deserialize)]
+struct ServiceSeul {
+    activite_id: Uuid,
+}
+
+#[derive(Debug, Serialize)]
+struct ProchainJour {
+    jour: NaiveDate,
+}
+
+async fn prochain_jour(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<ServiceSeul>,
+) -> Res<Json<ProchainJour>> {
+    let apres = domain_eleve::horloge::date_paris(Utc::now());
+    let jour = s
+        .ent
+        .repas_prochain_jour_de_service_for_actor(se.etablissement_id, &se.role, q.activite_id, apres)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(ProchainJour { jour }))
 }
 
 async fn effectif(

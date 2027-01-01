@@ -32,7 +32,7 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
     controler_hse, filtrer_natures, heures_vers_quarts, libelle_champ, libelle_decision,
-    libelle_motif_hse, libelle_option, libelle_statut, lire_champ, peut_annuler, quarts_vers_texte,
+    libelle_motif_hse, libelle_option, libelle_resultat, libelle_statut, lire_champ, peut_annuler, quarts_vers_texte,
     sujet_demande, MOTIFS_DECISION, MOTIFS_HSE,
 };
 
@@ -334,10 +334,11 @@ fn LigneMaDemande(d: MaDemande, ecriture: Ecriture) -> impl IntoView {
         statut,
         objet,
         version,
+        issue,
         ..
     } = d;
     let annulable = peut_annuler(&statut);
-    let etat = libelle_statut(&statut);
+    let etat = libelle_resultat(&statut, issue.as_deref());
     let accessible = format!("Annuler la demande {numero}");
     view! {
         <li class="ui-liste__element">

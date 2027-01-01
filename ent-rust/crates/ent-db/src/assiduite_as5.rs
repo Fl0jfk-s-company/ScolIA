@@ -122,6 +122,7 @@ async fn periode_vivante(
     jour: NaiveDate,
     periode: &str,
     coupure: NaiveTime,
+    excusees_comptent: bool,
 ) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (
@@ -130,6 +131,7 @@ async fn periode_vivante(
               JOIN ent_asd_absence a ON a.etablissement_id = s.etablissement_id AND a.id = s.absence_id
              WHERE s.etablissement_id = $1 AND s.eleve_id = $2 AND s.jour = $3
                AND s.retiree_le IS NULL AND a.etat <> 'retire'
+               AND ($6 OR a.qualification NOT IN ('excuse_valable', 'reputee_legitime'))
                AND CASE WHEN s.kind = 'demi_journee' THEN s.periode
                         WHEN s.heure_debut < $5 THEN 'matin' ELSE 'apres_midi' END = $4
                AND NOT EXISTS (
@@ -149,6 +151,7 @@ async fn periode_vivante(
     .bind(jour)
     .bind(periode)
     .bind(coupure)
+    .bind(excusees_comptent)
     .fetch_one(&mut *conn)
     .await
     .map_err(db)
@@ -420,6 +423,7 @@ const TYPES_ECOUTES: &[&str] = &[
     crate::assiduite_as2::types_appel::ABSENCE_DEMENTIE,
     crate::assiduite_as2::types_appel::LOCALISE,
     crate::assiduite_as3::types_as3::ABSENCE_REQUALIFIEE,
+    crate::assiduite_as3::types_as3::ABSENCE_QUALIFIEE,
     ent_events::types::ELEVE_ABSENCE_ANNULEE_PRESENT,
     ent_events::types::RETARD_DECLARE,
     ent_events::types::ELEVE_DECEDE,
@@ -550,7 +554,11 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
             .map_err(db)?;
             Ok(())
         }
+        t if t == crate::assiduite_as3::types_as3::ABSENCE_QUALIFIEE => {
+            annuler_avis_excuses(tx, etab, eleve_id, e.aggregate_id, e.created_at).await
+        }
         t if t == crate::assiduite_as3::types_as3::ABSENCE_REQUALIFIEE => {
+            annuler_avis_excuses(tx, etab, eleve_id, e.aggregate_id, e.created_at).await?;
             decision_modifiee(
                 tx,
                 etab,
@@ -619,7 +627,7 @@ async fn avis_absence_ouverte(
         },
     };
     // La demi-journée compte-t-elle encore une absence à avertir (déjà corrigée, déjà localisée…) ?
-    if !periode_vivante(tx, etab, eleve_id, jour, periode, coupure).await? {
+    if !periode_vivante(tx, etab, eleve_id, jour, periode, coupure, true).await? {
         return Ok(());
     }
     let vivant: Option<(Uuid, String, Option<String>)> = sqlx::query_as(
@@ -776,7 +784,7 @@ async fn reconcilier_jour(
             marquer(tx, etab, id, "annule", c, None).await?;
             continue;
         }
-        if periode_vivante(tx, etab, eleve_id, jour, &periode, coupure).await? {
+        if periode_vivante(tx, etab, eleve_id, jour, &periode, coupure, true).await? {
             continue;
         }
         match annuler_avis(tx, etab, avis_id, "absence_corrigee", maintenant)
@@ -845,6 +853,46 @@ pub(crate) async fn marquer(
     .execute(&mut *tx)
     .await
     .map_err(db)?;
+    Ok(())
+}
+
+/// Après une qualification : un avis pas encore parti n'a plus d'objet quand l'absence est excusée (réglable).
+/// Un avis déjà parti reste : l'absence a bien eu lieu, aucun démenti n'est envoyé.
+async fn annuler_avis_excuses(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    eleve_id: Uuid,
+    absence_id: Uuid,
+    maintenant: DateTime<Utc>,
+) -> Result<(), EntDbError> {
+    if crate::structure_etab::structure::booleen(tx, etab, "absences.avis_meme_excusee").await? {
+        return Ok(());
+    }
+    let lignes: Vec<(Uuid, NaiveDate, String, Uuid)> = sqlx::query_as(
+        "SELECT d.id, d.jour, d.periode, d.avis_id FROM ent_asd_avis_demi_journee d
+          WHERE d.etablissement_id = $1 AND d.eleve_id = $2 AND d.statut = 'programme'
+            AND d.jour IN (SELECT s.jour FROM ent_asd_absence_seance s
+                            WHERE s.etablissement_id = $1 AND s.absence_id = $3 AND s.retiree_le IS NULL)
+          ORDER BY d.jour, d.periode, d.generation FOR UPDATE",
+    )
+    .bind(etab)
+    .bind(eleve_id)
+    .bind(absence_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db)?;
+    for (id, jour, periode, avis_id) in lignes {
+        let coupure = coupure_du_jour(tx, etab, eleve_id, jour).await?;
+        if periode_vivante(tx, etab, eleve_id, jour, &periode, coupure, false).await? {
+            continue;
+        }
+        if matches!(
+            annuler_avis(tx, etab, avis_id, "absence_corrigee", maintenant).await.map_err(db)?,
+            Annulation::Annule | Annulation::Introuvable
+        ) {
+            marquer(tx, etab, id, "annule", "excusee", None).await?;
+        }
+    }
     Ok(())
 }
 

@@ -389,6 +389,37 @@ impl ApiClient {
         .await
     }
 
+    /// Les professeurs à qui une famille peut écrire à propos de cet enfant.
+    pub async fn professeurs_joignables(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<ent_types::messagerie_boites::ProfesseurJoignableDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/messagerie/eleves/{eleve}/professeurs"), None)
+            .await
+    }
+
+    /// Ouvre un fil avec un professeur ; rend l'identifiant du fil.
+    pub async fn ecrire_a_un_professeur(
+        &self,
+        eleve: Uuid,
+        professeur: Uuid,
+        sujet: &str,
+        corps: &str,
+    ) -> Result<Uuid, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct Id {
+            id: Uuid,
+        }
+        let r: Id = self
+            .appel(
+                Methode::Post,
+                &format!("/messagerie/eleves/{eleve}/professeurs/{professeur}/fils"),
+                Some(json!({ "sujet": sujet, "corps": corps })),
+            )
+            .await?;
+        Ok(r.id)
+    }
+
     pub async fn ecrire_a_un_service(
         &self,
         boite: Uuid,
