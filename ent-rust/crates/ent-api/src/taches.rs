@@ -435,8 +435,7 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                         Err(e) => tracing::warn!("relance d'assiduité : {e}"),
                     }
                 }
-                // Dix minutes : le rappel groupé part à l'heure réglée, pas jusqu'à une heure après.
-                tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         });
     }
