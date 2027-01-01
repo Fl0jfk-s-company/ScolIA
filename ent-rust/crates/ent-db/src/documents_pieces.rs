@@ -2608,7 +2608,8 @@ mod tests {
                 .filter(|t| !t.demandable)
                 .map(|t| t.code)
                 .collect::<Vec<_>>(),
-            ["piece_de_demande"]
+            // L'attestation est versée par l'établissement (EX14), la reprise est un type technique.
+            ["attestation_certification", "piece_de_demande"]
         );
         // Seule l'identité se contrôle à l'accueil.
         assert_eq!(
