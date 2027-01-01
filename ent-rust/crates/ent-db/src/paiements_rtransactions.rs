@@ -954,6 +954,25 @@ impl PgEnt {
         Ok(out)
     }
 
+    /// File de travail : rejets et retours dont la facture reste à régler, et contestations encore ouvertes (comptés en base).
+    pub async fn rtransactions_a_traiter_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(i64, i64), EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+        let mut tx = self.fin_tx(etab).await?;
+        let n: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM ent_pay_rtransaction r
+                       JOIN ent_fac_facture f ON f.etablissement_id = r.etablissement_id AND f.id = r.facture_id
+                      WHERE r.etablissement_id = $1 AND f.statut = 'emise'),
+                    (SELECT count(*) FROM ent_pay_rtr_enquete
+                      WHERE etablissement_id = $1 AND statut IN ('ouverte', 'preuve_jointe'))",
+        )
+        .bind(etab)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(n)
+    }
+
     pub async fn rtransaction_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<RtransactionDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
         let mut tx = self.fin_tx(etab).await?;
