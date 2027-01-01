@@ -192,6 +192,13 @@ impl PgEnt {
             return Err(refus(RefusMetier::Invalide, "Un jury compte deux membres au moins."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let nature: Option<String> = sqlx::query_scalar("SELECT nature FROM ent_exa_epreuve WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(epreuve).fetch_optional(&mut *tx).await.map_err(db)?;
+        match nature.as_deref() {
+            None => return Err(introuvable()),
+            Some("oral") => {}
+            Some(_) => return Err(refus(RefusMetier::Conflit, "Cette épreuve n'est pas un oral : les jurys et les passages ne concernent que les épreuves orales.")),
+        }
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_exa_oral_jury (id, etablissement_id, epreuve_id, libelle, cree_par) VALUES ($1, $2, $3, $4, $5)")
             .bind(id).bind(etab).bind(epreuve).bind(lib).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;

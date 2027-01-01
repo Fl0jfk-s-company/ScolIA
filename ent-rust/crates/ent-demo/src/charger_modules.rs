@@ -1950,6 +1950,7 @@ pub async fn charger_complements_essais(
                 Action::ApprentissageLivret,
                 Action::ApprentissageCertifier,
                 Action::ApprentissageDerogations,
+                Action::InteropCfa,
             ],
             chef,
         ),

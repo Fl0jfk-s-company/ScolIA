@@ -1611,6 +1611,24 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             }
         });
     }
+    // Socle 36 (SO4) : demandes d'élèves adressées à un adulte qui ne peut pas les lire. Idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("suivi.demandes_sans_lecteur", &instance_id(), || {
+                        ent.demandes_sans_lecteur_tache()
+                    })
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("demandes sans lecteur : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // Socle 44 (RM7) : échéances de sécurité des locaux. Idempotent.
     {
         let ent = state.ent.clone();

@@ -70,7 +70,7 @@ impl PgEnt {
         let gestion = self.ori_gestion(etab, acteur, role).await.is_ok();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if !gestion {
-            let pp: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_mission m JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'professeur_principal' WHERE m.etablissement_id = $1 AND m.agent_id = $2 AND m.annule_le IS NULL)")
+            let pp: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_mission m JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'professeur_principal' WHERE m.etablissement_id = $1 AND m.agent_id IN (SELECT ag.id FROM ent_agent ag JOIN ent_personne pe ON pe.etablissement_id = ag.etablissement_id AND pe.id = ag.personne_id WHERE ag.etablissement_id = $1 AND pe.user_id = $2) AND m.annule_le IS NULL)")
                 .bind(etab).bind(acteur).fetch_one(&mut *tx).await.map_err(db)?;
             if !pp {
                 return Err(EntDbError::Forbidden);

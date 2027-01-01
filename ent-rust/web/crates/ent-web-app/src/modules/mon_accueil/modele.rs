@@ -26,6 +26,21 @@ pub fn basculer(liste: &mut [TuilePreference], i: usize) {
     }
 }
 
+/// Épingler (POR-218) : la tuile passe en tête et reste affichée ; désépingler la laisse à sa place.
+pub fn epingler(liste: &mut Vec<TuilePreference>, i: usize) {
+    if i >= liste.len() {
+        return;
+    }
+    if liste[i].epinglee {
+        liste[i].epinglee = false;
+        return;
+    }
+    let mut t = liste.remove(i);
+    (t.epinglee, t.masquee) = (true, false);
+    let place = liste.iter().take_while(|t| t.epinglee).count();
+    liste.insert(place, t);
+}
+
 pub fn libelle_echeance(r: &RappelPersonnel) -> Option<String> {
     let d = r.echeance_le?;
     let jour = d.format("%d/%m/%Y");
@@ -107,6 +122,25 @@ mod tests {
         basculer(&mut l, 0);
         basculer(&mut l, 1);
         assert!(l[0].masquee && !l[1].masquee);
+    }
+
+    #[test]
+    fn epingler_met_en_tete_et_reaffiche() {
+        let t = |code: &str, masquee: bool| TuilePreference {
+            code: code.into(),
+            titre: code.into(),
+            masquable: true,
+            epinglee: false,
+            masquee,
+        };
+        let mut l = vec![t("a", false), t("b", false), t("c", true)];
+        epingler(&mut l, 2);
+        epingler(&mut l, 2);
+        let codes: Vec<&str> = l.iter().map(|t| t.code.as_str()).collect();
+        assert_eq!(codes, ["c", "b", "a"]);
+        assert!(l[0].epinglee && !l[0].masquee && l[1].epinglee && !l[2].epinglee);
+        epingler(&mut l, 0);
+        assert!(!l[0].epinglee);
     }
 
     #[test]

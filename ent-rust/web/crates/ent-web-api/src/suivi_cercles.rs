@@ -13,6 +13,8 @@ pub struct AdulteConfianceDto {
     pub du: NaiveDate,
     #[serde(default)]
     pub nom: String,
+    #[serde(default)]
+    pub peut_lire: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

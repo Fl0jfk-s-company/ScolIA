@@ -238,9 +238,13 @@ impl Scene {
             .expect("réglage");
     }
 
-    async fn fournisseur(&self) {
+    async fn fournisseur(&self, contrat: Option<&str>) {
         self.ent
-            .ia_fournisseur_regler(self.etab, self.admin, "admin", true, "mistral-small")
+            .ia_attester_aipd(self.etab, self.admin, "admin", true)
+            .await
+            .expect("analyse d'impact");
+        self.ent
+            .ia_fournisseur_regler(self.etab, self.admin, "admin", true, "mistral-small", contrat)
             .await
             .expect("fournisseur");
     }
@@ -259,7 +263,7 @@ impl Scene {
             )
             .await
             .expect("IA active");
-        self.fournisseur().await;
+        self.fournisseur(Some("contrat-test")).await;
         self.ent
             .ia_fournisseur_reference(self.etab, self.admin, "admin", "CONTRAT-ESSAI")
             .await
@@ -314,7 +318,7 @@ async fn i015_rien_ne_part_tant_qu_une_condition_manque() {
     assert_eq!(f.appels(), 0);
     // La référence de contrat survit à une réactivation du fournisseur.
     s.reglage(true, false).await;
-    s.fournisseur().await;
+    s.fournisseur(None).await;
     let r = s
         .ent
         .msg_traduction_reglage(s.etab, "direction", true)
@@ -503,4 +507,24 @@ async fn i015_sorties_rejetees() {
     assert_eq!(s.traduire(m, &f).await.unwrap().etat, "inutile");
     assert!(!s.vues(s.parent, "parent").await.contains_key(&m));
     assert_eq!(f.appels(), 3);
+}
+
+/// Sans analyse d'impact attestée et contrat déclaré, le fournisseur ne se branche pas et la porte d'envoi reste fermée ;
+/// retirer l'un des deux la referme.
+#[tokio::test]
+async fn le_fournisseur_exige_analyse_d_impact_et_contrat() {
+    let Some(s) = scene().await else { return };
+    let (ent, etab, admin) = (&s.ent, s.etab, s.admin);
+    let brancher = |r: Option<&'static str>| ent.ia_fournisseur_regler(etab, admin, "admin", true, "mistral-small", r);
+    assert!(brancher(Some("C-1")).await.is_err(), "sans analyse d'impact");
+    ent.ia_attester_aipd(etab, admin, "admin", true).await.unwrap();
+    assert!(brancher(None).await.is_err(), "sans contrat");
+    assert!(!ent.ia_envoi_declare(etab).await.unwrap());
+    brancher(Some("C-1")).await.unwrap();
+    assert!(ent.ia_envoi_declare(etab).await.unwrap());
+    ent.ia_attester_aipd(etab, admin, "admin", false).await.unwrap();
+    assert!(!ent.ia_envoi_declare(etab).await.unwrap());
+    ent.ia_attester_aipd(etab, admin, "admin", true).await.unwrap();
+    ent.ia_fournisseur_reference(etab, admin, "admin", "").await.unwrap();
+    assert!(!ent.ia_envoi_declare(etab).await.unwrap());
 }

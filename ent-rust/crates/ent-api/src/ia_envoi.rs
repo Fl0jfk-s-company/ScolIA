@@ -185,6 +185,14 @@ pub(crate) async fn envoyer_au_modele(
         tracer(entree).await?;
         return Ok(Issue::Indisponible);
     };
+    if !s.ent.ia_envoi_declare(se.etablissement_id).await.map_err(map_db)? {
+        entree.avec_modele = false;
+        entree.decision = DecisionJournal::Coupe;
+        tracer(entree).await?;
+        return Ok(Issue::Refus(
+            "Rien n'a été envoyé : l'établissement doit d'abord déclarer l'analyse d'impact et le contrat du fournisseur.",
+        ));
+    }
     let (personnes, exclus) = s
         .ent
         .ia_noms_a_masquer(se.etablissement_id)

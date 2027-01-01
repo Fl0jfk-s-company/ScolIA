@@ -149,12 +149,17 @@ pub fn PageRetoursATraiter() -> impl IntoView {
 #[component]
 fn ATraiter(retour: RetourDto, ecriture: Ecriture) -> impl IntoView {
     let id = retour.id;
-    let etat = RwSignal::new(retour.etat.clone());
+    // « Reçu » n'est pas un traitement (le serveur le refuse) : un message neuf se propose « En cours ».
+    let etat = RwSignal::new(if retour.etat == "recu" {
+        "en_cours".to_string()
+    } else {
+        retour.etat.clone()
+    });
     let reponse = RwSignal::new(retour.reponse.clone().unwrap_or_default());
     view! {
         <article class="mac-retour">
             <Entete retour=retour/>
-            <Selection id=format!("ret-etat-{id}") libelle="État" valeur=etat options=options(&ETATS_RETOUR)/>
+            <Selection id=format!("ret-etat-{id}") libelle="État" valeur=etat options=options(&ETATS_RETOUR[1..])/>
             <ZoneTexte id=format!("ret-rep-{id}") libelle="Réponse (visible par l'auteur)" valeur=reponse/>
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
                 let r = reponse.get_untracked().trim().to_string();

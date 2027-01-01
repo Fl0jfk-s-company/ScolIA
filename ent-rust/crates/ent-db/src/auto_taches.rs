@@ -627,6 +627,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "suivi.demandes_sans_lecteur",
+        36,
+        "Avis à la direction quand une demande d'élève à un adulte de confiance n'a pas de lecteur",
+        3600,
+        false,
+    ),
+    t(
         "suivi.escalade_preoccupations",
         36,
         "Escalade des préoccupations non prises en charge",

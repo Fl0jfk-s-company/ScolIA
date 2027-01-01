@@ -96,6 +96,9 @@ pub struct AdulteConfiance {
     pub du: NaiveDate,
     pub au: Option<NaiveDate>,
     pub nom: String,
+    /// Faux : désigné mais sans le droit de lire les demandes ; il n'est pas proposé aux élèves.
+    #[sqlx(default)]
+    pub peut_lire: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow, serde::Serialize)]
@@ -727,7 +730,7 @@ impl PgEnt {
     pub async fn suivi_adulte_confiance_lister(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<AdulteConfiance>, EntDbError> {
         self.suivi_exiger(etab, acteur, role, Action::SuiviParametrer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let v = sqlx::query_as::<_, AdulteConfiance>(
+        let mut v = sqlx::query_as::<_, AdulteConfiance>(
             "SELECT c.id, c.agent_id, c.du, c.au, \
                     COALESCE((SELECT btrim(COALESCE(p.prenom || ' ', '') || p.nom) FROM ent_agent a \
                         JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
@@ -738,6 +741,9 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        for a in &mut v {
+            a.peut_lire = self.dem_adulte_peut_lire(&mut tx, etab, a.agent_id).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(v)
     }

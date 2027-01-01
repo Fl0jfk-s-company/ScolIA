@@ -260,3 +260,42 @@ async fn rendez_vous_niveau_1_confirmation_chevauchement_et_etats() {
     assert!(ent.rdv_etat(etab, psy, "psy", rdv, "tenu").await.is_err());
     assert_eq!(ent.rdv_agenda(etab, psy, "psy").await.unwrap().len(), 1);
 }
+
+/// Désigner un adulte n'accorde aucun droit : sans le droit de lire, il n'est ni proposé ni choisi, et une demande
+/// restée sans lecteur (droit retiré ensuite) avertit la direction.
+#[tokio::test]
+async fn un_adulte_sans_le_droit_de_lire_n_est_pas_propose_et_une_demande_orpheline_alerte() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let eleve = eleve_compte(&ent, etab, cast.eleve_tom_id).await;
+    let dir = cast.direction.user_id;
+    donner(&ent, etab, dir, &["suivi.parametrer"]).await;
+    let a_prof = agent(&ent, etab, cast.prof.user_id).await;
+    ent.suivi_adulte_confiance_designer(etab, dir, "direction", a_prof).await.unwrap();
+
+    assert!(ent.demande_adultes_proposables(etab, eleve, "eleve").await.unwrap().is_empty());
+    assert!(ent
+        .demande_emettre(etab, eleve, "eleve", "adulte_confiance", Some(a_prof), false, None)
+        .await
+        .is_err());
+    let liste = ent.suivi_adulte_confiance_lister(etab, dir, "direction").await.unwrap();
+    assert!(!liste[0].peut_lire);
+
+    donner(&ent, etab, cast.prof.user_id, &["suivi.demande.traiter"]).await;
+    assert_eq!(ent.demande_adultes_proposables(etab, eleve, "eleve").await.unwrap().len(), 1);
+    ent.demande_emettre(etab, eleve, "eleve", "adulte_confiance", Some(a_prof), false, None)
+        .await
+        .unwrap();
+    assert_eq!(ent.demandes_sans_lecteur_avertir(etab).await.unwrap(), 0);
+
+    // Le droit disparaît (ici : le compte est fermé) : la demande n'a plus de lecteur.
+    sqlx::query("UPDATE ent_membership SET etat = 'suspendu' WHERE etablissement_id = $1 AND user_id = $2")
+        .bind(etab)
+        .bind(cast.prof.user_id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(ent.demandes_sans_lecteur_avertir(etab).await.unwrap(), 1);
+}
