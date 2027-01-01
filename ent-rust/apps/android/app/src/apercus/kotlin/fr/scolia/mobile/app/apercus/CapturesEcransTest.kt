@@ -243,7 +243,8 @@ class CapturesEcransTest {
     fun quotidien_erreur_de_l_eleve() = quotidien(personas[4], "erreur", panne = true)
 
     private fun quotidien(p: Persona, variante: String, panne: Boolean) =
-        parcourir(p, "${variante}__${p.nom}", listOf(donnees(variante), donnees("base")), panne, QUOTIDIEN)
+        // En panne, aucune lecture n'aboutit : il n'y a pas de dossier « erreur », seules les données de base servent à entrer.
+        parcourir(p, "${variante}__${p.nom}", listOfNotNull(if (panne) null else donnees(variante), donnees("base")), panne, QUOTIDIEN)
 
     // ---------- Essais après clic des écrans récents (visio, accidents, familles à prévenir, message à tous,
     // assistant, plan de classe, exercices, avenants, appel dicté) ----------
