@@ -7,7 +7,7 @@ use ent_web_ui::{Bouton, Selection, Taille, Variante};
 use leptos::prelude::*;
 use uuid::Uuid;
 
-use crate::noyau::ecriture::Ecriture;
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::session;
 
 /// La salle choisie (vide : aucune réservation) et les salles trouvées libres.
@@ -103,9 +103,10 @@ pub async fn reserver(r: NouvelleReservation) -> String {
 pub fn SallesLibres(
     choix: ChoixSalle,
     #[prop(into)] creneau: Callback<(), Option<RechercheSalle>>,
-    ecriture: Ecriture,
     id: &'static str,
 ) -> impl IntoView {
+    // Chercher n'écrit rien : son propre retour, sans recharger l'écran (ce qui viderait la liste et le formulaire).
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
     view! {
         <Bouton
             variante=Variante::Discret
@@ -134,5 +135,6 @@ pub fn SallesLibres(
                 view! { <Selection id=id libelle="Réserver une salle" valeur=choix.salle options=o/> }
             })
         }}
+        <RetourEcriture ecriture=ecriture/>
     }
 }

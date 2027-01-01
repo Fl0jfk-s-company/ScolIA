@@ -185,6 +185,8 @@ fn Dupliquer(source: Uuid, cibles: Vec<(String, String)>) -> impl IntoView {
 #[component]
 fn ZoneEvaluation(id: Uuid) -> impl IntoView {
     let version = RwSignal::new(0u32);
+    // Points par élève enregistrés : la réussite se relit, sans remonter le reste de l'écran.
+    let saisies = RwSignal::new(0u32);
     let bareme = LocalResource::new(move || {
         version.track();
         async move { session::client().eva3f_bareme(id).await }
@@ -198,8 +200,8 @@ fn ZoneEvaluation(id: Uuid) -> impl IntoView {
             Some(Ok(b)) => view! {
                 <SectionBareme id=id b=b.clone() version=version/>
                 {(!b.exercices.is_empty()).then(|| view! {
-                    <SectionReussite b=b.clone()/>
-                    <SectionDetail id=id version=version/>
+                    <SectionReussite id=id b=b.clone() saisies=saisies/>
+                    <SectionDetail id=id version=version saisies=saisies/>
                     <SectionConversion id=id b=b.clone() version=version/>
                 })}
             }.into_any(),
@@ -352,25 +354,39 @@ fn SectionBareme(id: Uuid, b: BaremeDetailleDto, version: RwSignal<u32>) -> impl
 }
 
 #[component]
-fn SectionReussite(b: BaremeDetailleDto) -> impl IntoView {
-    let lignes: Vec<String> = b
-        .reussite
-        .iter()
-        .filter_map(|r| {
-            b.exercices
-                .iter()
-                .find(|x| x.id == r.exercice_id)
-                .map(|x| phrase_reussite(r, &x.libelle, x.maximum_m))
-        })
-        .collect();
+fn SectionReussite(id: Uuid, b: BaremeDetailleDto, saisies: RwSignal<u32>) -> impl IntoView {
+    let relu = LocalResource::new(move || {
+        let n = saisies.get();
+        async move {
+            if n == 0 {
+                return None;
+            }
+            session::client().eva3f_bareme(id).await.ok()
+        }
+    });
+    let lignes = Memo::new(move |_| {
+        let b = relu.get().flatten().unwrap_or_else(|| b.clone());
+        b.reussite
+            .iter()
+            .filter_map(|r| {
+                b.exercices
+                    .iter()
+                    .find(|x| x.id == r.exercice_id)
+                    .map(|x| phrase_reussite(r, &x.libelle, x.maximum_m))
+            })
+            .collect::<Vec<String>>()
+    });
     view! {
         <section class="classe-section" aria-labelledby="evb-reussite">
             <h2 id="evb-reussite">"Réussite par exercice"</h2>
             <p class="texte-attenue">"Des statistiques de la classe : aucun nom, aucun classement."</p>
-            {if lignes.is_empty() {
-                view! { <p class="texte-attenue">"Aucun détail à jour pour le moment."</p> }.into_any()
-            } else {
-                view! { <ul>{lignes.into_iter().map(|l| view! { <li>{l}</li> }).collect_view()}</ul> }.into_any()
+            {move || {
+                let l = lignes.get();
+                if l.is_empty() {
+                    view! { <p class="texte-attenue">"Aucun détail à jour pour le moment."</p> }.into_any()
+                } else {
+                    view! { <ul>{l.into_iter().map(|l| view! { <li>{l}</li> }).collect_view()}</ul> }.into_any()
+                }
             }}
         </section>
     }
@@ -379,10 +395,9 @@ fn SectionReussite(b: BaremeDetailleDto) -> impl IntoView {
 // ═══════════════════════════════════ Détail des points ═══════════════════════════════════
 
 #[component]
-fn SectionDetail(id: Uuid, version: RwSignal<u32>) -> impl IntoView {
-    let v = RwSignal::new(0u32);
+fn SectionDetail(id: Uuid, version: RwSignal<u32>, saisies: RwSignal<u32>) -> impl IntoView {
     let details = LocalResource::new(move || {
-        v.track();
+        saisies.track();
         version.track();
         async move { session::client().eva3f_details(id).await }
     });
@@ -394,7 +409,7 @@ fn SectionDetail(id: Uuid, version: RwSignal<u32>) -> impl IntoView {
                 Some(Err(e)) => view! {
                     <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| details.refetch())/>
                 }.into_any(),
-                Some(Ok(d)) => view! { <TableDetail d=d relecture=v/> }.into_any(),
+                Some(Ok(d)) => view! { <TableDetail d=d relecture=saisies/> }.into_any(),
             }}
         </section>
     }
@@ -507,6 +522,8 @@ fn TableDetail(d: DetailsEvaluationDto, relecture: RwSignal<u32>) -> impl IntoVi
                         };
                         let etat = if l.version.is_none() {
                             "Pas de note"
+                        } else if l.points_m.iter().all(Option::is_none) {
+                            "Pas encore de détail"
                         } else if l.a_jour {
                             "Détail à jour"
                         } else {
