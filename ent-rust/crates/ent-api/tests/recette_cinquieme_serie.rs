@@ -190,3 +190,63 @@ fn sous_categorie_et_badge_perdu_a_desactiver() {
         assert_eq!(r.json[0]["desactive"], json!(true), "{}", r.texte);
     });
 }
+
+#[test]
+fn cdi_frequentation_et_eleve_non_arrive() {
+    use chrono::{Datelike, Timelike};
+    let Some(m) = monde() else { return };
+    rt().block_on(async {
+        let dir = m.jeton(Acteur::Direction);
+        let parent = m.jeton(Acteur::Parent);
+        let utc = chrono::Utc::now();
+        let maintenant = utc + chrono::Duration::hours(domain_eleve::horloge::decalage_paris_heures(utc));
+        let jour = maintenant.date_naive();
+
+        let reglage = "/cdi/lieu/reglage-non-arrives";
+        assert_eq!(m.appel("GET", reglage, Some(&parent), None).await.statut, StatusCode::FORBIDDEN);
+        let freq = format!("/cdi/lieu/frequentation?du={jour}&au={jour}");
+        assert_eq!(m.appel("GET", &freq, Some(&parent), None).await.statut, StatusCode::FORBIDDEN);
+
+        let r = m.appel("GET", "/cdi/parametres", Some(&dir), None).await;
+        let actif = json!({ "actif": true, "catalogue_public": false, "delai_deliement_jours": 30, "mode": "sigb",
+                            "version": r.json["version"].as_i64().filter(|v| *v > 0) });
+        let r = m.appel("PUT", "/cdi/parametres", Some(&dir), Some(&actif)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let r = m.appel("POST", reglage, Some(&dir), Some(&json!({ "actif": true, "minutes": 5 }))).await;
+        assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+        let r = m.appel("GET", reglage, Some(&dir), None).await;
+        assert_eq!(r.json["minutes"], json!(5), "{}", r.texte);
+        assert!(m.appel("POST", reglage, Some(&dir), Some(&json!({ "actif": true, "minutes": 0 }))).await.statut.is_client_error());
+
+        // La direction confie le comptoir à un membre de l'équipe (CDI-111).
+        let role = json!({ "nom": "Comptoir CDI", "droits": [{ "action": "cdi.preter", "portee": "etablissement" }] });
+        let r = m.appel("POST", "/roles", Some(&dir), Some(&role)).await;
+        assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
+        let qui = m.a.user_ids[&Acteur::Prof];
+        let url = format!("/roles/{}/membres/{qui}", r.json["id"].as_str().unwrap());
+        let r = m.appel("PUT", &url, Some(&dir), Some(&json!({}))).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let comptoir = m.jeton(Acteur::Prof);
+
+        let journee = json!({ "jour": jour, "debut": "00:00:00", "fin": "23:59:00" });
+        let creneau = json!({ "jour_semaine": jour.weekday().number_from_monday(), "debut": "00:00:00", "fin": "23:59:00", "jauge": 30 });
+        let r = m.appel("POST", "/cdi/lieu/creneaux", Some(&dir), Some(&creneau)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let r = m.appel("POST", "/cdi/lieu/responsables", Some(&comptoir), Some(&journee)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let venue = json!({ "eleve_ids": [m.a.objets.eleve], "jour": jour, "debut": "00:00:00", "fin": "23:59:00", "deja_la": false });
+        let r = m.appel("POST", "/cdi/lieu/venues", Some(&comptoir), Some(&venue)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+
+        // La fenêtre d'alerte est ouverte sauf dans les premières et la dernière minute de la journée.
+        let minute = maintenant.hour() * 60 + maintenant.minute();
+        if (7..1438).contains(&minute) {
+            assert!(m.ent.cdi_non_arrives_tache().await.unwrap() >= 1);
+            assert_eq!(m.ent.cdi_non_arrives_tache().await.unwrap(), 0, "une seule alerte par venue");
+        }
+
+        let r = m.appel("GET", &freq, Some(&dir), None).await;
+        assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+        assert_eq!(r.json["passages"], json!(0), "un attendu n'est pas un passage : {}", r.texte);
+    });
+}

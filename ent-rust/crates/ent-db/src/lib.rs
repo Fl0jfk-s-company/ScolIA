@@ -287,6 +287,7 @@ pub mod cdi_stock;
 mod cdi_unimarc;
 mod cdi_vie;
 mod cdi_places;
+mod cdi_frequentation;
 pub mod cdi_pret;
 pub mod cdi_reservation;
 pub mod cdi_serie;

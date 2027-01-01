@@ -142,6 +142,7 @@ pub const TACHES: &[TacheDeclaree] = &[
         900,
         true,
     ),
+    t("cdi.non_arrives", 45, "Alerte à la vie scolaire des élèves attendus au CDI et non arrivés", 300, false),
     t(
         "comptes.relances_activation",
         28,

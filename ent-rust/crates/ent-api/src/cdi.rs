@@ -74,6 +74,8 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/series-classe/{id}/bilan", get(bilan_serie))
         .route("/cdi/moi/prets", get(mes_prets))
         .route("/cdi/moi/places", get(mes_places).post(reserver_place))
+        .route("/cdi/lieu/frequentation", get(frequentation))
+        .route("/cdi/lieu/reglage-non-arrives", get(reglage_non_arrives).post(poser_reglage_non_arrives))
         .route("/cdi/moi/places/{id}/annulation", post(annuler_place))
         .route("/cdi/moi/demandes-pret", get(mes_demandes).post(demander_pret))
         .route("/cdi/demandes-pret", get(demandes_pret))
@@ -458,6 +460,32 @@ async fn reserver_place(State(st): State<AppState>, s: EntSession, Json(d): Json
 
 async fn annuler_place(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<serde_json::Value>> {
     json(st.ent.cdi_place_annuler_for_actor(&crate::referentiel::acteur(&s), id).await.map(|()| serde_json::json!({})))
+}
+
+#[derive(serde::Deserialize)]
+struct PeriodeFrequentation {
+    du: chrono::NaiveDate,
+    au: chrono::NaiveDate,
+}
+
+async fn frequentation(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(p): Query<PeriodeFrequentation>,
+) -> Res<Json<ent_types::cdi_lieu::FrequentationCdiDto>> {
+    json(st.ent.cdi_frequentation_for_actor(s.etablissement_id, s.user_id, &s.role, p.du, p.au).await)
+}
+
+async fn reglage_non_arrives(State(st): State<AppState>, s: EntSession) -> Res<Json<ent_types::cdi_lieu::ReglageNonArrivesDto>> {
+    json(st.ent.cdi_reglage_non_arrives_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn poser_reglage_non_arrives(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(d): Json<ent_types::cdi_lieu::ReglageNonArrivesDto>,
+) -> Res<Json<serde_json::Value>> {
+    json(st.ent.cdi_reglage_non_arrives_poser_for_actor(s.etablissement_id, s.user_id, &s.role, d).await.map(|()| serde_json::json!({})))
 }
 
 async fn mes_prets(State(st): State<AppState>, s: EntSession) -> Res<Json<ent_db::cdi_reservation::MesPrets>> {

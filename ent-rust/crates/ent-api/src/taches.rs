@@ -703,6 +703,22 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             }
         });
     }
+    // Socle 45 (BIB6) : élèves attendus au CDI et non arrivés, toutes les 5 minutes.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("cdi.non_arrives", &instance_id(), || ent.cdi_non_arrives_tache())
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("non arrivés au CDI : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+            }
+        });
+    }
     // Socle 35 (IN9) : rappel avant la fin d'un accès de personne de confiance.
     {
         let ent = state.ent.clone();
