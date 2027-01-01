@@ -19190,6 +19190,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if !modele.actif {
             return Err(DomainError::MsgModeleInvalide.into());
         }
+        // Le modèle personnel d'un collègue, ou celui d'un service dont on n'est pas membre, ne se réutilise pas.
+        if !self
+            .modeles_visibles_for_actor(etablissement_id, actor_user_id, role)
+            .await?
+            .iter()
+            .any(|m| m.id == modele.id)
+        {
+            return Err(EntDbError::Forbidden);
+        }
         let eleve = self
             .eleves
             .get(etablissement_id, eleve_id)

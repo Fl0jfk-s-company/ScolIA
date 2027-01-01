@@ -166,6 +166,9 @@ pub fn grouper_par_enseignant(lignes: &[LignePlanningDto]) -> Vec<(String, Vec<L
 
 /// « Prénom Nom — responsable » d'un créneau réservé (vue de l'organisateur ou de l'enseignant).
 pub fn qui(l: &LignePlanningDto) -> String {
+    if l.statut == "bloque" {
+        return "Bloqué".into();
+    }
     if l.statut != "reserve" {
         return "Libre".into();
     }

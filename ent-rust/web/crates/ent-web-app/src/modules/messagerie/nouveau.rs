@@ -2,7 +2,7 @@
 //! une famille écrit à l'établissement à propos de son enfant ; un élève écrit à propos de
 //! lui-même. Le message n'est envoyé qu'après relecture et confirmation.
 
-use ent_web_api::{ApiError, EleveTrouve, EnfantFamille, ModeleMessage, Moi};
+use ent_web_api::{ApiError, EleveTrouve, EnfantFamille, ModelePortee, Moi};
 use ent_web_ui::{
     use_notifications, AccesRefuse, Alerte, Bouton, ChampTexte, Dialogue, EnTetePage, EtatVide,
     Niveau, Selection, Squelette, Taille, Variante, ZoneTexte,
@@ -81,7 +81,7 @@ fn Formulaire(mode: Mode) -> impl IntoView {
         Mode::Eleve(id) => Some((id, "vous".to_string())),
         _ => None,
     });
-    let modeles: RwSignal<Vec<ModeleMessage>> = RwSignal::new(Vec::new());
+    let modeles: RwSignal<Vec<ModelePortee>> = RwSignal::new(Vec::new());
     let modele_choisi = RwSignal::new(String::new());
     let sujet = RwSignal::new(String::new());
     let corps = RwSignal::new(String::new());
@@ -99,8 +99,9 @@ fn Formulaire(mode: Mode) -> impl IntoView {
     // Modèles (personnel) : le serveur remplace {prenom}, {nom}, {classe} à l'envoi.
     if mode == Mode::Personnel {
         spawn_local(async move {
-            if let Ok(liste) = session::client().modeles_messages().await {
-                modeles.set(liste.into_iter().filter(|m| m.actif).collect());
+            // Mes modèles, ceux de mes services et ceux de l'établissement (le serveur ne rend que les actifs).
+            if let Ok(liste) = session::client().modeles_portee().await {
+                modeles.set(liste);
             }
         });
     }
@@ -422,7 +423,14 @@ fn Formulaire(mode: Mode) -> impl IntoView {
                 (mode == Mode::Personnel && !modeles.with(Vec::is_empty))
                     .then(|| {
                         let mut options = vec![(String::new(), "Message libre".to_string())];
-                        options.extend(modeles.get().into_iter().map(|m| (m.id.to_string(), m.titre)));
+                        options.extend(modeles.get().into_iter().map(|m| {
+                            let titre = match m.portee.as_str() {
+                                "personnel" => format!("{} (à moi)", m.titre),
+                                "boite" => format!("{} (service)", m.titre),
+                                _ => m.titre,
+                            };
+                            (m.id.to_string(), titre)
+                        }));
                         view! {
                             <Selection
                                 id="msg-modele"

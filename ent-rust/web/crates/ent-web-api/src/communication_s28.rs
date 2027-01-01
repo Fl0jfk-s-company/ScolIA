@@ -128,6 +128,16 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /campagnes/{id}/retirer` : campagne déjà lancée, les envois pas encore partis sont annulés.
+    pub async fn retirer_campagne(&self, id: Uuid, motif: &str) -> Result<CampagneDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/campagnes/{id}/retirer"),
+            Some(json!({ "motif": motif })),
+        )
+        .await
+    }
+
     /// `GET /campagnes/{id}/bilan` : envois par canal et statut.
     pub async fn bilan_campagne(&self, id: Uuid) -> Result<Vec<LigneBilanDto>, ApiError> {
         self.appel(Methode::Get, &format!("/campagnes/{id}/bilan"), None)
@@ -266,6 +276,36 @@ impl ApiClient {
             Methode::Post,
             &format!("/rencontres/creneaux/{creneau}/annuler"),
             Some(json!({})),
+        )
+        .await
+    }
+
+    /// L'enseignant du créneau annule le rendez-vous et dit pourquoi à la famille.
+    pub async fn annuler_rendez_vous(&self, creneau: Uuid, motif: &str) -> Result<LignePlanningDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rencontres/creneaux/{creneau}/annuler"),
+            Some(json!({ "motif": motif })),
+        )
+        .await
+    }
+
+    /// `POST /rencontres/creneaux/{id}/bloquer` : l'enseignant retire ou remet un créneau libre.
+    pub async fn bloquer_creneau(&self, creneau: Uuid, bloquer: bool) -> Result<LignePlanningDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rencontres/creneaux/{creneau}/bloquer"),
+            Some(json!({ "bloquer": bloquer })),
+        )
+        .await
+    }
+
+    /// `POST /rencontres/creneaux/{id}/presence` : `honore` ou `non_venu`.
+    pub async fn presence_rendez_vous(&self, creneau: Uuid, presence: &str) -> Result<LignePlanningDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rencontres/creneaux/{creneau}/presence"),
+            Some(json!({ "presence": presence })),
         )
         .await
     }
