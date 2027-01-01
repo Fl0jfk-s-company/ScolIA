@@ -1738,3 +1738,78 @@ async fn les_cases_deja_cochees_sont_rattrapees_une_seule_fois() {
     assert_eq!(c.ent.pp_rattraper(c.etab).await.unwrap(), 0);
     assert!(!voit_ma_classe(&c, u).await);
 }
+
+#[tokio::test]
+async fn un_service_cree_avec_la_case_nomme_et_remplace_tout_de_suite() {
+    let Some(c) = Cadre::nouveau().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let (u1, a1) = c.prof().await;
+    let (u2, a2) = c.prof().await;
+    for (u, m) in [(u1, c.matiere().await), (u2, c.matiere().await)] {
+        c.ent
+            .referentiel_creer_service("admin", c.etab, crate::referentiel_repo::CreerService {
+                prof_user_id: u,
+                matiere_id: Some(m),
+                classe_id: Some(c.classe),
+                groupe_id: None,
+                professeur_principal: true,
+            })
+            .await
+            .unwrap();
+    }
+    let m = missions_pp(&c).await;
+    assert_eq!(m.iter().map(|m| (m.0, m.4)).collect::<Vec<_>>(), [(a1, true), (a2, false)]);
+    assert!(!voit_ma_classe(&c, u1).await);
+    assert!(voit_ma_classe(&c, u2).await);
+}
+
+#[tokio::test]
+async fn un_service_clos_ou_annule_emporte_la_mission() {
+    let Some(c) = Cadre::nouveau().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let a = crate::ref_commun::Acteur { etablissement_id: c.etab, user_id: c.dir, role: "direction" };
+    let (u1, a1) = c.prof().await;
+    let (u2, a2) = c.prof().await;
+
+    // Clos aujourd'hui : la mission court jusqu'à ce soir.
+    let s1 = c.service(Some(c.classe), None, a1, None).await;
+    c.ent.ref_designer_pp(&a, c.classe, u1).await.unwrap();
+    c.ent
+        .clore_service_for_actor(c.etab, c.dir, "direction", s1.id, &CloreServiceBody { au: Some(c.jour), ..Default::default() })
+        .await
+        .unwrap();
+    let m = missions_pp(&c).await;
+    assert_eq!((m[0].0, m[0].3, m[0].4), (a1, Some(c.jour), false));
+
+    // Annulé : la mission du jour est annulée.
+    let s2 = c.service(Some(c.classe), None, a2, None).await;
+    c.ent.ref_designer_pp(&a, c.classe, u2).await.unwrap();
+    assert!(voit_ma_classe(&c, u2).await);
+    c.ent.annuler_service_for_actor(c.etab, c.dir, "direction", s2.id).await.unwrap();
+    let m = missions_pp(&c).await;
+    assert_eq!((m[1].0, m[1].4), (a2, true));
+    assert!(!voit_ma_classe(&c, u2).await);
+}
+
+#[tokio::test]
+async fn deux_rattrapages_en_meme_temps_ne_nomment_qu_une_fois() {
+    let Some(c) = Cadre::nouveau().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let (_, agent) = c.prof().await;
+    let service = c.service(Some(c.classe), None, agent, None).await;
+    sqlx::query("UPDATE ent_service_enseignement SET professeur_principal = true WHERE etablissement_id = $1 AND id = $2")
+        .bind(c.etab)
+        .bind(service.id)
+        .execute(c.ent.pool())
+        .await
+        .unwrap();
+    let (x, y) = tokio::join!(c.ent.pp_rattraper(c.etab), c.ent.pp_rattraper(c.etab));
+    assert_eq!(x.unwrap() + y.unwrap(), 1);
+    assert_eq!(missions_pp(&c).await.len(), 1);
+}

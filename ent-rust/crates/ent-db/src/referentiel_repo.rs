@@ -1242,6 +1242,10 @@ impl PgEnt {
             None => String::new(),
         };
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let avant = match classe_id {
+            Some(c) => crate::pp_mission::coches_tx(&mut tx, etablissement_id, c).await?,
+            None => Vec::new(),
+        };
         if cmd.professeur_principal {
             sqlx::query(
                 "UPDATE ent_service_enseignement SET professeur_principal = false
@@ -1273,6 +1277,10 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
+        if let Some(c) = classe_id {
+            // Ce chemin ne connaît que le rôle de l'acteur : la mission porte « l'ENT ».
+            crate::pp_mission::appliquer_tx(&mut tx, etablissement_id, crate::pp_mission::SYSTEME, c, &avant).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(s)
     }

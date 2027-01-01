@@ -823,6 +823,10 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let s = service_tx(&mut tx, etab, service_id, true).await?;
+        let pp_avant = match s.classe_id {
+            Some(c) => crate::pp_mission::coches_tx(&mut tx, etab, c).await?,
+            None => Vec::new(),
+        };
         exiger_modifiable(&s)?;
         let du = if body.effacer_du {
             None
@@ -895,6 +899,9 @@ impl PgEnt {
         .await?;
         signaler_vacance_tx(&mut tx, etab, service_id, jour, avant, actor).await?;
         let dto = service_dto_tx(&mut tx, etab, service_id, jour).await?;
+        if let Some(c) = s.classe_id {
+            crate::pp_mission::appliquer_tx(&mut tx, etab, actor, c, &pp_avant).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
@@ -917,6 +924,10 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let ancien = service_tx(&mut tx, etab, service_id, true).await?;
+        let pp_avant = match ancien.classe_id {
+            Some(c) => crate::pp_mission::coches_tx(&mut tx, etab, c).await?,
+            None => Vec::new(),
+        };
         if ancien.etat != "ouvert" {
             return Err(conflit("Seul un service ouvert peut être remplacé."));
         }
@@ -1039,6 +1050,9 @@ impl PgEnt {
         )
         .await?;
         let nouveau = service_dto_tx(&mut tx, etab, nouveau_id, jour).await?;
+        if let Some(c) = ancien.classe_id {
+            crate::pp_mission::appliquer_tx(&mut tx, etab, actor, c, &pp_avant).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(ServiceRemplaceDto {
             ancien_id: service_id,
@@ -1062,6 +1076,10 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let s = service_tx(&mut tx, etab, service_id, true).await?;
+        let pp_avant = match s.classe_id {
+            Some(c) => crate::pp_mission::coches_tx(&mut tx, etab, c).await?,
+            None => Vec::new(),
+        };
         if s.etat != "ouvert" {
             return Err(conflit(
                 "Seul un service ouvert se clôt (un service prévu s'annule).",
@@ -1102,6 +1120,9 @@ impl PgEnt {
         )
         .await?;
         let dto = service_dto_tx(&mut tx, etab, service_id, jour).await?;
+        if let Some(c) = s.classe_id {
+            crate::pp_mission::appliquer_tx(&mut tx, etab, actor, c, &pp_avant).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
@@ -1118,6 +1139,10 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let s = service_tx(&mut tx, etab, service_id, true).await?;
+        let pp_avant = match s.classe_id {
+            Some(c) => crate::pp_mission::coches_tx(&mut tx, etab, c).await?,
+            None => Vec::new(),
+        };
         exiger_modifiable(&s)?;
         if compte_saisies_tx(&mut tx, etab, service_id).await? > 0 {
             return Err(conflit(
@@ -1166,6 +1191,9 @@ impl PgEnt {
         .await?;
         let _ = avant;
         let dto = service_dto_tx(&mut tx, etab, service_id, jour).await?;
+        if let Some(c) = s.classe_id {
+            crate::pp_mission::appliquer_tx(&mut tx, etab, actor, c, &pp_avant).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
