@@ -1616,3 +1616,125 @@ async fn rejouer(ent: &PgEnt, sql: &str, nom: &str) {
         }
     }
 }
+
+// ───────────── La case « professeur principal » et la mission ─────────────
+
+async fn missions_pp(c: &Cadre) -> Vec<(Uuid, String, NaiveDate, Option<NaiveDate>, bool)> {
+    sqlx::query_as(
+        "SELECT m.agent_id, m.origine, m.du, m.au, m.annule_le IS NOT NULL FROM ent_mission m
+           JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'professeur_principal'
+           JOIN ent_mission_perimetre p ON p.etablissement_id = m.etablissement_id AND p.mission_id = m.id
+          WHERE m.etablissement_id = $1 AND p.cible_id = $2 ORDER BY m.cree_le",
+    )
+    .bind(c.etab)
+    .bind(c.classe)
+    .fetch_all(c.ent.pool())
+    .await
+    .unwrap()
+}
+
+/// L'écran « Ma classe » montre-t-il les élèves à ce professeur ? (L'enseignement seul ne suffit pas.)
+async fn voit_ma_classe(c: &Cadre, prof: Uuid) -> bool {
+    !c.ent.assiduite_ma_classe_for_actor(c.etab, prof, "prof").await.unwrap().is_empty()
+}
+
+#[tokio::test]
+async fn la_case_professeur_principal_nomme_et_retire_la_mission() {
+    let Some(c) = Cadre::nouveau().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let a = crate::ref_commun::Acteur { etablissement_id: c.etab, user_id: c.dir, role: "direction" };
+    let (u1, a1) = c.prof().await;
+    let (u2, a2) = c.prof().await;
+    let mut cours = Vec::new();
+    for _ in 0..2 {
+        let saisie = crate::structure_cours::CoursSaisie {
+            classe_id: Some(c.classe),
+            groupe_id: None,
+            matiere_id: Some(c.matiere().await),
+            libelle: None,
+            offre_id: None,
+            heures_hebdo: Some(2.0),
+            semaines: None,
+            ouvert_le: None,
+        };
+        cours.push(c.ent.structure_cours_creer(&a, saisie).await.unwrap().id);
+    }
+
+    // Cocher nomme.
+    c.ent.structure_cours_pourvoir(&a, cours[0], u1, true).await.unwrap();
+    assert_eq!(missions_pp(&c).await.iter().map(|m| (m.0, m.1.as_str(), m.4)).collect::<Vec<_>>(), [(a1, "structure", false)]);
+    assert!(voit_ma_classe(&c, u1).await);
+
+    // Changement en cours d'année : l'ancien professeur principal garde son historique jusqu'à la veille.
+    // Les dates d'une mission sont immuables : on antidate sans les gardes, pour simuler une nomination de rentrée.
+    let mut tx = c.ent.pool().begin().await.unwrap();
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await.unwrap();
+    for sql in [
+        "UPDATE ent_mission SET du = $2 WHERE etablissement_id = $1",
+        "UPDATE ent_attribution_cible SET du = $2 WHERE etablissement_id = $1",
+        "UPDATE ent_role_attribution SET debut = $2 WHERE etablissement_id = $1 AND source = 'mission'",
+    ] {
+        sqlx::query(sql).bind(c.etab).bind(c.j(-30)).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    c.ent.structure_cours_pourvoir(&a, cours[1], u2, false).await.unwrap();
+    assert_eq!(missions_pp(&c).await.len(), 1, "un service sans la case ne nomme personne");
+    c.ent.ref_designer_pp(&a, c.classe, u2).await.unwrap();
+    let m = missions_pp(&c).await;
+    assert_eq!((m[0].0, m[0].3, m[0].4), (a1, Some(c.j(-1)), false));
+    assert_eq!((m[1].0, m[1].2, m[1].4), (a2, c.jour, false));
+    assert!(!voit_ma_classe(&c, u1).await);
+    assert!(voit_ma_classe(&c, u2).await);
+
+    // Une correction le jour même annule la nomination du jour.
+    c.ent.ref_designer_pp(&a, c.classe, u1).await.unwrap();
+    let m = missions_pp(&c).await;
+    assert!(m[1].4, "nommé puis retiré le même jour : annulée");
+    assert_eq!((m[2].0, m[2].4), (a1, false));
+
+    // Une mission posée à la main ne bouge pas, qu'on coche ou décoche son titulaire.
+    let (u3, a3) = c.prof().await;
+    let manuelle = NommerPpLotBody {
+        nominations: vec![PpClasseBody { classe_id: c.classe, agent_id: a3 }],
+        du: None,
+        au: None,
+        annee_id: Some(c.annee),
+    };
+    c.ent.nommer_pp_lot_for_actor(c.etab, c.dir, "direction", &manuelle).await.unwrap();
+    c.ent.ref_designer_pp(&a, c.classe, u2).await.unwrap();
+    assert!(voit_ma_classe(&c, u3).await);
+    assert!(missions_pp(&c).await.iter().any(|m| m.0 == a3 && m.1 == "saisie" && !m.4 && m.3 != Some(c.j(-1))));
+}
+
+#[tokio::test]
+async fn les_cases_deja_cochees_sont_rattrapees_une_seule_fois() {
+    let Some(c) = Cadre::nouveau().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let (u, agent) = c.prof().await;
+    let service = c.service(Some(c.classe), None, agent, None).await;
+    sqlx::query("UPDATE ent_service_enseignement SET professeur_principal = true WHERE etablissement_id = $1 AND id = $2")
+        .bind(c.etab)
+        .bind(service.id)
+        .execute(c.ent.pool())
+        .await
+        .unwrap();
+    assert!(!voit_ma_classe(&c, u).await);
+
+    assert_eq!(c.ent.pp_rattraper(c.etab).await.unwrap(), 1);
+    assert!(voit_ma_classe(&c, u).await);
+    assert_eq!(c.ent.pp_rattraper(c.etab).await.unwrap(), 0);
+
+    // Retirée à la main, elle ne revient pas.
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM ent_mission WHERE etablissement_id = $1 AND origine = 'structure'")
+        .bind(c.etab)
+        .fetch_one(c.ent.pool())
+        .await
+        .unwrap();
+    c.ent.annuler_mission_for_actor(c.etab, c.dir, "direction", id).await.unwrap();
+    assert_eq!(c.ent.pp_rattraper(c.etab).await.unwrap(), 0);
+    assert!(!voit_ma_classe(&c, u).await);
+}

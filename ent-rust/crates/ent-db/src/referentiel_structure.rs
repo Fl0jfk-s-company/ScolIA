@@ -764,6 +764,7 @@ impl PgEnt {
         let Some(service) = service else {
             return Err(introuvable());
         };
+        let avant = crate::pp_mission::coches_tx(&mut tx, e, classe_id).await?;
         sqlx::query(
             "UPDATE ent_service_enseignement SET professeur_principal = false
               WHERE etablissement_id = $1 AND classe_id = $2 AND professeur_principal AND id <> $3",
@@ -783,6 +784,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        crate::pp_mission::appliquer_tx(&mut tx, e, a.user_id, classe_id, &avant).await?;
         let ev = publier_ref(
             &mut tx,
             a,
