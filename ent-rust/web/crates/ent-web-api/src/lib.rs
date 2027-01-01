@@ -493,9 +493,10 @@ mod voyages_series;
 mod voyages_urgence;
 pub use voyages_achats::{ImageSignatureDto, ImagesSignatureDto, ReglageSortiesDto};
 pub use voyages_argent::{
-    AcompteVoyage, AideVoyage, AvoirVoyage, BordereauVoyage, DecisionAideVoyage,
-    DemandeArgentVoyage, EtatArgentVoyage, LigneBordereauVoyage, LignePaiementVoyage,
-    RemiseBordereauVoyage, ReportVoyage, VersementVoyage,
+    AcompteVoyage, AideVoyage, AvoirVoyage, AvoirsAjoutes, BordereauVoyage, ContournementVoyage,
+    DecisionAideVoyage, DemandeArgentVoyage, EtatArgentVoyage, ExportArgentVoyage, FraisReelVoyage,
+    LigneBordereauVoyage, LignePaiementVoyage, RemiseBordereauVoyage, ReportVoyage,
+    VersementVoyage,
 };
 pub use voyages_cuisine::{
     AnnulationDto, ApercuRepasDto, AvisRepasDto, CommandeRepasDto, ExterneRepasDto, LigneRepasDto,

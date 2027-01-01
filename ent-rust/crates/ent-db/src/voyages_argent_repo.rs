@@ -1352,6 +1352,21 @@ impl PgEnt {
         if !existe {
             return Err(introuvable());
         }
+        // Double envoi sans effet : un plan identique au plan en vigueur n'est pas réécrit.
+        let en_vigueur: Option<(i32, Option<String>)> = sqlx::query_as(
+            "SELECT nb_echeances, motif FROM ent_sortie_plan
+              WHERE etablissement_id = $1 AND participant_id = $2 AND compte_id = $3 ORDER BY rang DESC LIMIT 1",
+        )
+        .bind(a.etablissement_id)
+        .bind(participant_id)
+        .bind(compte_id)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?;
+        if en_vigueur.is_some_and(|(n, m)| n == nb_echeances && m.as_deref() == motif.as_deref()) {
+            t.commit().await.map_err(db)?;
+            return Ok(());
+        }
         sqlx::query(
             "INSERT INTO ent_sortie_plan
                  (id, etablissement_id, sortie_id, participant_id, compte_id, rang, nb_echeances, motif, accorde_par_user_id)
@@ -1413,6 +1428,26 @@ impl PgEnt {
         // M-3 : un frais réel fonde un avoir : pouvoir sur l'argent, jamais pour son propre enfant.
         crate::voyages_argent_v3::exiger_libre_des_participants(&mut t, a.etablissement_id, a.user_id, &[f.participant_id]).await?;
         controle_participant_parti(&mut t, a, s.id, f.participant_id).await?;
+        // Double envoi sans effet : la même dépense, pour le même élève et non annulée, n'est pas écrite deux fois.
+        let deja: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_sortie_frais_reel f
+                             WHERE f.etablissement_id = $1 AND f.sortie_id = $2 AND f.participant_id = $3
+                               AND f.nature = $4 AND f.libelle = $5 AND f.montant_centimes = $6 AND f.annule_id IS NULL
+                               AND NOT EXISTS (SELECT 1 FROM ent_sortie_frais_reel x
+                                                WHERE x.etablissement_id = f.etablissement_id AND x.annule_id = f.id))",
+        )
+        .bind(a.etablissement_id)
+        .bind(s.id)
+        .bind(f.participant_id)
+        .bind(&f.nature)
+        .bind(&libelle)
+        .bind(montant)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
+        if deja {
+            return Err(refus(RefusMetier::Conflit, "Ces frais sont déjà saisis : s'il s'agit d'une seconde dépense, changez le libellé."));
+        }
         let fid = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_sortie_frais_reel
@@ -1764,7 +1799,9 @@ impl PgEnt {
         .await;
         match r {
             Ok(_) => {}
-            Err(sqlx::Error::Database(d)) if d.code().as_deref() == Some("23505") => return Err(conflit()),
+            Err(sqlx::Error::Database(d)) if d.code().as_deref() == Some("23505") => {
+                return Err(refus(RefusMetier::Conflit, "L'accès nominatif de l'organisateur est déjà ouvert."))
+            }
             Err(e) => return Err(db(e)),
         }
         let v = sqlx::query_as::<_, NominatifVue>(

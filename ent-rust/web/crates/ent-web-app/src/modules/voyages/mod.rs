@@ -33,6 +33,7 @@ mod modele_famille;
 pub mod reprise_sejours;
 pub use famille::PageSortieFamille;
 pub mod argent;
+pub mod argent_gestes;
 pub mod argent_suite;
 mod jour_j;
 mod message_transporteur;
