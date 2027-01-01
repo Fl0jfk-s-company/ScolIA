@@ -377,8 +377,6 @@ impl PgEnt {
         e: EtatLieuxSaisieDto,
     ) -> Result<Uuid, EntDbError> {
         self.materiel_signaler(a).await?;
-        let lieu =
-            texte_opt(Some(e.lieu.as_str()), 120)?.ok_or_else(|| invalide("indiquez le lieu"))?;
         let observations = texte_opt(Some(e.observations.as_str()), 2000)?
             .ok_or_else(|| invalide("décrivez l'état"))?;
         if !matches!(e.moment.as_str(), "entree" | "sortie") {
@@ -386,18 +384,69 @@ impl PgEnt {
         }
         let id = Uuid::new_v4();
         let mut t = tx(self, a).await?;
-        sqlx::query("INSERT INTO ent_materiel_etat_lieux (id, etablissement_id, lieu, moment, observations, fait_par) VALUES ($1,$2,$3,$4,$5,$6)")
+        let lieu = match e.chambre_id {
+            Some(c) => sqlx::query_scalar::<_, String>(
+                "SELECT left('Chambre ' || batiment || ' ' || code, 120) FROM ent_internat_chambre \
+                  WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(a.etablissement_id)
+            .bind(c)
+            .fetch_optional(&mut *t)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?,
+            None => texte_opt(Some(e.lieu.as_str()), 120)?.ok_or_else(|| invalide("indiquez le lieu"))?,
+        };
+        sqlx::query("INSERT INTO ent_materiel_etat_lieux (id, etablissement_id, lieu, moment, observations, fait_par, chambre_id) VALUES ($1,$2,$3,$4,$5,$6,$7)")
             .bind(id)
             .bind(a.etablissement_id)
             .bind(lieu)
             .bind(&e.moment)
             .bind(observations)
             .bind(a.user_id)
+            .bind(e.chambre_id)
             .execute(&mut *t)
             .await
             .map_err(db)?;
         t.commit().await.map_err(db)?;
         Ok(id)
+    }
+
+    /// Chambres occupées (ou déjà visitées cette année) : dernière entrée et dernière sortie depuis le 1er septembre.
+    pub async fn materiel_chambres_etats(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<ChambreEtatDto>, EntDbError> {
+        self.materiel_signaler(a).await?;
+        let mut t = tx(self, a).await?;
+        let l = sqlx::query(
+            "WITH annee AS (SELECT make_date(extract(year FROM ent_aujourdhui_etab($1, now()) - interval '8 months')::int, 9, 1) AS debut)
+             SELECT c.id, c.batiment || ' ' || c.code, o.n, e.entree, e.sortie
+               FROM ent_internat_chambre c, annee,
+                    LATERAL (SELECT count(*) AS n FROM ent_internat_affectation f
+                              WHERE f.etablissement_id = $1 AND f.chambre_id = c.id
+                                AND (f.fin IS NULL OR f.fin >= ent_aujourdhui_etab($1, now()))) o,
+                    LATERAL (SELECT max(x.fait_le) FILTER (WHERE x.moment = 'entree') AS entree,
+                                    max(x.fait_le) FILTER (WHERE x.moment = 'sortie') AS sortie
+                               FROM ent_materiel_etat_lieux x
+                              WHERE x.etablissement_id = $1 AND x.chambre_id = c.id AND x.fait_le >= annee.debut) e
+              WHERE c.etablissement_id = $1 AND c.actif AND (o.n > 0 OR e.entree IS NOT NULL OR e.sortie IS NOT NULL)
+              ORDER BY c.batiment, c.code LIMIT 500",
+        )
+        .bind(a.etablissement_id)
+        .fetch_all(&mut *t)
+        .await
+        .map_err(db)?;
+        t.commit().await.map_err(db)?;
+        Ok(l.iter()
+            .map(|r| ChambreEtatDto {
+                chambre_id: r.get(0),
+                libelle: r.get(1),
+                occupants: r.get(2),
+                entree_le: r.get(3),
+                sortie_le: r.get(4),
+            })
+            .collect())
     }
 
     /// Constat contradictoire : une autre personne, une seule fois.

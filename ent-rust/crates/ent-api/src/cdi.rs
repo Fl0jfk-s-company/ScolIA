@@ -107,6 +107,9 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/pertes/{id}/issue", post(clore_perte))
         .route("/cdi/pertes/{id}/somme", post(somme_perte))
         .route("/cdi/export-unimarc", get(exporter_unimarc))
+        .route("/cdi/imports", get(lots_import))
+        .route("/cdi/imports/{id}/annulation", post(annuler_lot_import))
+        .route("/cdi/numeros/{id}/articles", get(articles).post(ajouter_article))
         .route("/cdi/bareme", get(bareme).put(regler_bareme))
         .route("/cdi/bareme/seances/{id}", post(inscrire_bareme))
         .route("/cdi/manuels", get(manuels_reference))
@@ -880,4 +883,33 @@ async fn bulletiner(State(state): State<AppState>, s: EntSession, Path(id): Path
 
 async fn importer_unimarc(State(state): State<AppState>, s: EntSession, Json(b): Json<ImportUnimarcCdi>) -> Res<Json<ResultatImportCdi>> {
     json(state.ent.cdi_importer_unimarc_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
+}
+
+async fn lots_import(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_types::cdi_stock::LotImportCdiDto>>> {
+    json(st.ent.cdi_lots_import_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn annuler_lot_import(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ent_types::cdi_stock::AnnulationImportCdiDto>> {
+    json(st.ent.cdi_lot_annuler_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn articles(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ent_types::cdi_periodiques::ArticleCdiDto>>> {
+    json(st.ent.cdi_articles_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn ajouter_article(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::cdi_periodiques::ArticleCdiBody>,
+) -> Res<Json<Uuid>> {
+    json(st.ent.cdi_article_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b).await)
 }

@@ -31,6 +31,7 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/alertes/{id}/prendre", post(prendre))
         .route("/assiduite/alertes/{id}/traiter", post(traiter))
         .route("/assiduite/vigilances", get(vigilances))
+        .route("/assiduite/incoherences/traiter", post(incoherence_traiter))
         .route("/assiduite/eleves/{eleve_id}/vigilance", post(poser_vigilance))
         .route("/assiduite/eleves/{eleve_id}/vigilance/lever", post(lever_vigilance))
         .route("/assiduite/retards", get(retards_du_jour).post(billet_entree))
@@ -106,6 +107,35 @@ async fn file_du_matin(
         .file_du_matin_for_actor(session.etablissement_id, session.user_id, &session.role, f.jour, Utc::now())
         .await
         .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct Incoherence {
+    eleve_id: Uuid,
+    kind: String,
+    code: String,
+    jour: Option<NaiveDate>,
+}
+
+async fn incoherence_traiter(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(i): Json<Incoherence>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .incoherence_traiter_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            i.eleve_id,
+            &i.kind,
+            &i.code,
+            i.jour,
+        )
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 

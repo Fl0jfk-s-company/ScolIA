@@ -115,6 +115,17 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /ia/observations` : les fonctions en observation.
+    pub async fn ia_observations(&self) -> Result<Vec<ObservationIaDto>, ApiError> {
+        self.appel(Methode::Get, "/ia/observations", None).await
+    }
+
+    /// `PUT /ia/observations` : met en observation ou rouvre.
+    pub async fn ia_regler_observation(&self, b: &ReglerObservationIaBody) -> Result<(), ApiError> {
+        self.appel(Methode::Put, "/ia/observations", corps(b)?)
+            .await
+    }
+
     /// `GET /ia/fournisseur`.
     pub async fn ia_fournisseur(&self) -> Result<FournisseurIaDto, ApiError> {
         self.appel(Methode::Get, "/ia/fournisseur", None).await

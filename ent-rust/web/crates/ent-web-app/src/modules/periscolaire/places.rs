@@ -57,7 +57,10 @@ pub(super) fn ReglageAttente() -> impl IntoView {
         {move || actuel.get().and_then(Result::ok).map(|d| {
             let jours = RwSignal::new(d.to_string());
             let enregistrer = Callback::new(move |_| {
-                let n = jours.get_untracked().trim().parse::<i64>().unwrap_or(-1);
+                let Some(n) = jours.get_untracked().trim().parse::<i64>().ok().filter(|n| (0..=30).contains(n)) else {
+                    ecriture.erreur.set(Some("Indiquez un nombre de jours entre 0 et 30.".into()));
+                    return;
+                };
                 ecriture.lancer(async move {
                     session::client().periscolaire_regler_delai_attente(n).await?;
                     Ok("Réglage enregistré.".to_string())
@@ -95,7 +98,10 @@ pub(super) fn ArgentEtHeures() -> impl IntoView {
     view! {
         <details class="per-carte">
             <summary>"Sommes à facturer et heures des intervenants depuis septembre"</summary>
-            {move || factures.get().and_then(Result::ok).map(|l| view! {
+            {move || factures.get().map(|r| match r {
+                Err(e) => view! { <p class="champ-erreur" role="alert">{e.message_utilisateur()}</p> }.into_any(),
+                Ok(l) if l.is_empty() => view! { <p class="texte-attenue">"Aucune somme à facturer depuis septembre."</p> }.into_any(),
+                Ok(l) => view! {
                 <ul class="per-liste">
                     {l.into_iter().map(|x| {
                         let total = x["total_centimes"].as_i64().unwrap_or(0);
@@ -106,8 +112,12 @@ pub(super) fn ArgentEtHeures() -> impl IntoView {
                             x["lignes"].as_i64().unwrap_or(0), x["annulees"].as_i64().unwrap_or(0))}</li> }
                     }).collect_view()}
                 </ul>
+                }.into_any(),
             })}
-            {move || heures.get().and_then(Result::ok).map(|l| view! {
+            {move || heures.get().map(|r| match r {
+                Err(e) => view! { <p class="champ-erreur" role="alert">{e.message_utilisateur()}</p> }.into_any(),
+                Ok(l) if l.is_empty() => view! { <p class="texte-attenue">"Aucune séance tenue depuis septembre."</p> }.into_any(),
+                Ok(l) => view! {
                 <ul class="per-liste">
                     {l.into_iter().map(|x| {
                         let m = x["minutes"].as_i64().unwrap_or(0);
@@ -116,6 +126,7 @@ pub(super) fn ArgentEtHeures() -> impl IntoView {
                             x["nom"].as_str().unwrap_or_default(), m / 60, m % 60, x["seances"].as_i64().unwrap_or(0))}</li> }
                     }).collect_view()}
                 </ul>
+                }.into_any(),
             })}
         </details>
     }

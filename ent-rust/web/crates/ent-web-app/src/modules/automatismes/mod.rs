@@ -149,6 +149,17 @@ fn ExportRegistre(liste: Vec<AutomatismeDto>) -> impl IntoView {
     }
 }
 
+/// `1050` → `17:30`.
+fn heure_de_minutes(m: i32) -> String {
+    format!("{:02}:{:02}", m / 60, m % 60)
+}
+
+/// `17:30` → `1050`.
+fn minutes_de_heure(h: &str) -> Option<i32> {
+    let t = crate::noyau::temps::lire_heure(h.trim())?;
+    i32::try_from(chrono::Timelike::num_seconds_from_midnight(&t) / 60).ok()
+}
+
 #[component]
 fn Carte(a: AutomatismeDto, regler: bool, ecriture: Ecriture) -> impl IntoView {
     let code = a.code.clone();
@@ -184,10 +195,14 @@ fn Carte(a: AutomatismeDto, regler: bool, ecriture: Ecriture) -> impl IntoView {
             {(a.echecs_30j > 0).then(|| view! { <p class="per-refus">{format!("{} échec(s) sur 30 jours", a.echecs_30j)}</p> })}
             {params.into_iter().map(|p| {
                 let c = c2.clone();
-                let valeur = RwSignal::new(p.valeur.to_string());
+                // Un paramètre « heure_… » est une heure du jour, enregistrée en minutes depuis minuit.
+                let est_heure = p.code.starts_with("heure_");
+                let afficher = move |m: i32| if est_heure { heure_de_minutes(m) } else { m.to_string() };
+                let valeur = RwSignal::new(afficher(p.valeur));
+                let libelle = format!("{} ({}–{})", p.libelle, afficher(p.min), afficher(p.max));
                 let (pc, pmin, pmax) = (p.code.clone(), p.min, p.max);
                 view! {
-                    <ChampTexte id=format!("auto-{c}-{pc}") libelle=format!("{} ({}–{})", p.libelle, p.min, p.max) valeur=valeur genre="number"/>
+                    <ChampTexte id=format!("auto-{c}-{pc}") libelle=libelle valeur=valeur genre={if est_heure { "time" } else { "number" }}/>
                     {reglable.then(|| {
                         let (c, pc) = (c.clone(), pc.clone());
                         view! {
@@ -196,8 +211,10 @@ fn Carte(a: AutomatismeDto, regler: bool, ecriture: Ecriture) -> impl IntoView {
                                 en_cours=ecriture.en_cours
                                 on_click=Callback::new(move |_| {
                                     let (c, pc) = (c.clone(), pc.clone());
-                                    match valeur.get_untracked().trim().parse::<i32>() {
-                                        Ok(v) if (pmin..=pmax).contains(&v) => ecriture.lancer(async move {
+                                    let saisie = valeur.get_untracked();
+                                    let lue = if est_heure { minutes_de_heure(&saisie) } else { saisie.trim().parse::<i32>().ok() };
+                                    match lue {
+                                        Some(v) if (pmin..=pmax).contains(&v) => ecriture.lancer(async move {
                                             session::client().automatismes_regler(&c, None, Some((&pc, v))).await?;
                                             Ok("Paramètre enregistré.".to_string())
                                         }),
@@ -236,6 +253,13 @@ fn Carte(a: AutomatismeDto, regler: bool, ecriture: Ecriture) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn une_heure_se_saisit_et_se_relit() {
+        assert_eq!(heure_de_minutes(1050), "17:30");
+        assert_eq!(minutes_de_heure("17:30"), Some(1050));
+        assert_eq!(minutes_de_heure("tard"), None);
+    }
 
     #[test]
     fn le_registre_en_tableur_neutralise_les_formules() {

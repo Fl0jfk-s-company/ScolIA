@@ -52,6 +52,7 @@ use ent_web_ui::{
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
+use leptos_router::hooks::use_query_map;
 use uuid::Uuid;
 
 use crate::composants_metier::recherche_eleve::RechercheEleve;
@@ -242,8 +243,10 @@ fn Formulaire(
     let date = RwSignal::new(String::new());
     let heure = RwSignal::new(String::new());
     let precision = RwSignal::new("heure".to_string());
-    let lieu = RwSignal::new("salle".to_string());
-    let lieu_texte = RwSignal::new(String::new());
+    // Venu du CDI (CDI-201) : le lieu est déjà rempli, et reste modifiable.
+    let depuis_cdi = use_query_map().with_untracked(|q| q.get("lieu").as_deref() == Some("cdi"));
+    let lieu = RwSignal::new(if depuis_cdi { "autre" } else { "salle" }.to_string());
+    let lieu_texte = RwSignal::new(if depuis_cdi { "CDI" } else { "" }.to_string());
     let faits = RwSignal::new(String::new());
     let mesures = RwSignal::new(String::new());
     let gravite = RwSignal::new("ordinaire".to_string());

@@ -73,9 +73,12 @@ fn ChoixFamille() -> impl IntoView {
 
 #[component]
 fn ContenuFamille(enfants: Vec<Enfant>) -> impl IntoView {
+    // L'enfant affiché d'emblée est un des siens : un élève dont on n'est que le proche n'ouvre que des refus.
     let choix = RwSignal::new(
         enfants
-            .first()
+            .iter()
+            .find(|e| e.peut_justifier_absence || e.peut_autoriser_sorties)
+            .or_else(|| enfants.first())
             .map(|e| e.id.to_string())
             .unwrap_or_default(),
     );

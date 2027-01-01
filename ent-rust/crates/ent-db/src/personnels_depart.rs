@@ -152,6 +152,17 @@ async fn recap_tx(
              WHERE p.etablissement_id = $1 AND p.emprunteur_personne_id = a.personne_id AND p.rendu_le IS NULL)",
     )
     .bind(etab).bind(agent).bind(date).bind(user).fetch_one(&mut *conn).await.map_err(db)?;
+    // Le dernier prêt du badge désigne son détenteur ; rendu depuis plus d'un mois avant le départ, il n'est plus
+    // rattaché à l'agent.
+    let (badges_a_desactiver,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM ent_materiel_bien b
+           CROSS JOIN LATERAL (SELECT m.user_id, m.retour_le FROM ent_materiel_pret m
+                                WHERE m.etablissement_id = b.etablissement_id AND m.bien_id = b.id
+                                ORDER BY m.retour_le IS NULL DESC, m.debut DESC, m.cree_le DESC LIMIT 1) d
+          WHERE b.etablissement_id = $1 AND b.badge AND b.desactivation_faite_le IS NULL
+            AND d.user_id = $2 AND (d.retour_le IS NULL OR d.retour_le >= $3 - 30)",
+    )
+    .bind(etab).bind(user).bind(date).fetch_one(&mut *conn).await.map_err(db)?;
     let conversations: i64 = match user {
         None => 0,
         Some(u) => sqlx::query_scalar(&format!("SELECT count(*) FROM ({}) f", crate::msg_m9::SQL_FILS))
@@ -189,6 +200,7 @@ async fn recap_tx(
         commencent_apres_depart: r.commencent_apres,
         contrats_paie,
         prets_a_rendre,
+        badges_a_desactiver,
         conversations,
         conversations_familles,
         reengage,

@@ -192,13 +192,14 @@ pub fn PanneauEngagement(id: Uuid) -> impl IntoView {
                 None => view! { <Squelette lignes=2 libelle="Chargement de l'aperçu…"/> }.into_any(),
                 Some(Err(ApiError::Interdit(_))) | Some(Err(ApiError::Introuvable(_))) => ().into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| apercu.refetch())/> }.into_any(),
-                Some(Ok(a)) => view! {
+                Some(Ok(a)) => { let prevues = a.a_emettre; view! {
                     <ul>{phrases_apercu(&a).into_iter().map(|p| view! { <li>{p}</li> }).collect_view()}</ul>
                     <div class="voy-actions">
                         <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours
                             on_click=Callback::new(move |_| ecriture.lancer(async move {
-                                let r = session::client().voyage_engagement_envoyer(id, true).await?;
-                                Ok(format!("{} invitation(s) envoyée(s).", r.a_emettre))
+                                // La réponse décrit l'état d'après l'envoi : le compte est celui annoncé avant.
+                                session::client().voyage_engagement_envoyer(id, true).await?;
+                                Ok(format!("{prevues} invitation(s) envoyée(s)."))
                             }))>"Envoyer les invitations"</Bouton>
                         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
                             on_click=Callback::new(move |_| ecriture.lancer(async move {
@@ -230,7 +231,7 @@ pub fn PanneauEngagement(id: Uuid) -> impl IntoView {
                                 Ok(format!("{} invitation(s) révoquée(s).", r.revoquees))
                             }))>"Révoquer toutes les invitations"</Bouton>
                     </div>
-                }.into_any(),
+                }.into_any() },
             }}
             {move || match suivi.get() {
                 None => ().into_any(),

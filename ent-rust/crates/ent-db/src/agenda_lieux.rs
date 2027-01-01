@@ -1060,9 +1060,31 @@ impl PgEnt {
                 let occupation = self.edt_occupation_lieu(a, n.salle_id, n.jour, n.jour).await?;
         let cours = occupation
             .iter()
-            .find(|o| o.heure_debut < n.heure_fin && n.heure_debut < o.heure_fin)
-            .ok_or(EntDbError::ConflitDossier("aucun cours n'occupe cette salle à cette heure : réservez-la"))?;
+            .find(|o| o.heure_debut < n.heure_fin && n.heure_debut < o.heure_fin);
         let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
+        let Some(cours) = cours else {
+            // Pas de cours : la salle est peut-être réservée par quelqu'un, on le dit.
+            let tz = tz_sql("$1");
+            let (reservee,): (bool,) = sqlx::query_as(&format!(
+                "SELECT EXISTS (SELECT 1 FROM ent_agenda_reservation r
+                  WHERE r.etablissement_id = $1 AND r.salle_id = $2 AND r.statut IN ('demandee', 'confirmee')
+                    AND r.debut < (($3::date + $5::time) AT TIME ZONE {tz})
+                    AND r.fin > (($3::date + $4::time) AT TIME ZONE {tz}))"
+            ))
+            .bind(e)
+            .bind(n.salle_id)
+            .bind(n.jour)
+            .bind(n.heure_debut)
+            .bind(n.heure_fin)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            return Err(EntDbError::ConflitDossier(if reservee {
+                "cette salle est réservée à cette heure : voyez avec la personne qui l'a réservée ou choisissez une autre salle"
+            } else {
+                "aucun cours n'occupe cette salle à cette heure : réservez-la"
+            }));
+        };
         let info = self.info_salle(&mut tx, e, n.salle_id, Some(n.jour)).await?;
         let (nom,): (String,) = sqlx::query_as("SELECT display_name FROM ent_user WHERE id = $1")
             .bind(a.user_id)

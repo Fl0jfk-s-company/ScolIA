@@ -211,10 +211,30 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // Même période un an plus tôt, pour comparer.
+        let (debut_n1, fin_n1) = (
+            depuis.checked_sub_months(chrono::Months::new(12)).unwrap_or(depuis),
+            domain_eleve::horloge::jour_paris()
+                .checked_sub_months(chrono::Months::new(12))
+                .unwrap_or(depuis),
+        );
+        let (prets_n1, passages_n1): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM ent_pret WHERE etablissement_id = $1 AND ouvert_le >= $2 AND ouvert_le < $3::date + 1),
+                    (SELECT count(*) FROM ent_cdi_venue WHERE etablissement_id = $1 AND jour BETWEEN $2 AND $3
+                       AND statut IN ('present', 'parti'))",
+        )
+        .bind(etab)
+        .bind(debut_n1)
+        .bind(fin_n1)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(BilanAnnuelCdiDto {
             depuis,
             prets,
+            prets_n1,
+            passages_n1,
             prets_par_nature,
             reservations,
             notices_ajoutees,

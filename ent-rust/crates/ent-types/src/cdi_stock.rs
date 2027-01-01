@@ -89,4 +89,26 @@ pub struct ResultatImportCdi {
     pub exemplaires: i64,
     /// Lignes écartées : « ligne 4 : … ».
     pub erreurs: Vec<String>,
+    /// Lot écrit par cet import, à donner pour l'annuler (absent à l'aperçu).
+    #[serde(default)]
+    pub lot_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LotImportCdiDto {
+    pub id: Uuid,
+    /// `csv` ou `marc`.
+    pub format: String,
+    pub cree_le: chrono::DateTime<chrono::Utc>,
+    pub annule_le: Option<chrono::DateTime<chrono::Utc>>,
+    pub notices: i64,
+    pub exemplaires: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnnulationImportCdiDto {
+    pub exemplaires_retires: i64,
+    pub notices_retirees: i64,
+    /// Exemplaires gardés parce qu'ils ont déjà servi.
+    pub conserves: i64,
 }

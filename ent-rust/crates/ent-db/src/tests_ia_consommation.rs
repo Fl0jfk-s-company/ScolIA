@@ -155,3 +155,69 @@ async fn reconstruction_depuis_le_journal() {
     assert!(apres.appels_aujourdhui >= avant.appels_aujourdhui);
     assert!(apres.jetons_entree_mois >= avant.jetons_entree_mois);
 }
+
+/// AST-285 : au-delà de son budget de jetons du jour, une personne ne peut plus rien envoyer au modèle ; 0 enlève la limite.
+#[tokio::test]
+async fn budget_de_jetons_par_personne() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let (adm, prof) = (cast.admin.user_id, cast.prof.user_id);
+    preparer(&ent, etab, adm, prof).await;
+    let regler = |budget| {
+        let modif = IaReglageModif {
+            budget_jetons_personne_jour: Some(budget),
+            ..Default::default()
+        };
+        let ent = &ent;
+        async move { ent.ia_parametrer(etab, adm, "admin", &modif).await.unwrap() }
+    };
+    let reserver = || ent.ia_envoi_reserver(etab, prof, ent_ia::Profil::Personnel, "texte.reformuler");
+    regler(5_000).await;
+    assert!(reserver().await.unwrap().is_some());
+    let m = MesureIa {
+        jetons_entree: Some(4_000),
+        jetons_sortie: Some(2_000),
+        duree_ms: Some(1),
+    };
+    ent.ia_tracer_demande(etab, prof, "texte.reformuler", true, true, m)
+        .await
+        .unwrap();
+    assert!(reserver().await.unwrap().is_none(), "budget dépassé");
+    regler(0).await;
+    assert!(reserver().await.unwrap().is_some(), "0 : pas de limite");
+}
+
+/// AST-209, AST-244 : un signalement sensible ferme la fonction à tous sauf à qui règle l'assistant ; il la rouvre.
+#[tokio::test]
+async fn signalement_sensible_met_en_observation() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let (adm, prof) = (cast.admin.user_id, cast.prof.user_id);
+    preparer(&ent, etab, adm, prof).await;
+    let tache = "assistant.etat";
+    let decider = || ent.ia_decider(etab, prof, "prof", ent_ia::Profil::Personnel, tache);
+    assert!(decider().await.unwrap().is_ok());
+    let trace = crate::ia_journal::EntreeJournal::simple(
+        prof,
+        ent_ia::Profil::Personnel,
+        tache,
+        crate::ia_journal::DecisionJournal::Autorise,
+    );
+    let journal = ent.ia_tracer_entree(etab, &trace).await.unwrap();
+    ent.ia_retour_poser(etab, prof, "prof", journal, false, Some("sensible"))
+        .await
+        .unwrap();
+    assert_eq!(decider().await.unwrap(), Err(ent_ia::Refus::TacheFermee));
+    assert!(ent.ia_observations(etab, prof, "prof").await.is_err());
+    let l = ent.ia_observations(etab, adm, "admin").await.unwrap();
+    assert_eq!(l.len(), 1);
+    assert_eq!(l[0].origine, "signalement");
+    ent.ia_observation_regler(etab, adm, "admin", tache, false)
+        .await
+        .unwrap();
+    assert!(decider().await.unwrap().is_ok());
+}

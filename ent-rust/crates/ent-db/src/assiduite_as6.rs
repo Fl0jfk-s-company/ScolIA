@@ -71,6 +71,8 @@ pub const RAISONS_PREVENIR: [&str; 5] = [
     "autre_urgence",
 ];
 /// Issues qu'une personne peut donner à une alerte (« corrigé » est réservé au système).
+/// Issues d'une incohérence d'appel traitée.
+pub const CLOTURES_INCOHERENCE: [&str; 3] = ["corrige", "sans_suite", "fausse_alerte"];
 pub const CLOTURES_ALERTE: [&str; 6] = [
     "localise",
     "arrive",
@@ -95,6 +97,8 @@ pub struct BilanVerification {
     pub non_assurees: usize,
     pub alertes_non_arrivee: usize,
     pub alertes_closes: usize,
+    /// Rappels groupés de fin de journée (un par intervenant, AS-228).
+    pub rappels_fin_de_journee: usize,
 }
 
 /// Une ligne de la file du matin.
@@ -134,6 +138,8 @@ pub struct EntreeFile {
     /// Verrou « je prends » encore valide.
     pub pris_par: Option<Uuid>,
     pub pris_jusqua: Option<DateTime<Utc>>,
+    /// Autres élèves de la file qui ont un responsable en commun (AS-214) : « Prénom Nom ».
+    pub meme_famille: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -478,7 +484,7 @@ impl PgEnt {
                     "INSERT INTO ent_appel_relance
                         (id, etablissement_id, creneau_id, jour, destinataire_user_id, envoyee_par_user_id, origine)
                      VALUES ($1, $2, $3, $4, $5, NULL, 'automatique')
-                     ON CONFLICT (etablissement_id, creneau_id, jour) WHERE origine = 'automatique' DO NOTHING",
+                     ON CONFLICT (etablissement_id, creneau_id, jour) WHERE origine = 'automatique' AND NOT rappel_groupe DO NOTHING",
                 )
                 .bind(id)
                 .bind(etab)
@@ -511,9 +517,88 @@ impl PgEnt {
                 bilan.relances += 1;
             }
             tx.commit().await.map_err(db)?;
+            if relance_active {
+                self.rappel_fin_de_journee(etab, jour, maintenant, &mut bilan).await?;
+            }
         }
         self.alertes_non_arrivee_systeme(etab, jour, maintenant, &mut bilan).await?;
         Ok(bilan)
+    }
+
+    /// Rappel **groupé** de fin de journée (AS-228) : à partir de l'heure réglée par l'établissement, un seul rappel
+    /// par intervenant pour ses appels du jour encore non faits ou non clos ; jamais deux le même jour. Coupé avec
+    /// la relance automatique (`assiduite.relance_appel`).
+    async fn rappel_fin_de_journee(
+        &self,
+        etab: Uuid,
+        jour: NaiveDate,
+        maintenant: DateTime<Utc>,
+        bilan: &mut BilanVerification,
+    ) -> Result<(), EntDbError> {
+        let minutes = self
+            .automatisme_parametre(etab, "assiduite.relance_appel", crate::automatismes::PARAM_HEURE_RAPPEL)
+            .await?;
+        let heure = NaiveTime::from_num_seconds_from_midnight_opt(minutes as u32 * 60, 0)
+            .ok_or_else(|| invalide("heure de rappel hors bornes"))?;
+        // Courte transaction pour l'heure, rendue avant le calcul de la liste (qui prend sa propre connexion).
+        let maintenant_local = {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            heure_locale(&mut tx, etab, maintenant).await?
+        };
+        if maintenant_local < heure {
+            return Ok(());
+        }
+        let (attendues, _) = self.seances_sans_appel_valide(etab, jour).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut par_intervenant: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
+        for a in attendues {
+            if a.substitution || instant_local(&mut tx, etab, jour, a.seance.heure_fin).await? > maintenant {
+                continue;
+            }
+            par_intervenant.entry(a.seance.prof_user_id).or_default().push(a.seance.seance_ref);
+        }
+        for (prof, seances) in par_intervenant {
+            let id = Uuid::new_v4();
+            let inseree = sqlx::query(
+                "INSERT INTO ent_appel_relance
+                    (id, etablissement_id, creneau_id, jour, destinataire_user_id, envoyee_par_user_id, origine,
+                     rappel_groupe)
+                 VALUES ($1, $2, $3, $4, $5, NULL, 'automatique', true)
+                 ON CONFLICT (etablissement_id, destinataire_user_id, jour) WHERE rappel_groupe DO NOTHING",
+            )
+            .bind(id)
+            .bind(etab)
+            .bind(seances[0])
+            .bind(jour)
+            .bind(prof)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            if inseree.rows_affected() == 0 {
+                continue;
+            }
+            emettre(
+                &mut tx,
+                etab,
+                crate::vie_scolaire::types_vs::APPEL_RELANCE,
+                AggregateKind::Appel,
+                id,
+                None,
+                json!({
+                    "relance_id": id,
+                    "creneau_id": seances[0],
+                    "jour": jour.to_string(),
+                    "destinataire_user_id": prof,
+                    "origine": "fin_de_journee",
+                    "nb": seances.len(),
+                }),
+                None,
+            )
+            .await?;
+            bilan.rappels_fin_de_journee += 1;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(())
     }
 
     /// Élèves exclus ponctuellement de cours sans arrivée confirmée à la vie scolaire (R-AS37) : alerte à
@@ -611,7 +696,7 @@ impl PgEnt {
             .map_err(db)?
         {
             match self.verifier_jour_systeme(etab, Utc::now()).await {
-                Ok(b) => total += b.relances + b.alertes_non_arrivee,
+                Ok(b) => total += b.relances + b.alertes_non_arrivee + b.rappels_fin_de_journee,
                 Err(e) => tracing::warn!(error = %e, "vérification d'assiduité non exécutée pour un établissement"),
             }
         }
@@ -1008,6 +1093,52 @@ impl PgEnt {
         Ok(r)
     }
 
+    /// Marque une incohérence d'appel comme traitée (AS-153) : elle quitte la file ce jour-là. **Aucun appel n'est
+    /// modifié** ; la correction, si elle est due, se fait sur l'appel. Droit `assiduite.suivre`.
+    pub async fn incoherence_traiter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+        kind: &str,
+        cloture_code: &str,
+        jour: Option<NaiveDate>,
+    ) -> Result<(), EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre).await?;
+        let code = CLOTURES_INCOHERENCE
+            .iter()
+            .find(|c| **c == cloture_code)
+            .copied()
+            .ok_or_else(|| invalide("issue d'incohérence inconnue"))?;
+        let jour = match jour {
+            Some(j) => j,
+            None => self.aujourdhui_etablissement(etab).await?,
+        };
+        if !self.incoherences_appels(etab, jour).await?.iter().any(|i| i.eleve_id == eleve_id && i.kind == kind) {
+            return Err(introuvable());
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query(
+            "INSERT INTO ent_asd_alerte
+                (id, etablissement_id, eleve_id, kind, jour, cle, statut, traite_par, traite_le, cloture_code)
+             VALUES ($1, $2, $3, 'incoherence', $4, $5, 'traitee', $6, now(), $7)
+             ON CONFLICT (etablissement_id, kind, cle) DO NOTHING",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(eleve_id)
+        .bind(jour)
+        .bind(cle_incoherence(kind, eleve_id, jour))
+        .bind(acteur)
+        .bind(code)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
     /// Alertes à prendre en charge d'un jour (ouvertes ou prises). Droit `assiduite.suivre`.
     pub async fn alertes_for_actor(
         &self,
@@ -1153,8 +1284,19 @@ impl PgEnt {
             return Err(invalide("la file d'un jour futur n'existe pas"));
         }
         let (attendues, _) = self.seances_sans_appel_valide(etab, jour).await?;
-        let incoherences = self.incoherences_appels(etab, jour).await?;
+        let mut incoherences = self.incoherences_appels(etab, jour).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let traitees: HashSet<String> = sqlx::query_scalar(
+            "SELECT cle FROM ent_asd_alerte WHERE etablissement_id = $1 AND kind = 'incoherence' AND jour = $2",
+        )
+        .bind(etab)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?
+        .into_iter()
+        .collect();
+        incoherences.retain(|i| !traitees.contains(&cle_incoherence(&i.kind, i.eleve_id, jour)));
         let heure = heure_locale(&mut tx, etab, maintenant).await?;
         let delai = delai_verification(&mut tx, etab, jour).await?;
 
@@ -1398,6 +1540,7 @@ impl PgEnt {
                 contacts_sans_succes: 0,
                 pris_par: None,
                 pris_jusqua: None,
+                meme_famille: Vec::new(),
             });
         }
 
@@ -1428,6 +1571,7 @@ impl PgEnt {
                 contacts_sans_succes: 0,
                 pris_par: None,
                 pris_jusqua: None,
+                meme_famille: Vec::new(),
             });
         }
 
@@ -1447,6 +1591,8 @@ impl PgEnt {
                 .then_with(|| a.prenom.cmp(&b.prenom))
                 .then_with(|| a.cle.cmp(&b.cle))
         });
+        let entrees_familles = familles_de(&mut tx, etab, &entrees).await?;
+        let mut entrees = regrouper_familles(entrees, &entrees_familles);
         let mut compteurs: BTreeMap<String, i64> = BTreeMap::new();
         for (i, e) in entrees.iter_mut().enumerate() {
             e.rang = (i + 1) as u32;
@@ -1461,6 +1607,68 @@ impl PgEnt {
             compteurs,
         })
     }
+}
+
+fn cle_incoherence(kind: &str, eleve: Uuid, jour: NaiveDate) -> String {
+    format!("{kind}:{eleve}:{jour}")
+}
+
+/// Couples d'élèves de la file qui ont un responsable en commun (justificateur des absences).
+async fn familles_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    entrees: &[EntreeFile],
+) -> Result<Vec<(Uuid, Uuid)>, EntDbError> {
+    let ids: Vec<Uuid> = entrees.iter().filter_map(|e| e.eleve_id).collect();
+    sqlx::query_as(
+        "SELECT DISTINCT a.eleve_id, b.eleve_id
+           FROM ent_eleve_lien a
+           JOIN ent_eleve_lien b
+             ON b.etablissement_id = a.etablissement_id AND b.eleve_id <> a.eleve_id
+            AND COALESCE(b.personne_id, b.user_id) = COALESCE(a.personne_id, a.user_id)
+          WHERE a.etablissement_id = $1 AND a.peut_justifier_absence AND b.peut_justifier_absence
+            AND a.eleve_id = ANY($2) AND b.eleve_id = ANY($2)",
+    )
+    .bind(etab)
+    .bind(&ids)
+    .fetch_all(conn)
+    .await
+    .map_err(db)
+}
+
+/// **Regroupement par famille** (AS-214) : la fratrie remonte à la suite de sa ligne la plus urgente, et chaque
+/// ligne nomme les autres. L'ordre de la file est sinon inchangé.
+fn regrouper_familles(entrees: Vec<EntreeFile>, liens: &[(Uuid, Uuid)]) -> Vec<EntreeFile> {
+    let proches = |e: &EntreeFile| -> Vec<Uuid> {
+        e.eleve_id
+            .map(|id| liens.iter().filter(|(a, _)| *a == id).map(|(_, b)| *b).collect())
+            .unwrap_or_default()
+    };
+    let noms: HashMap<Uuid, String> = entrees
+        .iter()
+        .filter_map(|e| {
+            let nom = format!("{} {}", e.prenom.as_deref()?, e.nom.as_deref()?);
+            Some((e.eleve_id?, nom))
+        })
+        .collect();
+    let mut restantes: Vec<Option<EntreeFile>> = entrees.into_iter().map(Some).collect();
+    let mut sortie = Vec::with_capacity(restantes.len());
+    for i in 0..restantes.len() {
+        let Some(e) = restantes[i].take() else { continue };
+        let fratrie = proches(&e);
+        sortie.push(e);
+        for autre in restantes.iter_mut().skip(i + 1) {
+            if autre.as_ref().and_then(|x| x.eleve_id).is_some_and(|id| fratrie.contains(&id)) {
+                sortie.extend(autre.take());
+            }
+        }
+    }
+    for e in &mut sortie {
+        let mut autres: Vec<String> = proches(e).iter().filter_map(|id| noms.get(id).cloned()).collect();
+        autres.sort();
+        e.meme_famille = autres;
+    }
+    sortie
 }
 
 // ───────────────────────── Lignes SQL ─────────────────────────
@@ -1580,6 +1788,7 @@ fn entree_eleve(
         contacts_sans_succes: 0,
         pris_par: None,
         pris_jusqua: None,
+        meme_famille: Vec::new(),
     }
 }
 
@@ -1735,6 +1944,30 @@ pub(crate) fn delai_apres_presence(delai_regle: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_fratrie_remonte_apres_sa_ligne_la_plus_urgente() {
+        let (a, b, c) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let ligne = |eleve: Uuid, prenom: &str| {
+            let l = LigneEleve {
+                id: Uuid::new_v4(),
+                eleve_id: eleve,
+                nom: "Martin".into(),
+                prenom: prenom.into(),
+                classe: None,
+                depuis: None,
+                mineur: true,
+                nb: 1,
+            };
+            entree_eleve("sans_nouvelles", &l, None, &HashSet::new(), NaiveTime::MIN)
+        };
+        let f = regrouper_familles(vec![ligne(a, "Ana"), ligne(b, "Bob"), ligne(c, "Cleo")], &[(a, c), (c, a)]);
+        let ordre: Vec<_> = f.iter().map(|x| x.prenom.clone().unwrap()).collect();
+        assert_eq!(ordre, ["Ana", "Cleo", "Bob"]);
+        assert_eq!(f[0].meme_famille, ["Cleo Martin"]);
+        assert_eq!(f[1].meme_famille, ["Ana Martin"]);
+        assert!(f[2].meme_famille.is_empty());
+    }
 
     #[test]
     fn l_ordre_de_la_file_met_la_securite_avant_l_administratif() {

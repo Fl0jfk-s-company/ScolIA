@@ -24,6 +24,10 @@ pub struct Reglage {
     pub quota_personnel_jour: u16,
     pub quota_famille_jour: u16,
     pub quota_eleve_jour: u16,
+    /// Jetons (demande et réponse) qu'une personne peut consommer par jour ; 0 : pas de limite (AST-285).
+    pub budget_jetons_personne_jour: u32,
+    /// Un contenu sensible signalé met la fonction en observation tout seul (AST-209).
+    pub observation_automatique: bool,
 }
 
 impl Default for Reglage {
@@ -37,6 +41,8 @@ impl Default for Reglage {
             quota_personnel_jour: 60,
             quota_famille_jour: 20,
             quota_eleve_jour: 15,
+            budget_jetons_personne_jour: 200_000,
+            observation_automatique: true,
         }
     }
 }

@@ -38,6 +38,10 @@ pub struct ReglagesIaDto {
     pub quota_personnel_jour: u16,
     pub quota_famille_jour: u16,
     pub quota_eleve_jour: u16,
+    #[serde(default)]
+    pub budget_jetons_personne_jour: u32,
+    #[serde(default)]
+    pub observation_automatique: bool,
 }
 
 /// `PUT /ia/reglages` : seuls les champs renseignés changent.
@@ -60,6 +64,10 @@ pub struct ModifReglagesIaBody {
     pub quota_famille_jour: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quota_eleve_jour: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_jetons_personne_jour: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observation_automatique: Option<bool>,
 }
 
 /// `PUT /ia/taches-ouvertes`.
@@ -620,4 +628,21 @@ pub struct PropositionAppelIaDto {
     pub a_verifier: bool,
     pub tous_presents: bool,
     pub hors_ia: bool,
+}
+
+/// `GET /ia/observations` : une fonction en observation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ObservationIaDto {
+    pub tache_code: String,
+    /// `signalement` (automatique) ou `manuelle`.
+    pub origine: String,
+    pub depuis: chrono::DateTime<chrono::Utc>,
+}
+
+/// `PUT /ia/observations` : met en observation ou rouvre.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReglerObservationIaBody {
+    pub tache: String,
+    pub observer: bool,
 }

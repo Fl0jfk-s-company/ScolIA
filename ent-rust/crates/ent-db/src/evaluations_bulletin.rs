@@ -231,6 +231,8 @@ struct Rubriques {
     /// Synthèses de compétences validées, par (élève, matière).
     syntheses: HashMap<(Uuid, Uuid), String>,
     par_eleve: HashMap<Uuid, RubriquesBulletinDto>,
+    /// Activités périscolaires (PS10), imprimées avec les projets si la case est cochée.
+    activites: HashMap<Uuid, Vec<ProjetBulletinDto>>,
 }
 
 fn genre_projet(nature: &str) -> &'static str {
@@ -488,6 +490,29 @@ impl PgEnt {
                 .or_default()
                 .projets
                 .push(ProjetBulletinDto { genre, intitule });
+        }
+        // Activités périscolaires suivies sur la période (PS10) : ajoutées aux projets si la case est cochée.
+        let activites: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT DISTINCT i.eleve_id, a.libelle
+               FROM ent_per_inscription i
+               JOIN ent_per_activite a ON a.id = i.activite_id AND a.etablissement_id = i.etablissement_id
+              WHERE i.etablissement_id = $1 AND i.eleve_id = ANY($2) AND i.etat = 'inscrit'
+                AND a.nature IN ('club', 'atelier', 'association_sportive', 'autre')
+                AND a.du <= $4 AND a.au >= $3
+              ORDER BY 1, 2",
+        )
+        .bind(etab)
+        .bind(eleves)
+        .bind(debut)
+        .bind(fin)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for (e, libelle) in activites {
+            out.activites
+                .entry(e)
+                .or_default()
+                .push(ProjetBulletinDto { genre: "Activité".into(), intitule: libelle });
         }
         let stages: Vec<(Uuid, NaiveDate, NaiveDate, String)> = sqlx::query_as(
             "SELECT c.eleve_id, c.debut, c.fin, e.raison_sociale
@@ -847,6 +872,9 @@ impl PgEnt {
                         // Chaque rubrique suit la case du type de classe ; le bilan de cycle suit « compétences ».
                         if !r.projets {
                             x.projets.clear();
+                        }
+                        if r.activites {
+                            x.projets.extend(rubriques.activites.get(id).cloned().unwrap_or_default());
                         }
                         if !r.stages {
                             x.stages.clear();

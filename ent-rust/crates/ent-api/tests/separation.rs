@@ -2690,6 +2690,12 @@ fn specs_domaine_assiduite_verification() -> Vec<Spec> {
             "/assiduite/eleves/{eleve}/prevenir-maintenant",
             Some(r#"{"raison_code":"fugue_suspectee"}"#),
         ),
+        ecrire_sur_b(
+            "assiduite-incoherence-traiter-sur-B",
+            "POST",
+            "/assiduite/incoherences/traiter",
+            Some(r#"{"eleve_id":"{eleve}","kind":"absent_puis_present","code":"sans_suite"}"#),
+        ),
         ecrire_sur_b("assiduite-vigilance-poser-sur-B", "POST", "/assiduite/eleves/{eleve}/vigilance", Some("{}")),
         ecrire_sur_b("assiduite-vigilance-lever-sur-B", "POST", "/assiduite/eleves/{eleve}/vigilance/lever", Some("{}")),
         ecrire_sur_b("assiduite-alerte-prendre-sur-B", "POST", "/assiduite/alertes/{absence}/prendre", Some("{}")),

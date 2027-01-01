@@ -677,7 +677,22 @@ impl PgEnt {
         professeur_principal: bool,
     ) -> Result<ServiceDuCours, EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
+        let peut_nommer = self
+            .a_action_etablissement(a.etablissement_id, a.user_id, a.role, Action::MissionsGerer)
+            .await?;
         let mut t = tx(self, a).await?;
+        let classe: Option<Uuid> =
+            sqlx::query_scalar("SELECT classe_id FROM ent_cours WHERE etablissement_id = $1 AND id = $2")
+                .bind(a.etablissement_id)
+                .bind(id)
+                .fetch_optional(&mut *t)
+                .await
+                .map_err(db)?
+                .flatten();
+        let avant = match classe {
+            Some(c) => crate::pp_mission::coches_tx(&mut t, a.etablissement_id, c).await?,
+            None => Vec::new(),
+        };
         if professeur_principal {
             sqlx::query(
                 "UPDATE ent_service_enseignement SET professeur_principal = false
@@ -698,6 +713,9 @@ impl PgEnt {
             professeur_principal,
         )
         .await?;
+        if let Some(c) = classe {
+            crate::pp_mission::appliquer_tx(&mut t, a.etablissement_id, a.user_id, c, &avant, peut_nommer).await?;
+        }
         journaliser(
             &mut t,
             a,

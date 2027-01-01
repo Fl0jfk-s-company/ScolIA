@@ -10,6 +10,9 @@ use axum::http::StatusCode;
 use harness::*;
 use serde_json::json;
 
+/// Un établissement n'a qu'une alerte ouverte à la fois : les essais qui en déclenchent passent l'un après l'autre.
+static ALERTE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn restauration_periscolaire_et_personne_de_confiance() {
     let Some(m) = monde() else { return };
@@ -195,6 +198,7 @@ fn sous_categorie_et_badge_perdu_a_desactiver() {
 fn cdi_frequentation_et_eleve_non_arrive() {
     use chrono::{Datelike, Timelike};
     let Some(m) = monde() else { return };
+    let _seule = ALERTE.lock().unwrap_or_else(|e| e.into_inner());
     rt().block_on(async {
         let dir = m.jeton(Acteur::Direction);
         let parent = m.jeton(Acteur::Parent);
@@ -248,5 +252,326 @@ fn cdi_frequentation_et_eleve_non_arrive() {
         let r = m.appel("GET", &freq, Some(dir), None).await;
         assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
         assert_eq!(r.json["passages"], json!(0), "un attendu n'est pas un passage : {}", r.texte);
+
+        // CDI-200 : en alerte, l'élève arrivé au CDI est à chercher ; à l'abri puis parti, il ne l'est plus.
+        let r = m.appel("GET", &format!("/cdi/lieu/journee?jour={jour}"), Some(comptoir), None).await;
+        let venue_id = r.json["venues"][0]["id"].as_str().unwrap().to_string();
+        let geste = json!({ "geste": "arrivee", "heure": "00:00:00" });
+        let r = m.appel("POST", &format!("/cdi/lieu/venues/{venue_id}/pointage"), Some(comptoir), Some(&geste)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let alerte = json!({ "kind": "incendie", "exercice": true });
+        let r = m.appel("POST", "/accueil/alerte", Some(dir), Some(&alerte)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let alerte_id = r.json["id"].as_str().unwrap().to_string();
+        let eleve = json!(m.a.objets.eleve);
+        let r = m.appel("GET", "/accueil/alerte/presents", Some(dir), None).await;
+        assert!(r.json["a_chercher"].as_array().unwrap().contains(&eleve), "{}", r.texte);
+        assert_eq!(r.json["eleves_en_classe"], json!(1), "{}", r.texte);
+        let r = m.appel("POST", &format!("/accueil/alerte/{alerte_id}/lever"), Some(dir), Some(&json!({}))).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
     });
+}
+
+#[test]
+fn exercices_de_surete() {
+    let Some(m) = monde() else { return };
+    let _seule = ALERTE.lock().unwrap_or_else(|e| e.into_inner());
+    rt().block_on(async {
+        let dir = m.jeton(Acteur::Direction);
+        let prof = m.jeton(Acteur::Prof);
+        let parent = m.jeton(Acteur::Parent);
+        let base = "/accueil/securite/exercices";
+
+        let saisie = json!({ "kind": "intrusion", "scenario": "Une personne force le portail", "prevu_le": "2027-03-02" });
+        for jeton in [prof, parent] {
+            assert_eq!(m.appel("POST", base, Some(jeton), Some(&saisie)).await.statut, StatusCode::FORBIDDEN);
+        }
+        assert_eq!(m.appel("GET", base, Some(parent), None).await.statut, StatusCode::FORBIDDEN);
+        let r = m.appel("POST", base, Some(dir), Some(&saisie)).await;
+        assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
+        let id = r.json.as_str().unwrap().to_string();
+
+        // Un exercice pas encore lancé n'est pas montré aux autres personnels.
+        let r = m.appel("GET", base, Some(prof), None).await;
+        assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+        assert_eq!(r.json["exercices"], json!([]), "{}", r.texte);
+
+        // Intrusion : pas de lancement sans les quatre préalables.
+        let lancer = format!("{base}/{id}/lancer");
+        assert_eq!(m.appel("POST", &lancer, Some(prof), None).await.statut, StatusCode::FORBIDDEN);
+        assert_eq!(m.appel("POST", &lancer, Some(dir), None).await.statut, StatusCode::CONFLICT);
+        let prets = json!({ "forces_prevenues": true, "communaute_informee": true,
+                            "eleves_besoins_prepares": true, "sans_arme_factice": true });
+        let r = m.appel("POST", &format!("{base}/{id}/prealables"), Some(dir), Some(&prets)).await;
+        assert_eq!(r.statut, StatusCode::NO_CONTENT, "{}", r.texte);
+        let constat = json!({ "texte": "Sortie nord bloquée" });
+        let constats = format!("{base}/{id}/constats");
+        assert_eq!(m.appel("POST", &constats, Some(prof), Some(&constat)).await.statut, StatusCode::CONFLICT);
+        let r = m.appel("POST", &lancer, Some(dir), None).await;
+        assert_eq!(r.statut, StatusCode::NO_CONTENT, "{}", r.texte);
+        assert_eq!(m.appel("POST", &lancer, Some(dir), None).await.statut, StatusCode::CONFLICT);
+
+        // Le personnel écrit son constat sans voir le scénario.
+        let r = m.appel("POST", &constats, Some(prof), Some(&constat)).await;
+        assert_eq!(r.statut, StatusCode::NO_CONTENT, "{}", r.texte);
+        let r = m.appel("GET", base, Some(prof), None).await;
+        assert_eq!(r.json["exercices"][0]["etat"], json!("en_cours"), "{}", r.texte);
+        assert_eq!(r.json["exercices"][0]["scenario"], json!(""), "{}", r.texte);
+        assert_eq!(r.json["peut_preparer"], json!(false), "{}", r.texte);
+
+        // Une alerte réelle arrête l'exercice ; un second exercice reste refusé pendant l'alerte réelle.
+        let reelle = json!({ "kind": "incendie", "exercice": false });
+        let r = m.appel("POST", "/accueil/alerte", Some(dir), Some(&reelle)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let alerte = r.json["id"].as_str().unwrap().to_string();
+        let essai = json!({ "kind": "incendie", "exercice": true });
+        assert_eq!(m.appel("POST", "/accueil/alerte", Some(dir), Some(&essai)).await.statut, StatusCode::CONFLICT);
+        assert_eq!(m.appel("POST", "/accueil/alerte", Some(dir), Some(&reelle)).await.statut, StatusCode::CONFLICT);
+        let r = m.appel("POST", &format!("/accueil/alerte/{alerte}/lever"), Some(dir), Some(&json!({}))).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+
+        // Réalisé, chronométré ; la transmission attend un compte rendu validé.
+        let r = m.appel("GET", base, Some(dir), None).await;
+        assert_eq!(r.json["exercices"][0]["etat"], json!("realise"), "{}", r.texte);
+        assert!(r.json["exercices"][0]["chronometrage"]["levee"].is_i64(), "{}", r.texte);
+        assert_eq!(r.json["exercices"][0]["constats"][0]["texte"], json!("Sortie nord bloquée"), "{}", r.texte);
+        let dsden = json!({ "texte": "DSDEN" });
+        let transmission = format!("{base}/{id}/transmission");
+        assert_eq!(m.appel("POST", &transmission, Some(dir), Some(&dsden)).await.statut, StatusCode::CONFLICT);
+        let exercice_alerte: serde_json::Value = m.appel("GET", "/accueil/securite/registre", Some(dir), None).await.json;
+        let realisee = exercice_alerte["entrees"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["alerte"]["exercice"] == json!(true))
+            .unwrap()["alerte"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let cr = format!("/accueil/securite/comptes-rendus/{realisee}");
+        let r = m.appel("POST", &cr, Some(dir), Some(&json!({ "observations": "Fait" }))).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let r = m.appel("POST", &format!("{cr}/valider"), Some(dir), None).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let r = m.appel("POST", &transmission, Some(dir), Some(&dsden)).await;
+        assert_eq!(r.statut, StatusCode::NO_CONTENT, "{}", r.texte);
+
+        // Familles : message obligatoire, une seule fois.
+        let familles = format!("{base}/{id}/familles");
+        assert_eq!(m.appel("POST", &familles, Some(dir), Some(&json!({ "texte": " " }))).await.statut, StatusCode::UNPROCESSABLE_ENTITY);
+        let message = json!({ "texte": "Un exercice a eu lieu ce matin." });
+        assert_eq!(m.appel("POST", &familles, Some(prof), Some(&message)).await.statut, StatusCode::FORBIDDEN);
+        let r = m.appel("POST", &familles, Some(dir), Some(&message)).await;
+        assert_eq!(r.statut, StatusCode::NO_CONTENT, "{}", r.texte);
+        assert_eq!(m.appel("POST", &familles, Some(dir), Some(&message)).await.statut, StatusCode::CONFLICT);
+
+        exercice_intrusion_seulement_depuis_sa_fiche(m).await;
+    });
+}
+
+#[test]
+fn vie_d_une_ligne_de_car() {
+    let Some(m) = monde() else { return };
+    rt().block_on(async {
+        let dir = m.jeton(Acteur::Direction);
+        let parent = m.jeton(Acteur::Parent);
+
+        let ligne = json!({ "code": "car_12", "libelle": "Ligne 12", "organisateur": "region",
+                            "arrets": [{ "ordre": 1, "libelle": "Mairie", "heure_matin": "07:10:00" },
+                                       { "ordre": 2, "libelle": "Collège", "heure_matin": "07:40:00" }] });
+        let r = m.appel("POST", "/transports/lignes", Some(dir), Some(&ligne)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let id = r.json["id"].as_str().unwrap().to_string();
+
+        let incidents = format!("/transports/lignes/{id}/incidents");
+        let incident = json!({ "jour": "2026-09-15", "nature": "comportement", "description": "=ceinture refusée" });
+        assert_eq!(m.appel("POST", &incidents, Some(parent), Some(&incident)).await.statut, StatusCode::FORBIDDEN);
+        let r = m.appel("POST", &incidents, Some(dir), Some(&incident)).await;
+        assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
+        let futur = json!({ "jour": "2099-01-01", "nature": "autre", "description": "x" });
+        assert_eq!(m.appel("POST", &incidents, Some(dir), Some(&futur)).await.statut, StatusCode::UNPROCESSABLE_ENTITY);
+        let exercice = json!({ "jour": "2026-09-20", "eleves": 31, "duree_secondes": 95, "observations": "" });
+        let r = m.appel("POST", &format!("/transports/lignes/{id}/exercices"), Some(dir), Some(&exercice)).await;
+        assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
+
+        let historique = format!("/transports/lignes/{id}/historique?du=2026-09-01");
+        assert_eq!(m.appel("GET", &historique, Some(parent), None).await.statut, StatusCode::FORBIDDEN);
+        let r = m.appel("GET", &historique, Some(dir), None).await;
+        assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+        assert_eq!(r.json[0]["genre"], json!("exercice"), "{}", r.texte);
+        assert_eq!(r.json[1]["genre"], json!("incident"), "{}", r.texte);
+        let r = m.appel("GET", &format!("/transports/lignes/{id}/historique.csv?du=2026-09-01"), Some(dir), None).await;
+        assert!(r.texte.contains("évacuation en 95 s"), "{}", r.texte);
+
+        // Covoiturage : un compte ordinaire n'apparaît pas, la page est réservée.
+        let url = "/transports/covoiturage-a-regarder";
+        assert_eq!(m.appel("GET", url, Some(parent), None).await.statut, StatusCode::FORBIDDEN);
+        let r = m.appel("GET", url, Some(dir), None).await;
+        assert_eq!(r.json, json!([]), "{}", r.texte);
+    });
+}
+
+#[test]
+fn etats_des_lieux_des_chambres() {
+    let Some(m) = monde() else { return };
+    rt().block_on(async {
+        let dir = m.jeton(Acteur::Direction);
+        let parent = m.jeton(Acteur::Parent);
+
+        let chambre = json!({ "batiment": "A", "code": "12", "capacite": 2, "public": "filles" });
+        let r = m.appel("POST", "/internat/chambres", Some(dir), Some(&chambre)).await;
+        assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
+        let id = r.json["id"].as_str().unwrap().to_string();
+
+        let saisie = json!({ "lieu": "", "chambre_id": id, "moment": "entree", "observations": "Bon état" });
+        assert_eq!(m.appel("POST", "/materiel/etats-lieux", Some(parent), Some(&saisie)).await.statut, StatusCode::FORBIDDEN);
+        let r = m.appel("POST", "/materiel/etats-lieux", Some(dir), Some(&saisie)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let inconnue = json!({ "lieu": "", "chambre_id": uuid::Uuid::new_v4(), "moment": "sortie", "observations": "x" });
+        assert_eq!(m.appel("POST", "/materiel/etats-lieux", Some(dir), Some(&inconnue)).await.statut, StatusCode::NOT_FOUND);
+
+        let r = m.appel("GET", "/materiel/etats-lieux/chambres", Some(dir), None).await;
+        assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+        assert_eq!(r.json[0]["libelle"], json!("A 12"), "{}", r.texte);
+        assert!(r.json[0]["entree_le"].is_string() && r.json[0]["sortie_le"].is_null(), "{}", r.texte);
+        assert_eq!(m.appel("GET", "/materiel/etats-lieux/chambres", Some(parent), None).await.statut, StatusCode::FORBIDDEN);
+    });
+}
+
+#[test]
+fn catalogue_du_cdi_lots_d_import_et_articles() {
+    let Some(m) = monde() else { return };
+    rt().block_on(async {
+        let dir = m.jeton(Acteur::Direction);
+        let parent = m.jeton(Acteur::Parent);
+
+        let lieu = json!({ "id": null, "libelle": "Rayon A", "site_id": null, "salle_id": null, "actif": true });
+        let r = m.appel("POST", "/cdi/localisations", Some(dir), Some(&lieu)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let rayon = r.json["id"].as_str().unwrap().to_string();
+
+        let csv = "titre;auteur;isbn;nature;nombre;cote\nLe Horla;Maupassant;;livre;2;R MAU";
+        let import = json!({ "csv": csv, "localisation_id": rayon, "apercu": false });
+        let r = m.appel("POST", "/cdi/import", Some(dir), Some(&import)).await;
+        assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+        assert_eq!((r.json["notices"].clone(), r.json["exemplaires"].clone()), (json!(1), json!(2)), "{}", r.texte);
+        let lot = r.json["lot_id"].as_str().unwrap().to_string();
+
+        let annuler = format!("/cdi/imports/{lot}/annulation");
+        assert_eq!(m.appel("POST", &annuler, Some(parent), None).await.statut, StatusCode::FORBIDDEN);
+        let r = m.appel("POST", &annuler, Some(dir), None).await;
+        assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+        assert_eq!(r.json, json!({ "exemplaires_retires": 2, "notices_retirees": 1, "conserves": 0 }), "{}", r.texte);
+        assert_eq!(m.appel("POST", &annuler, Some(dir), None).await.statut, StatusCode::CONFLICT);
+        let r = m.appel("GET", "/cdi/imports", Some(dir), None).await;
+        assert!(r.json[0]["annule_le"].is_string(), "{}", r.texte);
+
+        // Dépouillement : un numéro reçu porte des articles.
+        let revue = json!({ "nature": "periodique", "titre": "Phosphore", "auteurs": [], "sujets": [] });
+        let r = m.appel("POST", "/cdi/notices", Some(dir), Some(&revue)).await;
+        assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
+        let abo = json!({ "notice_id": r.json["id"], "du": "2026-09-01", "au": "2027-07-01",
+                          "periodicite": "mensuel", "premier_le": "2026-09-01", "conservation_mois": 12 });
+        let r = m.appel("POST", "/cdi/abonnements", Some(dir), Some(&abo)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let abo_id = r.json["id"].as_str().unwrap().to_string();
+        let r = m.appel("GET", &format!("/cdi/abonnements/{abo_id}/numeros"), Some(dir), None).await;
+        let numero = r.json[0]["id"].as_str().unwrap().to_string();
+        let articles = format!("/cdi/numeros/{numero}/articles");
+        let article = json!({ "titre": "Dormir pour apprendre", "auteur_nom": "Martin", "auteur_prenom": "Zoé" });
+        assert_eq!(m.appel("POST", &articles, Some(dir), Some(&article)).await.statut, StatusCode::CONFLICT);
+        let recu = json!({ "action": "recu", "localisation_id": rayon });
+        let r = m.appel("POST", &format!("/cdi/numeros/{numero}"), Some(dir), Some(&recu)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let r = m.appel("POST", &articles, Some(dir), Some(&article)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let r = m.appel("GET", &articles, Some(dir), None).await;
+        assert_eq!(r.json[0]["auteurs"], json!("Zoé Martin"), "{}", r.texte);
+
+        let r = m.appel("GET", "/cdi/bilan-annuel", Some(dir), None).await;
+        assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+        assert!(r.json["prets_n1"].is_i64(), "{}", r.texte);
+    });
+}
+
+#[test]
+fn badge_rappele_au_depart_d_un_agent() {
+    let Some(m) = monde() else { return };
+    rt().block_on(async {
+        let dir = m.jeton(Acteur::Direction);
+        let admin = m.jeton(Acteur::Admin);
+        let prof_user = m.a.user_ids[&Acteur::Prof];
+
+        let agent = json!({ "personne": { "nom": "Badge", "prenom": "Agent" }, "confirmer_nouvelle": true });
+        let r = m.appel("POST", "/personnels/agents", Some(dir), Some(&agent)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let agent_id = r.json["agent_id"].as_str().unwrap().to_string();
+        let personne: uuid::Uuid = r.json["personne_id"].as_str().unwrap().parse().unwrap();
+        let engagement = json!({ "du": "2025-09-01", "nature": "titulaire", "employeur_type": "organisme_gestion" });
+        let r = m.appel("POST", &format!("/personnels/agents/{agent_id}/engagements"), Some(dir), Some(&engagement)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+
+        // Le compte du professeur devient celui de cet agent : c'est à lui qu'on remet le badge.
+        let url = std::env::var("ENT_DATABASE_URL").unwrap();
+        let pool = sqlx::PgPool::connect(&url).await.unwrap();
+        let mut t = pool.begin().await.unwrap();
+        for cle in ["app.etablissement_id", "app.tenant_id"] {
+            sqlx::query("SELECT set_config($1, $2, true)").bind(cle).bind(m.a.objets.etab.to_string()).execute(&mut *t).await.unwrap();
+        }
+        sqlx::query("UPDATE ent_personne SET user_id = NULL WHERE user_id = $1").bind(prof_user).execute(&mut *t).await.unwrap();
+        sqlx::query("UPDATE ent_personne SET user_id = $1 WHERE id = $2").bind(prof_user).bind(personne).execute(&mut *t).await.unwrap();
+        t.commit().await.unwrap();
+
+        let bien = json!({ "categorie": "cle", "etiquette": "BADGE-DEPART", "libelle": "Badge portail" });
+        let r = m.appel("POST", "/materiel/biens", Some(admin), Some(&bien)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let bien_id = r.json["id"].as_str().unwrap().to_string();
+        let classement = json!({ "etiquette": "BADGE-DEPART", "sous_categorie_id": null, "badge": true });
+        let r = m.appel("POST", "/materiel/classement", Some(admin), Some(&classement)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let pret = json!({ "bien_id": bien_id, "user_id": prof_user, "retour_prevu": "2027-07-01" });
+        let r = m.appel("POST", "/materiel/prets", Some(admin), Some(&pret)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+
+        let depart = json!({ "date_depart": domain_eleve::horloge::jour_paris(), "motif_fin": "demission" });
+        let r = m.appel("POST", &format!("/personnels/agents/{agent_id}/departs"), Some(dir), Some(&depart)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        assert_eq!(r.json["recap"]["badges_a_desactiver"], json!(1), "{}", r.texte);
+        let id = r.json["id"].as_str().unwrap().to_string();
+        let liste = m.appel("GET", "/materiel/classement", Some(admin), None).await;
+        assert_eq!(liste.json[0]["a_desactiver"], json!(true), "{}", liste.texte);
+
+        let r = m.appel("POST", &format!("/materiel/badges/{bien_id}/desactivation"), Some(admin), Some(&json!({ "faite": true }))).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let r = m.appel("GET", &format!("/personnels/departs/{id}"), Some(dir), None).await;
+        assert_eq!(r.json["recap"]["badges_a_desactiver"], json!(0), "{}", r.texte);
+    });
+}
+
+/// R-AS15. Appelé à la suite de `exercices_de_surete` : une seule alerte peut être ouverte par établissement.
+async fn exercice_intrusion_seulement_depuis_sa_fiche(m: &Monde) {
+        let dir = m.jeton(Acteur::Direction);
+        // 1. Déclenchement direct d'un exercice d'intrusion ou de confinement : refusé, avec le chemin à suivre.
+        for nature in ["intrusion", "confinement"] {
+            let r = m.appel("POST", "/accueil/alerte", Some(dir), Some(&json!({ "kind": nature, "exercice": true }))).await;
+            assert_eq!(r.statut, StatusCode::CONFLICT, "{}", r.texte);
+            assert!(r.texte.contains("Exercices de sûreté"), "{}", r.texte);
+        }
+        // 2. Depuis la fiche, une fois les préalables cochés.
+        let base = "/accueil/securite/exercices";
+        let fiche = json!({ "kind": "confinement", "prevu_le": domain_eleve::horloge::jour_paris(), "scenario": "Nuage", "observateurs": "" });
+        let r = m.appel("POST", base, Some(dir), Some(&fiche)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let id = r.json.as_str().unwrap().to_string();
+        let prets = json!({ "forces_prevenues": true, "communaute_informee": true, "eleves_besoins_prepares": true, "sans_arme_factice": true });
+        let r = m.appel("POST", &format!("{base}/{id}/prealables"), Some(dir), Some(&prets)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let r = m.appel("POST", &format!("{base}/{id}/lancer"), Some(dir), None).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        // 3. L'alerte réelle passe toujours, même pendant l'exercice.
+        let r = m.appel("POST", "/accueil/alerte", Some(dir), Some(&json!({ "kind": "intrusion", "exercice": false }))).await;
+        assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
+        let alerte = r.json["id"].as_str().unwrap().to_string();
+        let r = m.appel("POST", &format!("/accueil/alerte/{alerte}/lever"), Some(dir), None).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
 }
