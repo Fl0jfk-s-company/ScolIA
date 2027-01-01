@@ -106,6 +106,7 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/pertes/{id}/somme", post(somme_perte))
         .route("/cdi/export-unimarc", get(exporter_unimarc))
         .route("/cdi/bareme", get(bareme).put(regler_bareme))
+        .route("/cdi/bareme/seances/{id}", post(inscrire_bareme))
         .route("/cdi/manuels", get(manuels_reference))
         .route("/cdi/manuels/titres", post(ajouter_titre_manuel))
         .route("/cdi/manuels/titres/{id}/retrait", post(retirer_titre_manuel))
@@ -128,6 +129,8 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/moi/manuels", get(mes_manuels))
         .route("/cdi/enfants/{eleve_id}/manuels", get(manuels_enfant))
         .route("/cdi/enfants/{eleve_id}/retards", get(titres_en_retard))
+        .route("/cdi/enfants/{eleve_id}/titres/demande", post(demander_titres))
+        .route("/cdi/departs", get(departs))
         .route("/cdi/avis", get(avis_a_envoyer))
         .route("/cdi/avis/envoi", post(envoyer_avis))
         .route("/cdi/avis/reglage", get(reglage_avis).put(regler_avis))
@@ -260,6 +263,18 @@ async fn bareme(State(st): State<AppState>, s: EntSession) -> Res<Json<BaremeCdi
 
 async fn regler_bareme(State(st): State<AppState>, s: EntSession, Json(d): Json<BaremeCdiDto>) -> Res<StatusCode> {
     st.ent.cdi_bareme_regler_for_actor(s.etablissement_id, s.user_id, &s.role, d).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn inscrire_bareme(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cdi_bareme_inscrire_seance_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn demander_titres(State(st): State<AppState>, s: EntSession, Path(eleve): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cdi_titres_demander_for_user(s.etablissement_id, s.user_id, eleve).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn departs(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_types::cdi::DepartPretDto>>> {
+    json(st.ent.cdi_departs_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }
 
 async fn exporter_unimarc(State(st): State<AppState>, s: EntSession) -> Res<Json<ExportUnimarcDto>> {

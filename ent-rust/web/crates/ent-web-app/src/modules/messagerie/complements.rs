@@ -131,6 +131,7 @@ pub fn FormulaireMotFamille(on_envoye: Callback<()>) -> impl IntoView {
     let ecriture = Ecriture::nouveau(on_envoye);
     let envoyer = Callback::new(move |_: ()| {
         let Ok(id) = enfant.get_untracked().parse::<Uuid>() else {
+            ecriture.manque("Choisissez votre enfant.");
             return;
         };
         let (o, c) = (objet.get_untracked(), corps.get_untracked());

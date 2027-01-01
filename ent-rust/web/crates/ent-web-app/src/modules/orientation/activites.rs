@@ -64,12 +64,25 @@ fn Nouvelle(ecriture: Ecriture) -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| types.refetch())/> }.into_any(),
             Some(Ok(t)) => {
                 let options: Vec<(String, String)> = t.iter().filter(|x| !x.archive).map(|x| (x.id.to_string(), x.libelle.clone())).collect();
+                // Le premier type est proposé d'office : une liste vide à l'écran faisait échouer « Créer » sans un mot.
+                if type_id.get_untracked().is_empty() {
+                    if let Some((id, _)) = options.first() {
+                        type_id.set(id.clone());
+                    }
+                }
                 view! {
                     <form class="fgc-formulaire" novalidate=true on:submit=move |ev: leptos::ev::SubmitEvent| {
                         ev.prevent_default();
-                        let Ok(t) = type_id.get_untracked().parse::<Uuid>() else { return };
+                        let Ok(t) = type_id.get_untracked().parse::<Uuid>() else {
+                            ecriture.erreur.set(Some("Choisissez le type d'activité.".into()));
+                            return;
+                        };
                         let (j, d, f) = (jour.get_untracked(), debut.get_untracked(), fin.get_untracked());
-                        let (Some(di), Some(fi)) = (instant_depuis_saisie(&j, &d), instant_depuis_saisie(&j, &f)) else { return };
+                        let (Some(di), Some(fi)) = (instant_depuis_saisie(&j, &d), instant_depuis_saisie(&j, &f)) else {
+                            ecriture.erreur.set(Some("Indiquez le jour, l'heure de début et l'heure de fin.".into()));
+                            return;
+                        };
+                        ecriture.erreur.set(None);
                         let s = SaisieActiviteOri {
                             type_id: t,
                             titre: titre.get_untracked().trim().to_string(),

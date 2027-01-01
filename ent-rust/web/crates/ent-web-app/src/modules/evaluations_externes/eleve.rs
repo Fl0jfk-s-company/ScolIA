@@ -10,9 +10,9 @@
 
 use ent_types::evaluations::PeriodeNotesDto;
 use ent_types::evaluations_v5::{
-    EnseignementExterneDto, MoyenneExterneDto, PublierMoyenneExterneBody, ResultatExterneDto,
-    RetirerExterneBody, RetirerMoyenneExterneBody, VueMoyenneExterne, ORGANISMES_EXTERNES,
-    ORIGINES_EXTERNES,
+    EnseignementExterneDto, MoyenneExterneDto, ParcoursPeriodeDto, PublierMoyenneExterneBody,
+    ResultatExterneDto, RetirerExterneBody, RetirerMoyenneExterneBody, VueMoyenneExterne,
+    ORGANISMES_EXTERNES, ORIGINES_EXTERNES,
 };
 use ent_types::structure_cours::CoursDto;
 use ent_web_api::{ApiError, MatiereCatalogue};
@@ -89,9 +89,81 @@ fn Fiche(eleve: Uuid, nom: String) -> impl IntoView {
                 view! {
                     <Resultats eleve=eleve referentiel=r/>
                     <Enseignements eleve=eleve referentiel=r/>
+                    <Parcours eleve=eleve referentiel=r/>
                 }.into_any()
             }
         }}
+    }
+}
+
+// ───────────────────────────── Parcours ──────────────────────────────
+
+/// Ce que l'élève a suivi dans une période (arrivée, départ, classes, options, évaluations concernées).
+#[component]
+fn Parcours(eleve: Uuid, referentiel: StoredValue<Referentiel>) -> impl IntoView {
+    let choisie = RwSignal::new(String::new());
+    let parcours = LocalResource::new(move || {
+        let periode = Uuid::parse_str(&choisie.get()).ok();
+        async move {
+            match periode {
+                None => None,
+                Some(p) => Some(session::client().eva5_parcours(eleve, p).await),
+            }
+        }
+    });
+    let options = referentiel.with_value(|x| options_periodes(&x.periodes));
+    view! {
+        <section class="classe-section" aria-labelledby="evx-parcours">
+            <h3 id="evx-parcours">"Parcours dans une période"</h3>
+            <Selection id="evx-parcours-periode".to_string() libelle="Période".to_string() valeur=choisie options=options/>
+            {move || parcours.get().flatten().map(|p| match p {
+                Err(e) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| parcours.refetch())/> }.into_any(),
+                Ok(p) => vue_parcours(p).into_any(),
+            })}
+        </section>
+    }
+}
+
+fn jj(d: chrono::NaiveDate) -> String {
+    d.format("%d/%m/%Y").to_string()
+}
+
+fn vue_parcours(p: ParcoursPeriodeDto) -> impl IntoView {
+    let classe = p.classe_rattachement_code.clone();
+    view! {
+        <ul class="eve-liste">
+            {classe.map(|c| view! { <li>{format!("Classe de rattachement pour le bulletin : {c}")}</li> })}
+            {p.arrive_le.map(|d| view! { <li>{format!("Arrivé le {}", jj(d))}</li> })}
+            {p.parti_le.map(|d| view! { <li>{format!("Sorti de l'établissement le {}", jj(d))}</li> })}
+            {p.segments.into_iter().map(|x| view! {
+                <li>{format!("Classe {} du {}{}", x.classe_code, jj(x.du), x.au.map(|a| format!(" au {}", jj(a))).unwrap_or_default())}</li>
+            }).collect_view()}
+        </ul>
+        <h4>"Enseignements suivis"</h4>
+        <ul class="eve-liste">
+            {p.enseignements.into_iter().map(|x| {
+                let abandon = x.abandonne_le.map(|d| format!(", abandonné le {}", jj(d))).unwrap_or_default();
+                let classe = x.classe_code.map(|c| format!(" ({c})")).unwrap_or_default();
+                view! { <li>{format!("{}{classe} depuis le {}{abandon}", x.matiere_libelle, jj(x.du))}</li> }
+            }).collect_view()}
+        </ul>
+        <h4>"Évaluations de la période"</h4>
+        <ul class="eve-liste">
+            {p.evaluations.into_iter().map(|x| {
+                let place = if !x.concerne {
+                    "non concerné"
+                } else {
+                    match x.statut.as_deref() {
+                        None => "sans résultat saisi",
+                        Some("note") => "noté",
+                        Some("absent") => "absent",
+                        Some("dispense") => "dispensé",
+                        Some(_) => "autre situation",
+                    }
+                };
+                view! { <li>{format!("{} · {} · {} : {place}", jj(x.date_eval), x.matiere_libelle, x.titre)}</li> }
+            }).collect_view()}
+        </ul>
     }
 }
 

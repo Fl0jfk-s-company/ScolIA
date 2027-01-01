@@ -915,7 +915,7 @@ impl PgEnt {
             description: Some(m.description.to_string()),
             nature: m.nature.to_string(),
             unite: m.unite.to_string(),
-            confidentialite: None,
+            confidentialite: m.confidentialite.map(String::from),
             destinataire_confidentiel_user_id: None,
             ouverture: None,
             echeance: None,

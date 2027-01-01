@@ -133,11 +133,19 @@ async fn ports_effectifs_structure_nuit_et_n1() {
             .unwrap();
     }
 
-    // Calcul de nuit : vingt-cinq calculs (jour, mois, année), puis rien de plus le même jour.
-    assert_eq!(
-        ent.pilotage_calcul_nuit_systeme(etab, jour).await.unwrap(),
-        25
-    );
+    // Calcul de nuit : vingt-cinq calculs (jour, mois, année), plus les repas pris (le jeu de démonstration en a autour
+    // d'aujourd'hui : deux ou trois périodes selon la date), puis rien de plus le même jour.
+    let ecrits = ent.pilotage_calcul_nuit_systeme(etab, jour).await.unwrap();
+    let repas: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pil_calcul c JOIN ref_pil_indicateur_version v ON v.id = c.indicateur_version_id \
+          WHERE c.etablissement_id = $1 AND v.indicateur_code = 'services.repas_passages'",
+    )
+    .bind(etab)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!((2..=3).contains(&repas), "{repas}");
+    assert_eq!(ecrits, 25 + repas as usize);
     assert_eq!(
         ent.pilotage_calcul_nuit_systeme(etab, jour).await.unwrap(),
         0,
@@ -557,6 +565,15 @@ async fn total_sans_soustraction_cellules_perimees_et_file_non_bloquee() {
             .unwrap(),
         (0, 0)
     );
+    // Un couple impossible (effectif moyen sur un jour), laissé par une version antérieure : retiré sans échec.
+    let un_jour = Uuid::new_v4();
+    sqlx::query("INSERT INTO pil_periode (id, etablissement_id, annee_id, nature, debut, fin) VALUES ($1,$2,$3,'jour','2026-10-06','2026-10-06')")
+        .bind(un_jour).bind(etab).bind(annee).execute(ent.pool_verif()).await.unwrap();
+    ent.pilotage_marquer_a_recalculer(etab, "effectifs.moyen", un_jour)
+        .await
+        .unwrap();
+    assert_eq!(ent.pilotage_traiter_a_recalculer_systeme(etab, 10).await.unwrap(), (0, 0));
+    assert!(!ent.pilotage_a_recalculer(etab, 50).await.unwrap().iter().any(|(_, per)| *per == un_jour));
     let reste = ent.pilotage_a_recalculer(etab, 50).await.unwrap();
     assert!(
         reste.contains(&("assiduite.taux_absence".to_string(), p)),
@@ -726,4 +743,46 @@ async fn l_assiduite_exige_aussi_le_droit_sur_les_absences() {
         ent.pilotage_valeur(etab, prof, "prof", "assiduite.taux_absenteisme_depp", Uuid::new_v4()).await,
         Err(EntDbError::Forbidden)
     ));
+}
+
+/// PI0 : un événement ne dépose dans la file que des couples calculables (l'effectif moyen d'un jour échouait).
+#[tokio::test]
+async fn un_evenement_ne_marque_que_les_natures_calculables() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    let annee = Uuid::new_v4();
+    let jour = domain_eleve::horloge::date_paris(chrono::Utc::now());
+    let debut = jour.with_day(1).unwrap();
+    let fin = (debut + Duration::days(32)).with_day(1).unwrap() - Duration::days(1);
+    sqlx::query("INSERT INTO ent_annee_scolaire (id, etablissement_id, libelle, date_debut, date_fin) VALUES ($1,$2,$3,$4,$5)")
+        .bind(annee).bind(etab).bind(format!("PI0-{annee}")).bind(debut).bind(fin)
+        .execute(ent.pool_verif()).await.unwrap();
+    let mut periodes = Vec::new();
+    for (nature, d, f) in [("jour", jour, jour), ("mois", debut, fin)] {
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO pil_periode (id, etablissement_id, annee_id, nature, debut, fin) VALUES ($1,$2,$3,$4,$5,$6) \
+             ON CONFLICT (etablissement_id, nature, debut, fin) DO UPDATE SET annee_id = pil_periode.annee_id RETURNING id",
+        )
+        .bind(Uuid::new_v4()).bind(etab).bind(annee).bind(nature).bind(d).bind(f)
+        .fetch_one(ent.pool_verif()).await.unwrap();
+        periodes.push(id);
+    }
+    let n = niveau(&ent, etab, "PI0").await;
+    eleve(&ent, etab, dir, annee, n, NaiveDate::from_ymd_opt(2012, 3, 1).unwrap(), debut, false).await;
+    let config = crate::outbox::ConfigDistribution {
+        taille_lot: 100,
+        max_tentatives: 3,
+        delai_base: std::time::Duration::ZERO,
+        delai_max: std::time::Duration::ZERO,
+        intervalle: std::time::Duration::from_millis(20),
+        etablissement: Some(etab),
+    };
+    ent.distributeur(config).distribuer_tout().await.unwrap();
+    let file = ent.pilotage_a_recalculer(etab, 1000).await.unwrap();
+    let marque = |code: &str, p: Uuid| file.iter().any(|(c, per)| c == code && *per == p);
+    assert!(marque("effectifs.au_jour", periodes[0]) && marque("effectifs.moyen", periodes[1]));
+    assert!(!marque("effectifs.moyen", periodes[0]), "pas d'effectif moyen sur un jour");
+    assert!(!marque("structure.divisions", periodes[1]), "les divisions se comptent à l'année");
 }

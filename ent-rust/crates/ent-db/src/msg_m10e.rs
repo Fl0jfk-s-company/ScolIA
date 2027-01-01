@@ -419,7 +419,50 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-        let pdf = rendre_export(&fil.sujet, fil_id, maintenant, motif, reference, &messages);
+        let mut pdf = rendre_export(&fil.sujet, fil_id, maintenant, motif, reference, &messages);
+        // Avec des pièces jointes : une archive (le PDF et les fichiers) ; sans pièce, le PDF seul. Les octets vivent au
+        // stockage objet (l'ancienne colonne `contenu` reste vide) ; on joint l'original, seulement s'il est analysé sain.
+        let pieces: Vec<(String, String, Option<String>, Option<String>, Option<Vec<u8>>)> = sqlx::query_as(
+            "SELECT p.nom, p.etat, p.storage_key, p.sha256, p.contenu FROM ent_msg_piece p
+               JOIN ent_msg m ON m.etablissement_id = p.etablissement_id AND m.id = p.message_id
+              WHERE p.etablissement_id = $1 AND p.fil_id = $2
+                AND (m.remise_prevue_le IS NULL OR m.remise_prevue_le <= now())
+              ORDER BY m.created_at, p.created_at, p.id",
+        )
+        .bind(etab)
+        .bind(fil_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !pieces.is_empty() {
+            let mut entrees = vec![("conversation.pdf".to_string(), pdf)];
+            let mut absentes = Vec::new();
+            for (i, (nom, etat, cle, sha, contenu)) in pieces.into_iter().enumerate() {
+                let nom: String = nom.chars().map(|c| if c.is_control() || c == '/' || c == '\\' { '_' } else { c }).collect();
+                let nom = format!("{:03}_{nom}", i + 1);
+                // `contenu` NULL : pièce détruite par la conservation.
+                let octets = match (etat.as_str(), contenu, cle) {
+                    ("saine", Some(_), Some(cle)) if cle.starts_with(&format!("{etab}/messages/")) && !cle.contains("..") => {
+                        Some(self.lire_objet_empreinte(etab, &cle, sha.as_deref()).await?)
+                    }
+                    ("saine", Some(c), None) if !c.is_empty() => Some(c),
+                    _ => None,
+                };
+                match octets {
+                    Some(o) => entrees.push((format!("pieces/{nom}"), o)),
+                    None => absentes.push(format!("{nom} : {}", match etat.as_str() {
+                        "saine" => "détruite ou introuvable",
+                        "en_quarantaine" => "en cours d'analyse",
+                        _ => "refusée à l'analyse",
+                    })),
+                }
+            }
+            if !absentes.is_empty() {
+                entrees.push(("pieces_non_jointes.txt".to_string(), absentes.join("\n").into_bytes()));
+            }
+            pdf = ent_object::zip::ecrire(&entrees)
+                .ok_or(EntDbError::SaisieInvalide("la conversation est trop volumineuse pour être exportée"))?;
+        }
         let empreinte = format!("{:x}", Sha256::digest(&pdf));
         journaliser(
             &mut tx,

@@ -237,6 +237,16 @@ pub struct ConflitAccompagnementDto {
     pub message: String,
 }
 
+/// Une personne avec qui partager un sujet pour un élève, et le partage déjà fait s'il y en a un.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartagePossibleDto {
+    pub eleve_id: Uuid,
+    pub eleve: String,
+    pub aesh_user_id: Uuid,
+    pub aesh: String,
+    pub partage_id: Option<Uuid>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

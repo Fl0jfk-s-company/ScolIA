@@ -140,6 +140,19 @@ impl ApiClient {
         .map(|_| ())
     }
 
+    /// Un texte non relu n'autorise-t-il aucun usage ?
+    pub async fn accords_exiger_relecture(&self) -> Result<bool, ApiError> {
+        let v: serde_json::Value = self.appel(Methode::Get, "/accords/reglage", None).await?;
+        Ok(v["exiger_relecture"].as_bool().unwrap_or(false))
+    }
+
+    pub async fn accords_regler_relecture(&self, exiger: bool) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "exiger_relecture": exiger });
+        self.appel::<serde_json::Value>(Methode::Put, "/accords/reglage", Some(corps))
+            .await
+            .map(|_| ())
+    }
+
     pub async fn accords_relire(&self, code: &str, numero: i32) -> Result<(), ApiError> {
         self.geste_accord(format!("/accords/objets/{code}/versions/{numero}/relire"))
             .await

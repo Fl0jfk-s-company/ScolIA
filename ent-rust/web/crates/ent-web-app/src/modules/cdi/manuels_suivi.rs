@@ -2,6 +2,7 @@
 //! sa famille.
 
 use ent_types::cdi_manuels::*;
+use ent_web_api::ApiError;
 use ent_web_ui::{
     Bouton, Case, ChampTexte, Confirmation, EtatVide, Selection, Squelette, Variante,
 };
@@ -315,6 +316,8 @@ pub fn ManuelsEleve(
                     })}
                 </div>
             }.into_any(),
+            // Enfant majeur ou hors autorité parentale : le serveur répond « introuvable », la famille n'a rien à voir ici.
+            Some(Err(ApiError::Introuvable(_))) if enfant.is_some() => ().into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
             _ => ().into_any(),
         }}

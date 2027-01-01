@@ -18,6 +18,7 @@ use ent_types::evaluations_v3::{
     GrilleV3Dto, ImportApercuDto, ImportBody, LigneHistoriqueV3Dto, ModifierEvaluationV3Body,
     PeriodeV3Dto, PublierV3Body, SaisieLotBody, SousMatiereV3Dto, StatsV3Dto, CODES_RAPIDES,
 };
+use ent_types::evaluations_v8::{AutoriserRattrapageBody, CorrigerBody};
 use ent_web_ui::{
     Alerte, Annonce, Badge, Bouton, Case, ChampTexte, Dialogue, EnTetePage, EtatVide, Niveau,
     Selection, Squelette, TonEtat, Variante, ZoneTexte,
@@ -34,7 +35,7 @@ use modele::{
     plan_fichier, texte_cellule, texte_conflit, CaseVue, EffetRetour,
 };
 
-use crate::noyau::ecriture::{message_echec, Ecriture};
+use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
@@ -898,6 +899,8 @@ fn TableauV3(
                 evals=evals
                 cours_id=cours_id
                 periode_id=periode_id
+                peut_corriger=peut_corriger
+                recharger=recharger
             />
 
             <DialogueNouvelle
@@ -944,6 +947,8 @@ fn PanneauCase(
     evals: StoredValue<Vec<EvaluationColonneDto>>,
     cours_id: Uuid,
     periode_id: Uuid,
+    peut_corriger: bool,
+    recharger: Callback<()>,
 ) -> impl IntoView {
     let historique: RwSignal<Option<Result<Vec<LigneHistoriqueV3Dto>, String>>> =
         RwSignal::new(None);
@@ -1003,6 +1008,11 @@ fn PanneauCase(
                     }.into_any()
                 }
             }}
+            {move || selection.get().filter(|_| peut_corriger).and_then(|(i, j)| {
+                (j != usize::MAX).then(|| lignes.with_value(|ls| ls[i].cases[j]))
+            }).filter(|c| c.concerne && !c.saisie_ouverte).map(|c| view! {
+                <ApresArret evaluation=c.evaluation_id eleve=c.eleve_id version=c.version.get_untracked() recharger=recharger/>
+            })}
             {move || historique.get().map(|r| match r {
                 Err(m) => view! { <Alerte niveau=Niveau::Erreur titre=m/> }.into_any(),
                 Ok(l) if l.is_empty() => view! { <p>"Aucun historique : la case n'a jamais été saisie."</p> }.into_any(),
@@ -1046,6 +1056,94 @@ fn PanneauCase(
                 }.into_any(),
             })}
         </section>
+    }
+}
+
+// ───────────────────────── Après l'arrêt des notes ─────────────────────────
+
+/// EVA-183 et EVA-191 : la direction autorise un rattrapage, ou corrige avec un motif (nouvelle version de la classe).
+#[component]
+fn ApresArret(
+    evaluation: Uuid,
+    eleve: Uuid,
+    version: Option<i32>,
+    recharger: Callback<()>,
+) -> impl IntoView {
+    let jusqu_au = RwSignal::new(String::new());
+    let motif = RwSignal::new(String::new());
+    let statut = RwSignal::new("note".to_string());
+    let note = RwSignal::new(String::new());
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| recharger.run(())));
+    let autoriser = move |_| {
+        let Ok(jusqu_au) = NaiveDate::parse_from_str(&jusqu_au.get_untracked(), "%Y-%m-%d") else {
+            ecriture
+                .erreur
+                .set(Some("Indiquez la date limite du rattrapage.".into()));
+            return;
+        };
+        let body = AutoriserRattrapageBody {
+            evaluation_id: evaluation,
+            eleve_id: eleve,
+            jusqu_au,
+            motif: motif.get_untracked(),
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .eva8_autoriser_rattrapage(&body)
+                .await
+                .map(|()| "Rattrapage autorisé.".to_string())
+        });
+    };
+    let corriger = move |_| {
+        let statut_choisi = statut.get_untracked();
+        let valeur_m = if statut_choisi == "note" {
+            let Some(v) = milliemes_formulaire(&note.get_untracked()) else {
+                ecriture.erreur.set(Some("Indiquez la note.".into()));
+                return;
+            };
+            Some(v)
+        } else {
+            None
+        };
+        let body = CorrigerBody {
+            evaluation_id: evaluation,
+            eleve_id: eleve,
+            version_attendue: version,
+            statut: statut_choisi,
+            valeur_m,
+            motif: motif.get_untracked(),
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .eva8_corriger(&body)
+                .await
+                .map(|_| "Correction enregistrée.".to_string())
+        });
+    };
+    let statuts: Vec<(String, String)> = ["note", "absent", "dispense", "non_rendu", "non_note"]
+        .iter()
+        .map(|s| {
+            (
+                s.to_string(),
+                ent_types::evaluations_v3::libelle_statut(s).to_string(),
+            )
+        })
+        .collect();
+    view! {
+        <details>
+            <summary>"Après l'arrêt des notes"</summary>
+            <ChampTexte id="eva3-arret-motif" libelle="Motif" valeur=motif/>
+            <div class="eva3-barre">
+                <ChampTexte id="eva3-arret-date" libelle="Rattrapage jusqu'au" valeur=jusqu_au genre="date"/>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(autoriser)>"Autoriser le rattrapage"</Bouton>
+            </div>
+            <div class="eva3-barre">
+                <Selection id="eva3-arret-statut".to_string() libelle="Résultat corrigé".to_string() valeur=statut options=statuts/>
+                <ChampTexte id="eva3-arret-note" libelle="Note" valeur=note/>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(corriger)>"Corriger (nouvelle version)"</Bouton>
+            </div>
+            <RetourEcriture ecriture=ecriture/>
+        </details>
     }
 }
 

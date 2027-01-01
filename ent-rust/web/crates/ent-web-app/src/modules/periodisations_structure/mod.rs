@@ -317,6 +317,7 @@ fn DialogueCreer(
             Ok(s) => {
                 erreurs.set(Vec::new());
                 let Ok(a) = annee.get_untracked().parse::<Uuid>() else {
+                    ecriture.manque("Choisissez l'année scolaire.");
                     return;
                 };
                 envoye.set(true);

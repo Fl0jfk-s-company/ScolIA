@@ -63,6 +63,7 @@ pub fn SectionMesTelephones() -> impl IntoView {
     let confirmer = Callback::new(move |_| {
         ouvert.set(false);
         let Some(id) = choisi.get_untracked() else {
+            ecriture.manque("Choisissez une personne.");
             return;
         };
         ecriture.lancer(async move {
@@ -149,6 +150,7 @@ fn SectionParc() -> impl IntoView {
     let bloquer = Callback::new(move |_| {
         ouvert.set(false);
         let Some(a) = choisi.get_untracked() else {
+            ecriture.manque("Choisissez un appareil.");
             return;
         };
         ecriture.lancer(async move {
@@ -160,6 +162,7 @@ fn SectionParc() -> impl IntoView {
     let effacer = Callback::new(move |_| {
         ouvert_effacer.set(false);
         let Some(a) = choisi.get_untracked() else {
+            ecriture.manque("Choisissez un appareil.");
             return;
         };
         ecriture.lancer(async move {

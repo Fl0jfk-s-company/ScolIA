@@ -314,6 +314,7 @@ fn Detail(
     });
     let associer = Callback::new(move |_| {
         let Ok(u) = Uuid::parse_str(&collegue.get_untracked()) else {
+            ecriture.manque("Choisissez un collègue.");
             return;
         };
         ecriture.lancer(async move {

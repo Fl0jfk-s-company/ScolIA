@@ -351,6 +351,7 @@ fn GererRendezVous(client: ClientAccueilPublic, lien: String) -> impl IntoView {
     };
     let deplacer = Callback::new(move |_| {
         let Ok(id) = creneau.get_untracked().parse::<Uuid>() else {
+            retour.set(Some((false, "Choisissez un créneau.".into())));
             return;
         };
         spawn_local(async move {
@@ -510,6 +511,7 @@ fn GererVisite(client: ClientAccueilPublic, lien: String) -> impl IntoView {
     };
     let changer = Callback::new(move |_| {
         let Ok(id) = creneau.get_untracked().parse::<Uuid>() else {
+            retour.set(Some((false, "Choisissez un créneau.".into())));
             return;
         };
         spawn_local(async move {

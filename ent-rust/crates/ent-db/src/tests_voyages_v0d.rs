@@ -442,11 +442,18 @@ async fn vd_11_12_journal_photos_filtrees_par_le_droit_a_l_image_et_audience_rec
     c.ent.voyage_participant_desister(&prof, s.id, p0, "famille", None).await.unwrap();
     assert!(c.ent.voyages_journal_famille(&c.a(parent0, Role::Parent)).await.unwrap().is_empty(), "élève désisté = accès retiré");
     assert!(est_introuvable(&c.ent.voyage_journal_photo(&c.a(parent0, Role::Parent), s.id, paysage.photos[0].id).await.unwrap_err()));
+    // V6 : avis aux familles, sur demande : réservé à qui publie ; les parents des partants seulement (élève 0 désisté).
+    assert!(c.ent.voyage_journal_publication_prevenir(&c.a(parent0, Role::Parent), s.id, duo.id).await.is_err());
+    assert!(c.ent.voyage_journal_publication_prevenir(&prof, s.id, Uuid::new_v4()).await.is_err());
+    let n = c.ent.voyage_journal_publication_prevenir(&prof, s.id, duo.id).await.unwrap();
+    assert!(n >= 1);
+    assert_eq!(c.ent.voyage_journal_publication_prevenir(&prof, s.id, duo.id).await.unwrap(), n, "second geste sans erreur");
     // Retrait d'une publication par son auteur : disparue des familles, présente côté gestion (marquée retirée).
     c.ent.voyage_journal_publication_retirer(&prof, s.id, paysage.id).await.unwrap();
     let f2 = c.ent.voyages_journal_famille(&c.a(autre, Role::Parent)).await.unwrap();
     assert!(f2[0].publications.iter().all(|p| p.texte != "Le lac"));
     assert!(c.ent.voyage_journal_lire(&prof, s.id).await.unwrap().publications.iter().any(|p| p.retiree == Some(true)));
+    assert!(c.ent.voyage_journal_publication_prevenir(&prof, s.id, paysage.id).await.is_err(), "publication retirée");
     // Fermeture : plus aucune lecture famille ; plus de publication.
     c.ent.voyage_journal_fermer(&prof, s.id).await.unwrap();
     assert!(c.ent.voyages_journal_famille(&c.a(autre, Role::Parent)).await.unwrap().is_empty());

@@ -73,19 +73,28 @@ async fn marquer(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
         .and_then(|s| s.get(..10))
         .and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
         .unwrap_or_else(|| domain_eleve::horloge::date_paris(e.created_at));
-    // Seulement les indicateurs que le passage quotidien sait recalculer : les autres resteraient dans la file.
-    let calculables: Vec<&str> = crate::pilotage_pi4::INDICATEURS_PI4.iter().map(|(c, _)| *c).collect();
+    // Seulement les couples (indicateur, nature de période) que le passage quotidien sait recalculer : les autres
+    // resteraient dans la file, ou y échoueraient (effectif moyen sur un jour).
+    let (mut codes, mut natures): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
+    for (code, liste) in crate::pilotage_pi4::INDICATEURS_PI4 {
+        for n in liste.iter() {
+            codes.push(code);
+            natures.push(n.strip_suffix("_prec").unwrap_or(n));
+        }
+    }
     sqlx::query(
         "INSERT INTO pil_a_recalculer (etablissement_id, indicateur_code, periode_id)
          SELECT p.etablissement_id, i.code, p.id
            FROM pil_periode p JOIN ref_pil_indicateur i ON i.domaine_code = ANY($3)
-          WHERE p.etablissement_id = $1 AND $2 BETWEEN p.debut AND p.fin AND i.code = ANY($4)
+           JOIN unnest($4::text[], $5::text[]) AS c(code, nature) ON c.code = i.code AND c.nature = p.nature
+          WHERE p.etablissement_id = $1 AND $2 BETWEEN p.debut AND p.fin
          ON CONFLICT (etablissement_id, indicateur_code, periode_id) DO NOTHING",
     )
     .bind(etab)
     .bind(jour)
     .bind(domaines)
-    .bind(&calculables)
+    .bind(&codes)
+    .bind(&natures)
     .execute(&mut *tx)
     .await
     .map_err(|e| e.to_string())?;
@@ -102,5 +111,14 @@ mod tests {
             assert!(!domaines_touches(t).is_empty(), "{t}");
         }
         assert!(domaines_touches("autre.chose").is_empty());
+    }
+
+    #[test]
+    fn un_indicateur_ne_se_recalcule_que_sur_ses_natures_de_periode() {
+        use crate::pilotage_pi4::nature_calculable;
+        assert!(nature_calculable("effectifs.au_jour", "jour"));
+        assert!(!nature_calculable("effectifs.moyen", "jour"));
+        assert!(!nature_calculable("structure.divisions", "mois"));
+        assert!(nature_calculable("assiduite.taux_absenteisme_depp", "mois"));
     }
 }

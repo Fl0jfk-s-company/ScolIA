@@ -30,6 +30,10 @@ pub const INDICATEURS_PI7: &[&str] = &[
     "communication.lecture_informations",
     "personnels.effectifs",
     "democratie.participation",
+    "automatismes.effets",
+    "automatismes.non_pertinentes",
+    "services.repas_passages",
+    "services.repas_gaspillage",
 ];
 
 /// Une ligne de port : (clé de modalité, ou vide pour l'établissement ; numérateur ; dénominateur ; base ; complément).
@@ -223,6 +227,30 @@ fn requete(code: &str) -> Option<&'static str> {
                   OR ((a.cree_le AT TIME ZONE 'Europe/Paris')::date <= $3 AND NOT EXISTS (SELECT 1 FROM ent_agent_engagement e \
                         WHERE e.etablissement_id = a.etablissement_id AND e.agent_id = a.id AND e.annule_le IS NULL))) \
              HAVING count(*) > 0"
+        }
+        "automatismes.effets" => {
+            "SELECT NULL::text, count(*)::float8, NULL::float8, count(DISTINCT x.cible_id), NULL::bigint FROM ent_auto_regle_execution x \
+              WHERE x.etablissement_id = $1 AND x.resultat = 'effets_produits' AND (x.cree_le AT TIME ZONE 'Europe/Paris')::date BETWEEN $2 AND $3 \
+                AND $4::uuid IS NOT NULL HAVING count(*) > 0"
+        }
+        "automatismes.non_pertinentes" => {
+            "SELECT NULL::text, count(DISTINCT r.execution_id)::float8, count(DISTINCT x.id)::float8, count(DISTINCT x.cible_id), NULL::bigint FROM ent_auto_regle_execution x \
+               LEFT JOIN ent_auto_regle_retour r ON r.etablissement_id = x.etablissement_id AND r.execution_id = x.id AND r.nature = 'non_pertinente' \
+              WHERE x.etablissement_id = $1 AND x.resultat = 'effets_produits' AND (x.cree_le AT TIME ZONE 'Europe/Paris')::date BETWEEN $2 AND $3 \
+                AND $4::uuid IS NOT NULL HAVING count(*) > 0"
+        }
+        "services.repas_passages" => {
+            "SELECT NULL::text, count(*)::float8, NULL::float8, count(DISTINCT p.eleve_id), NULL::bigint FROM ent_repas_passage p \
+              WHERE p.etablissement_id = $1 AND NOT p.annule AND p.jour BETWEEN $2 AND $3 AND $4::uuid IS NOT NULL HAVING count(*) > 0"
+        }
+        // La base est le plus grand service pesé : des convives, pas des lignes de pesée.
+        "services.repas_gaspillage" => {
+            "WITH pese AS (SELECT activite_id, jour, sum(grammes) AS g FROM ent_repas_pesee \
+                    WHERE etablissement_id = $1 AND annule_le IS NULL AND nature IN ('assiettes', 'prepare_non_servi') \
+                      AND jour BETWEEN $2 AND $3 GROUP BY activite_id, jour) \
+             SELECT NULL::text, round(sum(pese.g)::numeric / sum(s.servis))::float8, NULL::float8, max(s.servis)::bigint, NULL::bigint FROM pese \
+               JOIN ent_repas_servi s ON s.etablissement_id = $1 AND s.activite_id = pese.activite_id AND s.jour = pese.jour AND s.servis > 0 \
+              WHERE $4::uuid IS NOT NULL HAVING count(*) > 0"
         }
         _ => return None,
     })

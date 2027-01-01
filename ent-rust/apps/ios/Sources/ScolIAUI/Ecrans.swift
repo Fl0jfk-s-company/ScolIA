@@ -792,6 +792,7 @@ struct EcranMessagerie: View {
     var body: some View {
         List {
             SectionCharte(modele: modele, charte: $charte)
+            SectionRestriction(modele: modele)
             if let m = envoye { Text(m) }
             if MessagerieFamille.peutEcrire(profil) {
                 NavigationLink("Nouveau message") {

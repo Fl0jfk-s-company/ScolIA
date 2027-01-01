@@ -329,7 +329,7 @@ pub async fn lire_parametre(conn: &mut PgConnection, etablissement_id: Uuid) -> 
             .fetch_optional(&mut *conn)
             .await?;
     let fuseau = fuseau.unwrap_or_else(|| "Europe/Paris".into());
-    Ok(match l {
+    let mut r = match l {
         // Défauts du §9.3 : 20 h 30–7 h 00, dimanche.
         None => ParametreEtab {
             calme: Calme { plage: Some(Plage { debut: 20 * 60 + 30, fin: 7 * 60 }), jours: 1 << 6 },
@@ -343,7 +343,57 @@ pub async fn lire_parametre(conn: &mut PgConnection, etablissement_id: Uuid) -> 
             budget_u0: budget as u32,
             fuseau,
         },
-    })
+    };
+    // Réglages de la page « Réglages de l'établissement » : ils priment.
+    let choisis = registre_notifications(conn, etablissement_id).await?;
+    if !choisis.is_empty() {
+        let heure = |cle: &str, defaut: u16| {
+            choisis
+                .get(cle)
+                .and_then(|v| v.as_str())
+                .and_then(|s| NaiveTime::parse_from_str(s.get(..5)?, "%H:%M").ok())
+                .map(minutes)
+                .unwrap_or(defaut)
+        };
+        if choisis.contains_key("notifications.calme_debut") || choisis.contains_key("notifications.calme_fin") {
+            let (debut, fin) = r.calme.plage.map_or((20 * 60 + 30, 7 * 60), |p| (p.debut, p.fin));
+            let (d, f) = (heure("notifications.calme_debut", debut), heure("notifications.calme_fin", fin));
+            r.calme.plage = (d != f).then_some(Plage { debut: d, fin: f });
+        }
+        for (cle, bit) in [("notifications.calme_samedi", 5), ("notifications.calme_dimanche", 6)] {
+            if let Some(actif) = choisis.get(cle).and_then(|v| v.as_bool()) {
+                r.calme.jours = if actif { r.calme.jours | (1 << bit) } else { r.calme.jours & !(1 << bit) };
+            }
+        }
+    }
+    Ok(r)
+}
+
+/// Réglages `notifications.*` que l'établissement a enregistrés (clé → valeur).
+pub(crate) async fn registre_notifications(
+    conn: &mut PgConnection,
+    etablissement_id: Uuid,
+) -> Result<std::collections::HashMap<String, serde_json::Value>, sqlx::Error> {
+    let l: Vec<(String, serde_json::Value)> = sqlx::query_as(
+        "SELECT cle, ent_parametre_valeur_json(p) FROM ent_parametre p
+          WHERE etablissement_id = $1 AND cle LIKE 'notifications.%' AND type_param IS NOT NULL",
+    )
+    .bind(etablissement_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(l.into_iter().collect())
+}
+
+/// Le SMS est-il ouvert pour les avis importants ? Réglage de la page, sinon la base, sinon non.
+pub(crate) async fn sms_alertes_actif(conn: &mut PgConnection, etablissement_id: Uuid) -> Result<bool, sqlx::Error> {
+    if let Some(v) = registre_notifications(conn, etablissement_id).await?.get("notifications.sms_alertes").and_then(|v| v.as_bool()) {
+        return Ok(v);
+    }
+    Ok(sqlx::query_scalar("SELECT sms_u2_actif FROM ent_ntf_parametre WHERE etablissement_id = $1")
+        .bind(etablissement_id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .unwrap_or(false))
 }
 
 /// Instant UTC → heure locale de l'établissement (changements d'heure inclus : c'est la base qui les connaît).

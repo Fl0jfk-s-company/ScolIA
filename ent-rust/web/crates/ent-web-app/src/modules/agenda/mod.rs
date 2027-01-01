@@ -391,6 +391,7 @@ fn CorpsEvenement(d: EvenementDetail, ecriture: Ecriture, fermer: RwSignal<bool>
                         ev.prevent_default();
                         let r = reponse.get_untracked();
                         if r.is_empty() {
+                            ecriture.manque("Choisissez au moins une personne ou une ressource.");
                             return;
                         }
                         let m = motif.get_untracked();

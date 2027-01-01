@@ -109,6 +109,7 @@ fn Ajouter(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                     desactive=Signal::derive(move || Uuid::parse_str(&choisi.get()).is_err())
                     on_click=Callback::new(move |_| {
                         let Ok(u) = Uuid::parse_str(&choisi.get_untracked()) else {
+                            ecriture.manque("Choisissez une personne.");
                             return;
                         };
                         ecriture.lancer(async move {

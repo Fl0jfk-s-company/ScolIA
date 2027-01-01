@@ -158,6 +158,7 @@ pub fn PageSelf() -> impl IntoView {
     let envoyer = Callback::new(move |eleve: Option<Uuid>| {
         let code = badge.get_untracked().trim().to_string();
         if eleve.is_none() && code.is_empty() {
+            ecriture.manque("Choisissez un élève ou saisissez un code.");
             return;
         }
         // La carte précédente disparaît avant la réponse : jamais la fiche d'un autre à côté d'une erreur.
@@ -409,6 +410,7 @@ fn CartesClasse() -> impl IntoView {
     let emettre = Callback::new(move |_: ()| {
         let c = classe.get_untracked().trim().to_string();
         if c.is_empty() {
+            ecriture.manque("Saisissez un code.");
             return;
         }
         let r = remplacer.get_untracked();

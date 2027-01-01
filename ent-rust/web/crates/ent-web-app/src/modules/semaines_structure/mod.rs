@@ -249,6 +249,7 @@ fn DialogueRegle(
     });
     let enregistrer = move |_| {
         let Ok(a) = annee.get_untracked().parse::<Uuid>() else {
+            ecriture.manque("Choisissez l'année scolaire.");
             return;
         };
         match composer_regle(
@@ -325,6 +326,7 @@ fn DialogueForcer(
     let enregistrer = move |_| {
         let (Some(s), Ok(a)) = (cible.get_untracked(), annee.get_untracked().parse::<Uuid>())
         else {
+            ecriture.manque("Choisissez la semaine et l'année.");
             return;
         };
         match composer_forcage(

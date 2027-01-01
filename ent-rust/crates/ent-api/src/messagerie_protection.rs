@@ -342,13 +342,16 @@ async fn exporter(
         )
         .await
         .map_err(map_db)?;
+    // Archive quand la conversation a des pièces jointes (signature « PK »), PDF sinon.
+    let (type_mime, disposition) = if pdf.starts_with(b"PK") {
+        ("application/zip", "attachment; filename=\"conversation.zip\"")
+    } else {
+        ("application/pdf", "attachment; filename=\"conversation.pdf\"")
+    };
     Ok((
         [
-            (header::CONTENT_TYPE, "application/pdf"),
-            (
-                header::CONTENT_DISPOSITION,
-                "attachment; filename=\"conversation.pdf\"",
-            ),
+            (header::CONTENT_TYPE, type_mime),
+            (header::CONTENT_DISPOSITION, disposition),
             (header::CACHE_CONTROL, "no-store"),
         ],
         pdf,

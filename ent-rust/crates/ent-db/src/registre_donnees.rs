@@ -530,6 +530,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_acc_objet_source", "dossier_eleve", Portee::Etablissement),
     t("ent_acc_preuve", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_acc_registre", "etablissement", Portee::Etablissement),
+    // FO1 (R-FC72) : réglage de relecture (aucune donnée de personne).
+    t("ent_acc_reglage", "etablissement", Portee::Etablissement),
     t("ent_acc_relance", "dossier_eleve", Portee::Etablissement),
     t("ent_acc_rubrique", "etablissement", Portee::Etablissement),
     t("ent_acc_signature_demande", "dossier_eleve", Portee::Etablissement).perso().export(),
@@ -748,6 +750,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_atelier_reglemente", "dossier_eleve", Portee::Etablissement),
     t("ent_attribution_cible", "personnels", Portee::Etablissement).perso().export(),
     t("ent_auto_gel", "conformite", Portee::Etablissement),
+    // AU5 : gel des règles d'assiduité à la rentrée (réglage, aucune donnée de personne).
+    t("ent_auto_gel_rentree", "etablissement", Portee::Etablissement),
     t("ent_auto_reglage", "conformite", Portee::Etablissement),
     t("ent_auto_reglage_param", "conformite", Portee::Etablissement),
     t("ent_auto_regle", "conformite", Portee::Etablissement),
@@ -1498,6 +1502,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_eleve_photo_refus", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_eleve_proposition", "dossier_eleve", Portee::Etablissement).perso().fichiers(Fichiers::Reference).export(),
     t("ent_eleve_proposition_champ", "dossier_eleve", Portee::Etablissement).perso().export().exc(Exception::SansHorodatage, "ligne fille : datée par la proposition"),
+    // ADM-85 : relais de communication d'une famille (nom et téléphone d'un tiers), sans aucun droit.
+    t("ent_eleve_relais", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_eleve_residence", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_eleve_residence_exception", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_eleve_scolarisation", "dossier_eleve", Portee::Etablissement).perso().export(),
@@ -2573,7 +2579,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_rdv_insc_direction", "inscriptions", Portee::Etablissement),
     t("ent_recherche_compteur", "portails", Portee::Etablissement).perso().neutralise(N_PURGE),
     t("ent_recuperation_passkey", "identite_acces", Portee::Technique).perso().neutralise(N_PURGE).avec_etab(),
-    t("ent_referent_eleve", "etablissement", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "désignation et retrait datés au jour (`designe_le`, `retire_le`), avec leur auteur"),
+    t("ent_referent_eleve", "etablissement", Portee::Etablissement).perso(),
     t("ent_regime_code", "vie_pratique", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "référentiel statique des régimes (R-IT2), jamais modifié par un établissement"),
     t("ent_regime_correspondance", "vie_pratique", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "table de correspondance des vocabulaires de régime (R-IT2), statique"),
     t("ent_reinscription_campagne", "inscriptions", Portee::Etablissement),

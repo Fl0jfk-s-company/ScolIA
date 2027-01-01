@@ -337,6 +337,55 @@ impl PgEnt {
         Ok(pv_dto(conseil, l))
     }
 
+    /// Clôt le conseil tenu : procès-verbal et synthèse des délégués validés. Plus rien ne se rouvre ensuite.
+    pub async fn clore_conseil_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        conseil: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let s = self
+            .exiger_seance(&mut tx, etab, actor, role, conseil, true, maintenant)
+            .await?;
+        if s.ctx.etat != "tenu" {
+            return Err(conflit("seul un conseil tenu se clôt"));
+        }
+        let pv = pv_de(&mut tx, etab, conseil).await?;
+        if !pv.is_some_and(|p| p.etat == "valide") {
+            return Err(conflit("validez d'abord le procès-verbal"));
+        }
+        let synthese: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM cns_synthese_delegues WHERE etablissement_id = $1 AND conseil_id = $2 AND valide_le IS NOT NULL)",
+        )
+        .bind(etab)
+        .bind(conseil)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !synthese {
+            return Err(conflit("validez d'abord la synthèse des délégués"));
+        }
+        let n = sqlx::query(
+            "UPDATE cns_conseil SET etat = 'clos', version = version + 1, modifie_par = $3, modifie_le = $4 \
+              WHERE etablissement_id = $1 AND id = $2 AND etat = 'tenu'",
+        )
+        .bind(etab)
+        .bind(conseil)
+        .bind(actor)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(ecr)?
+        .rows_affected();
+        if n != 1 {
+            return Err(conflit("le conseil a changé d'état"));
+        }
+        tx.commit().await.map_err(db)
+    }
+
     // ───────────────────────── Synthèse pour les délégués (BUL-152) ─────────────────────────
 
     /// Rédige (ou remplace) la synthèse anonyme tant qu'elle n'est pas validée. Aucune donnée individuelle : un texte qui

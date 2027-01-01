@@ -323,6 +323,7 @@ fn DialogueEvenement(
     });
     let enregistrer = move |_| {
         let Ok(a) = annee.get_untracked().parse::<Uuid>() else {
+            ecriture.manque("Choisissez l'année scolaire.");
             return;
         };
         match composer_evenement(
@@ -492,6 +493,7 @@ fn DialogueAdoption(
     });
     let voir = move |_| {
         let Ok(a) = annee.get_untracked().parse::<Uuid>() else {
+            ecriture.manque("Choisissez l'année scolaire.");
             return;
         };
         echec.set(None);
@@ -518,6 +520,7 @@ fn DialogueAdoption(
     };
     let adopter = move |_| {
         let Ok(a) = annee.get_untracked().parse::<Uuid>() else {
+            ecriture.manque("Choisissez l'année scolaire.");
             return;
         };
         let Some(r) = rapport.get_untracked() else {
