@@ -376,6 +376,12 @@ async fn releve_publie_explique_statistiques_retrait_et_droits() {
         .unwrap();
     assert_eq!(dossier.moyenne_generale, Some(8.0));
     assert!(dossier.alertes.iter().any(|x| x.contains("sous 10")), "{:?}", dossier.alertes);
+    // Les seuils des alertes sont réglables : avec une moyenne sous 5, un 8 n'alerte plus.
+    let mut seuils = ent.cns_reglage_alertes_a(w.etab, w.direction, DIR).await.unwrap();
+    seuils.moyenne_sous = 5.0;
+    ent.cns_regler_alertes_a(w.etab, w.direction, DIR, &seuils).await.unwrap();
+    let apres = ent.conseil_dossier_eleve_a(w.etab, w.direction, DIR, conseil, a, chrono::Utc::now()).await.unwrap();
+    assert!(!apres.alertes.iter().any(|x| x.contains("sous 10")), "{:?}", apres.alertes);
     assert!(ent.conseil_dossier_eleve_a(w.etab, parent, "parent", conseil, a, chrono::Utc::now()).await.is_err());
 }
 

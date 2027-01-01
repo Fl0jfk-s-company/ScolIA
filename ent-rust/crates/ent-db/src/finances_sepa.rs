@@ -2296,7 +2296,7 @@ pub(crate) async fn retard_de(conn: &mut PgConnection, etab: Uuid, f: &FactureRo
     Ok((du, retard_max))
 }
 
-/// Palier 0 : trois jours avant une échéance que la famille règle elle-même, un avis dans l'application, une
+/// Palier 0 : quelques jours (réglable, trois par défaut) avant une échéance que la famille règle elle-même, un avis dans l'application, une
 /// seule fois. Rien pour ce qui sera prélevé, gelé, passé en perte, attendu d'un organisme, en demande de
 /// report ou sous pause de relance.
 pub(crate) async fn informer_echeances_proches_tx(
@@ -2304,7 +2304,8 @@ pub(crate) async fn informer_echeances_proches_tx(
     etab: Uuid,
     jour: NaiveDate,
 ) -> Result<i64, EntDbError> {
-    let limite = jour + chrono::Duration::days(3);
+    let avance = crate::structure_etab::structure::entier(conn, etab, "finances.information_echeance_jours").await?;
+    let limite = jour + chrono::Duration::days(avance);
     let factures: Vec<FactureRow> = sqlx::query_as(&format!(
         "{SELECT_FACTURE} WHERE f.etablissement_id = $1 AND f.statut = 'emise' AND f.type_piece = 'facture'
             AND EXISTS (SELECT 1 FROM ent_fac_echeance e WHERE e.etablissement_id = f.etablissement_id

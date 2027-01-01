@@ -220,4 +220,15 @@ async fn signalement_sensible_met_en_observation() {
         .await
         .unwrap();
     assert!(decider().await.unwrap().is_ok());
+    // L'établissement coupe l'automatisme : le même signalement ne ferme plus la fonction.
+    ent.ia_parametrer(
+        etab,
+        adm,
+        "admin",
+        &crate::ia_repo::IaReglageModif { observation_automatique: Some(false), ..Default::default() },
+    )
+    .await
+    .unwrap();
+    ent.ia_retour_poser(etab, prof, "prof", journal, false, Some("sensible")).await.unwrap();
+    assert!(decider().await.unwrap().is_ok(), "automatisme coupé");
 }

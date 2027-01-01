@@ -9055,6 +9055,11 @@ async fn f7_releve_et_avis_trois_jours_avant() {
     let trop_tot = premiere - chrono::Duration::days(4);
     assert_eq!(crate::finances_sepa::informer_echeances_proches_tx(&mut tx, etab, trop_tot).await.unwrap(), 0);
     let a_temps = premiere - chrono::Duration::days(3);
+    // Le délai est réglable : à un jour, trois jours avant c'est encore trop tôt.
+    let regler = |n: i64| crate::tests_reglages_p28::regler(&ent, etab, c.direction.user_id, "finances.information_echeance_jours", serde_json::json!(n));
+    regler(1).await;
+    assert_eq!(crate::finances_sepa::informer_echeances_proches_tx(&mut tx, etab, a_temps).await.unwrap(), 0);
+    regler(3).await;
     assert!(crate::finances_sepa::informer_echeances_proches_tx(&mut tx, etab, a_temps).await.unwrap() > 0);
     // Rejouable : le lendemain, pas de second avis pour la même échéance.
     crate::finances_sepa::informer_echeances_proches_tx(&mut tx, etab, premiere - chrono::Duration::days(2))

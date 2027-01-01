@@ -26,7 +26,7 @@ pub struct ReglagesFacturationAutoDto {
     /// (sinon l'arrêt est proposé et confirmé en un clic). Un prélèvement déjà remis à la banque n'est jamais modifié.
     #[serde(default)]
     pub arret_prelevements_depart_auto: bool,
-    /// La famille qui règle elle-même est prévenue trois jours avant une échéance.
+    /// La famille qui règle elle-même est prévenue quelques jours (réglable) avant une échéance.
     #[serde(default = "coche")]
     pub info_avant_echeance: bool,
 }
