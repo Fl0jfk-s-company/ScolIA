@@ -572,7 +572,7 @@ async fn historique_ligne(
     Query(q): Query<Depuis>,
 ) -> Res<Json<Vec<ent_types::periscolaire_services::FaitLigneDto>>> {
     s.ent
-        .historique_ligne_for_actor(se.etablissement_id, se.user_id, &se.role, id, q.du)
+        .historique_car_for_actor(se.etablissement_id, se.user_id, &se.role, id, q.du)
         .await
         .map(Json)
         .map_err(map_db)
@@ -586,7 +586,7 @@ async fn historique_ligne_csv(
 ) -> Res<impl axum::response::IntoResponse> {
     let csv = s
         .ent
-        .historique_ligne_csv_for_actor(se.etablissement_id, se.user_id, &se.role, id, q.du)
+        .historique_car_csv_for_actor(se.etablissement_id, se.user_id, &se.role, id, q.du)
         .await
         .map_err(map_db)?;
     Ok((

@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS public.ent_cdi_lot_import_element (
     lot_id UUID NOT NULL,
     notice_id UUID,
     exemplaire_id UUID,
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_cdi_lot_import_element_lot_fk FOREIGN KEY (etablissement_id, lot_id)
         REFERENCES public.ent_cdi_lot_import (etablissement_id, id),
     CONSTRAINT ent_cdi_lot_import_element_un_chk CHECK ((notice_id IS NULL) <> (exemplaire_id IS NULL))

@@ -2,6 +2,7 @@
 //! l'abri, pointer, lever.
 
 use ent_types::accueil::{AlerteDto, AlerteReglageDto, AlerteSaisieDto, DangerSaisieDto};
+use ent_web_api::ApiError;
 use ent_web_ui::{
     Alerte, Bouton, Case, ChampTexte, Confirmation, EnTetePage, Niveau, Selection, Squelette,
     Variante,
@@ -36,7 +37,7 @@ pub fn PageSurete() -> impl IntoView {
             sous_titre="Alerte en cours, personnes à l'abri et élèves à retrouver.".to_string()
         />
         <p class="fin-rangee">
-            <a href="/web/surete/exercices">"Préparer un exercice"</a>" · "
+            <a href="/web/surete/exercices">"Exercices de sûreté"</a>" · "
             <a href="/web/surete/registre">"Registre de sécurité et rappels d'exercice"</a>
         </p>
         <p><a href="/web/ppms">"Consignes PPMS"</a></p>
@@ -218,6 +219,11 @@ fn EnCours(a: AlerteDto, ecriture: Ecriture, lancee: RwSignal<Option<Uuid>>) -> 
     }
 }
 
+/// Bloc réservé à d'autres profils : on le masque plutôt que d'afficher un refus au milieu de l'écran d'alerte.
+fn reserve<T>(lu: Option<Result<T, ApiError>>) -> bool {
+    matches!(lu, Some(Err(e @ ApiError::Interdit(_))) if !e.est_enrolement_requis())
+}
+
 /// Signaux des témoins encore ouverts.
 #[component]
 fn Signalements() -> impl IntoView {
@@ -228,7 +234,7 @@ fn Signalements() -> impl IntoView {
         async move { session::client().signalements_danger().await }
     });
     view! {
-        <section aria-labelledby="sur-signaux">
+        <section aria-labelledby="sur-signaux" hidden=move || reserve(liste.get())>
             <h2 id="sur-signaux" class="vs-section-titre">"Dangers signalés"</h2>
             <RetourEcriture ecriture=ecriture/>
             {move || match liste.get() {
@@ -281,7 +287,7 @@ fn Decisions(alerte: Uuid) -> impl IntoView {
         })
     });
     view! {
-        <section aria-labelledby="sur-decisions">
+        <section aria-labelledby="sur-decisions" hidden=move || reserve(liste.get())>
             <h2 id="sur-decisions" class="vs-section-titre">"Décisions de la cellule de crise"</h2>
             <RetourEcriture ecriture=ecriture/>
             {move || match liste.get() {
@@ -324,7 +330,7 @@ fn ReglageAvis() -> impl IntoView {
         })
     });
     view! {
-        <section aria-labelledby="sur-reglage">
+        <section aria-labelledby="sur-reglage" hidden=move || reserve(lu.get())>
             <h2 id="sur-reglage" class="vs-section-titre">"Avis aux personnels"</h2>
             <RetourEcriture ecriture=ecriture/>
             <Case id="sur-prevenir" libelle="Prévenir tous les personnels sur ScolIA quand une alerte s'ouvre ou se lève" coche=coche/>

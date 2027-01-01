@@ -416,7 +416,12 @@ async fn octets_choisis(_input: &web_sys::HtmlInputElement) -> Result<Option<Vec
 fn LotsImport(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
     let lots = LocalResource::new(move || {
         let _ = version.get();
-        async move { session::client().cdi_lots_import().await.unwrap_or_default() }
+        async move {
+            session::client()
+                .cdi_lots_import()
+                .await
+                .unwrap_or_default()
+        }
     });
     view! {
         {move || lots.get().filter(|l| !l.is_empty()).map(|l| view! {

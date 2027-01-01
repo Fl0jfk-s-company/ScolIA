@@ -452,7 +452,12 @@ pub fn EtatsLieux() -> impl IntoView {
     let ouvert = RwSignal::new(false);
     let chambres = LocalResource::new(move || {
         let _ = version.get();
-        async move { session::client().materiel_chambres_etats().await.unwrap_or_default() }
+        async move {
+            session::client()
+                .materiel_chambres_etats()
+                .await
+                .unwrap_or_default()
+        }
     });
     view! {
         <section aria-labelledby="mat-etats-lieux">

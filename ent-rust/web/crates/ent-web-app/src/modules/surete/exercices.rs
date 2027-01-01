@@ -231,9 +231,7 @@ fn Prealables(id: uuid::Uuid, p: PrealablesDto, ppms: bool, ecriture: Ecriture) 
             sans_arme_factice: arme.get_untracked(),
         };
         ecriture.lancer(async move {
-            session::client()
-                .prealables_exercice_surete(id, &p)
-                .await?;
+            session::client().prealables_exercice_surete(id, &p).await?;
             Ok("Préalables enregistrés.".to_string())
         });
     });

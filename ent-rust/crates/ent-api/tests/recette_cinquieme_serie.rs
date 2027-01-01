@@ -353,7 +353,7 @@ fn exercices_de_surete() {
 
         // Familles : message obligatoire, une seule fois.
         let familles = format!("{base}/{id}/familles");
-        assert_eq!(m.appel("POST", &familles, Some(&dir), Some(&json!({ "texte": " " }))).await.statut, StatusCode::BAD_REQUEST);
+        assert_eq!(m.appel("POST", &familles, Some(&dir), Some(&json!({ "texte": " " }))).await.statut, StatusCode::UNPROCESSABLE_ENTITY);
         let message = json!({ "texte": "Un exercice a eu lieu ce matin." });
         assert_eq!(m.appel("POST", &familles, Some(&prof), Some(&message)).await.statut, StatusCode::FORBIDDEN);
         let r = m.appel("POST", &familles, Some(&dir), Some(&message)).await;
@@ -370,7 +370,8 @@ fn vie_d_une_ligne_de_car() {
         let parent = m.jeton(Acteur::Parent);
 
         let ligne = json!({ "code": "car_12", "libelle": "Ligne 12", "organisateur": "region",
-                            "arrets": [{ "ordre": 1, "libelle": "Mairie", "heure_matin": "07:10:00" }] });
+                            "arrets": [{ "ordre": 1, "libelle": "Mairie", "heure_matin": "07:10:00" },
+                                       { "ordre": 2, "libelle": "Collège", "heure_matin": "07:40:00" }] });
         let r = m.appel("POST", "/transports/lignes", Some(&dir), Some(&ligne)).await;
         assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
         let id = r.json["id"].as_str().unwrap().to_string();
@@ -381,7 +382,7 @@ fn vie_d_une_ligne_de_car() {
         let r = m.appel("POST", &incidents, Some(&dir), Some(&incident)).await;
         assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
         let futur = json!({ "jour": "2099-01-01", "nature": "autre", "description": "x" });
-        assert_eq!(m.appel("POST", &incidents, Some(&dir), Some(&futur)).await.statut, StatusCode::BAD_REQUEST);
+        assert_eq!(m.appel("POST", &incidents, Some(&dir), Some(&futur)).await.statut, StatusCode::UNPROCESSABLE_ENTITY);
         let exercice = json!({ "jour": "2026-09-20", "eleves": 31, "duree_secondes": 95, "observations": "" });
         let r = m.appel("POST", &format!("/transports/lignes/{id}/exercices"), Some(&dir), Some(&exercice)).await;
         assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
@@ -463,7 +464,7 @@ fn catalogue_du_cdi_lots_d_import_et_articles() {
         let r = m.appel("POST", "/cdi/notices", Some(&dir), Some(&revue)).await;
         assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
         let abo = json!({ "notice_id": r.json["id"], "du": "2026-09-01", "au": "2027-07-01",
-                          "periodicite": "mensuel", "premier_le": "2026-09-01" });
+                          "periodicite": "mensuel", "premier_le": "2026-09-01", "conservation_mois": 12 });
         let r = m.appel("POST", "/cdi/abonnements", Some(&dir), Some(&abo)).await;
         assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
         let abo_id = r.json["id"].as_str().unwrap().to_string();

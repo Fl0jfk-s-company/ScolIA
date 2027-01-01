@@ -113,7 +113,7 @@ fn Formulaire(ecran: EcranReglagesBulletinDto, recharger: Callback<()>) -> impl 
             mises_en_garde: mises_en_garde.get(),
             competences: competences.get(),
             projets: projets.get(),
-                activites: activites.get(),
+            activites: activites.get(),
             stages: stages.get(),
             attestations: attestations.get(),
             accompagnements: accompagnements.get(),

@@ -64,7 +64,9 @@ fn Incident(ligne: Uuid, ecriture: Ecriture) -> impl IntoView {
     let description = RwSignal::new(String::new());
     let noter = Callback::new(move |_| {
         let Some(jour) = date(&jour.get_untracked()) else {
-            ecriture.erreur.set(Some("Saisissez un jour valide.".into()));
+            ecriture
+                .erreur
+                .set(Some("Saisissez un jour valide.".into()));
             return;
         };
         let b = IncidentLigneBody {
@@ -73,7 +75,9 @@ fn Incident(ligne: Uuid, ecriture: Ecriture) -> impl IntoView {
             description: description.get_untracked(),
         };
         ecriture.lancer(async move {
-            session::client().transports_noter_incident(ligne, &b).await?;
+            session::client()
+                .transports_noter_incident(ligne, &b)
+                .await?;
             description.set(String::new());
             Ok("Incident noté.".to_string())
         });

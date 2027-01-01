@@ -30,7 +30,7 @@ fn perturbation(nature: &str, minutes: Option<i16>) -> String {
 
 impl PgEnt {
     /// Faits d'une ligne depuis `du` (un an par défaut), du plus récent au plus ancien.
-    pub async fn historique_ligne_for_actor(
+    pub async fn historique_car_for_actor(
         &self,
         etab: Uuid,
         actor: Uuid,
@@ -119,7 +119,7 @@ impl PgEnt {
     }
 
     /// Le même historique, à transmettre à l'autorité organisatrice.
-    pub async fn historique_ligne_csv_for_actor(
+    pub async fn historique_car_csv_for_actor(
         &self,
         etab: Uuid,
         actor: Uuid,
@@ -127,7 +127,7 @@ impl PgEnt {
         ligne: Uuid,
         du: Option<NaiveDate>,
     ) -> Result<String, EntDbError> {
-        let faits = self.historique_ligne_for_actor(etab, actor, role, ligne, du).await?;
+        let faits = self.historique_car_for_actor(etab, actor, role, ligne, du).await?;
         let mut csv = ligne_csv(&["Date", "Nature", "Détail"]);
         for f in faits {
             csv.push_str(&ligne_csv(&[&f.jour.format("%d/%m/%Y").to_string(), &f.genre, &f.texte]));

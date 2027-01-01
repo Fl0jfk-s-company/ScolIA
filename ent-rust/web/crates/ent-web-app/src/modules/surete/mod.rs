@@ -12,8 +12,8 @@ mod recherche;
 mod registre;
 mod visiteurs;
 
-pub use exercices::PageExercicesSurete;
 pub use alerte::{PageSignalerDanger, PageSurete};
+pub use exercices::PageExercicesSurete;
 pub use ppms::PagePpms;
 mod ppms;
 pub use main_courante::PageMainCourante;
