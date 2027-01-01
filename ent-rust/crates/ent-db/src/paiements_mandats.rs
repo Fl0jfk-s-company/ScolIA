@@ -1334,7 +1334,7 @@ async fn appliquer_version_signee(
         "UPDATE ent_fac_sepa_mandat SET iban = $3, bic = $4, titulaire = $5, iban_empreinte = $6, version = $7, preuve_id = $8,
                 signe_at = now(), signataire_user_id = $9,
                 statut = CASE WHEN statut IN ('en_attente_signature') THEN 'actif' ELSE statut END,
-                invitation_resigner_le = NULL, etat_le = now()
+                invitation_resigner_le = NULL, origine = 'electronique', etat_le = now()
           WHERE etablissement_id = $1 AND id = $2",
     )
     .bind(etab)
