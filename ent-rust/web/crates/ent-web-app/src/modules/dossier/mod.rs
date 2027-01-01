@@ -9,6 +9,7 @@
 
 mod actions;
 mod appel_famille;
+mod conflit;
 mod deces;
 mod interdictions;
 pub mod modele;
@@ -240,6 +241,8 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
             />
             {gerer.then(|| view! { <actions::LiensEnAttente eleve_id=eleve_id recharger=recharger/> })}
         </section>
+
+        {(!famille).then(|| view! { <conflit::ConflitInteret eleve_id=eleve_id/> })}
 
         <section class="classe-section" aria-labelledby="fiche-contacts">
             <div class="fiche-section__tete">

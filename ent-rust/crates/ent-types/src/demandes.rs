@@ -180,6 +180,12 @@ pub struct LigneHseDto {
     pub transmis_quarts: i64,
     pub decision: Option<String>,
     pub periode_au: NaiveDate,
+    /// Déposée au nom du bénéficiaire et pas encore confirmée par lui.
+    #[serde(default)]
+    pub attend_confirmation: bool,
+    /// C'est à la personne qui lit de confirmer.
+    #[serde(default)]
+    pub a_confirmer: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -528,6 +534,8 @@ mod tests_contrat_mobile {
             transmis_quarts: 0,
             decision: None,
             periode_au: NaiveDate::from_ymd_opt(2027, 3, 31).unwrap(),
+            attend_confirmation: false,
+            a_confirmer: false,
         }
     }
 

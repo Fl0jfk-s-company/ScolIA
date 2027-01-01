@@ -295,6 +295,8 @@ fn ligne_hse(l: LigneHse) -> LigneHseDto {
         transmis_quarts: l.transmis_quarts,
         decision: l.decision,
         periode_au: l.periode_au,
+        attend_confirmation: l.attend_confirmation,
+        a_confirmer: l.a_confirmer,
     }
 }
 

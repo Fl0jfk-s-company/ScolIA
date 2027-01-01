@@ -6,7 +6,7 @@ use chrono::NaiveDate;
 use ent_types::accueil::{PersonnesAutoriseesDto, RemiseDto, RemiseSaisieDto};
 use ent_types::dossier::{InterdictionBody, LeverInterdictionBody};
 use ent_types::dossier_foyers::{
-    CreerFoyerBody, ExceptionResidenceBody, ExceptionResidenceDto, FermerResidenceBody, FoyerDto,
+    AjouterMembreBody, RetirerMembreBody, CreerFoyerBody, ExceptionResidenceBody, ExceptionResidenceDto, FermerResidenceBody, FoyerDto,
     ResidenceBody, ResidenceDto, ResidenceEleveDto,
 };
 use ent_types::dossier_liens_juridiques::{
@@ -98,6 +98,41 @@ impl ApiClient {
     pub async fn fam_creer_foyer(&self, body: &CreerFoyerBody) -> Result<FoyerDto, ApiError> {
         self.appel(Methode::Post, "/dossier/foyers", Some(corps(body)?))
             .await
+    }
+
+    /// `GET /dossier/foyers/{id}`.
+    pub async fn fam_lire_foyer(&self, foyer: Uuid) -> Result<FoyerDto, ApiError> {
+        self.appel(Methode::Get, &format!("/dossier/foyers/{foyer}"), None)
+            .await
+    }
+
+    /// `POST /dossier/foyers/{id}/membres`.
+    pub async fn fam_ajouter_membre(
+        &self,
+        foyer: Uuid,
+        body: &AjouterMembreBody,
+    ) -> Result<FoyerDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/dossier/foyers/{foyer}/membres"),
+            Some(corps(body)?),
+        )
+        .await
+    }
+
+    /// `POST /dossier/foyers/{id}/membres/{personne}/retirer` : l'appartenance est close à la date dite.
+    pub async fn fam_retirer_membre(
+        &self,
+        foyer: Uuid,
+        personne: Uuid,
+        au: Option<NaiveDate>,
+    ) -> Result<FoyerDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/dossier/foyers/{foyer}/membres/{personne}/retirer"),
+            Some(corps(&RetirerMembreBody { au })?),
+        )
+        .await
     }
 
     /// `GET /dossier/foyers/{id}/separation` : ce que l'assistant de séparation affiche.
