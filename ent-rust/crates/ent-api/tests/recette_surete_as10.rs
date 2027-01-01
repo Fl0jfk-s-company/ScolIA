@@ -77,7 +77,7 @@ fn signal_alerte_avis_et_decisions() {
                 "POST",
                 "/accueil/alerte",
                 dir,
-                Some(&json!({"kind": "intrusion", "exercice": true})),
+                Some(&json!({"kind": "evacuation", "exercice": true})),
             )
             .await;
         assert_eq!(a.statut, StatusCode::CREATED, "{}", a.texte);

@@ -32,8 +32,27 @@ fn en_dto(l: LigneAlerte) -> AlerteDto {
 }
 
 impl PgEnt {
-    /// Déclenche une alerte (droit `accueil.alerte`).
+    /// Déclenchement direct (page d'alerte, mobiles). Un exercice d'intrusion ou de confinement n'y passe pas : il
+    /// exige les quatre préalables de sa fiche (R-AS15). Une alerte réelle n'est jamais gênée.
     pub async fn declencher_alerte_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &AlerteSaisieDto,
+        maintenant: DateTime<Utc>,
+    ) -> Result<AlerteDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::AccueilAlerte).await?;
+        if b.exercice && matches!(b.kind.as_str(), "intrusion" | "confinement") {
+            return Err(conflit(
+                "un exercice d'intrusion ou de confinement se lance depuis sa fiche (page Exercices de sûreté), après les quatre préalables",
+            ));
+        }
+        self.declencher_alerte_depuis_fiche(etab, actor, role, b, maintenant).await
+    }
+
+    /// Déclenche une alerte (droit `accueil.alerte`).
+    pub(crate) async fn declencher_alerte_depuis_fiche(
         &self,
         etab: Uuid,
         actor: Uuid,
