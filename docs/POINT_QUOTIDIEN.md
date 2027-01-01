@@ -6,6 +6,26 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2027-01-01 (vendredi soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Verdicts relevés sur les seuls runs nommés « ENT Rust ».
+
+**Sur ENT.** ENT = **6bc8181d** (paquet 26, #791 ; 14 h 36 UTC). **Pas encore de verdict sur cette tête** : son run « ENT Rust » est en cours depuis 17 h 01 UTC (les jobs de la file de versement pour #791 sont verts). **Dernier run « ENT Rust » entièrement vert : 47023ad9** (paquet 25, run manuel de 7 h 57 UTC), après 747d75f4 (paquet 24, 3 h 12). Aucun rouge sur ENT depuis le passage à 2027. Versés depuis hier soir : paquets 24 (#789), 25 (#790) et 26 (#791).
+
+**Prêt mais pas encore sur ENT** : #792 (paquet 27, par-dessus le 26), pas encore dans la file. Plus la #93 (brouillon « Veille du pilote », à ne pas fusionner).
+
+**En cours** (fils actifs) : corriger la confidentialité et la sécurité des inscriptions ; combler l'inclusion, l'orientation et les stages, la facturation et les bulletins, les instances et le pilotage, les documents et la messagerie ; compléter voyages, scolarité et cantine ; contre-relire les chantiers et les PR en attente ; vérifier les lots complets (fiches 1 à 17) ; préparer les journées de personas ; ce point.
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26 novembre.
+
+**Décisions attendues de Florian** : aucune.
+
+**À fournir par Florian plus tard** : exports Charlemagne (élèves et responsables, notes, absences) sous forme de ligne de titres et de lignes inventées, sans vrais noms (voir `fichiers-charlemagne-a-fournir.md`). Sans urgence. Toujours : F-09 comptes Apple et Google Play avant mars 2027.
+
+**Ce qui a coincé** : rien à signaler ; le changement d'année n'a pas rougi ENT sur les runs terminés.
+
+---
+
 ## 2026-12-31 (jeudi soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Verdicts relevés sur les seuls runs nommés « ENT Rust ».
