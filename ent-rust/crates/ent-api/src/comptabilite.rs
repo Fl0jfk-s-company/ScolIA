@@ -157,6 +157,10 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/revision/preparer", post(preparer_revision))
         .route("/comptabilite/revision/viser", post(viser_revision))
         .route("/comptabilite/budgets/{id}/variation", post(varier_budget))
+        .route("/comptabilite/budgets/{id}/proposition", post(proposition_budget))
+        .route("/comptabilite/budgets/{id}/lignes-en-lot", post(lignes_budget_lot))
+        .route("/comptabilite/enveloppes/repartition", post(repartition_credits))
+        .route("/comptabilite/enveloppes/repartition/creer", post(creer_credits))
         .route("/comptabilite/budgets/{id}/presentation", get(presentation_budget))
         .route("/comptabilite/commande-publique", get(compteur_commande).put(regler_compteur))
         .route("/comptabilite/commande-publique/engagements", get(export_engagements))
@@ -949,6 +953,60 @@ async fn ligne_budget(
     Ok(Json(
         st.ent
             .cg_budget_ligne_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn proposition_budget(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<PropositionBudgetBody>,
+) -> Res<Json<PropositionBudgetDto>> {
+    Ok(Json(
+        st.ent
+            .cg_budget_proposition_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn lignes_budget_lot(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<LignesBudgetLotBody>,
+) -> Res<Json<BudgetDetailDto>> {
+    Ok(Json(
+        st.ent
+            .cg_budget_lignes_lot_a(s.etablissement_id, s.user_id, &s.role, id, &b.lignes, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn repartition_credits(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<RepartitionCreditsBody>,
+) -> Res<Json<RepartitionCreditsDto>> {
+    Ok(Json(
+        st.ent
+            .cg_repartition_credits_a(s.etablissement_id, s.user_id, &s.role, &b)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn creer_credits(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<CreerCreditsBody>,
+) -> Res<Json<EnveloppesDto>> {
+    Ok(Json(
+        st.ent
+            .cg_creer_credits_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
             .await
             .map_err(map_db)?,
     ))

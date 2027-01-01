@@ -110,6 +110,17 @@ pub struct IndicateursExamensDto {
 pub struct TableauBordExamensDto {
     pub lignes: Vec<LigneTableauBordDto>,
     pub indicateurs: IndicateursExamensDto,
+    #[serde(default)]
+    pub reussite: Vec<ReussiteExamenDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ReussiteExamenDto {
+    pub examen_code: String,
+    pub session_libelle: String,
+    pub presents: Option<i64>,
+    pub admis: Option<i64>,
+    pub taux_pct: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]

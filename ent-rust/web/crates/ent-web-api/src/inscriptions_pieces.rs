@@ -16,6 +16,34 @@ fn corps<T: serde::Serialize>(valeur: &T) -> Result<Option<serde_json::Value>, A
 }
 
 impl ApiClient {
+    /// `GET /inscriptions/famille/reinscriptions/{id}/pieces` (responsable connecté).
+    pub async fn pieces_reinscription(
+        &self,
+        dossier: Uuid,
+    ) -> Result<Vec<PieceAttendueDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/inscriptions/famille/reinscriptions/{dossier}/pieces"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /inscriptions/famille/reinscriptions/{id}/pieces/{code}/fichiers`.
+    pub async fn deposer_reinscription(
+        &self,
+        dossier: Uuid,
+        code: &str,
+        b: &DepotFichiersBody,
+    ) -> Result<DepotPieceDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/famille/reinscriptions/{dossier}/pieces/{code}/fichiers"),
+            corps(b)?,
+        )
+        .await
+    }
+
     /// `GET /inscriptions/campagnes/{id}/pieces-regles`.
     pub async fn inscription_regles_pieces(
         &self,

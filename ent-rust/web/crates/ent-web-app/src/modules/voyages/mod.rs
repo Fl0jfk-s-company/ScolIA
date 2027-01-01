@@ -24,12 +24,14 @@ mod edition;
 mod engagement;
 mod espace_famille;
 mod etranger;
+mod factures_sortie;
 mod famille;
 mod fijais;
 mod fil;
 mod guichet;
 mod impact_cours;
 mod modele_famille;
+mod nature_sortie;
 pub mod reprise_sejours;
 pub use famille::PageSortieFamille;
 pub mod argent;
@@ -597,6 +599,8 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         <terrain::Terrain d=d.clone() ecriture=ecriture/>
         <sante_sortie::SanteSortie d=d.clone() ecriture=ecriture/>
         <urgence::ContactsUrgence d=d.clone() ecriture=ecriture/>
+        <nature_sortie::NatureSortie id=id ecriture=ecriture/>
+        <factures_sortie::FacturesSortie d=d.clone() ecriture=ecriture/>
         <bilan_sortie::Bilan d=d.clone() ecriture=ecriture/>
         <bilan_pieces::PiecesBilan d=d.clone()/>
         <espace_famille::EspaceFamille id=id/>
@@ -930,6 +934,7 @@ fn Registre(id: Uuid, ecriture: Ecriture) -> impl IntoView {
     let inscrire = move |_| {
         let eleves = choix.get_untracked();
         if eleves.is_empty() {
+            ecriture.manque("Choisissez au moins un élève.");
             return;
         }
         ecriture.lancer(async move {

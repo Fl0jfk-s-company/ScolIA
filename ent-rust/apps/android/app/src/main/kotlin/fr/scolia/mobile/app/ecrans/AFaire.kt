@@ -79,9 +79,11 @@ private fun MesTaches(modele: AppModele) {
             Ligne(t.titre, AFaire.detail(t), modifier = Modifier.testTag("afaire-${t.id}"))
             if (AFaire.estCarte(t)) {
                 OutlinedButton({ ouverte = t }, Modifier.heightIn(min = 48.dp).testTag("afaire-agir-${t.id}")) { Text(t.action?.libelle?.ifBlank { "Voir" } ?: "Voir") }
-            } else AFaire.libelleLien(t)?.let { Text("$it (à ouvrir sur le web)", style = MaterialTheme.typography.bodySmall) }
+            } else if (t.nature != AFaire.NATURE_PIECE) AFaire.libelleLien(t)?.let { Text("$it (à ouvrir sur le web)", style = MaterialTheme.typography.bodySmall) }
             HorizontalDivider()
         }
+        // Les pièces demandées se déposent ici même.
+        if (l.taches.any { it.nature == AFaire.NATURE_PIECE }) SectionPiecesDossier(modele)
         ouverte?.let { t -> ActionDialogue(modele, t, { ouverte = null }) { ouverte = null; recharger() } }
     }
 }

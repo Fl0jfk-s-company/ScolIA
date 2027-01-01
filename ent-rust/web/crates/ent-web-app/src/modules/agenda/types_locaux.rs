@@ -47,6 +47,7 @@ pub fn TypesLocaux() -> impl IntoView {
                 let l = libelle.get_untracked().trim().to_string();
                 let code = code_de(&l);
                 if code.is_empty() {
+                    ecriture.manque("Indiquez un code.");
                     return;
                 }
                 let f = famille.get_untracked();

@@ -139,6 +139,7 @@ fn Inscrits(id: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoVi
         ev.prevent_default();
         let q = texte.get_untracked();
         if q.trim().is_empty() {
+            ecriture.manque("Saisissez quelques lettres à chercher.");
             return;
         }
         leptos::task::spawn_local(async move {

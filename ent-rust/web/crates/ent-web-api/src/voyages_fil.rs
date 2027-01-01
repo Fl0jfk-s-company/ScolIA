@@ -113,6 +113,22 @@ impl ApiClient {
         .await
     }
 
+    /// Prévient les familles des participants qu'une publication est à lire. Rend le nombre de comptes.
+    pub async fn voyage_fil_prevenir(&self, id: Uuid, publication: Uuid) -> Result<u64, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct R {
+            comptes: u64,
+        }
+        let r: R = self
+            .appel(
+                Methode::Post,
+                &format!("/voyages/{id}/journal/publications/{publication}/prevenir"),
+                Some(json!({})),
+            )
+            .await?;
+        Ok(r.comptes)
+    }
+
     pub async fn voyage_fil_famille(&self) -> Result<Vec<FilFamilleDto>, ApiError> {
         self.appel(Methode::Get, "/voyages/journal-famille", None)
             .await

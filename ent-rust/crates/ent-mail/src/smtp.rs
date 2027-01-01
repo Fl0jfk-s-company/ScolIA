@@ -12,6 +12,7 @@ pub async fn send_smtp(
     mail: &OutgoingMail,
     reply_to: Option<&str>,
     entetes: &[(String, String)],
+    html: Option<&str>,
 ) -> Result<Option<String>, MailError> {
     let mut builder = Message::builder()
         .from(
@@ -37,7 +38,15 @@ pub async fn send_smtp(
         builder = builder.raw_header(HeaderValue::new(nom, valeur.clone()));
     }
 
-    let email = if mail.attachments.is_empty() {
+    // La version HTML ne vaut que sans pièce jointe : les avis n'en portent jamais.
+    let email = if let (Some(h), true) = (html, mail.attachments.is_empty()) {
+        builder
+            .multipart(MultiPart::alternative_plain_html(
+                mail.body_text.clone(),
+                h.to_string(),
+            ))
+            .map_err(|e| MailError::Smtp(e.to_string()))?
+    } else if mail.attachments.is_empty() {
         builder
             .header(ContentType::TEXT_PLAIN)
             .body(mail.body_text.clone())

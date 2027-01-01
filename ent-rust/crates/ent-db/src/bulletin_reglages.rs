@@ -677,6 +677,17 @@ pub(crate) fn libelle_decision(d: &str) -> &'static str {
 }
 
 /// Contenu figé → trame → PDF. Erreur : le modèle est refusé (aucune matière, texte trop long).
+/// Modèle de la trame pour un bulletin figé, habillé (impression groupée).
+pub(crate) fn modele_habille(
+    c: &BulletinContenuDto,
+    mention: Option<&str>,
+    habillage: Option<&ent_pdf::Habillage>,
+) -> BulletinTrame {
+    let mut m = vers_trame(c, mention);
+    m.etablissement.habillage = habillage.cloned();
+    m
+}
+
 pub(crate) fn rendre(
     c: &BulletinContenuDto,
     exemplaire: Exemplaire,

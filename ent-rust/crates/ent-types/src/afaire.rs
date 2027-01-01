@@ -275,6 +275,27 @@ pub struct TuileFile {
     pub lien: Option<String>,
 }
 
+/// Une démarche des familles et son affichage pendant la plage calme (R-PO37).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglageNatureAfaire {
+    pub code: String,
+    pub libelle: String,
+    pub visible_pendant_calme: bool,
+}
+
+/// `GET /afaire/reglages` : liste publiée à tous ; `peut_modifier` pour la direction.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglagesAfaire {
+    pub natures: Vec<ReglageNatureAfaire>,
+    pub peut_modifier: bool,
+}
+
+/// `PUT /afaire/reglages/{code}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglageNatureSaisie {
+    pub visible_pendant_calme: bool,
+}
+
 /// `GET /afaire/files` : « Mes files ».
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MesFiles {

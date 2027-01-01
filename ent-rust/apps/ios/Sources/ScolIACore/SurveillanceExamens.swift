@@ -7,6 +7,20 @@ import Foundation
 // Erratum reçu en salle (EXA-422) : `ent-db/src/examens_errata.rs`, `GET /examens/mes-errata`, `POST /examens/errata/{id}/lu`. La gestion
 // publie une correction du sujet ; le surveillant la lit dans sa salle et accuse réception (un seul accusé, rejouable sans effet).
 
+/// Ancien sujet de la banque de l'établissement (personnel seulement ; chaque téléchargement est journalisé).
+public struct SujetBanque: Decodable, Equatable, Identifiable, Sendable {
+    public let sujetId: String
+    public let epreuve: String
+    public let matiere: String?
+    public let session: String
+    public let variante: String
+    public var id: String { sujetId }
+}
+
+public struct LienSujet: Decodable, Equatable, Sendable {
+    public let url: String
+}
+
 public struct MaSurveillance: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
     public let salleEpreuveId: String
@@ -112,8 +126,81 @@ public struct ErratumExamen: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
-struct EmargementBody: Encodable, Sendable { let statut: String }
-struct SortieBody: Encodable, Sendable { let copieRendue: Bool; let abandon: Bool }
+struct EmargementBody: Encodable, Sendable {
+    let statut: String
+    var heure: String? = nil
+    /// Rejeu d'un pointage pris sans réseau : heure du geste sur l'appareil.
+    var saisiAppareilLe: String? = nil
+}
+struct SortieBody: Encodable, Sendable {
+    let copieRendue: Bool
+    let abandon: Bool
+    var heure: String? = nil
+    var saisiAppareilLe: String? = nil
+}
+
+/// Un geste d'émargement pas encore parti (`statut` : pointage ; `nil` : sortie). `le` : heure de l'appareil.
+public struct GesteExamen: Codable, Equatable, Sendable {
+    public let salle: String
+    public let candidat: String
+    public let statut: String?
+    public let copie: Bool
+    public let abandon: Bool
+    public let le: String
+    public var sortie: Bool { statut == nil }
+    public init(salle: String, candidat: String, statut: String? = nil, copie: Bool = false, abandon: Bool = false, le: String) {
+        self.salle = salle; self.candidat = candidat; self.statut = statut; self.copie = copie; self.abandon = abandon; self.le = le
+    }
+}
+
+/// Gestes d'émargement non envoyés (logique pure). Un pointage et une sortie au plus par candidat ; le dernier l'emporte sans
+/// changer de place, pour que le pointage parte avant la sortie. La persistance chiffrée est celle de l'application.
+public final class JournalExamen: @unchecked Sendable {
+    private var liste: [GesteExamen] = []
+    private let verrou = NSLock()
+    public init() {}
+
+    public func noter(_ g: GesteExamen) {
+        verrou.lock(); defer { verrou.unlock() }
+        // Absent : la sortie en attente n'a plus de sens.
+        if g.statut == "absent" { liste.removeAll { $0.candidat == g.candidat && $0.sortie } }
+        if let i = liste.firstIndex(where: { $0.candidat == g.candidat && $0.sortie == g.sortie }) {
+            liste[i] = g
+        } else {
+            liste.append(g)
+        }
+    }
+
+    public func retirer(_ g: GesteExamen) {
+        verrou.lock(); defer { verrou.unlock() }
+        liste.removeAll { $0 == g }
+    }
+
+    public func enAttente() -> [GesteExamen] {
+        verrou.lock(); defer { verrou.unlock() }
+        return liste
+    }
+
+    public func toutEffacer() {
+        verrou.lock(); defer { verrou.unlock() }
+        liste = []
+    }
+
+    public func exporter() throws -> Data { try JSONEncoder().encode(enAttente()) }
+
+    public func importer(_ data: Data) throws {
+        let l = try JSONDecoder().decode([GesteExamen].self, from: data)
+        verrou.lock(); defer { verrou.unlock() }
+        liste = l
+    }
+}
+
+public struct EnvoiGestesExamen: Equatable, Sendable {
+    public let envoyes: Int
+    public let refuses: Int
+    public let restants: Int
+    public let motif: String?
+}
 
 public struct IncidentBody: Encodable, Equatable, Sendable {
     public let salleEpreuveId: String?
@@ -255,6 +342,21 @@ public enum SurveillanceExamens {
         IncidentBody(salleEpreuveId: salleEpreuveId, nature: nature, description: description.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
+    public static func cheminAppel(_ salleEpreuveId: String) -> String { "/examens/salles/\(seg(salleEpreuveId))/appel" }
+    public static let cheminSurveillances = "/examens/mes-surveillances"
+
+    /// L'appel tel qu'il sera une fois les gestes gardés partis.
+    public static func appliquer(_ lignes: [LigneAppelExamen], _ gestes: [GesteExamen]) -> [LigneAppelExamen] {
+        lignes.map { l in
+            gestes.filter { $0.candidat == l.candidatId }.reduce(l) { a, g in
+                if let statut = g.statut {
+                    return a.avec(statut: statut, sortieLe: statut == "absent" ? nil : a.sortieLe, copieRendue: a.copieRendue)
+                }
+                return a.avec(statut: g.abandon ? "abandon" : a.statut, sortieLe: g.le, copieRendue: g.copie)
+            }
+        }
+    }
+
     public static func intentionEmargement(_ candidat: String, _ statut: String) -> String { "exa-emargement:\(candidat):\(statut)" }
     public static func intentionSortie(_ candidat: String, abandon: Bool) -> String { "exa-sortie:\(candidat):\(abandon)" }
     public static func intentionIncident(_ c: IncidentBody) -> String { "exa-incident:\(c.salleEpreuveId ?? ""):\(c.nature):\(c.description)" }
@@ -269,7 +371,57 @@ public enum SurveillanceExamens {
     }
 }
 
+extension LigneAppelExamen {
+    func avec(statut: String?, sortieLe: String?, copieRendue: Bool) -> LigneAppelExamen {
+        LigneAppelExamen(candidatId: candidatId, eleveId: eleveId, nom: nom, prenom: prenom, numeroTable: numeroTable, statut: statut,
+                         arriveLe: arriveLe, sortieLe: sortieLe, copieRendue: copieRendue, mesures: mesures, retardHorsDelai: retardHorsDelai)
+    }
+}
+
 public extension ApiClient {
+    /// Envoie les gestes gardés, dans l'ordre. Une issue incertaine arrête l'envoi ; un refus définitif retire le geste et le dit.
+    /// Au-delà d'une minute, le geste est un rejeu : le serveur le compare aux saisies faites entre-temps.
+    func envoyerGestesExamen(_ journal: JournalExamen, cles: ClesIntention, maintenant: Date = Date()) async throws -> EnvoiGestesExamen {
+        var envoyes = 0
+        var refuses = 0
+        var motif: String?
+        let lecture = ISO8601DateFormatter()
+        for g in journal.enAttente() {
+            // Retiré entre-temps (session finie, autre geste) : il ne part pas.
+            guard journal.enAttente().contains(g) else { continue }
+            let rejeu: String? = lecture.date(from: g.le).map { maintenant.timeIntervalSince($0) > 60 } == true ? g.le : nil
+            do {
+                try await cles.executer("exa-geste:\(g.candidat):\(g.statut ?? "sortie"):\(g.abandon):\(g.le)") { (k: String) async throws -> Void in
+                    if let statut = g.statut {
+                        _ = try await self.envoyer("POST", "/examens/candidats/\(seg(g.candidat))/emargement",
+                                                   corps: try Self.encodeur.encode(EmargementBody(statut: statut, heure: g.le, saisiAppareilLe: rejeu)), cle: k)
+                    } else {
+                        _ = try await self.envoyer("POST", "/examens/candidats/\(seg(g.candidat))/sortie",
+                                                   corps: try Self.encodeur.encode(SortieBody(copieRendue: g.copie, abandon: g.abandon, heure: g.le, saisiAppareilLe: rejeu)), cle: k)
+                    }
+                }
+                envoyes += 1
+                journal.retirer(g)
+            } catch let e as ErreurApi {
+                switch e {
+                case .nonAuthentifie, .appliTropAncienne: throw e
+                default: break
+                }
+                if ClesIntention.incertaine(e) { break }
+                refuses += 1
+                motif = e.localizedDescription
+                journal.retirer(g)
+            }
+        }
+        return EnvoiGestesExamen(envoyes: envoyes, refuses: refuses, restants: journal.enAttente().count, motif: motif)
+    }
+
+    func banqueSujetsExamens() async throws -> [SujetBanque] { try await get("/examens/banque-sujets") }
+
+    func lienSujetBanque(_ sujetId: String, cle: String) async throws -> LienSujet {
+        try await post("/examens/banque-sujets/\(seg(sujetId))/lien", [:], cle: cle)
+    }
+
     func mesSurveillancesExamen() async throws -> [MaSurveillance] { try await get("/examens/mes-surveillances") }
     func appelSalleExamen(_ salleEpreuveId: String) async throws -> [LigneAppelExamen] { try await get("/examens/salles/\(seg(salleEpreuveId))/appel") }
 

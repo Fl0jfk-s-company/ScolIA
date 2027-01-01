@@ -4,7 +4,7 @@
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use ent_web_api::{
     ChaineEpreuveDto, LigneTableauBordDto, OuvertureEnveloppesDto, ReceptionSujetsDto,
-    RemiseCopiesDto, SessionExamenDto,
+    RemiseCopiesDto, ReussiteExamenDto, SessionExamenDto,
 };
 use ent_web_ui::TonEtat;
 use uuid::Uuid;
@@ -53,6 +53,27 @@ pub fn sessions_centre(l: &[SessionExamenDto]) -> Vec<SessionExamenDto> {
 }
 
 /// Les sessions à problème d'abord, puis les prêtes.
+pub fn ligne_reussite(r: &ReussiteExamenDto) -> String {
+    let titre = format!("{} {}", libelle_examen(&r.examen_code), r.session_libelle);
+    match (r.presents, r.admis, r.taux_pct) {
+        (Some(p), Some(a), Some(t)) => {
+            format!("{titre} : {t} % de réussite ({a} admis sur {p} présents)")
+        }
+        _ => format!("{titre} : moins de 5 présents, taux non montré"),
+    }
+}
+
+fn libelle_examen(code: &str) -> &str {
+    match code {
+        "brevet" | "dnb" => "Brevet",
+        "bac" => "Baccalauréat",
+        "bac_general" => "Baccalauréat général",
+        "bac_technologique" => "Baccalauréat technologique",
+        "bac_professionnel" => "Baccalauréat professionnel",
+        autre => autre,
+    }
+}
+
 pub fn trier_tableau(l: &[LigneTableauBordDto]) -> Vec<LigneTableauBordDto> {
     let mut v = l.to_vec();
     v.sort_by(|a, b| {

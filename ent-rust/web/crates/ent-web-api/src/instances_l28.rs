@@ -288,6 +288,35 @@ pub struct AccesListe {
     pub cree_le: chrono::DateTime<chrono::Utc>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct DeliberationCandidate {
+    pub id: Uuid,
+    pub libelle: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ActeApplique {
+    pub objet_type: String,
+    pub objet_id: Uuid,
+    pub libelle: String,
+    pub applique_le: Option<NaiveDate>,
+    pub motif: String,
+    #[serde(default)]
+    pub candidates: Vec<DeliberationCandidate>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Surveillance {
+    pub objet_type: String,
+    pub surveiller: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ActesAppliques {
+    pub alertes: Vec<ActeApplique>,
+    pub surveillances: Vec<Surveillance>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct DelaiActe {
     pub objet_type: String,
@@ -451,6 +480,10 @@ impl ApiClient {
     pub async fn deliberations_organisme(&self) -> Result<Vec<Deliberation>, ApiError> {
         self.appel(Methode::Get, "/deliberations/organisme", None)
             .await
+    }
+
+    pub async fn actes_appliques(&self) -> Result<ActesAppliques, ApiError> {
+        self.appel(Methode::Get, "/actes-appliques", None).await
     }
 
     pub async fn actes_delais(&self) -> Result<Vec<DelaiActe>, ApiError> {

@@ -1512,7 +1512,7 @@ async fn documents_de(
 
 fn peut_voir_document(acces: &Acces, type_: &str) -> bool {
     match type_ {
-        "budget" => peut_lire_budget(acces),
+        "budget" | "dossier_comptable" => peut_lire_budget(acces),
         // Porte la signature et le cachet : ceux qui lisent les commandes.
         "bon_pour_accord" => {
             acces.gere(Action::VoyagesPrestataires)

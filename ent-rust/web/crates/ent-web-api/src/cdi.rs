@@ -631,6 +631,21 @@ impl ApiClient {
         .await
     }
 
+    /// Demande au documentaliste les titres en prêt de son enfant.
+    pub async fn cdi_demander_titres(&self, eleve: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/cdi/enfants/{eleve}/titres/demande"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    /// Élèves partis ou sur le départ avec des documents.
+    pub async fn cdi_departs(&self) -> Result<Vec<ent_types::cdi::DepartPretDto>, ApiError> {
+        self.appel(Methode::Get, "/cdi/departs", None).await
+    }
+
     /// `GET /cdi/enfants/{eleve}/prets` : des nombres et une échéance, aucun titre (vue de la famille).
     pub async fn cdi_prets_enfant(&self, eleve: Uuid) -> Result<PretsEnfantDto, ApiError> {
         self.appel(Methode::Get, &format!("/cdi/enfants/{eleve}/prets"), None)

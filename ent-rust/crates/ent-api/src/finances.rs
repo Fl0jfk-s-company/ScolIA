@@ -59,6 +59,8 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/lignes-en-attente", get(lignes_en_attente))
         .route("/finances/avoirs-lot/apercu", post(apercu_avoirs_lot))
         .route("/finances/avoirs-lot", post(appliquer_avoirs_lot))
+        .route("/finances/avoirs-brouillons", get(avoirs_brouillons))
+        .route("/finances/avoirs-brouillons/supprimer", post(supprimer_avoirs_brouillons))
         .route("/finances/factures/echantillon", post(echantillon))
         .route("/finances/remises", get(remises).post(remise_periode))
         .route("/finances/remises/refus", post(refuser_remise))
@@ -503,6 +505,31 @@ async fn lignes_en_attente(
     Ok(Json(
         st.ent
             .lignes_en_attente_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn avoirs_brouillons(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<AvoirBrouillonDto>>> {
+    Ok(Json(
+        st.ent
+            .avoirs_brouillons_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn supprimer_avoirs_brouillons(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<SupprimerAvoirsBrouillonsBody>,
+) -> Res<Json<ResultatAvoirsLotDto>> {
+    Ok(Json(
+        st.ent
+            .supprimer_avoirs_brouillons_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
             .await
             .map_err(map_db)?,
     ))

@@ -93,6 +93,10 @@ const TYPES_AFAIRE: &[&str] = &[
     crate::absences_personnels::EVT_MODIFIEE,
     crate::absences_personnels::EVT_ANNULEE,
     crate::absences_personnels::EVT_REOUVERTE,
+    crate::documents_pieces::EVT_PIECE_DEMANDEE,
+    crate::documents_pieces::EVT_PIECE_DEPOSEE,
+    crate::documents_pieces::EVT_PIECE_DECIDEE,
+    crate::documents_pieces::EVT_PIECE_REFUSEE_ANALYSE,
 ];
 
 /// (nature, motif si l'objet n'est plus dans la source) pour un événement.
@@ -165,6 +169,28 @@ impl Consommateur for ConsommateurAfaire {
                 if e.type_name == types::ELEVE_MAJEUR || e.type_name == types::ELEVE_LIEN_UPDATED {
                     if let Some(eleve) = e.eleve_id {
                         resynchroniser_eleve(tx, etab, eleve, maintenant).await?;
+                    }
+                    return Ok(());
+                }
+                if e.type_name == crate::documents_pieces::EVT_PIECE_DEMANDEE
+                    || e.type_name == crate::documents_pieces::EVT_PIECE_DEPOSEE
+                    || e.type_name == crate::documents_pieces::EVT_PIECE_DECIDEE
+                    || e.type_name == crate::documents_pieces::EVT_PIECE_REFUSEE_ANALYSE
+                {
+                    // L'événement porte la demande ou la pièce : on remonte à toutes les demandes touchées.
+                    let demandes: Vec<Uuid> = sqlx::query_scalar(
+                        "SELECT id FROM ent_doc_piece_demande WHERE etablissement_id = $1 AND (id = $2 OR piece_id = $2)
+                         UNION SELECT demande_id FROM ent_doc_piece
+                          WHERE etablissement_id = $1 AND id = $2 AND demande_id IS NOT NULL",
+                    )
+                    .bind(etab)
+                    .bind(e.aggregate_id)
+                    .fetch_all(&mut *tx)
+                    .await
+                    .map_err(db)?;
+                    for d in demandes {
+                        resynchroniser_objet(tx, etab, "doc.deposer", d, MotifClotureAfaire::Faite, par, maintenant)
+                            .await?;
                     }
                     return Ok(());
                 }

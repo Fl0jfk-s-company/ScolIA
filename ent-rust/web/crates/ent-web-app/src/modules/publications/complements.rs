@@ -67,7 +67,7 @@ pub fn Apparitions() -> impl IntoView {
                                 <img
                                     src=adresse_image_publication(a.publication_id, a.image_id)
                                     alt=a.texte_alternatif.clone()
-                                    style="max-width: 12rem"
+                                    class="image-vignette"
                                 />
                             </li>
                         }).collect_view()}

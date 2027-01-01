@@ -144,6 +144,13 @@ pub const TACHES: &[TacheDeclaree] = &[
     ),
     t("cdi.non_arrives", 45, "Alerte à la vie scolaire des élèves attendus au CDI et non arrivés", 300, false),
     t(
+        "comptabilite.faits",
+        48,
+        "Comptabilisation des factures et règlements, contrôle des pièces sans écriture",
+        3600,
+        false,
+    ),
+    t(
         "comptes.relances_activation",
         28,
         "Rappel des comptes invités jamais activés (trois puis dix jours après), fermeture des invitations sans suite",
@@ -457,6 +464,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "pilotage.resume_hebdo",
+        47,
+        "Résumé hebdomadaire de pilotage aux personnes abonnées (le lundi)",
+        3600,
+        true,
+    ),
+    t(
         "planning.remplacements",
         15,
         "Avancement des remplacements",
@@ -526,6 +540,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         "Prévisions de repas figées à J-7, J-1 et le jour même",
         900,
         false,
+    ),
+    t(
+        "repas.rappels",
+        40,
+        "Rappel du jeudi aux familles qui n'ont rien réservé pour la semaine suivante",
+        3600,
+        true,
     ),
     t(
         "repas.signal_cpe",

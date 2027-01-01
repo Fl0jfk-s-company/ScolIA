@@ -93,6 +93,7 @@ fn NouveauGroupe(
     let creer = move |_| {
         let c = code.get_untracked().trim().to_string();
         let Ok(annee_id) = annee.get_untracked().parse::<Uuid>() else {
+            ecriture.manque("Choisissez l'année scolaire.");
             return;
         };
         if c.is_empty() {

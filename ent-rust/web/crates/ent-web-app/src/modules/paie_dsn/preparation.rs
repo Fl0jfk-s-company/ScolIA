@@ -69,6 +69,7 @@ pub fn Preparation(version_liste: RwSignal<u32>) -> impl IntoView {
     });
     let produire = Callback::new(move |_| {
         let Some((employeur_id, annee, mois)) = choix() else {
+            ecriture.manque("Choisissez l'employeur et le mois.");
             return;
         };
         let reel = reel.get_untracked();

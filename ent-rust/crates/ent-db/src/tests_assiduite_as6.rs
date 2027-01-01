@@ -669,7 +669,7 @@ async fn as6_prevenir_maintenant_passe_par_le_moteur_en_u3_sans_delai() {
     assert_eq!(ordinaires.len(), 1);
     assert_eq!(ordinaires[0].1, "planifie");
     // Rien n'est parti : aucun envoi direct.
-    assert_eq!(compte(&ent, "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2", etab, parent).await, 0);
+    assert_eq!(compte(&ent, "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind <> 'facture'", etab, parent).await, 0);
     // La CPE prévient maintenant.
     let r = ent.prevenir_maintenant_for_actor(etab, cast.cpe.user_id, "cpe", req()).await.unwrap();
     assert!(!r.deja_fait && r.avis_retire && !r.sans_destinataire && r.destinataires >= 1, "{r:?}");

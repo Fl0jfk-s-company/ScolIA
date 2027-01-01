@@ -95,4 +95,24 @@ final class SurveillanceExamensTests: XCTestCase {
         try await c.accuserErratum("r2", cle: SurveillanceExamens.intentionErratumLu("r2"))
         XCTAssertEqual(s.recues.last?.entetes["Idempotency-Key"], "exa-erratum-lu:r2")
     }
+
+    func testLesGestesHorsLigneRestentPuisPartentDansLOrdre() async throws {
+        let j = JournalExamen()
+        j.noter(GesteExamen(salle: "se1", candidat: "c1", statut: "present", le: "2027-06-10T07:00:00Z"))
+        j.noter(GesteExamen(salle: "se1", candidat: "c1", copie: true, le: "2027-06-10T09:00:00Z"))
+        j.noter(GesteExamen(salle: "se1", candidat: "c1", statut: "retard", le: "2027-06-10T07:10:00Z"))
+        XCTAssertEqual(j.enAttente().map(\.statut), ["retard", nil])
+        let copie = JournalExamen()
+        try copie.importer(try j.exporter())
+        XCTAssertEqual(copie.enAttente(), j.enAttente())
+        let s = FauxServeur(["POST /examens/candidats/c1/emargement": (204, ""), "POST /examens/candidats/c1/sortie": (204, "")])
+        let quand = ISO8601DateFormatter().date(from: "2027-06-10T09:30:00Z")!
+        let r = try await client(s).envoyerGestesExamen(j, cles: ClesIntention(), maintenant: quand)
+        XCTAssertEqual(r.envoyes, 2)
+        XCTAssertEqual(r.restants, 0)
+        j.noter(GesteExamen(salle: "se1", candidat: "c2", statut: "present", le: "2027-06-10T07:00:00Z"))
+        j.noter(GesteExamen(salle: "se1", candidat: "c2", copie: true, le: "2027-06-10T09:00:00Z"))
+        j.noter(GesteExamen(salle: "se1", candidat: "c2", statut: "absent", le: "2027-06-10T09:01:00Z"))
+        XCTAssertEqual(j.enAttente().map(\.statut), ["absent"])
+    }
 }

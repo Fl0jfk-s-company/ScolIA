@@ -34,7 +34,7 @@ public struct EtatFileComptoir: Codable, Equatable, Sendable {
 public final class FileComptoir {
     public static let maximum = 200
     public static let duree: TimeInterval = 3 * 24 * 60 * 60
-    private static let cle = "cdi.comptoir.journal"
+    nonisolated static let cle = "cdi.comptoir.journal"
 
     private let magasin: Cache
     private let proprietaire: () -> String?
@@ -75,6 +75,7 @@ public final class FileComptoir {
         }
         guard let json = try? JSONEncoder().encode(etat) else { return }
         let t = maintenant()
+        if let p = proprietaire() { ProprietairesSaisies.ajouter(magasin, p, t) }
         magasin.ecrire(c, EntreeCache(json: json, horodatage: t, expire: t.addingTimeInterval(Self.duree), plafond: Self.duree))
     }
 

@@ -686,6 +686,23 @@ impl ApiClient {
             .await
     }
 
+    pub async fn avoirs_brouillons(&self) -> Result<Vec<AvoirBrouillonDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/avoirs-brouillons", None)
+            .await
+    }
+
+    pub async fn supprimer_avoirs_brouillons(
+        &self,
+        b: &SupprimerAvoirsBrouillonsBody,
+    ) -> Result<ResultatAvoirsLotDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/avoirs-brouillons/supprimer",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
     pub async fn lignes_en_attente(&self) -> Result<Vec<LigneEnAttenteDto>, ApiError> {
         self.appel(Methode::Get, "/finances/lignes-en-attente", None)
             .await

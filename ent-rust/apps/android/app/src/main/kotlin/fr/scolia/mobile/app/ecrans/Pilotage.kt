@@ -113,6 +113,7 @@ private fun AlertesVue(modele: AppModele, tableau: TableauPilotage) {
 private fun TuileVue(modele: AppModele, t: TuilePilotage, periode: String) {
     var comparer by remember(t.code, periode) { mutableStateOf(false) }
     Titre(t.libelle)
+    t.mention?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     val valeurs = t.valeurs
     if (valeurs == null) {
         Text(Pilotage.NON_DISPONIBLE, Modifier.testTag("pilotage-indisponible-${t.code}"))

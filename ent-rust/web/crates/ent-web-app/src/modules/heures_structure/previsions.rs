@@ -42,6 +42,7 @@ pub(super) fn Combinaisons(annee: RwSignal<String>) -> impl IntoView {
     });
     let voir = Callback::new(move |_| {
         let Ok(annee_id) = annee.get_untracked().parse::<Uuid>() else {
+            erreur.set(Some("Choisissez l'année scolaire.".into()));
             return;
         };
         let m = modalite.get_untracked();
@@ -352,6 +353,7 @@ fn Saisie(
         offres.iter().map(|o| (o.0, o.3, o.4)).collect();
     let enregistrer = Callback::new(move |_| {
         let Ok(annee_id) = annee.get_untracked().parse::<Uuid>() else {
+            ecriture.manque("Choisissez l'année scolaire.");
             return;
         };
         let mut c = ContenuScenarioDto::default();

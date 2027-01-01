@@ -56,16 +56,25 @@ pub const INDICATEURS_PI4: &[(&str, &[&str])] = &[
     ("services.internat_occupation", &["mois", "annee"]),
     ("communication.lecture_informations", &["mois", "annee"]),
     ("personnels.effectifs", &["mois", "annee"]),
+    ("democratie.participation", &["annee"]),
     ("automatismes.effets", &["mois", "annee"]),
     ("automatismes.non_pertinentes", &["mois", "annee"]),
     ("services.repas_passages", &["mois", "annee"]),
     ("services.repas_gaspillage", &["mois", "annee"]),
-    ("democratie.participation", &["annee"]),
+    ("resultats.reussite_examens", &["annee"]),
 ];
 
 /// L'indicateur est-il calculé par un port de ce lot ?
 pub fn port_pi4_connu(code: &str) -> bool {
     INDICATEURS_PI4.iter().any(|(c, _)| *c == code)
+}
+
+/// Cet indicateur se calcule-t-il sur une période de cette nature ? (« mois_prec » est un mois civil.) Un effectif moyen
+/// n'a pas de sens sur un jour : un tel couple ne doit ni entrer dans la file « à recalculer » ni y rester.
+pub fn nature_calculable(code: &str, nature: &str) -> bool {
+    INDICATEURS_PI4.iter().any(|(c, natures)| {
+        *c == code && natures.iter().any(|n| n.strip_suffix("_prec").unwrap_or(n) == nature)
+    })
 }
 
 /// Période de comparaison à date équivalente (R-PI11) : même nature, un an plus tôt. Le jour garde le même quantième (le 29 février
@@ -708,10 +717,16 @@ impl PgEnt {
         };
         let (mut faits, mut echecs) = (0, 0);
         for (code, periode) in file {
-            match self
-                .pilotage_calculer_interne(etab, &code, periode, "evenement")
-                .await
-            {
+            // Couple impossible (déposé par une version antérieure) : retiré comme « rien à compter », sans échec.
+            // Une période illisible ne compte que comme l'échec de sa ligne : la file continue.
+            let resultat = match self.pilotage_periode_lire(etab, periode).await {
+                Ok(p) if nature_calculable(&code, &p.nature) => {
+                    self.pilotage_calculer_interne(etab, &code, periode, "evenement").await
+                }
+                Ok(_) => Ok(None),
+                Err(e) => Err(e),
+            };
+            match resultat {
                 Ok(Some(_)) => faits += 1,
                 Ok(None) => {
                     let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -724,9 +739,9 @@ impl PgEnt {
                         .map_err(db)?;
                     tx.commit().await.map_err(db)?;
                 }
-                Err(_) => {
+                Err(e) => {
                     echecs += 1;
-                    tracing::warn!(%etab, code = %code, "pilotage : recalcul de la file en échec");
+                    tracing::warn!(%etab, code = %code, erreur = %e, "pilotage : recalcul de la file en échec");
                 }
             }
         }
@@ -915,15 +930,73 @@ impl PgEnt {
             }
             None => (None, Vec::new()),
         };
+        // Sans calcul de ScolIA pour l'an dernier, les chiffres repris de l'ancien logiciel, rattachés aux mêmes cellules.
+        let externe = if precedente.is_some() || actuelle.is_empty() {
+            Vec::new()
+        } else {
+            self.pilotage_externe_pour(etab, acteur, role, code, periode, &actuelle).await?
+        };
+        let mention = self.pilotage_mention_simulation(etab, code).await?;
         Ok(ComparaisonN1 {
             actuelle,
             periode_precedente: precedente,
             precedente: valeurs_precedentes,
+            externe,
+            mention,
         })
     }
 }
 
 impl PgEnt {
+    async fn pilotage_externe_pour(&self, etab: Uuid, acteur: Uuid, role: &str, code: &str, periode: Uuid, actuelle: &[ValeurDiffusee]) -> Result<Vec<ValeurExterne>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<(String, f64, String)> = sqlx::query_as(
+            "SELECT cellule, valeur, source FROM pil_valeur_externe WHERE etablissement_id = $1 AND indicateur_code = $2 AND periode_id = $3 ORDER BY cellule")
+            .bind(etab).bind(code).bind(periode).fetch_all(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        if l.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: Vec<Uuid> = actuelle.iter().filter_map(|v| v.modalite_1).collect();
+        let noms = self.pilotage_modalites_libelles(etab, acteur, role, &ids).await?;
+        // Seules les cellules affichées pour la période sont rapprochées ; « Établissement » désigne le total.
+        Ok(l.into_iter()
+            .filter_map(|(cellule, valeur, source)| {
+                let cle = cellule.to_lowercase();
+                let modalite_id = if cle == "établissement" {
+                    None
+                } else {
+                    Some(noms.iter().find(|(_, n)| n.to_lowercase() == cle)?.0)
+                };
+                Some(ValeurExterne { modalite_id, cellule, valeur, source })
+            })
+            .collect())
+    }
+
+    /// Pendant le doublon, un chiffre financier tiré de ce que l'ancien logiciel tient encore n'est pas officiel (régime
+    /// de comptabilité, §17.1 et `ent_cg_regime_fonction`).
+    pub(crate) async fn pilotage_mention_simulation(&self, etab: Uuid, code: &str) -> Result<Option<String>, EntDbError> {
+        let fonction = match code {
+            "finances.charges" => "budget_achats",
+            c if c.starts_with("finances.") => "facturation_familles",
+            _ => return Ok(None),
+        };
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let regime: Option<String> = sqlx::query_scalar(
+            "SELECT regime FROM ent_cg_regime_fonction WHERE etablissement_id = $1 AND fonction = $2 ORDER BY decide_le DESC, id LIMIT 1")
+            .bind(etab).bind(fonction).fetch_optional(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let regime = regime.unwrap_or_else(|| {
+            crate::comptabilite_cg11::FONCTIONS_REGIME.iter().find(|(f, _)| *f == fonction).map_or("reel", |(_, d)| *d).to_string()
+        });
+        Ok((regime != "reel").then(|| "Simulation pendant le doublon : chiffre non officiel.".to_string()))
+    }
+
+    /// La mention de simulation d'une tuile (voir [`Self::pilotage_mention_simulation`]) : aucun chiffre, juste le statut.
+    pub async fn pilotage_mention_simulation_de(&self, etab: Uuid, code: &str) -> Result<Option<String>, EntDbError> {
+        self.pilotage_mention_simulation(etab, code).await
+    }
+
     /// Libellés des modalités d'axe (niveau, etc.) pour afficher une valeur : droit `pilotage.lire`, cloisonné par établissement.
     pub async fn pilotage_modalites_libelles(
         &self,
@@ -958,6 +1031,18 @@ pub struct ComparaisonN1 {
     /// `None` : pas de période équivalente calculée.
     pub periode_precedente: Option<Uuid>,
     pub precedente: Vec<ValeurDiffusee>,
+    /// Chiffres repris de l'ancien logiciel, quand ScolIA n'a rien pour l'an dernier.
+    pub externe: Vec<ValeurExterne>,
+    /// « Simulation » pour un chiffre financier non officiel pendant le doublon.
+    pub mention: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValeurExterne {
+    pub modalite_id: Option<Uuid>,
+    pub cellule: String,
+    pub valeur: f64,
+    pub source: String,
 }
 
 /// Les natures de période d'un indicateur sont permises à partir de sa période minimale (sert aux tests et à la lecture du catalogue).

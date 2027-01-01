@@ -1601,7 +1601,7 @@ async fn d2_la_famille_est_prevenue_de_la_punition_et_de_la_retenue() {
     });
     d.distribuer_tout().await.unwrap();
     let kinds: Vec<String> = sqlx::query_scalar(
-        "SELECT kind FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 ORDER BY kind",
+        "SELECT kind FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind <> 'facture' ORDER BY kind",
     )
     .bind(etab)
     .bind(cast.parent_lea.user_id)

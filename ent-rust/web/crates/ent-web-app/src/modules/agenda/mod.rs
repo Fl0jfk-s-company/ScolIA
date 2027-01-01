@@ -391,6 +391,7 @@ fn CorpsEvenement(d: EvenementDetail, ecriture: Ecriture, fermer: RwSignal<bool>
                         ev.prevent_default();
                         let r = reponse.get_untracked();
                         if r.is_empty() {
+                            ecriture.manque("Choisissez au moins une personne ou une ressource.");
                             return;
                         }
                         let m = motif.get_untracked();
@@ -535,6 +536,8 @@ fn PublicationEvenement(id: Uuid, ecriture: Ecriture) -> impl IntoView {
     let classes = LocalResource::new(|| async { session::client().classes(aujourdhui()).await });
     let apercu = RwSignal::new(None::<(DemandePublication, String)>);
     let erreur = RwSignal::new(None::<String>);
+    // L'aperçu ne change rien : il ne doit pas faire relire le détail, qui effacerait ce même aperçu.
+    let lecture = Ecriture::nouveau(Callback::new(|_| {}));
     // Toute modification des choix invalide l'aperçu (on ne publie que ce qui a été prévisualisé).
     Effect::new(move |_| {
         audience.track();
@@ -556,7 +559,7 @@ fn PublicationEvenement(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                         erreur.set(None);
                         let demande = DemandePublication { audiences, empreinte: None, apercu_seulement: true, ..Default::default() };
                         let sortie = apercu;
-                        ecriture.lancer(async move {
+                        lecture.lancer(async move {
                             let a = session::client().agenda_apercu_publication(id, &demande).await?;
                             let texte = resume_apercu(&a);
                             sortie.set(Some((DemandePublication { empreinte: Some(a.empreinte), apercu_seulement: false, ..demande }, texte)));
@@ -567,6 +570,7 @@ fn PublicationEvenement(id: Uuid, ecriture: Ecriture) -> impl IntoView {
             }
         >
             <h4>"Publier"</h4>
+            <RetourEcriture ecriture=lecture/>
             <Selection id="agd-audience" libelle="Prévenir" valeur=audience options=options_audience/>
             {move || {
                 (audience.get() == "classe").then(|| match classes.get() {
@@ -579,7 +583,7 @@ fn PublicationEvenement(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                 })
             }}
             {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
-            <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>
+            <Bouton variante=Variante::Secondaire soumettre=true en_cours=lecture.en_cours>
                 "Voir l'aperçu"
             </Bouton>
             {move || {

@@ -13,7 +13,7 @@ use axum::{Json, Router};
 use domain_eleve::pilotage::Diffusion;
 use ent_db::pilotage_pi3::ValeurDiffusee;
 use ent_types::pilotage::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::auth::EntSession;
@@ -27,6 +27,9 @@ pub fn routes() -> Router<AppState> {
         .route("/pilotage/indicateurs", get(catalogue))
         .route("/pilotage/indicateurs/{code}", put(parametrer))
         .route("/pilotage/indicateurs/{code}/fiche", get(fiche))
+        .route("/pilotage/indicateurs/{code}/serie", get(serie))
+        .route("/pilotage/ma-classe", get(ma_classe))
+        .route("/pilotage/resume", get(resume).put(regler_resume))
         .route("/pilotage/profils", get(profils))
         .route("/pilotage/parametrage", get(parametrage))
         .route(
@@ -62,6 +65,7 @@ pub fn routes() -> Router<AppState> {
         .route("/pilotage/campagnes/{id}", get(lignes_campagne).put(saisir_ligne))
         .route("/pilotage/campagnes/{id}/etape", post(etape_campagne))
         .route("/pilotage/concordance", get(concordance_lots).post(concordance_importer))
+        .route("/pilotage/externe", post(externe_importer).delete(externe_retirer))
         .route("/pilotage/concordance/{id}", get(concordance_ecarts))
         .route("/pilotage/concordance/ecarts/{id}", put(concordance_expliquer))
         .route("/pilotage/alertes", get(alertes))
@@ -70,6 +74,11 @@ pub fn routes() -> Router<AppState> {
         .route("/pilotage/objectifs/{id}", put(statut_objectif))
         .route("/pilotage/exports", get(exports))
         .route("/pilotage/mon-activite", get(mon_activite))
+        .route("/pilotage/activite-personnels", get(activite_liste))
+        .route("/pilotage/activite-personnels/{code}", put(activite_activer))
+        .route("/pilotage/activite-personnels/{code}/attestations", post(activite_attester))
+        .route("/pilotage/activite-personnels/{code}/valeurs", get(activite_valeurs))
+        .route("/pilotage/attestations-activite/{id}", axum::routing::delete(activite_retirer_attestation))
         .route("/pilotage/publiables", get(publiables))
         .route("/pilotage/publications", get(publications).post(publier))
         .route("/pilotage/publications/{id}", axum::routing::delete(retirer_publication))
@@ -261,6 +270,27 @@ async fn valeurs(
     }))
 }
 
+#[derive(Debug, Deserialize)]
+struct RetraitExterne {
+    code: String,
+    periode_id: Uuid,
+}
+
+#[derive(Debug, Serialize)]
+struct NombreRepris {
+    cellules: u64,
+}
+
+async fn externe_importer(State(st): State<AppState>, s: EntSession, Json(b): Json<ImporterConcordanceBody>) -> Res<Json<NombreRepris>> {
+    let n = st.ent.pilotage_externe_importer(s.etablissement_id, s.user_id, &s.role, &b.source, b.periode_id, &b.texte).await.map_err(map_db)?;
+    Ok(Json(NombreRepris { cellules: n as u64 }))
+}
+
+async fn externe_retirer(State(st): State<AppState>, s: EntSession, Query(f): Query<RetraitExterne>) -> Res<Json<NombreRepris>> {
+    let n = st.ent.pilotage_externe_retirer(s.etablissement_id, s.user_id, &s.role, &f.code, f.periode_id).await.map_err(map_db)?;
+    Ok(Json(NombreRepris { cellules: n }))
+}
+
 async fn comparaison(
     State(st): State<AppState>,
     s: EntSession,
@@ -284,7 +314,39 @@ async fn comparaison(
         actuelle: c.actuelle.into_iter().map(|x| en_dto(x, &l)).collect(),
         periode_precedente_id: c.periode_precedente,
         precedente: c.precedente.into_iter().map(|x| en_dto(x, &l)).collect(),
+        externe: c.externe.into_iter().map(|e| ValeurExterneDto { modalite_id: e.modalite_id, cellule: e.cellule, valeur: e.valeur, source: e.source }).collect(),
+        mention: c.mention,
     }))
+}
+
+#[derive(Debug, Deserialize)]
+struct FiltreSerie {
+    periode_id: Uuid,
+}
+
+async fn serie(State(st): State<AppState>, s: EntSession, Path(code): Path<String>, Query(f): Query<FiltreSerie>) -> Res<Json<Vec<PointSerieDto>>> {
+    let points = st.ent.pilotage_serie(s.etablissement_id, s.user_id, &s.role, &code, f.periode_id).await.map_err(map_db)?;
+    let sans = HashMap::new();
+    Ok(Json(points.into_iter().map(|p| PointSerieDto { debut: p.debut, fin: p.fin, valeur: en_dto(p.valeur, &sans) }).collect()))
+}
+
+async fn ma_classe(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::pilotage_resume::MaClassePilotage>>> {
+    st.ent.pilotage_ma_classe_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(Json).map_err(map_db)
+}
+
+#[derive(Debug, serde::Serialize, Deserialize)]
+struct Abonnement {
+    actif: bool,
+}
+
+async fn resume(State(st): State<AppState>, s: EntSession) -> Res<Json<Abonnement>> {
+    let actif = st.ent.pilotage_resume_abonne(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(Abonnement { actif }))
+}
+
+async fn regler_resume(State(st): State<AppState>, s: EntSession, Json(a): Json<Abonnement>) -> Res<StatusCode> {
+    st.ent.pilotage_resume_abonner(s.etablissement_id, s.user_id, &s.role, a.actif).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn fiche(State(st): State<AppState>, s: EntSession, Path(code): Path<String>) -> Res<Json<ent_db::pilotage_pi1::FicheIndicateur>> {
@@ -323,23 +385,23 @@ async fn tableau(
         .filter_map(|x| x.valeurs.as_deref())
         .collect();
     let l = libelles(&st, &s, &tout).await?;
+    let mut tuiles = Vec::with_capacity(t.tuiles.len());
+    for x in t.tuiles {
+        let mention = st.ent.pilotage_mention_simulation_de(s.etablissement_id, &x.code).await.map_err(map_db)?;
+        tuiles.push(TuileDto {
+            code: x.code,
+            libelle: x.libelle,
+            largeur: x.largeur,
+            epinglee: x.epinglee,
+            mention,
+            valeurs: x.valeurs.map(|v| v.into_iter().map(|y| en_dto(y, &l)).collect()),
+        });
+    }
     Ok(Json(TableauDto {
         profil: t.profil,
         modele_etablissement: t.modele_etablissement,
         periode_id: f.periode_id,
-        tuiles: t
-            .tuiles
-            .into_iter()
-            .map(|x| TuileDto {
-                code: x.code,
-                libelle: x.libelle,
-                largeur: x.largeur,
-                epinglee: x.epinglee,
-                valeurs: x
-                    .valeurs
-                    .map(|v| v.into_iter().map(|y| en_dto(y, &l)).collect()),
-            })
-            .collect(),
+        tuiles,
     }))
 }
 
@@ -434,6 +496,58 @@ async fn desepingler(
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn activite_liste(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ActiviteIndicateurDto>>> {
+    let l = st.ent.pilotage_activite_liste(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|i| ActiviteIndicateurDto {
+                code: i.code,
+                libelle: i.libelle,
+                actif: i.actif,
+                attestations: i
+                    .attestations
+                    .into_iter()
+                    .map(|a| AttestationActiviteDto { id: a.id, nature: a.nature, date_acte: a.date_acte, instance_libelle: a.instance_libelle })
+                    .collect(),
+                manque: i.manque,
+            })
+            .collect(),
+    ))
+}
+
+async fn activite_attester(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(code): Path<String>,
+    Json(b): Json<AttesterActiviteBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .pilotage_activite_attester(s.etablissement_id, s.user_id, &s.role, &code, &b.nature, b.date_acte, b.instance.as_deref())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn activite_retirer_attestation(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.pilotage_activite_retirer_attestation(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn activite_activer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(code): Path<String>,
+    Json(b): Json<ActiverActiviteBody>,
+) -> Res<StatusCode> {
+    st.ent.pilotage_activite_activer(s.etablissement_id, s.user_id, &s.role, &code, b.actif).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn activite_valeurs(State(st): State<AppState>, s: EntSession, Path(code): Path<String>) -> Res<Json<Vec<LigneActiviteDto>>> {
+    let l = st.ent.pilotage_activite_valeurs(s.etablissement_id, s.user_id, &s.role, &code).await.map_err(map_db)?;
+    Ok(Json(l.into_iter().map(|l| LigneActiviteDto { libelle: l.libelle, masque: l.masque, valeur: l.valeur, detail: l.detail }).collect()))
 }
 
 async fn mon_activite(State(st): State<AppState>, s: EntSession) -> Res<Json<MonActiviteDto>> {

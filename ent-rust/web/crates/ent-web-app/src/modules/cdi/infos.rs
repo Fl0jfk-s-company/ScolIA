@@ -63,7 +63,7 @@ pub fn InfosCdi() -> impl IntoView {
             Some(Ok(i)) if !i.reglement.is_empty() || !i.ressources.is_empty() => view! {
                 <section aria-labelledby="cdi-infos">
                     <h2 id="cdi-infos" class="vs-section-titre">"Le CDI : règlement et liens utiles"</h2>
-                    {(!i.reglement.is_empty()).then(|| view! { <details><summary>"Règlement du CDI"</summary><p style="white-space: pre-line">{i.reglement.clone()}</p></details> })}
+                    {(!i.reglement.is_empty()).then(|| view! { <details><summary>"Règlement du CDI"</summary><p class="texte-lignes">{i.reglement.clone()}</p></details> })}
                     <ul class="voy-liste voy-liste--simple">
                         {i.ressources.into_iter().map(|r| view! { <Lien r=r/> }).collect_view()}
                     </ul>
@@ -113,7 +113,7 @@ fn BilanAnnuel() -> impl IntoView {
                     let texte = texte_bilan(&b);
                     let bilan_data = adresse_fichier("text/plain", &texte);
                     view! {
-                        <p style="white-space: pre-line">{texte}</p>
+                        <p class="texte-lignes">{texte}</p>
                         <p><a href=bilan_data download="bilan-cdi.txt">"Télécharger le bilan"</a></p>
                     }.into_any()
                 }

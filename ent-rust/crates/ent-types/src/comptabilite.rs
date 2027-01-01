@@ -658,6 +658,93 @@ pub struct LigneBudgetBody {
     pub commentaire: Option<String>,
 }
 
+/// Corps de `POST /comptabilite/budgets/{id}/proposition` (`budget.preparer`) : d'où tirer les montants proposés.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PropositionBudgetBody {
+    /// Simulation de tarifs (socle 24) dont le produit prévu alimente les comptes de produit.
+    #[serde(default)]
+    pub simulation_id: Option<Uuid>,
+    /// Mois de référence de la masse salariale de base (socle 49).
+    #[serde(default)]
+    pub masse_mois: Option<NaiveDate>,
+    /// Nombre de mensualités (12 par défaut, 13 avec un treizième mois).
+    #[serde(default)]
+    pub mensualites: Option<i16>,
+    /// Charges patronales, en pour cent de la masse salariale (42 par défaut).
+    #[serde(default)]
+    pub charges_patronales_pour_cent: Option<i16>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LigneProposeeDto {
+    pub compte_numero: String,
+    pub compte_libelle: String,
+    /// Montant aujourd'hui inscrit au brouillon (0 : pas de ligne).
+    pub actuel_centimes: i64,
+    pub propose_centimes: i64,
+    pub origine: String,
+}
+
+/// Une proposition : rien n'est écrit tant que les lignes ne sont pas renvoyées par `lignes-en-lot`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PropositionBudgetDto {
+    pub lignes: Vec<LigneProposeeDto>,
+    pub avertissements: Vec<String>,
+}
+
+/// Corps de `POST /comptabilite/budgets/{id}/lignes-en-lot` : les lignes vérifiées, toutes écrites ou aucune.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LignesBudgetLotBody {
+    pub lignes: Vec<LigneBudgetBody>,
+}
+
+/// Corps de `POST /comptabilite/enveloppes/repartition` (`budget.preparer`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RepartitionCreditsBody {
+    pub exercice_id: Uuid,
+    pub total_centimes: i64,
+    /// Part fixe donnée à chaque discipline avant la répartition du reste.
+    #[serde(default)]
+    pub socle_centimes: i64,
+    /// `heures` (heures d'enseignement) ou `eleves` (élèves inscrits à la matière).
+    pub base: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CreditDisciplineDto {
+    pub libelle: String,
+    /// Heures hebdomadaires en centièmes, ou nombre d'élèves, selon la base.
+    pub poids: i64,
+    pub montant_centimes: i64,
+    /// Une enveloppe de ce nom existe déjà pour l'exercice.
+    pub deja_creee: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RepartitionCreditsDto {
+    pub base: String,
+    pub lignes: Vec<CreditDisciplineDto>,
+    pub avertissements: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreditSaisiBody {
+    pub libelle: String,
+    pub montant_centimes: i64,
+}
+
+/// Corps de `POST /comptabilite/enveloppes/repartition/creer` : les montants vérifiés, une enveloppe par discipline.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreerCreditsBody {
+    pub exercice_id: Uuid,
+    pub lignes: Vec<CreditSaisiBody>,
+}
+
 /// Corps de `POST /comptabilite/budgets/{id}/voter` (`budget.voter`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1533,6 +1620,13 @@ pub struct ReglagesCloture {
     pub extourne_automatique: bool,
     /// Clôture refusée tant que des livraisons sans facture ne sont pas rattachées.
     pub cloture_exige_inventaire: bool,
+    /// Factures, règlements et rejets comptabilisés en brouillard par le passage planifié.
+    #[serde(default = "oui")]
+    pub comptabilisation_auto: bool,
+}
+
+fn oui() -> bool {
+    true
 }
 
 /// Livraison reçue sans facture à la fin de l'exercice.

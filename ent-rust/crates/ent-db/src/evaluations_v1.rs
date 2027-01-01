@@ -244,6 +244,13 @@ pub struct LigneHistoriqueResultat {
     pub auteur: Option<Uuid>,
 }
 
+/// Relevé figé à reprendre après une note écrite sur une période arrêtée.
+pub(crate) struct RepriseReleve {
+    periode_id: Uuid,
+    classe_id: Uuid,
+    raison: String,
+}
+
 /// Période, classe et état d'un élève pour une date (R-V29).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeriodeEleve {
@@ -659,6 +666,28 @@ impl PgEnt {
         body: &EcrireResultat,
         attendu: Attendu,
     ) -> Result<ResultatEcrit, EntDbError> {
+        let (ecrit, reprise) =
+            Self::ecrire_resultat_sans_reprise_tx(tx, etab, acteur, peut_corriger, jour, body, attendu).await?;
+        // La note change après l'arrêt (correction ou rattrapage), par n'importe quelle voie : le relevé figé et le
+        // bulletin suivent.
+        if let Some(r) = reprise {
+            crate::evaluations_v8::reprendre_apres_ecriture_tx(tx, etab, r.periode_id, r.classe_id, acteur, &r.raison)
+                .await?;
+        }
+        Ok(ecrit)
+    }
+
+    /// L'écriture seule : l'appelant (V8) prend lui-même l'instantané, avec son propre libellé.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn ecrire_resultat_sans_reprise_tx(
+        tx: &mut TenantTx<'_>,
+        etab: Uuid,
+        acteur: Uuid,
+        peut_corriger: bool,
+        jour: NaiveDate,
+        body: &EcrireResultat,
+        attendu: Attendu,
+    ) -> Result<(ResultatEcrit, Option<RepriseReleve>), EntDbError> {
         // F8 : un motif est borné (500 caractères) AVANT toute écriture.
         if body.motif.as_deref().is_some_and(|m| m.trim().chars().count() > 500) {
             return Err(refus("motif trop long (500 caractères au plus)"));
@@ -709,6 +738,9 @@ impl PgEnt {
         // F2 : l'état de la classe est VERROUILLÉ en lecture (`FOR SHARE`) puis RELU après verrou : un arrêt de la
         // période qui se commet pendant cette écriture ne peut plus laisser passer une saisie ordinaire (l'arrêt
         // attend la fin de l'écriture, ou l'écriture voit l'état arrêté).
+        if let Some(p) = periode.as_ref().filter(|p| peut_corriger && p.etat != "ouverte") {
+            crate::evaluations_v8::verrouiller_correction_tx(tx, etab, p.periode_id, p.classe_id).await?;
+        }
         let periode = match periode {
             Some(p) => Some(verrouiller_etat_classe_tx(tx, etab, p).await?),
             None => None,
@@ -861,7 +893,12 @@ impl PgEnt {
             })
             .await?;
         }
-        Ok(ecrit)
+        let reprise = periode.as_ref().filter(|p| !sans_effet && p.etat != "ouverte").map(|p| RepriseReleve {
+            periode_id: p.periode_id,
+            classe_id: p.classe_id,
+            raison: motif.map_or_else(|| "rattrapage après l'arrêt".to_string(), |m| format!("correction : {m}")),
+        });
+        Ok((ecrit, reprise))
     }
 
     /// Journal d'un résultat : qui, quand, avant, après, motif (direction, `notes.corriger`).
@@ -1732,6 +1769,29 @@ pub(crate) async fn moyennes_tx_avec(
         });
     }
 
+    // EVA-170, EVA-171 : une moyenne « en attente » ou « non significative » ne se calcule pas et ne pèse pas.
+    let statuts: BTreeMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT COALESCE(s.matiere_id, co.matiere_id, co.id), s.statut FROM eva_moyenne_statut s
+           LEFT JOIN ent_cours co ON co.id = s.cours_id AND co.etablissement_id = s.etablissement_id
+          WHERE s.etablissement_id = $1 AND s.periode_id = $3 AND s.eleve_id IN (SELECT eva_fiches_de_l_eleve($1, $2))",
+    )
+    .bind(etab)
+    .bind(eleve_id)
+    .bind(periode_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)?
+    .into_iter()
+    .collect();
+    for matiere in statuts.keys() {
+        par_matiere.entry(*matiere).or_default();
+    }
+    if !statuts.is_empty() {
+        avertissements.push(
+            "Des moyennes en attente ou non significatives n'entrent pas dans la moyenne générale.".to_string(),
+        );
+    }
+
     // Coefficients de sous-matière de l'année.
     let coefs_sm: Vec<CoefSousMatiere> = sqlx::query(
         "SELECT matiere_id, (coef * 1000)::bigint AS coef_m FROM eva_coefficient_sous_matiere
@@ -1774,6 +1834,23 @@ pub(crate) async fn moyennes_tx_avec(
     let mut matieres = Vec::new();
     let mut pour_generale = Vec::new();
     for (matiere_id, entrees) in &par_matiere {
+        if let Some(statut) = statuts.get(matiere_id) {
+            matieres.push(MatiereCalculee {
+                matiere_id: *matiere_id,
+                moyenne: MoyenneCalculee::indisponible(
+                    domain_eleve::evaluation_moteur::Formule::NotesRamenees,
+                    if statut == "en_attente" {
+                        "moyenne en attente"
+                    } else {
+                        "moyenne non significative"
+                    },
+                ),
+                coef_m: 0,
+                hors_moyenne_generale: true,
+                sans_matiere: sans_matiere.contains(matiere_id),
+            });
+            continue;
+        }
         // F12 : un débordement ou un réglage incohérent n'échoue que CETTE matière (dite « indisponible »), pas
         // toute la moyenne de l'élève ; la moyenne générale s'établit sur les autres matières, avec un
         // avertissement qui nomme ce qui manque.

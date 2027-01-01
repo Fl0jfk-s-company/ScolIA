@@ -155,7 +155,7 @@ fn Formulaire(metier: MetierIaDto) -> impl IntoView {
                     {(r.mode == "avec_modele").then(|| view! { <Badge libelle="Généré automatiquement" ton=TonEtat::Info/> })}
                 </h2>
                 // Texte seulement : jamais de HTML venu du modèle.
-                <p class="ia-reponse" style="white-space: pre-wrap">{r.texte.clone()}</p>
+                <p class="ia-reponse texte-tel-quel">{r.texte.clone()}</p>
                 <p class="ia-mention">{r.mention.clone()}</p>
                 {r.journal_id.map(|id| view! { <super::copilote::Avis journal_id=id/> })}
             </section>

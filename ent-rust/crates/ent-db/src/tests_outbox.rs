@@ -574,7 +574,8 @@ async fn reactions_appel_absence_retard_justificatif() {
     );
     // Aucun texte libre de l'événement recopié, pas d'information d'un autre enfant.
     let n = ent.mes_notifications(etab, cast.parent_lea.user_id, 50).await.unwrap();
-    assert!(n.iter().all(|x| x.eleve_id == Some(cast.eleve_lea_id)));
+    // Les avis de facture du jeu d'essai (brique de notification) ne nomment aucun élève.
+    assert!(n.iter().all(|x| if x.kind == "facture" { x.eleve_id.is_none() } else { x.eleve_id == Some(cast.eleve_lea_id) }));
     assert!(n.iter().any(|x| x.titre.contains("Harry")));
 
     // Justificatifs : accepté pour Harry, refusé pour Hermione.

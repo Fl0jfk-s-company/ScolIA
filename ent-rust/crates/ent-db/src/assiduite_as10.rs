@@ -77,6 +77,30 @@ pub struct ReponseLot {
     pub valide: bool,
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct OperationRevoquee {
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub personne: String,
+    pub appareil: String,
+    pub revoque_le: chrono::DateTime<chrono::Utc>,
+    pub motif: String,
+    pub etat: String,
+    pub resultat: String,
+    pub recue_le: chrono::DateTime<chrono::Utc>,
+}
+
+/// Nombre de refus d'accès dans une journée à partir duquel on alerte.
+pub const SEUIL_REFUS: i64 = 5;
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct RefusRepetes {
+    pub jour: chrono::NaiveDate,
+    pub personne: String,
+    pub refus: i64,
+    pub appels: i64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ConflitVue {
     pub operation_id: Uuid,
@@ -184,6 +208,13 @@ impl PgEnt {
         for etab in etabs {
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
             n += sqlx::query("DELETE FROM ent_appel_operation WHERE etablissement_id = $1 AND recue_le < now() - make_interval(months => $2)")
+                .bind(etab)
+                .bind(CONSERVATION_OPERATIONS_MOIS)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?
+                .rows_affected();
+            n += sqlx::query("DELETE FROM ent_appel_refus WHERE etablissement_id = $1 AND cree_le < now() - make_interval(months => $2)")
                 .bind(etab)
                 .bind(CONSERVATION_OPERATIONS_MOIS)
                 .execute(&mut *tx)
@@ -345,6 +376,85 @@ impl PgEnt {
         Ok(())
     }
 
+    /// Rattache à la session d'envoi les gestes qu'un lot vient d'enregistrer (AS10, téléphone perdu ou révoqué).
+    pub async fn appel_operations_rattacher_session(&self, etab: Uuid, auteur: Uuid, session: Uuid, operations: &[Uuid]) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        sqlx::query(
+            "UPDATE ent_appel_operation SET session_id = $3
+              WHERE etablissement_id = $1 AND auteur_id = $2 AND operation_id = ANY($4) AND session_id IS NULL",
+        )
+        .bind(etab)
+        .bind(auteur)
+        .bind(session)
+        .bind(operations)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Gestes d'appel envoyés, sur les trente derniers jours, par un téléphone révoqué depuis : à vérifier.
+    pub async fn appel_operations_revoquees_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<OperationRevoquee>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AppelCorriger).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let rows = sqlx::query(
+            "SELECT o.eleve_id, o.etat, o.resultat, o.recue_le, a.nom AS appareil, a.revoque_le, a.revoque_motif,
+                    coalesce(nullif(btrim(u.display_name), ''), u.email) AS personne,
+                    (SELECT trim(e.prenom || ' ' || e.nom) FROM ent_eleve e WHERE e.etablissement_id = o.etablissement_id AND e.id = o.eleve_id) AS eleve_nom
+               FROM ent_appel_operation o
+               JOIN ent_mob_appareil a ON a.etablissement_id = o.etablissement_id AND a.session_id = o.session_id
+               JOIN ent_user u ON u.id = o.auteur_id
+              WHERE o.etablissement_id = $1 AND a.revoque_le IS NOT NULL AND a.revoque_motif IN ('perdu', 'direction', 'acces_ferme')
+                AND o.recue_le > now() - interval '30 days'
+              ORDER BY o.recue_le DESC, o.operation_id LIMIT 200",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await?;
+        let mut ops: Vec<OperationRevoquee> = rows
+            .iter()
+            .map(|r| OperationRevoquee {
+                eleve_id: r.get("eleve_id"),
+                eleve_nom: r.get::<Option<String>, _>("eleve_nom").unwrap_or_default(),
+                personne: r.get("personne"),
+                appareil: r.get("appareil"),
+                revoque_le: r.get("revoque_le"),
+                motif: r.get("revoque_motif"),
+                etat: r.get("etat"),
+                resultat: r.get("resultat"),
+                recue_le: r.get("recue_le"),
+            })
+            .collect();
+        self.retirer_eleves_caches(etab, acteur, role, &mut ops, |x| x.eleve_id).await?;
+        Ok(ops)
+    }
+
+    /// AS0 : qui s'est vu refuser au moins [`SEUIL_REFUS`] accès à un appel dans une même journée, sur sept jours.
+    pub async fn appel_refus_repetes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<RefusRepetes>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AppelCorriger).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let lignes: Vec<(chrono::NaiveDate, String, i64, i64)> = sqlx::query_as(
+            "SELECT (r.cree_le AT TIME ZONE 'UTC')::date, coalesce(nullif(btrim(u.display_name), ''), u.email),
+                    count(*), count(DISTINCT r.appel_id)
+               FROM ent_appel_refus r JOIN ent_user u ON u.id = r.user_id
+              WHERE r.etablissement_id = $1 AND r.cree_le > now() - interval '7 days'
+              GROUP BY 1, r.user_id, 2 HAVING count(*) >= $2 ORDER BY 1 DESC, 3 DESC LIMIT 100",
+        )
+        .bind(etab)
+        .bind(SEUIL_REFUS)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await?;
+        Ok(lignes
+            .into_iter()
+            .map(|(jour, personne, refus, appels)| RefusRepetes { jour, personne, refus, appels })
+            .collect())
+    }
+
     /// Conflits non tranchés (vie scolaire, `appel.corriger`), plus anciens d'abord.
     pub async fn appel_conflits_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<ConflitVue>, EntDbError> {
         self.exiger_action_etab(etab, acteur, role, Action::AppelCorriger).await?;
@@ -354,7 +464,7 @@ impl PgEnt {
                     (SELECT a.jour FROM ent_appel a WHERE a.etablissement_id = o.etablissement_id AND a.id = o.appel_id) AS jour,
                     (SELECT trim(e.prenom || ' ' || e.nom) FROM ent_eleve e WHERE e.etablissement_id = o.etablissement_id AND e.id = o.eleve_id) AS eleve_nom
                FROM ent_appel_operation o
-              WHERE o.etablissement_id = $1 AND o.resultat = 'conflit' AND o.tranche_decision IS NULL
+              WHERE o.etablissement_id = $1 AND o.resultat IN ('conflit', 'refusee') AND o.tranche_decision IS NULL
               ORDER BY o.recue_le, o.operation_id LIMIT 200",
         )
         .bind(etab)
@@ -399,7 +509,7 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let r = sqlx::query(
-            "SELECT appel_id, eleve_id, etat, minutes, lieu_code, resultat, tranche_decision FROM ent_appel_operation
+            "SELECT appel_id, eleve_id, etat, minutes, lieu_code, resultat, raison_code, tranche_decision FROM ent_appel_operation
               WHERE etablissement_id = $1 AND operation_id = $2 FOR UPDATE",
         )
         .bind(etab)
@@ -409,11 +519,17 @@ impl PgEnt {
         .map_err(db)?
         .ok_or(EntDbError::Domain(domain_eleve::DomainError::NotFound))?;
         let (resultat, deja): (String, Option<String>) = (r.get("resultat"), r.get("tranche_decision"));
-        if resultat != "conflit" || deja.is_some() {
+        let raison: Option<String> = r.get("raison_code");
+        if !matches!(resultat.as_str(), "conflit" | "refusee") || deja.is_some() {
             tx.commit().await?;
             return Err(EntDbError::ConflitDossier("conflit absent ou déjà tranché"));
         }
         let (appel, eleve): (Uuid, Uuid) = (r.get("appel_id"), r.get("eleve_id"));
+        // Un envoi refusé ne s'applique que s'il l'a été pour sa seule ancienneté : les autres refus s'écartent.
+        if t.decision == "appliquer" && resultat == "refusee" && raison.as_deref() != Some("trop_ancienne") {
+            tx.commit().await?;
+            return Err(EntDbError::SaisieInvalide("cet envoi refusé ne peut pas être appliqué"));
+        }
         if t.decision == "appliquer" {
             tx.commit().await?;
             self.corriger_ligne_for_actor(
@@ -437,7 +553,7 @@ impl PgEnt {
         }
         let res = sqlx::query(
             "UPDATE ent_appel_operation SET tranche_decision = $3, tranche_par = $4, tranche_le = now()
-              WHERE etablissement_id = $1 AND operation_id = $2 AND resultat = 'conflit' AND tranche_decision IS NULL",
+              WHERE etablissement_id = $1 AND operation_id = $2 AND resultat IN ('conflit', 'refusee') AND tranche_decision IS NULL",
         )
         .bind(etab)
         .bind(operation)

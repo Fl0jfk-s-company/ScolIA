@@ -9,7 +9,8 @@
 //! règle : le serveur fixe le jour du passage (Paris), le délai d'une saisie après coup (réservée à la
 //! gestion) et le masquage. Le badge n'est jamais conservé ni affiché. Logique pure : `modele.rs`.
 
-pub mod famille;
+pub mod choix_r4;
+mod famille;
 pub mod menus;
 pub mod modele;
 pub mod prevision_r3;
@@ -134,6 +135,7 @@ fn SectionScan(jour: RwSignal<Option<NaiveDate>>, version: RwSignal<u32>) -> imp
 
     let pointer_nom = Callback::new(move |_: ()| {
         let Some((eleve, _)) = choisi.get_untracked() else {
+            ecriture.manque("Choisissez un élève.");
             return;
         };
         let c = match cause_a_posteriori(&cause.get_untracked()) {

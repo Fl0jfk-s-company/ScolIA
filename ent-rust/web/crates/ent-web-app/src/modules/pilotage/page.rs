@@ -3,7 +3,7 @@
 use ent_types::pilotage::{IndicateurDto, OuvrirPeriodeBody, RecalculerBody};
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, OptionSegment, Segmente,
-    Selection, Squelette, Variante,
+    Selection, Squelette, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -114,6 +114,7 @@ pub fn PagePilotage() -> impl IntoView {
         />
         <RetourEcriture ecriture=ecriture/>
         <Case id="pil-discret" libelle="Mode discret : cacher les chiffres à l'écran" coche=discret/>
+        <AbonnementResume/>
         <section aria-labelledby="pil-periode">
             <h2 id="pil-periode" class="vs-section-titre">"Période"</h2>
             {move || match annees.get() {
@@ -153,11 +154,13 @@ pub fn PagePilotage() -> impl IntoView {
         {move || match (code.get(), periode.get(), catalogue.get()) {
             (Some(c), Some((p, _)), Some(Ok(cat))) => {
                 let unite = unite_de(&cat, &c).to_string();
+                let unite_serie = unite.clone();
                 let libelle = cat.iter().find(|i| i.code == c).map(|i| libelle_affiche(&i.libelle)).unwrap_or_else(|| c.clone());
                 let peut_recalculer = moteur.get().a_etablissement("pilotage.parametrer") && est_calcule(&c);
                 Some(view! {
                     <Valeurs code=c.clone() periode=p unite=unite libelle=libelle peut_recalculer=peut_recalculer discret=discret version=version_tableau/>
-                    <Contexte code=c periode=p/>
+                    <Evolution code=c.clone() periode=p unite=unite_serie discret=discret/>
+                <Contexte code=c periode=p/>
                 }.into_any())
             }
             (Some(_), None, _) => Some(view! { <Alerte niveau=Niveau::Info titre="Choisissez d'abord une période."/> }.into_any()),
@@ -247,6 +250,11 @@ fn Valeurs(
     discret: RwSignal<bool>,
     version: RwSignal<u32>,
 ) -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let peut_retirer = moteur
+        .get_untracked()
+        .a_etablissement("pilotage.concordance");
+    let code_externe = StoredValue::new(code.clone());
     let c2 = code.clone();
     let comparaison = LocalResource::new(move || {
         let c = c2.clone();
@@ -280,8 +288,12 @@ fn Valeurs(
                 Some(Ok(c)) => {
                     let lignes = lignes_comparaison(&c, &unite);
                     let diffusion: Vec<String> = c.actuelle.iter().filter(|v| v.diffusion != "publiable").map(|v| libelle_diffusion(&v.diffusion).to_string()).collect();
-                    let a_precedente = c.periode_precedente_id.is_some();
+                    let a_precedente = c.periode_precedente_id.is_some() || !c.externe.is_empty();
+                    let mention = c.mention.clone();
+                    let repris = !c.externe.is_empty() && peut_retirer;
+                    let code_rep = code_externe.get_value();
                     view! {
+                        {mention.map(|m| view! { <p><Badge libelle=m ton=TonEtat::Avertissement/></p> })}
                         <table class="pil-tableau">
                             <caption class="ui-sr">"Valeurs de l'indicateur et comparaison à l'an dernier"</caption>
                             <thead><tr>
@@ -303,6 +315,15 @@ fn Valeurs(
                                 }).collect_view()}
                             </tbody>
                         </table>
+                        {repris.then(|| view! {
+                            <p><Bouton variante=Variante::Discret on_click=Callback::new(move |_| {
+                                let c = code_rep.clone();
+                                ecriture.lancer(async move {
+                                    session::client().pil_externe_retirer(&c, periode).await?;
+                                    Ok("Chiffres repris retirés.".to_string())
+                                });
+                            })>"Retirer les chiffres repris de l'ancien logiciel"</Bouton></p>
+                        })}
                         {(!a_precedente).then(|| view! { <p>"La période équivalente de l'an dernier n'a pas été calculée : aucune comparaison n'est affichée."</p> })}
                         {(!diffusion.is_empty()).then(|| view! {
                             <Alerte niveau=Niveau::Info titre="Certaines cellules sont masquées">
@@ -313,6 +334,73 @@ fn Valeurs(
                 }
             }}
         </section>
+    }
+}
+
+/// IND-116 : l'évolution sur les périodes de même nature, en barres et en tableau.
+#[component]
+fn Evolution(code: String, periode: Uuid, unite: String, discret: RwSignal<bool>) -> impl IntoView {
+    let serie = LocalResource::new(move || {
+        let c = code.clone();
+        async move { session::client().pil_serie(&c, periode).await }
+    });
+    view! {
+        <details>
+            <summary>"Évolution d'une période à l'autre"</summary>
+            {move || match serie.get() {
+                None => view! { <Squelette lignes=3 libelle="Chargement de l'évolution…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| serie.refetch())/> }.into_any(),
+                Some(Ok(points)) if points.is_empty() => view! {
+                    <EtatVide titre="Pas encore d'évolution" message="Aucune de ces périodes n'a été calculée."/>
+                }.into_any(),
+                Some(Ok(points)) => {
+                    let grandeurs: Vec<Option<f64>> = points.iter().map(|p| grandeur(&p.valeur, &unite)).collect();
+                    let barres = longueurs_barres(&grandeurs);
+                    let unite = unite.clone();
+                    view! {
+                        <table class="pil-tableau">
+                            <caption class="ui-sr">"Évolution de l'indicateur"</caption>
+                            <thead><tr><th scope="col">"Période"</th><th scope="col" class="pil-nombre">"Valeur"</th><th scope="col">"Graphique"</th></tr></thead>
+                            <tbody>
+                                {points.into_iter().zip(barres).map(|(p, b)| {
+                                    let texte = phrase_valeur(&p.valeur, &unite);
+                                    let periode = format!("{} au {}", p.debut.format("%d/%m/%Y"), p.fin.format("%d/%m/%Y"));
+                                    view! { <tr>
+                                        <th scope="row">{periode}</th>
+                                        <td class="pil-nombre">{move || if discret.get() { "•••".to_string() } else { texte.clone() }}</td>
+                                        <td>{move || (!discret.get()).then(|| view! {
+                                            <svg aria-hidden="true" width="100%" height="12"><rect width=format!("{b}%") height="12" fill="currentColor"></rect></svg>
+                                        })}</td>
+                                    </tr> }
+                                }).collect_view()}
+                            </tbody>
+                        </table>
+                    }.into_any()
+                }
+            }}
+        </details>
+    }
+}
+
+/// IND-154, IND-155 : recevoir le lundi les chiffres de son tableau.
+#[component]
+fn AbonnementResume() -> impl IntoView {
+    let etat = LocalResource::new(|| async { session::client().pil_resume().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| etat.refetch()));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || etat.get().and_then(Result::ok).map(|actif| view! {
+            <label class="fgc-case">
+                <input type="checkbox" checked=actif on:change=move |ev| {
+                    let voulu = event_target_checked(&ev);
+                    ecriture.lancer(async move {
+                        session::client().pil_resume_regler(voulu).await?;
+                        Ok(if voulu { "Résumé demandé chaque lundi." } else { "Résumé arrêté." }.to_string())
+                    });
+                }/>
+                " Recevoir le résumé de mon tableau chaque lundi"
+            </label>
+        })}
     }
 }
 
@@ -367,6 +455,7 @@ fn TableauDeBord(
                             let code = u.code.clone();
                             view! { <li class=format!("pil-tuile pil-tuile--{}", u.largeur)>
                                 <h3>{u.libelle}</h3>
+                                {u.mention.clone().map(|m| view! { <p class="champ-aide">{m}</p> })}
                                 <p class="pil-tuile__valeur">{move || if discret.get() { "•••".to_string() } else { valeur.clone() }}</p>
                                 <Fiche code=u.code.clone()/>
                                 {move || page.filter(|a| entrees_avec_moteur(droits.get(), &moteur.get()).iter().any(|e| e.href == *a))

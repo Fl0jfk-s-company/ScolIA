@@ -650,6 +650,14 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    // Après les services (cantine) et le post-bac (étudiants BTS).
+                    match ent_demo::charger_modules::charger_complements_essais(&ent, &jeu, etab, admin).await {
+                        Ok((n, a)) => println!("compléments d'essai : {n} inscription(s) à la cantine, {a} apprenti(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     // « À faire » : les données écrites d'un bloc doivent être rapprochées, sinon l'accueil des familles dit « Rien à faire ».
                     match ent.rapprocher_afaire(etab, chrono::Utc::now()).await {
                         Ok(_) => println!("à faire : index rapproché"),

@@ -321,6 +321,23 @@ pub const NATURES: &[NatureDeclaree] = &[
         public_famille: true,
         ..BASE
     },
+    // Pièce demandée à la famille (socle 31) : la tâche suit la demande ouverte, pas la pièce en cours de contrôle.
+    NatureDeclaree {
+        code: "doc.deposer",
+        socle: 31,
+        objet_type: "demande_piece",
+        gabarit: "Pièce à déposer — {prenom}",
+        variables: &[Var::Prenom],
+        destinataires: "titulaires de l'autorité parentale, l'élève majeur, ou la personne à qui la pièce est demandée",
+        cardinalite: Cardinalite::ParAutorite,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(72),
+        action: Some(ActionDeclaree::Lien { libelle: "Déposer", lien: "/web/documents/pieces" }),
+        file_repli: FILE_JUSTIFICATIFS,
+        public_famille: true,
+        ..BASE
+    },
     NatureDeclaree {
         code: "rdv.reserver",
         socle: 19,
@@ -1216,7 +1233,17 @@ pub async fn ouvrir_tache(
     };
 
     // Plage calme : une famille ou un élève ne voit la tâche qu'à la fin de la plage (R-PO31).
-    let visible = if n.public_famille && !n.urgente {
+    // Sauf démarches que l'établissement laisse visibles pendant la plage (R-PO37).
+    let ajustee: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_afaire_nature_reglage
+          WHERE etablissement_id = $1 AND nature_code = $2 AND ajustement_plage_calme)",
+    )
+    .bind(etab)
+    .bind(n.code)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let visible = if n.public_famille && !n.urgente && !ajustee {
         let local = heure_locale(conn, etab, o.maintenant).await?;
         match fin_plage_calme(local) {
             Some(fin) => instant_depuis_local(conn, etab, fin).await?,

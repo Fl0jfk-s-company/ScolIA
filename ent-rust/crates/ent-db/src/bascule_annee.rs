@@ -10,6 +10,7 @@ use ent_types::referentiel_admin::{
     ChoixMonteeDto, ControleOuvertureDto, LigneMonteeDto, PointControleDto, SituationMontee,
 };
 use serde_json::json;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::copilote::Niveau;
@@ -70,7 +71,67 @@ fn situer(
     }
 }
 
+/// Dernière décision de passage rendue par les conseils de l'année (« aucune » ne décide rien).
+async fn decisions_du_conseil(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    annee: Uuid,
+) -> Result<HashMap<Uuid, String>, EntDbError> {
+    Ok(sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT DISTINCT ON (d.eleve_id) d.eleve_id, d.decision_code
+           FROM ent_conseil_classe_dossier d
+           JOIN ent_conseil_classe k ON k.id = d.conseil_id AND k.etablissement_id = d.etablissement_id
+           JOIN ent_note_periode np ON np.id = k.periode_id AND np.etablissement_id = k.etablissement_id
+           JOIN ent_annee_scolaire y ON y.etablissement_id = k.etablissement_id AND y.id = $2
+            AND np.date_debut BETWEEN y.date_debut AND y.date_fin
+          WHERE d.etablissement_id = $1 AND k.statut <> 'annule'
+            AND d.decided_at IS NOT NULL AND d.decision_code IS NOT NULL AND d.decision_code <> 'aucune'
+          ORDER BY d.eleve_id, d.decided_at DESC",
+    )
+    .bind(etab)
+    .bind(annee)
+    .fetch_all(conn)
+    .await
+    .map_err(db)?
+    .into_iter()
+    .collect())
+}
+
+/// Pourquoi la montée rapide ne peut pas faire monter un élève : la décision du conseil ou de la fiche de dialogue
+/// (qui prime) dit autre chose qu'un passage, ou n'est pas encore définitive. Absent de la table : rien ne s'y oppose.
+fn motif_bloquant(decision: Option<&str>) -> Option<&'static str> {
+    match decision {
+        Some("redoublement") => Some("redoublement_decide"),
+        Some("depart") => Some("depart_decide"),
+        Some("attente" | "orientation" | "reserve") => Some("decision_en_attente"),
+        _ => None,
+    }
+}
+
 impl PgEnt {
+    /// Élèves que la montée rapide de l'année `annee` (libellé « 2026-2027 ») doit laisser à part, avec le motif.
+    pub(crate) async fn blocages_de_montee(&self, etab: Uuid, annee: &str) -> Result<HashMap<Uuid, &'static str>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let id: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND libelle = $2")
+                .bind(etab)
+                .bind(annee)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+        let Some(id) = id else {
+            return Ok(HashMap::new());
+        };
+        let mut decisions = decisions_du_conseil(&mut tx, etab, id).await?;
+        for (eleve, passage) in passages_de_l_annee(&mut tx, etab, id, chrono::Utc::now()).await? {
+            if let Some(d) = selon_fiche(Some(passage)) {
+                decisions.insert(eleve, d.to_string());
+            }
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(decisions.into_iter().filter_map(|(e, d)| motif_bloquant(Some(&d)).map(|m| (e, m))).collect())
+    }
+
     /// Aperçu servi à l'écran : les élèves protégés cachés à ce lecteur n'y sont pas nommés.
     pub async fn ref_apercu_montee(
         &self,
@@ -159,25 +220,7 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        // Dernière décision de passage de l'année (« aucune » ne décide rien).
-        let decisions: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(
-            "SELECT DISTINCT ON (d.eleve_id) d.eleve_id, d.decision_code
-               FROM ent_conseil_classe_dossier d
-               JOIN ent_conseil_classe k ON k.id = d.conseil_id AND k.etablissement_id = d.etablissement_id
-               JOIN ent_note_periode np ON np.id = k.periode_id AND np.etablissement_id = k.etablissement_id
-               JOIN ent_annee_scolaire y ON y.etablissement_id = k.etablissement_id AND y.id = $2
-                AND np.date_debut BETWEEN y.date_debut AND y.date_fin
-              WHERE d.etablissement_id = $1 AND k.statut <> 'annule'
-                AND d.decided_at IS NOT NULL AND d.decision_code IS NOT NULL AND d.decision_code <> 'aucune'
-              ORDER BY d.eleve_id, d.decided_at DESC",
-        )
-        .bind(e)
-        .bind(source_id)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?
-        .into_iter()
-        .collect();
+        let decisions = decisions_du_conseil(&mut tx, e, source_id).await?;
         // Les fiches de dialogue de l'année : leur décision définitive prime sur le conseil.
         let passages = passages_de_l_annee(&mut tx, e, source_id, chrono::Utc::now()).await?;
         let dossiers: Vec<(Uuid, bool, bool)> = sqlx::query_as(&format!(
@@ -488,5 +531,21 @@ mod tests {
         assert_eq!(situer(false, None, false, None, r, true), (SituationMontee::Part, None));
         assert_eq!(situer(false, None, false, a, r, true), (SituationMontee::Monte, a));
         assert_eq!(situer(false, Some("redoublement"), true, None, r, true), (SituationMontee::Redouble, r));
+    }
+}
+
+#[cfg(test)]
+mod tests_montee_rapide {
+    use super::motif_bloquant;
+
+    #[test]
+    fn seul_un_passage_ou_aucune_decision_laisse_monter() {
+        assert_eq!(motif_bloquant(None), None);
+        assert_eq!(motif_bloquant(Some("passage")), None);
+        assert_eq!(motif_bloquant(Some("redoublement")), Some("redoublement_decide"));
+        assert_eq!(motif_bloquant(Some("depart")), Some("depart_decide"));
+        for d in ["attente", "orientation", "reserve"] {
+            assert_eq!(motif_bloquant(Some(d)), Some("decision_en_attente"));
+        }
     }
 }

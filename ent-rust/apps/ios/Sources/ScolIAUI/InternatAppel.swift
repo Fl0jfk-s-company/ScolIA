@@ -68,7 +68,7 @@ struct EcranInternatAppel: View {
         }
         .navigationTitle("Appel de nuit")
         .masqueSiCapture()
-        .task { modele.relireJournalNuit(); version += 1 }
+        .task { version += 1 }
     }
 
     private func attenteActuelle() -> Int {

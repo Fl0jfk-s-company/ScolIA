@@ -3,11 +3,11 @@
 //! L'autorité est `ent-db` (`examens_ex7.rs`). **Aucun contrôle de rôle codé en dur ici.** Aucune réponse n'est mise en cache.
 //! Les routes rendent la référence du fichier, jamais son contenu (R-EX14).
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_db::examens_ex7::{AccesVue, Compromission, LigneLot, NouveauSujet, OuvertureSujet, SujetPublie, SujetVue};
+use ent_db::examens_ex7::{AccesVue, Compromission, LigneLot, NouveauSujet, OuvertureSujet, SujetBanque, SujetPublie, SujetVue};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -30,7 +30,19 @@ pub fn routes() -> Router<AppState> {
         .route("/examens/sujets/{id}/ouverture", post(ouvrir))
         .route("/examens/sujets/{id}/impression", post(imprimer))
         .route("/examens/sujets/{id}/publication", post(publier).delete(depublier))
+        .route("/examens/sujets/{id}/banque", post(verser).delete(retirer_banque))
+        .route("/examens/banque-sujets", get(banque))
+        .route("/examens/banque-sujets/{id}/lien", post(lien_banque))
         .route("/examens/mes-sujets-publies", get(mes_sujets_publies))
+        .route("/examens/mes-sujets-publies/{id}/lien", post(lien_publie))
+        .route(
+            "/examens/epreuves/{id}/sujets/fichier",
+            post(deposer_fichier).layer(DefaultBodyLimit::max(
+                ent_db::upload::PolitiqueFichiers::depuis_env()
+                    .limite_corps_base64(ent_db::upload::UsageFichier::Document),
+            )),
+        )
+        .route("/examens/sujets/{id}/lien", post(lien))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -110,6 +122,18 @@ async fn depublier(State(st): State<AppState>, s: EntSession, Path(id): Path<Uui
     st.ent.examens_sujet_publier_for_actor(s.etablissement_id, s.user_id, &s.role, id, false).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
 }
 
+async fn verser(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.examens_sujet_banque_for_actor(s.etablissement_id, s.user_id, &s.role, id, true).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn retirer_banque(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.examens_sujet_banque_for_actor(s.etablissement_id, s.user_id, &s.role, id, false).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn banque(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<SujetBanque>>> {
+    json(st.ent.examens_banque_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
 async fn mes_sujets_publies(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<SujetPublie>>> {
     json(st.ent.examens_mes_sujets_publies_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }
@@ -120,4 +144,39 @@ async fn ouvrir(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>,
 
 async fn imprimer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(i): Json<Impression>) -> Res<StatusCode> {
     st.ent.examens_impression_tracer_for_actor(s.etablissement_id, s.user_id, &s.role, id, i.salle_epreuve_id, i.exemplaires).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct FichierSujet {
+    variante: String,
+    nom: String,
+    contenu_base64: String,
+}
+
+#[derive(Debug, Serialize)]
+struct Lien {
+    url: String,
+}
+
+/// EXA-170 : dépôt du fichier lui-même.
+async fn deposer_fichier(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(f): Json<FichierSujet>) -> Res<(StatusCode, Json<Cree>)> {
+    let octets = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, f.contenu_base64.trim())
+        .map_err(|_| (StatusCode::BAD_REQUEST, "Fichier illisible.".to_string()))?;
+    st.ent.examens_sujet_deposer_fichier_for_actor(s.etablissement_id, s.user_id, &s.role, id, &f.variante, &f.nom, &octets).await
+        .map(|id| (StatusCode::CREATED, Json(Cree { id }))).map_err(map_db)
+}
+
+/// Lien court journalisé (gestion et auteurs).
+async fn lien(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Lien>> {
+    json(st.ent.examens_sujet_lien_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|url| Lien { url }))
+}
+
+/// Lien court journalisé vers un sujet de la banque.
+async fn lien_banque(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Lien>> {
+    json(st.ent.examens_banque_lien_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|url| Lien { url }))
+}
+
+/// Lien court journalisé vers un sujet ou un corrigé publié.
+async fn lien_publie(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Lien>> {
+    json(st.ent.examens_sujet_publie_lien_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|url| Lien { url }))
 }

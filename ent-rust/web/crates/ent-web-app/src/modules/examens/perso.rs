@@ -10,6 +10,7 @@ use super::commun::GardeExamens;
 use super::modele::{date_courte, debut_texte_utc, duree_texte, heure_texte_utc};
 use super::organisation_modele::{libelle_role, trier_convocations, trier_mes_surveillances};
 use super::sujets_copies::libelle_variante;
+use crate::modules::cahier::fichiers::ouvrir_adresse;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session as session_web;
@@ -31,6 +32,7 @@ pub fn PageMesConvocationsExamens() -> impl IntoView {
             " · "
             <a href="/web/examens/mes-invitations">"Cérémonie de remise"</a>
         </nav>
+        <CalendrierEpreuves/>
         <SujetsPublies/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des convocations…"/> }.into_any(),
@@ -66,6 +68,8 @@ pub fn PageMesSurveillances() -> impl IntoView {
             <p><a href="/web/examens/mes-copies">"Mes copies d'examen à corriger"</a></p>
             <ErrataRecus/>
             <Liste/>
+            <CalendrierEpreuves/>
+            <BanqueSujets/>
         </GardeExamens>
     }
 }
@@ -217,7 +221,7 @@ fn SujetsPublies() -> impl IntoView {
                         {l.into_iter().map(|s| view! {
                             <li class="jvs-ligne exa-ligne">
                                 <h3 class="exa-ligne__titre">{format!("{} : {}", s.libelle, libelle_variante(&s.variante))}</h3>
-                                <p class="texte-attenue">{format!("Fichier : {} (empreinte {})", s.fichier_ref, s.empreinte)}</p>
+                                <Telecharger sujet=s.sujet_id/>
                             </li>
                         }).collect_view()}
                     </ul>
@@ -226,5 +230,87 @@ fn SujetsPublies() -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| publies.refetch())/> }.into_any(),
             _ => ().into_any(),
         }}
+    }
+}
+
+/// EXA-129 : les épreuves des calendriers publiés, avant même que la salle soit connue.
+#[component]
+fn CalendrierEpreuves() -> impl IntoView {
+    let donnees =
+        LocalResource::new(|| async { session_web::client().examens_mes_epreuves().await });
+    view! {
+        {move || match donnees.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section aria-labelledby="exa-calendrier">
+                    <h2 id="exa-calendrier" class="vs-section-titre">"Calendrier des épreuves"</h2>
+                    <ul class="jvs-liste">{l.into_iter().map(|e| view! {
+                        <li class="jvs-ligne exa-ligne">
+                            <p><strong>{e.libelle}</strong>{e.eleve.map(|n| format!(" · {n}"))}</p>
+                            <p>{format!("{} · {}", debut_texte_utc(e.debut), duree_texte(e.duree_minutes))}</p>
+                            <p class="texte-attenue">{match e.materiel {
+                                Some(m) => format!("{} · Matériel : {m}", e.session),
+                                None => e.session,
+                            }}</p>
+                        </li>
+                    }).collect_view()}</ul>
+                </section>
+            }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+/// EXA-180 : les anciens sujets de l'établissement, rangés par matière. Chaque téléchargement est inscrit au journal.
+#[component]
+fn BanqueSujets() -> impl IntoView {
+    let donnees =
+        LocalResource::new(|| async { session_web::client().examens_banque_sujets().await });
+    view! {
+        {move || match donnees.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section aria-labelledby="exa-banque">
+                    <h2 id="exa-banque" class="vs-section-titre">"Banque de sujets"</h2>
+                    <ul class="jvs-liste">{l.into_iter().map(|s| view! {
+                        <li class="jvs-ligne exa-ligne">
+                            <h3 class="exa-ligne__titre">{format!("{} : {}", s.epreuve, libelle_variante(&s.variante))}</h3>
+                            <p class="texte-attenue">{format!("{} · {} · {}", s.matiere.unwrap_or_else(|| "Sans matière".into()), s.session, debut_texte_utc(s.debut))}</p>
+                            <TelechargerBanque sujet=s.sujet_id/>
+                        </li>
+                    }).collect_view()}</ul>
+                </section>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+#[component]
+fn TelechargerBanque(sujet: uuid::Uuid) -> impl IntoView {
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <Bouton variante=ent_web_ui::Variante::Secondaire en_cours=ecriture.en_cours
+            on_click=Callback::new(move |_| ecriture.lancer(async move {
+                let c = session_web::client();
+                let url = c.examens_banque_lien(sujet).await?;
+                ouvrir_adresse(&c.adresse_signee(&url)).map_err(ent_web_api::ApiError::Conflit)?;
+                Ok("Téléchargement lancé et inscrit au journal.".to_string())
+            }))>"Télécharger (journalisé)"</Bouton>
+    }
+}
+
+#[component]
+fn Telecharger(sujet: uuid::Uuid) -> impl IntoView {
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <Bouton variante=ent_web_ui::Variante::Secondaire en_cours=ecriture.en_cours
+            on_click=Callback::new(move |_| ecriture.lancer(async move {
+                let c = session_web::client();
+                let url = c.examens_sujet_publie_lien(sujet).await?;
+                ouvrir_adresse(&c.adresse_signee(&url)).map_err(ent_web_api::ApiError::Conflit)?;
+                Ok("Téléchargement lancé.".to_string())
+            }))>"Télécharger"</Bouton>
     }
 }

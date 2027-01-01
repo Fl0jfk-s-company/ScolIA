@@ -115,6 +115,8 @@ pub fn App() -> impl IntoView {
                 // Socle 27, lot G3a (F7) : dépôt d'une demande de droits sans compte, public, hors coquille.
                 // Fiche de dialogue d'orientation : lecture par lien personnel d'un responsable sans compte.
                 <Route path=path!("/web/fiche-orientation") view=modules::fiches_dialogue::PageFicheLien/>
+                // Membre de la commission d'appel sans compte : dossier borné à la séance + 7 jours.
+                <Route path=path!("/web/commission-appel") view=modules::fiches_dialogue::PageCommissionAppel/>
                 // Orientation : lien nominatif d'un intervenant ou d'un ancien élève, sans compte.
                 <Route path=path!("/web/orientation-lien") view=modules::orientation::PageOrientationLien/>
                 // Examens : réponse à une cérémonie par lien nominatif, sans compte.
@@ -790,6 +792,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("referentiel/offre") view=modules::matieres_offre::PageMatieresOffre/>
                         <Route path=path!("referentiel/cours") view=modules::cours_enseignement::PageCours/>
                         <Route path=path!("referentiel/groupes") view=modules::groupes_structure::PageGroupes/>
+                        <Route path=path!("referentiel/demandes-changement") view=modules::demandes_structure::PageDemandesStructure/>
+                        <Route path=path!("changement-enseignement") view=modules::demandes_structure::PageChangementEnseignement/>
                         <Route path=path!("referentiel/a-affecter") view=modules::affectations::PageAAffecter/>
                         <Route path=path!("referentiel/heures") view=modules::heures_structure::PageHeuresStructure/>
                         <Route path=path!("referentiel/calendrier-annee") view=modules::calendrier_structure::PageCalendrierAnnee/>

@@ -32,6 +32,7 @@ pub fn routes() -> Router<AppState> {
         .route("/eva/v15/programmations", post(programmer).get(programmations))
         .route("/eva/v15/programmations/{id}/annuler", post(annuler))
         .route("/eva/v15/lots", post(produire_lot))
+        .route("/eva/v15/lots/{id}/impression", get(impression_lot))
         .route("/eva/v15/non-ouverts", get(non_ouverts))
         .route("/eva/v15/non-ouverts/relancer", post(relancer))
         .route("/eva/v15/bulletins/{id}/remise", post(remise))
@@ -142,6 +143,15 @@ async fn produire_lot(
         .await
         .map(|(d, _)| (StatusCode::CREATED, Json(d)))
         .map_err(map_db)
+}
+
+async fn impression_lot(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Response> {
+    let (nom, octets) = s
+        .ent
+        .eva_v15_impression_lot_for_actor(session.etablissement_id, session.user_id, &session.role, id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    attachment_response(octets, &nom, "application/pdf")
 }
 
 async fn duplicata(State(s): State<AppState>, session: EntSession, Json(b): Json<DuplicataBody>) -> Res<Response> {

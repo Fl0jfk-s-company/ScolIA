@@ -45,6 +45,8 @@ data class TuilePilotage(
     val epinglee: Boolean = false,
     /** `null` : indisponible (masqué, absent ou pas encore calculé), jamais un zéro. */
     val valeurs: List<ValeurPilotage>? = null,
+    /** « Simulation » pour un chiffre financier non officiel pendant le doublon. */
+    val mention: String? = null,
 )
 
 @Serializable
@@ -61,7 +63,13 @@ data class ComparaisonPilotage(
     /** `null` : la période équivalente de l'an dernier n'a pas été calculée (jamais un zéro inventé). */
     @SerialName("periode_precedente_id") val periodePrecedenteId: String? = null,
     val precedente: List<ValeurPilotage> = emptyList(),
+    /** Chiffres repris de l'ancien logiciel quand ScolIA n'a rien pour l'an dernier. */
+    val externe: List<ValeurExterne> = emptyList(),
+    val mention: String? = null,
 )
+
+@Serializable
+data class ValeurExterne(val cellule: String, val valeur: Double)
 
 /** Une alerte de vigie sur l'établissement (droit `pilotage.vigies.lire`) : un chiffre agrégé qui a franchi un seuil. */
 @Serializable
@@ -201,10 +209,13 @@ object Pilotage {
     /** Comparaison à l'an dernier, ligne à ligne par modalité ; jamais d'écart chiffré (il révélerait une cellule masquée). */
     fun lignesComparaison(c: ComparaisonPilotage): List<String> {
         val lignes = mutableListOf<String>()
+        c.mention?.let { lignes += it }
         lignes += "Cette période :"
         lignes += if (c.actuelle.isEmpty()) listOf(NON_DISPONIBLE) else c.actuelle.map(::ligne)
         lignes += "Même période l'an dernier :"
         lignes += when {
+            c.periodePrecedenteId == null && c.externe.isNotEmpty() ->
+                c.externe.map { "${it.cellule} : ${nombre(it.valeur)} (source externe)" }
             c.periodePrecedenteId == null -> listOf(NON_CALCULEE)
             c.precedente.isEmpty() -> listOf(NON_DISPONIBLE)
             else -> c.precedente.map(::ligne)

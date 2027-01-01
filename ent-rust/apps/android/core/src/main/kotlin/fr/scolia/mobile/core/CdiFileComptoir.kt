@@ -67,6 +67,7 @@ class FileComptoir(
             return
         }
         val t = maintenant()
+        proprietaire()?.let { ProprietairesSaisies.ajouter(magasin, it, t) }
         magasin.ecrire(c, EntreeCache(json.encodeToString(EtatFileComptoir.serializer(), etat), t, t + DUREE_MS, DUREE_MS))
     }
 
@@ -123,7 +124,7 @@ class FileComptoir(
     }
 
     companion object {
-        private const val CLE = "cdi.comptoir.journal"
+        internal const val CLE = "cdi.comptoir.journal"
         const val MAXIMUM = 200
         const val DUREE_MS: Long = 3L * 24 * 60 * 60 * 1000
 

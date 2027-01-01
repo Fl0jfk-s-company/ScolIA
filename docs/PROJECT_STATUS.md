@@ -13,6 +13,7 @@ Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS
 - **Limites** : réexamen demandé depuis le web seulement ; droits contrôlés par rôle (pas d'actions D-017 dédiées, pas de rôle DPO) ; le « pont des rôles réservés » permet encore à la direction de lire un fil ordinaire sans motif (la supervision devait être le seul accès hors participation) ; retrait par modération refusé sur un fil gelé ; export sans les fichiers joints.
 
 ## Restes messagerie, conseils et services (2026-12-28, branche `claude/project-thread-u86lve`)
+- **Implémenté et testé en local (heures calmes de l'établissement)** : début, fin, samedi, dimanche, SMS pour les avis importants et application à tous les envois (éteinte au départ), dans « Réglages de l'établissement ». Ils n'étaient modifiables nulle part.
 - **Implémenté et testé en local** (serveur, web, cœur Android) : fils de classe et de délégués, bilan des règles, bilan de fin de cycle, suivi des plans de l'assistant, dictée sur l'appareil, heures de l'année, référentiel de diplôme. Détail et limites : `docs/socles/RESTES_MESSAGERIE_CONSEILS_SERVICES_LIVRAISON.md`.
 - **Pas encore** : compilation des écrans Android et iOS, contre-revue, CI, versement sur `ENT`.
 

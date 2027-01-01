@@ -56,6 +56,8 @@ const fn tc(
 pub const TUILES: &[TuileConnue] = &[
     tc("afaire.famille", "À faire", &[Famille]),
     tc("edt.enfants", "Aujourd'hui", &[Famille]),
+    tc("cdi.mes_prets", "Prêts à rendre", &[Eleve]),
+    tc("cdi.documentaliste", "CDI", PERSONNELS),
     tc("vs.jour", "Vie scolaire du jour", PERSONNELS),
     tc(
         "edt.journee",

@@ -2997,7 +2997,7 @@ async fn f9_un_mois_clos_ne_recoit_plus_d_ecriture() {
         .fetch_one(ent.pool_verif())
         .await
         .unwrap();
-    assert!(emise.date_naive() >= courant, "datée du jour, pas dans le mois clos");
+    assert!(crate::finances::date_paris(emise) >= courant, "datée du jour, pas dans le mois clos");
 
     // La compta ne rouvre pas ; la direction rouvre avec un motif.
     assert!(ent.rouvrir_periode_for_actor(etab, cpt, role_cpt, precedent, "erreur de saisie").await.is_err());
@@ -3006,4 +3006,77 @@ async fn f9_un_mois_clos_ne_recoit_plus_d_ecriture() {
     assert!(!clos(precedent).await);
     let p = ent.periodes_comptables_for_actor(etab, dir, role_dir).await.unwrap();
     assert!(p.periodes.iter().any(|x| x.mois == precedent && x.rouverte && x.cloturable));
+}
+
+/// Socle 48, CG1 : le passage planifié comptabilise en brouillard ce qui est émis, une seule fois, et se coupe par réglage.
+#[tokio::test]
+async fn comptabilisation_planifiee_reglable() {
+    use crate::tests_paie_rh1::{donner, SEC};
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let _g = grille(&ent, &c).await;
+    let eleve = eleve(&ent, etab, "Bruno", d(2018, 3, 1), "demi_pension").await;
+    let fa = foyer(&ent, etab, "Foyer B").await;
+    payeur_compte(&ent, etab, eleve, c.parent_lea.user_id, fa, 100).await;
+    inscription_validee(&ent, etab, eleve).await;
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let (u, rl) = compta(&c);
+    let pieces = brouillons(&ent, etab, fa, "facture").await;
+    let em = ent.emettre_for_actor(etab, u, rl, &EmissionBody { factures: pieces }).await.unwrap();
+    let facture = em.emises[0].id;
+    // Sans entité comptable : rien à faire.
+    assert!(ent.cg_comptabilisation_planifiee(etab, Utc::now()).await.unwrap().is_none());
+
+    let sec = c.administratif.user_id;
+    donner(&ent, etab, sec, &["comptabilite.parametrer", "comptabilite.saisir", "comptabilite.lire"]).await;
+    ent.cg_creer_entite_a(
+        etab,
+        sec,
+        SEC,
+        &ent_types::comptabilite::CreerEntiteBody {
+            raison_sociale: "OGEC de test".into(),
+            siren: None,
+            regime: None,
+            seuil_double_validation_centimes: None,
+        },
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    let annee = domain_eleve::horloge::jour_paris().format("%Y").to_string().parse::<i32>().unwrap();
+    ent.cg_ouvrir_exercice_a(
+        etab,
+        sec,
+        SEC,
+        &ent_types::comptabilite::OuvrirExerciceBody { du: d(annee, 1, 1), au: d(annee, 12, 31) },
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    let ecritures = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM ent_cg_ecriture WHERE etablissement_id = $1 AND origine_id = $2 AND etat = 'brouillard'",
+        )
+        .bind(etab)
+        .bind(facture)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap()
+    };
+    // Coupé par réglage : rien ne s'écrit.
+    let mut reglages = ent_types::comptabilite::ReglagesCloture {
+        inventaire_double_validation: false,
+        extourne_automatique: true,
+        cloture_exige_inventaire: true,
+        comptabilisation_auto: false,
+    };
+    ent.cg_regler_cloture_a(etab, sec, SEC, &reglages, Utc::now()).await.unwrap();
+    assert!(ent.cg_comptabilisation_planifiee(etab, Utc::now()).await.unwrap().is_none());
+    assert_eq!(ecritures().await, 0);
+    reglages.comptabilisation_auto = true;
+    ent.cg_regler_cloture_a(etab, sec, SEC, &reglages, Utc::now()).await.unwrap();
+    for _ in 0..2 {
+        assert!(ent.cg_comptabilisation_planifiee(etab, Utc::now()).await.unwrap().is_some());
+        assert_eq!(ecritures().await, 1);
+    }
 }

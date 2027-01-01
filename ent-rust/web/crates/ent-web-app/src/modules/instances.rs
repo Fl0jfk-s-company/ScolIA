@@ -312,6 +312,7 @@ fn Composition(c: CompositionApi, ecriture: Ecriture) -> impl IntoView {
         c.instance.id,
         c.date
     );
+    let (instance_id, a_la_date) = (c.instance.id, c.date.to_string());
     let sieges: Vec<SiegeAGerer> = c
         .lignes
         .iter()
@@ -343,7 +344,7 @@ fn Composition(c: CompositionApi, ecriture: Ecriture) -> impl IntoView {
                     <li>{e.college_code.clone().unwrap_or_else(|| "Sans collège".to_string())}" : "{texte_college(e.sieges, e.pourvus, e.vacants)}</li>
                 }).collect_view()}
             </ul>
-            <p><a href=export rel="external" download="composition.csv">"Exporter la composition (CSV)"</a></p>
+            <p><a href=export rel="external" download="composition.csv">"Exporter la composition (CSV)"</a>" · "<a href=format!("/web/api/instances/{instance_id}/composition/pdf?date={a_la_date}") rel="external" download="composition.pdf">"Composition à imprimer (PDF)"</a></p>
             <table class="fgc-tableau">
                 <caption>"Sièges et occupants"</caption>
                 <thead><tr><th scope="col">"Siège"</th><th scope="col">"Occupant"</th><th scope="col">"Fondement"</th><th scope="col">"Mandat"</th></tr></thead>
@@ -527,6 +528,7 @@ fn GestionMandats(sieges: Vec<SiegeAGerer>, ecriture: Ecriture) -> impl IntoView
     };
     let clore = move |_| {
         let Some((_, Some(m))) = courant() else {
+            ecriture.manque("Choisissez d'abord l'élément concerné.");
             return;
         };
         let d = match date_saisie(&du.get_untracked()) {

@@ -895,6 +895,20 @@ impl PgEnt {
         actor_user_id: Option<Uuid>,
         attachments: Vec<MailAttachment>,
     ) -> Result<usize, EntDbError> {
+        // Un payeur interdit de communication ne reçoit rien (filtre des adresses) : la comptabilité le sait.
+        {
+            let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+            let comptes = crate::finances::comptes_payeurs(&mut tx, etablissement_id, foyer_id).await?;
+            crate::finances::payeurs_a_prevenir(&mut tx, etablissement_id, foyer_id, comptes, &format!("{kind}:{source_id}"), subject).await?;
+            tx.commit().await?;
+        }
+        // N11 : l'avis de facture passe par la brique de notification (préférences, heures calmes, avis dans l'ENT,
+        // dédoublonnage). La quittance (pièce jointe) et la pré-notification (obligation, tout de suite) restent directes.
+        if kind == "facture" && attachments.is_empty() {
+            return self
+                .aviser_payeurs_facture(etablissement_id, foyer_id, eleve_id, subject, body_text, source_id, actor_user_id)
+                .await;
+        }
         if !self.mailer.is_ready() {
             return Ok(0);
         }
@@ -923,6 +937,56 @@ impl PgEnt {
             Some(emails),
         )
         .await
+    }
+
+    /// Avis de facture aux payeurs joignables : la brique pour les comptes membres de l'établissement ; le courriel
+    /// direct, comme avant, pour un compte qui ne l'est pas (la brique ne saurait pas le joindre : rien ne se perd).
+    #[allow(clippy::too_many_arguments)]
+    async fn aviser_payeurs_facture(
+        &self,
+        etablissement_id: Uuid,
+        foyer_id: Uuid,
+        eleve_id: Uuid,
+        titre: &str,
+        corps: &str,
+        source_id: Uuid,
+        actor_user_id: Option<Uuid>,
+    ) -> Result<usize, EntDbError> {
+        let payeurs = self.foyers.payeurs_foyer_joignables(etablissement_id, foyer_id).await?;
+        let membres: Vec<Uuid> = payeurs.iter().filter(|p| p.2).map(|p| p.0).collect();
+        if !membres.is_empty() {
+            let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+            let avis = crate::notif_modules::Avis {
+                etablissement_id,
+                kind: "facture",
+                titre,
+                corps,
+                eleve_id: None,
+                objet_id: source_id,
+                cle: format!("facture:{source_id}"),
+            };
+            crate::notif_modules::notifier_comptes(&mut tx, &avis, &membres).await?;
+            tx.commit().await?;
+        }
+        let autres: Vec<String> = payeurs.into_iter().filter(|p| !p.2).map(|p| p.1).collect();
+        if autres.is_empty() || !self.mailer.is_ready() {
+            return Ok(membres.len());
+        }
+        let n = self
+            .envoyer_mail_parents(
+                etablissement_id,
+                eleve_id,
+                "facture",
+                titre,
+                corps,
+                "facture",
+                source_id,
+                actor_user_id,
+                Vec::new(),
+                Some(autres),
+            )
+            .await?;
+        Ok(membres.len() + n)
     }
 
     async fn diffusion_coupee(&self, etab: Uuid, eleve: Uuid, kind: &str, compte: Option<Uuid>) -> Result<bool, EntDbError> {
@@ -7793,7 +7857,35 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// Contrôle d'accès à un appel **existant** (ouverture, lecture, pointage, validation) :
     /// supervision, délégué de la séance (AS-105), intervenant du créneau ou, pour une activité sans
     /// créneau (permanence, étude…), l'auteur de l'appel.
+    /// Droit sur un appel ; un refus est noté pour l'alerte de la vie scolaire (AS0). La note ne change jamais la
+    /// réponse : si elle échoue, le refus reste un refus.
     pub(crate) async fn autoriser_acces_appel(
+        &self,
+        appel: &Appel,
+        acteur_user_id: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        let decision = self.decider_acces_appel(appel, acteur_user_id, role).await;
+        if matches!(decision, Err(EntDbError::Forbidden)) {
+            if let Ok(mut tx) = TenantTx::begin(&self.pool, appel.etablissement_id).await {
+                let note = sqlx::query(
+                    "INSERT INTO ent_appel_refus (id, etablissement_id, user_id, appel_id) VALUES ($1, $2, $3, $4)",
+                )
+                .bind(Uuid::new_v4())
+                .bind(appel.etablissement_id)
+                .bind(acteur_user_id)
+                .bind(appel.id)
+                .execute(&mut *tx)
+                .await;
+                if note.is_ok() {
+                    let _ = tx.commit().await;
+                }
+            }
+        }
+        decision
+    }
+
+    async fn decider_acces_appel(
         &self,
         appel: &Appel,
         acteur_user_id: Uuid,
@@ -12032,6 +12124,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if !Self::role_can_manage_continuum(role) {
             return Err(EntDbError::Forbidden);
         }
+        if let Some(motif) = self.blocages_de_montee(cmd.etablissement_id, &cmd.annee_courante).await?.get(&cmd.eleve_id) {
+            return Err(crate::internat_nuit::conflit(match *motif {
+                "redoublement_decide" => "redoublement décidé : passer par la montée de classe",
+                "depart_decide" => "départ décidé pour cet élève",
+                _ => "décision de passage pas encore définitive",
+            }));
+        }
         self.montee_rapide(cmd, jour, true).await
     }
 
@@ -12094,8 +12193,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let actor = cmd.actor_user_id.clone();
         let mut montes = Vec::new();
         let mut ignores = Vec::new();
+        // La décision du conseil ou de la fiche de dialogue passe avant la montée automatique.
+        let blocages = self.blocages_de_montee(cmd.etablissement_id, &cmd.annee_courante).await?;
 
         for c in candidats {
+            if let Some(motif) = blocages.get(&c.eleve_id) {
+                ignores.push(LotMonteeIgnore { eleve_id: c.eleve_id, motif: (*motif).into() });
+                continue;
+            }
             if let Some(proj) = self
                 .continuum
                 .get_scolarite(cmd.etablissement_id, c.eleve_id, &annee_n1)
@@ -19315,9 +19420,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     "facture",
                     &format!("Facture {}", emise.numero),
                     &format!(
-                        "Votre facture {} d'un montant de {} est disponible dans le portail famille (rubrique Facturation).",
-                        emise.numero,
-                        domain_eleve::euros_centimes(emise.total_centimes)
+                        "Votre facture {} est disponible dans le portail famille (rubrique Facturation).",
+                        emise.numero
                     ),
                     "facture",
                     emise.id,

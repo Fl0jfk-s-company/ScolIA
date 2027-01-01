@@ -256,6 +256,7 @@ fn GenerationSeances(annee: AnneeStatutDto) -> impl IntoView {
     });
     let generer = Callback::new(move |_| {
         let Some((d, a)) = plage.get_untracked() else {
+            ecriture.manque("Choisissez la plage horaire.");
             return;
         };
         ecriture.lancer(async move {

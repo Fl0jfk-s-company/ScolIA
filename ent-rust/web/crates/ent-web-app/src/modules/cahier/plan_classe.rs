@@ -174,10 +174,10 @@ fn Editeur(plan: PlanClasseDto, ecriture: Ecriture) -> impl IntoView {
         {move || refus.get().map(|m| view! { <Alerte niveau=Niveau::Avertissement titre=m/> })}
         <p class="plan-tableau">"Tableau"</p>
         <div
-            class="plan-grille"
+            // Une classe par nombre de colonnes : un attribut style est bloqué par la politique de sécurité.
+            class=move || format!("plan-grille plan-grille--{}", grille.with(|g| g.colonnes))
             role="group"
             aria-label="Plan de la salle"
-            style=move || format!("grid-template-columns: repeat({}, minmax(5rem, 1fr));", grille.with(|g| g.colonnes))
         >
             {move || {
                 let g = grille.get();

@@ -590,6 +590,7 @@ fn DossierRepris() -> impl IntoView {
         ev.prevent_default();
         let q = recherche.get_untracked().trim().to_string();
         if q.is_empty() {
+            ecr.manque("Saisissez un nom à chercher.");
             return;
         }
         ecr.lancer(async move {

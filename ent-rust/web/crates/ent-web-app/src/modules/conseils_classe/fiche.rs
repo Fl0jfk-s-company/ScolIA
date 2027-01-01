@@ -867,6 +867,26 @@ fn Proces(d: Donnees, pv: PvApercuDto, ecriture: Ecriture) -> impl IntoView {
             Ok("Synthèse des délégués validée.".into())
         });
     });
+    let clore = Callback::new(move |_| {
+        ecriture.lancer(async move {
+            session::client().conseil_clore(id).await?;
+            Ok("Conseil clos.".into())
+        });
+    });
+    let telecharger = Callback::new(move |_| {
+        leptos::task::spawn_local(async move {
+            let r = match session::client().conseil_pv_pdf(id).await {
+                Ok(o) => crate::noyau::telechargement::enregistrer_telechargement(
+                    "proces-verbal.pdf",
+                    "application/pdf",
+                    &o,
+                ),
+                Err(e) => Err(crate::noyau::ecriture::message_echec(e)),
+            };
+            ecriture.erreur.set(r.err());
+        });
+    });
+    let a_clore = preside && valide && s_valide && d.fiche.conseil.etat == "tenu";
     view! {
         <h2>"Procès-verbal"</h2>
         <p class="texte-attenue">{format!("{} présent(s), {} excusé(s), {} absent(s), {} élève(s) examiné(s).", pv.presents.len(), pv.excuses.len(), pv.absents.len(), pv.decisions.len())}</p>
@@ -875,6 +895,7 @@ fn Proces(d: Donnees, pv: PvApercuDto, ecriture: Ecriture) -> impl IntoView {
                 <Badge libelle="Validé" ton=TonEtat::Ok/>
                 <p>{synthese.get_untracked()}</p>
                 <p>{interventions.get_untracked()}</p>
+                <Bouton variante=Variante::Secondaire on_click=telecharger>"Télécharger le procès-verbal (PDF)"</Bouton>
             }.into_any()
         } else {
             view! {
@@ -903,5 +924,9 @@ fn Proces(d: Donnees, pv: PvApercuDto, ecriture: Ecriture) -> impl IntoView {
                 </div>
             }.into_any()
         }}
+        {a_clore.then(|| view! {
+            <p class="texte-attenue">"Le procès-verbal et la synthèse sont validés. Clore le conseil le fige définitivement."</p>
+            <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=clore>"Clore le conseil"</Bouton>
+        })}
     }
 }

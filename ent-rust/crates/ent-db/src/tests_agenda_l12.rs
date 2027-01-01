@@ -247,3 +247,69 @@ async fn ag2_plage_occupee_declaree_rend_indisponible_sans_motif() {
     assert_eq!(ent.agenda_occupe_miennes(&prof).await.unwrap().len(), 1);
     ent.agenda_occupe_retirer(&prof, id).await.unwrap();
 }
+
+#[tokio::test]
+async fn ag9_alerte_d_interdiction_sur_la_liste_du_jour() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let (dir, parent) = (cast.direction.user_id, cast.parent_lea.user_id);
+    let a = Acteur {
+        etablissement_id: etab,
+        user_id: dir,
+        role: Role::Direction.as_str(),
+    };
+    let rdv = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_agenda_rdv (id, etablissement_id, eleve_id, hote_user_id, initiative, demande_par_user_id, statut, debut, fin) \
+         VALUES ($1, $2, $3, $4, 'personnel', $4, 'confirme', (ent_aujourdhui_etab($2) + time '12:00') AT TIME ZONE 'Europe/Paris', \
+                 (ent_aujourdhui_etab($2) + time '12:30') AT TIME ZONE 'Europe/Paris')",
+    )
+    .bind(rdv)
+    .bind(etab)
+    .bind(cast.eleve_lea_id)
+    .bind(dir)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_agenda_rdv_participant (id, etablissement_id, rdv_id, user_id, role) VALUES ($1, $2, $3, $4, 'responsable')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(rdv)
+    .bind(parent)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let alerte = async || {
+        let liste = ent.agenda_accueil_jour(&a, None).await.unwrap();
+        liste.elements.into_iter().find(|e| e.rdv_id == Some(rdv)).expect("rendez-vous du jour").alerte
+    };
+    assert_eq!(alerte().await, None);
+    let interdiction = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par) \
+         SELECT $1, $2, $3, p.id, ARRAY['remise'], 'decision_justice', 'Appeler la direction', ent_aujourdhui_etab($2) - 1, $5 \
+           FROM ent_personne p WHERE p.etablissement_id = $2 AND p.user_id = $4",
+    )
+    .bind(interdiction)
+    .bind(etab)
+    .bind(cast.eleve_lea_id)
+    .bind(parent)
+    .bind(dir)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let vu = alerte().await.expect("alerte pour la personne visée");
+    assert!(vu.contains("Appeler la direction") && !vu.contains("justice"), "{vu}");
+    // Un autre visiteur prend sa place : le rendez-vous reste sur la liste, sans alerte.
+    sqlx::query("UPDATE ent_agenda_rdv_participant SET user_id = $2 WHERE rdv_id = $1")
+        .bind(rdv)
+        .bind(cast.prof.user_id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(alerte().await, None, "la personne visée n'est pas attendue");
+}

@@ -4,6 +4,7 @@
 //! sont décidés par le serveur. Ajout et retrait d'élèves depuis la composition ; création,
 //! génération, demi-groupes, dédoublement et mise à jour : `creation.rs`.
 
+mod correction;
 mod creation;
 pub mod modele;
 
@@ -273,6 +274,7 @@ fn DialogueMembres(ouvert: RwSignal<bool>, cible: RwSignal<Option<GroupeDto>>) -
                                     {d.membres.into_iter().map(|m| {
                                         let nom = format!("{} {}", m.prenom, m.nom);
                                         let (id, affiche, libelle) = (m.eleve_id, nom.clone(), format!("Retirer {nom} du groupe"));
+                                        let nom_corrige = nom.clone();
                                         let retirer = Callback::new(move |_| {
                                             let Some(g) = cible.get_untracked() else { return };
                                             let jour = date_effet();
@@ -294,6 +296,7 @@ fn DialogueMembres(ouvert: RwSignal<bool>, cible: RwSignal<Option<GroupeDto>>) -
                                             <Bouton variante=Variante::Discret libelle_accessible=libelle
                                                 desactive=Signal::derive(move || ecriture.en_cours.get())
                                                 on_click=retirer>"Retirer"</Bouton>
+                                            <correction::Corriger eleve=m.eleve_id nom=nom_corrige groupe=cible ecriture=ecriture/>
                                         </li>
                                     }}).collect_view()}
                                 </ul>
@@ -376,6 +379,7 @@ fn AjoutParClasse(
             .filter(|id| !deja.contains(id))
             .collect();
         if ids.is_empty() {
+            ecriture.manque("Sélectionnez au moins une ligne.");
             return;
         }
         let jour = chrono::NaiveDate::parse_from_str(effet.get_untracked().trim(), "%Y-%m-%d").ok();

@@ -150,6 +150,7 @@ fn LignePeriode(
     });
     let affecter = move |_| {
         let Ok(r) = referent.get_untracked().parse::<Uuid>() else {
+            ecriture.manque("Choisissez le référent.");
             return;
         };
         referent_ouvert.set(false);

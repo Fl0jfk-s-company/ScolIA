@@ -1037,6 +1037,10 @@ async fn budget_versions_vote_et_suivi() {
     let det = ent.cg_budget_detail_a(c.etab, c.sec, SEC, v1.id).await.unwrap();
     assert_eq!(det.lignes.len(), 2);
     assert_eq!((det.budget.total_charges_centimes, det.budget.total_produits_centimes), (100_000, 16_000));
+    // Plusieurs lignes : toutes, ou aucune.
+    invalide(ent.cg_budget_lignes_lot_a(c.etab, c.sec, SEC, v1.id, &[ligne("606100", 1), ligne("999999", 1)], t(9, 16)).await);
+    assert_eq!(ent.cg_budget_detail_a(c.etab, c.sec, SEC, v1.id).await.unwrap().budget.total_charges_centimes, 100_000);
+    invalide(ent.cg_budget_proposition_a(c.etab, c.sec, SEC, v1.id, &PropositionBudgetBody::default(), t(9, 16)).await);
 
     // Proposé : lignes figées ; renvoyé en brouillon, elles se rouvrent.
     ent.cg_budget_proposer_a(c.etab, c.sec, SEC, v1.id, t(9, 17)).await.unwrap();

@@ -156,10 +156,26 @@ pub struct Indicateurs {
     pub incidents_ouverts: i64,
 }
 
+/// Réussite d'un examen et d'une session (EXA-431, R-EX28) : agrégée, masquée sous [`EFFECTIF_MINIMAL`] présents.
+#[derive(Debug, Clone, Serialize)]
+pub struct Reussite {
+    pub examen_code: String,
+    pub session_libelle: String,
+    /// `None` : effectif trop petit pour être montré.
+    pub presents: Option<i64>,
+    pub admis: Option<i64>,
+    /// Pourcentage entier d'admis parmi les présents.
+    pub taux_pct: Option<i64>,
+}
+
+/// Sous cet effectif, aucun nombre n'est montré (R-EX28).
+const EFFECTIF_MINIMAL: i64 = 5;
+
 #[derive(Debug, Clone, Serialize)]
 pub struct TableauBord {
     pub lignes: Vec<LigneTableauBord>,
     pub indicateurs: Indicateurs,
+    pub reussite: Vec<Reussite>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -684,7 +700,28 @@ impl PgEnt {
                JOIN ent_exa_session s ON s.etablissement_id = e.etablissement_id AND s.id = e.session_id
               WHERE i.etablissement_id = $1 AND s.etat <> 'annulee' AND s.annee_id = (SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante LIMIT 1)")
             .bind(etab).fetch_one(&mut *tx).await.map_err(db)?;
+        // Les quatre dernières sessions dont les décisions finales sont connues ; absents et second groupe en attente hors du compte.
+        let resultats: Vec<(String, String, i64, i64)> = sqlx::query_as(
+            "SELECT examen_code, session_libelle, count(*), count(*) FILTER (WHERE decision IN ('admis', 'admis_apres_second_groupe'))
+               FROM ent_exa_resultat_officiel
+              WHERE etablissement_id = $1 AND decision IN ('admis', 'admis_apres_second_groupe', 'ajourne')
+                AND date_resultat <= ent_aujourdhui_etab($1)
+              GROUP BY examen_code, session_libelle ORDER BY max(date_resultat) DESC, examen_code LIMIT 4")
+            .bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
+        let reussite = resultats
+            .into_iter()
+            .map(|(examen_code, session_libelle, presents, admis)| {
+                let montre = presents >= EFFECTIF_MINIMAL;
+                Reussite {
+                    examen_code,
+                    session_libelle,
+                    presents: montre.then_some(presents),
+                    admis: montre.then_some(admis),
+                    taux_pct: montre.then(|| (admis * 100 + presents / 2) / presents),
+                }
+            })
+            .collect();
         let lignes: Vec<LigneTableauBord> = l
             .into_iter()
             .map(
@@ -747,6 +784,7 @@ impl PgEnt {
         Ok(TableauBord {
             lignes,
             indicateurs,
+            reussite,
         })
     }
 

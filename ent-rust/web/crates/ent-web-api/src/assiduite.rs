@@ -251,6 +251,13 @@ impl ApiClient {
     }
 
     /// `GET /assiduite/ma-classe` : comptes par élève des classes dont on est professeur principal (AS-237).
+    /// IND-136, IND-137 : ma classe comparée au niveau, sans nom.
+    pub async fn pil_ma_classe(
+        &self,
+    ) -> Result<Vec<ent_types::pilotage::MaClassePilotageDto>, ApiError> {
+        self.appel(Methode::Get, "/pilotage/ma-classe", None).await
+    }
+
     pub async fn ma_classe(&self) -> Result<Vec<LigneMaClasseDto>, ApiError> {
         self.appel(Methode::Get, "/assiduite/ma-classe", None).await
     }

@@ -359,7 +359,7 @@
           "id": "<uuid:7>",
           "montant_centimes": 1000,
           "moyen": "especes",
-          "numero": "Q-F2026-000006-01"
+          "numero": "Q-F<annee>-000006-01"
         }
       ],
       "reste_centimes": 4500
@@ -449,7 +449,7 @@
           "id": "<uuid:7>",
           "montant_centimes": 1000,
           "moyen": "especes",
-          "numero": "Q-F2026-000006-01"
+          "numero": "Q-F<annee>-000006-01"
         },
         {
           "emise_at": "<ts>",
@@ -458,7 +458,7 @@
           "id": "<uuid:9>",
           "montant_centimes": 4500,
           "moyen": "virement",
-          "numero": "Q-F2026-000006-02"
+          "numero": "Q-F<annee>-000006-02"
         }
       ],
       "reste_centimes": 0
@@ -628,7 +628,7 @@
       "id": "<uuid:7>",
       "montant_centimes": 1000,
       "moyen": "especes",
-      "numero": "Q-F2026-000006-01"
+      "numero": "Q-F<annee>-000006-01"
     },
     "statut": 200
   },

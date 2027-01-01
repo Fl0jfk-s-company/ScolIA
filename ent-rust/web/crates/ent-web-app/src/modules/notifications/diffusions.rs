@@ -197,9 +197,13 @@ fn Composer() -> impl IntoView {
                 None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun message."/> }.into_any(),
-                Some(Ok(l)) => view! {
+                Some(Ok(mut l)) => view! {
                     <ul class="jvs-liste">
-                        {l.into_iter().map(|d| view! { <LigneDiffusion d=d ecriture=ecriture/> }).collect_view()}
+                        // Les envois programmés restés en attente d'abord.
+                        {{
+                            l.sort_by_key(|d| !(d.statut == "apercu" && d.public_avant.is_some()));
+                            l
+                        }.into_iter().map(|d| view! { <LigneDiffusion d=d ecriture=ecriture/> }).collect_view()}
                     </ul>
                 }.into_any(),
             }}
@@ -236,6 +240,16 @@ fn LigneDiffusion(d: Diffusion, ecriture: Ecriture) -> impl IntoView {
                 <p class="texte-attenue">{format!("{} personne(s)", d.nb_personnes)}
                     {d.annulable_jusqua.filter(|_| d.statut == "en_delai").map(|j| format!(" · part le {}", date_heure_paris(j)))}
                 </p>
+                {d.public_avant.filter(|_| d.statut == "apercu").map(|avant| view! {
+                    <p role="status"><strong>{if avant == d.nb_personnes {
+                        "Pas parti à la date prévue : une deuxième personne doit valider. Confirmez ou annulez.".to_string()
+                    } else {
+                        format!(
+                            "Pas parti à la date prévue : {} destinataire(s) au lieu de {avant}. Confirmez ou annulez.",
+                            d.nb_personnes
+                        )
+                    }}</strong></p>
+                })}
                 // On ne confirme ni ne valide un message sans pouvoir le lire en entier.
                 {matches!(d.statut.as_str(), "apercu" | "en_attente_validation").then(|| view! { <p>{d.texte}</p> })}
                 {(d.statut == "en_attente_validation" && !d.peut_valider).then(|| view! {

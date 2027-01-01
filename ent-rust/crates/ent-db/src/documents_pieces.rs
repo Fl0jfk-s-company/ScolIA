@@ -1259,6 +1259,17 @@ impl PgEnt {
             Some(&motif),
         )
         .await?;
+        // La tâche « Pièce à déposer » se ferme tout de suite, sans attendre le rapprochement.
+        crate::afaire_service::resynchroniser_objet(
+            &mut tx,
+            a.etablissement_id,
+            "doc.deposer",
+            demande_id,
+            crate::afaire::MotifClotureAfaire::SansObjet,
+            Some(a.user_id),
+            chrono::Utc::now(),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -2599,7 +2610,8 @@ mod tests {
                 "{interdit} ne doit pas exister"
             );
         }
-        // L'identité n'est jamais conservée ; seul le type technique de reprise n'est pas demandable.
+        // L'identité n'est jamais conservée. Ne se demandent pas à une famille : l'attestation de certification, versée au
+        // dossier par l'établissement (EX14), et le type technique de reprise.
         let non_gardees: HashSet<_> = CATALOGUE.iter().filter(|t| !t.copie_gardee).map(|t| t.code).collect();
         assert_eq!(non_gardees, HashSet::from(["piece_identite", "agent_identite"]));
         assert_eq!(

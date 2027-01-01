@@ -263,9 +263,20 @@ const GARDES_DE_REJEU: &[(&str, &str)] = &[
     (
         "748_sortie_cloture_liste",
         "DO $$ BEGIN
-        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ent_sortie_document_type_v2_chk')
+        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname IN ('ent_sortie_document_type_v2_chk', 'ent_sortie_document_type_v4_chk'))
            AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ent_sortie_document_type_v3_chk') THEN
             ALTER TABLE ent_sortie_document ADD CONSTRAINT ent_sortie_document_type_v3_chk CHECK (true);
+        END IF;
+    END $$",
+    ),
+    // 8696 remplace la v2 par la v4 (`dossier_comptable`) : au rejeu, 6937 recréerait la v2 et refuserait un dossier
+    // existant. Une v2 factice fait sauter son bloc ; 8696 la retire.
+    (
+        "6937_sortie_bon_pour_accord",
+        "DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ent_sortie_document_type_v4_chk')
+           AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ent_sortie_document_type_v2_chk') THEN
+            ALTER TABLE ent_sortie_document ADD CONSTRAINT ent_sortie_document_type_v2_chk CHECK (true);
         END IF;
     END $$",
     ),
@@ -404,13 +415,21 @@ const CONTRAINTES_REMPLACEES: &[(&str, &str)] = &[
     ("7496_materiel_sortie", "ent_materiel_journal_action_check"),
     ("3031_postbac_pba9_suivi_livret", "ent_apprentissage_lien_acces_objet_consulte_check"),
     ("7410_voyages_conservation_purge_auto", "ent_sortie_purge_categorie_check"),
+    // 7416 remplace la liste de codes des rappels de sortie (v9) : 748 ne repose plus la v3, plus courte
+    // (instruction indentée dans un bloc DO).
+    ("748_sortie_cloture_liste", "ent_sortie_rappel_code_v3_chk"),
     ("7651_echanges_exports_sds", "ent_ech_export_type_export_check"),
+    // 8572 ajoute « effectifs », « registre_eleves » et « transfert » aux listes de 7656 et 8570.
+    ("7656_echanges_exports_apple", "ent_ech_export_type_export_check"),
+    ("8570_echanges_traces_personne", "ent_ech_export_type_export_check"),
     ("6811_lot_prelevement_automatique", "ent_pay_lot_ecarte_code_check"),
     ("8502_pay_lot_retrait_manuel", "ent_pay_lot_ecarte_code_check"),
     ("333_structure_calendrier", "ent_structure_journal_objet_check"),
     ("338_structure_offre", "ent_structure_journal_objet_check"),
     ("339_structure_groupes", "ent_structure_journal_objet_check"),
     ("341_cours", "ent_structure_journal_objet_check"),
+    // 8694 ajoute « demande_structure » à la liste : 8133 ne repose plus la sienne, plus courte.
+    ("8133_structure_scenarios", "ent_structure_journal_objet_check"),
     ("481_msg_m0b_securite_fiabilite", "ent_notif_envoi_statut_chk"),
     ("2242_assiduite_as2_appel_v2", "ent_appel_ligne_lieu_chk"),
     ("2264_dis_d2_punitions_retenues", "ent_dis_journal_objet_type_chk"),
@@ -454,7 +473,7 @@ fn sans_contraintes_remplacees<'a>(nom: &str, sql: &'a str) -> std::borrow::Cow<
     let mut garde = String::with_capacity(sql.len());
     let mut saute = false;
     for ligne in sql.lines() {
-        saute = saute || (ligne.starts_with("ALTER TABLE") && contraintes.iter().any(|c| ligne.contains(c)));
+        saute = saute || (ligne.trim_start().starts_with("ALTER TABLE") && contraintes.iter().any(|c| ligne.contains(c)));
         if saute {
             saute = !ligne.trim_end().ends_with(';');
             continue;

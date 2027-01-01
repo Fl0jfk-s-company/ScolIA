@@ -464,6 +464,74 @@ impl<'a> Etat<'a> {
         m
     }
 
+    /// Nombre de pièces déjà posées de l'intervenant `a` qui tombent sur une plage qu'il préfère éviter.
+    fn voeux_non_suivis_de(&self, a: Uuid) -> i64 {
+        let Some(evites) = self.e.evites.get(&a) else { return 0 };
+        let mut n = 0;
+        for jour in &self.e.jours {
+            for &q in &self.par_jour[*jour as usize] {
+                if let Some(pos) = &self.position[q] {
+                    if self.cours(q).intervenants.contains(&a)
+                        && (pos.debut..pos.debut + self.e.pieces[q].duree).any(|i| evites.contains(&(*jour, i)))
+                    {
+                        n += 1;
+                    }
+                }
+            }
+        }
+        n
+    }
+
+    /// Vœux non suivis : total, et somme des carrés par intervenant (plus petite quand ils sont mieux partagés).
+    fn bilan_voeux(&self) -> (i64, i64) {
+        self.e.evites.keys().fold((0, 0), |(t, c), a| {
+            let n = self.voeux_non_suivis_de(*a);
+            (t + n, c + n * n)
+        })
+    }
+
+    fn partager_voeux(&mut self, mobiles: &[usize]) {
+        let mut bilan = self.bilan_voeux();
+        for &i in mobiles {
+            for &j in mobiles {
+                if i == j || bilan.0 == 0 || self.e.pieces[i].duree != self.e.pieces[j].duree {
+                    continue;
+                }
+                if !self.payer() {
+                    return;
+                }
+                let (Some(a), Some(b)) = (self.position[i].clone(), self.position[j].clone()) else { continue };
+                if (a.jour, a.debut) == (b.jour, b.debut) {
+                    continue;
+                }
+                let avant = self.qualite();
+                self.oter(i);
+                self.oter(j);
+                if let Some(x) = self.libre(i, b.jour, b.debut) {
+                    self.poser(i, x);
+                    if let Some(y) = self.libre(j, a.jour, a.debut) {
+                        self.poser(j, y);
+                        let apres = self.bilan_voeux();
+                        let q = self.qualite();
+                        if apres.0 <= bilan.0
+                            && apres.1 < bilan.1
+                            && q.trous_classes <= avant.trous_classes
+                            && q.pauses_courtes <= avant.pauses_courtes
+                            && q.journees_longues <= avant.journees_longues
+                        {
+                            bilan = apres;
+                            continue;
+                        }
+                        self.oter(j);
+                    }
+                    self.oter(i);
+                }
+                self.poser(i, a);
+                self.poser(j, b);
+            }
+        }
+    }
+
     /// Coût des préférences pour la pièce `p` posée en `pos` (la pièce ne doit pas être posée).
     fn cout(&mut self, p: usize, pos: &Position) -> i64 {
         let cours = self.cours(p);
@@ -486,7 +554,8 @@ impl<'a> Etat<'a> {
             c += 4 * (i64::from(trous(prof | bits)) - i64::from(trous(prof)));
             if let Some(ev) = self.e.evites.get(a) {
                 if (pos.debut..pos.debut + self.e.pieces[p].duree).any(|i| ev.contains(&(pos.jour, i))) {
-                    c += 20;
+                    // Équité : un vœu de plus non suivi coûte davantage à qui en a déjà, pour ne pas charger le même.
+                    c += 20 + 15 * self.voeux_non_suivis_de(*a);
                 }
             }
         }
@@ -837,6 +906,9 @@ pub fn generer(entree: &Entree, r: Reglage) -> Resultat {
             _ => etat.poser(i, avant),
         }
     }
+
+    // 5. Équité : échanger deux pièces quand cela répartit mieux les vœux non suivis, sans en créer davantage.
+    etat.partager_voeux(&mobiles);
 
     let mut res = Resultat { qualite: etat.qualite(), budget_epuise: etat.budget == 0, ..Default::default() };
     let ejectee = |p: &Piece, pos: &Position| {

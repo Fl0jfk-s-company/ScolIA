@@ -55,6 +55,7 @@ pub fn Fusion(personne: PersonneDto, apres: Callback<()>) -> impl IntoView {
         ev.prevent_default();
         erreur.set(None);
         let Some((id, _)) = source.get_untracked() else {
+            ecriture.manque("Choisissez la fiche à fusionner.");
             return;
         };
         let m = motif.get_untracked().trim().to_string();

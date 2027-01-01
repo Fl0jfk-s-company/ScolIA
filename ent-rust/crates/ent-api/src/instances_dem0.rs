@@ -29,6 +29,7 @@ pub fn routes() -> Router<AppState> {
         .route("/instances", get(liste).post(creer))
         .route("/instances/{id}/composition", get(composition))
         .route("/instances/{id}/composition/export", get(composition_csv))
+        .route("/instances/{id}/composition/pdf", get(composition_pdf))
         .route("/instances/{id}/sieges", post(ajouter_siege))
         .route("/instances/personnes", get(chercher_personnes))
         .route("/instances/personnes/eleve/{id}", post(personne_de_l_eleve))
@@ -112,6 +113,20 @@ async fn composition_csv(State(st): State<AppState>, s: EntSession, Path(id): Pa
             (header::CONTENT_DISPOSITION, "attachment; filename=\"composition.csv\""),
         ],
         csv,
+    )
+        .into_response())
+}
+
+/// La composition en PDF (mêmes droits et mêmes champs que le tableau).
+async fn composition_pdf(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Query(f): Query<FiltreDate>) -> Res<axum::response::Response> {
+    use axum::response::IntoResponse;
+    let pdf = st.ent.instance_composition_pdf_for_actor(s.etablissement_id, s.user_id, &s.role, id, jour(f.date)).await.map_err(map_db)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/pdf"),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"composition.pdf\""),
+        ],
+        pdf,
     )
         .into_response())
 }

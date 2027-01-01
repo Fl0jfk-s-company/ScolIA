@@ -141,7 +141,7 @@ impl PgEnt {
         Ok(l)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "labo"))]
     pub(crate) async fn sorties_anticipees_du_jour_essai(
         &self,
         etab: Uuid,

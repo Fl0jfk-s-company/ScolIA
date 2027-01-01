@@ -31,6 +31,8 @@ data class EngagementVoyage(
     @SerialName("paiement_modalites") val paiementModalites: String? = null,
     /** Dernier prix annoncé aux familles, en centimes, par élève ; absent tant qu'aucun prix n'est figé. */
     @SerialName("prix_centimes") val prixCentimes: Long? = null,
+    /** Inscriptions closes : plus d'acceptation depuis l'appli (le refus reste possible). */
+    @SerialName("inscriptions_closes") val inscriptionsCloses: Boolean = false,
 )
 
 @Serializable

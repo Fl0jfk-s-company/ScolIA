@@ -2211,3 +2211,6 @@ async fn rls_strict_tables_du_lot_s5() {
         assert_eq!(n, 0, "{table}");
     }
 }
+
+#[path = "tests_structure_demandes.rs"]
+mod demandes;

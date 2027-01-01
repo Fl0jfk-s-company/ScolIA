@@ -458,7 +458,7 @@ impl PgEnt {
             }
             let statut: Option<String> = r.try_get("statut").map_err(db)?;
             let etat = match statut.as_deref() {
-                Some("moyenne" | "dispense") => "saisie",
+                Some("moyenne" | "dispense" | "appreciation") => "saisie",
                 Some(_) => "en_attente",
                 None => "manquante",
             };
@@ -554,7 +554,7 @@ impl PgEnt {
         let p = Self::eva_v16_preparer_tx(&mut tx, etab, enseignement, &e, body.periode_id).await?;
         let saisie: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM public.eva_moyenne_externe WHERE etablissement_id = $1
-                               AND enseignement_externe_id = $2 AND periode_id = $3 AND statut IN ('moyenne', 'dispense'))",
+                               AND enseignement_externe_id = $2 AND periode_id = $3 AND statut IN ('moyenne', 'dispense', 'appreciation'))",
         )
         .bind(etab)
         .bind(enseignement)

@@ -734,6 +734,7 @@ fn LigneConvocation(
                     on_click=Callback::new(move |_| {
                         let p = presence.get_untracked();
                         if p.is_empty() {
+                            ecriture.manque("Indiquez la valeur demandée.");
                             return;
                         }
                         let corps = json!({ "presences": [{ "eleve_id": eleve, "presence": p, "performance": performance.get_untracked(), "rang": rang }] });

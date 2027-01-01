@@ -9,9 +9,11 @@ let ecranSurveillanceExamen = EcranDeclare(.surveillanceExamen) { EcranSurveilla
 
 /// Surveillance d'examen (socle 38, EX16), miroir de `SurveillanceExamen.kt` : le surveillant voit ses salles, pointe les
 /// candidats, note les sorties et signale un incident. Le serveur juge ; les aménagements n'apparaissent que sous forme de
-/// codes de mesures. Aucun cache hors ligne : une coupure empêche l'action et le dit.
+/// codes de mesures. La liste et l'appel se relisent sans réseau (cache chiffré du jour) ; pointages et sorties pris sans réseau
+/// restent sur le téléphone et partent au retour (EXA-421), sans écraser la saisie faite entre-temps par une autre personne.
 struct EcranSurveillanceExamen: View {
     let modele: AppModele
+    @Environment(\.openURL) private var ouvrirSujet
     @State private var choisie: MaSurveillance?
     @State private var version = 0
     @State private var erreur: String?
@@ -42,11 +44,17 @@ struct EcranSurveillanceExamen: View {
                 List {
                     if let e = erreur { Section { MessageErreur(texte: e) } }
                     Section("Mes surveillances") {
-                        Chargeur(modele: modele, cle: "mes-surveillances-examen#\(version)", charger: {
+                        Chargeur(modele: modele, cle: "mes-surveillances-examen#\(version)", charger: { () async throws -> Lecture<([MaSurveillance], [ErratumExamen])> in
                             // Les errata sont lus avec la liste : un erratum non lu se voit avant d'ouvrir la salle.
                             // Leur échec ne bloque pas la liste.
                             let errata = (try? await modele.client!.erratasExamen()) ?? []
-                            return direct((SurveillanceExamens.ordonner(try await modele.client!.mesSurveillancesExamen()), errata))
+                            let lu: Lecture<[MaSurveillance]>
+                            if let l = modele.lecteur {
+                                lu = try await l.lire(SurveillanceExamens.cheminSurveillances, [MaSurveillance].self)
+                            } else {
+                                lu = direct(try await modele.client!.mesSurveillancesExamen())
+                            }
+                            return Lecture(valeur: (SurveillanceExamens.ordonner(lu.valeur), errata), horsLigne: lu.horsLigne, horodatage: lu.horodatage)
                         }) { donnees, _ in
                             let (liste, errata) = donnees
                             if liste.isEmpty { Text("Aucune surveillance d'examen ne t'est confiée.") }
@@ -80,6 +88,30 @@ struct EcranSurveillanceExamen: View {
                             }
                         }
                     }
+                    // La banque n'est ouverte qu'aux professeurs, à la direction et à la gestion : un refus la laisse vide.
+                    Section("Banque de sujets") {
+                        Chargeur(modele: modele, cle: "banque-sujets", charger: {
+                            // Seul un refus de droit donne une liste vide : une coupure reste signalée.
+                            do { return direct(try await modele.client!.banqueSujetsExamens()) }
+                            catch ErreurApi.interdit { return direct([SujetBanque]()) }
+                        }) { sujets, _ in
+                            if sujets.isEmpty { Text("Aucun sujet à consulter.") }
+                            ForEach(sujets) { b in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Ligne(titre: "\(b.epreuve) · \(b.variante)", detail: [b.matiere, b.session].compactMap { $0 }.joined(separator: " · "))
+                                    Button("Télécharger (journalisé)") {
+                                        agir {
+                                            let lien = try await modele.client!.lienSujetBanque(b.sujetId, cle: UUID().uuidString)
+                                            if let u = URL(string: NotesFrais.adresseAbsolue(base: modele.client!.baseURL.absoluteString, url: lien.url)) {
+                                                ouvrirSujet(u)
+                                            }
+                                        }
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                        }
+                    }
                 }
                 .navigationTitle("Surveillance d'examen")
             }
@@ -101,6 +133,36 @@ private struct SalleSurveillance: View {
     @State private var incidentSignale = false
     @State private var minutesRendues = ""
     @State private var motifInterruption = ""
+    @State private var attente = 0
+    @State private var garde: String?
+
+    private func pointer(_ g: GesteExamen) {
+        modele.journalExamen.noter(g)
+        modele.enregistrerJournalExamen()
+        envoyerGestes()
+    }
+
+    private func envoyerGestes() {
+        erreur = nil
+        Task { @MainActor in
+            do {
+                let r = try await modele.client!.envoyerGestesExamen(modele.journalExamen, cles: modele.cles)
+                attente = r.restants
+                garde = r.restants > 0 ? "Sans réseau : gardé sur le téléphone." : nil
+                if let m = r.motif { erreur = "Pointage refusé. \(m)" }
+                modele.enregistrerJournalExamen()
+                rechargement += 1
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch ErreurApi.appliTropAncienne(let m) {
+                modele.miseAJourRequise = m
+            } catch {
+                erreur = error.localizedDescription
+            }
+        }
+    }
+
+    private func maintenant() -> String { ISO8601DateFormatter().string(from: Date()) }
 
     private func agir(_ travail: @escaping () async throws -> Void) {
         enCours = true
@@ -151,9 +213,23 @@ private struct SalleSurveillance: View {
                     }
                 }
             }
+            if attente > 0 {
+                Section {
+                    Text("\(attente) geste(s) gardé(s) sur le téléphone, pas encore envoyé(s).")
+                    if let g = garde { Text(g).font(Academie.police(.footnote)) }
+                    Button("Envoyer maintenant") { envoyerGestes() }
+                }
+            }
             Section("Candidats") {
-                Chargeur(modele: modele, cle: "appel-examen-\(surveillance.salleEpreuveId)#\(rechargement)", charger: {
-                    direct(SurveillanceExamens.ordonnerAppel(try await modele.client!.appelSalleExamen(surveillance.salleEpreuveId)))
+                Chargeur(modele: modele, cle: "appel-examen-\(surveillance.salleEpreuveId)#\(rechargement)", charger: { () async throws -> Lecture<[LigneAppelExamen]> in
+                    let lu: Lecture<[LigneAppelExamen]>
+                    if let l = modele.lecteur {
+                        lu = try await l.lire(SurveillanceExamens.cheminAppel(surveillance.salleEpreuveId), [LigneAppelExamen].self)
+                    } else {
+                        lu = direct(try await modele.client!.appelSalleExamen(surveillance.salleEpreuveId))
+                    }
+                    let lignes = SurveillanceExamens.appliquer(lu.valeur, modele.journalExamen.enAttente())
+                    return Lecture(valeur: SurveillanceExamens.ordonnerAppel(lignes), horsLigne: lu.horsLigne, horodatage: lu.horodatage)
                 }) { lignes, _ in
                     Text(SurveillanceExamens.resume(lignes)).font(Academie.police(.footnote))
                     if lignes.isEmpty { Text("Aucun candidat dans cette salle.") }
@@ -171,7 +247,7 @@ private struct SalleSurveillance: View {
                             HStack {
                                 ForEach(SurveillanceExamens.statuts) { st in
                                     Button(st.libelle) {
-                                        agir { try await modele.client!.emargerCandidat(c.candidatId, statut: st.code) }
+                                        pointer(GesteExamen(salle: surveillance.salleEpreuveId, candidat: c.candidatId, statut: st.code, le: maintenant()))
                                     }
                                     .buttonStyle(.bordered)
                                     .disabled(enCours || c.statut == st.code)
@@ -180,11 +256,11 @@ private struct SalleSurveillance: View {
                             if SurveillanceExamens.peutSortir(c) {
                                 HStack {
                                     Button("Copie rendue") {
-                                        agir { try await modele.client!.sortieCandidat(c.candidatId, copieRendue: true, abandon: false) }
+                                        pointer(GesteExamen(salle: surveillance.salleEpreuveId, candidat: c.candidatId, copie: true, le: maintenant()))
                                     }
                                     .buttonStyle(.bordered)
                                     Button("Abandon") {
-                                        agir { try await modele.client!.sortieCandidat(c.candidatId, copieRendue: false, abandon: true) }
+                                        pointer(GesteExamen(salle: surveillance.salleEpreuveId, candidat: c.candidatId, abandon: true, le: maintenant()))
                                     }
                                     .buttonStyle(.bordered)
                                 }
@@ -233,6 +309,10 @@ private struct SalleSurveillance: View {
             Text("L'organisation de l'examen en sera informée.")
         }
         .navigationTitle(SurveillanceExamens.titre(surveillance))
+        .task {
+            attente = modele.journalExamen.enAttente().count
+            if attente > 0 { envoyerGestes() }
+        }
     }
 }
 #endif

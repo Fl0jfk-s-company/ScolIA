@@ -88,6 +88,40 @@ impl ApiClient {
         .await
     }
 
+    /// IND-116 : la période et les précédentes de même nature.
+    pub async fn pil_serie(
+        &self,
+        code: &str,
+        periode: Uuid,
+    ) -> Result<Vec<ent_types::pilotage::PointSerieDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/pilotage/indicateurs/{code}/serie?periode_id={periode}"),
+            None,
+        )
+        .await
+    }
+
+    /// IND-154, IND-155 : l'abonnement au résumé hebdomadaire.
+    pub async fn pil_resume(&self) -> Result<bool, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct Abonnement {
+            actif: bool,
+        }
+        self.appel::<Abonnement>(Methode::Get, "/pilotage/resume", None)
+            .await
+            .map(|a| a.actif)
+    }
+
+    pub async fn pil_resume_regler(&self, actif: bool) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            "/pilotage/resume",
+            Some(corps(&serde_json::json!({ "actif": actif }))?),
+        )
+        .await
+    }
+
     /// `GET /pilotage/tableau`.
     pub async fn pil_tableau(&self, profil: &str, periode: Uuid) -> Result<TableauDto, ApiError> {
         self.appel(
@@ -334,6 +368,23 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /pilotage/externe` : reprend les chiffres de l'an dernier.
+    pub async fn pil_externe_importer(&self, b: &ImporterConcordanceBody) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/pilotage/externe", Some(corps(b)?))
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn pil_externe_retirer(&self, code: &str, periode: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Delete,
+            &format!("/pilotage/externe?code={code}&periode_id={periode}"),
+            None,
+        )
+        .await
+        .map(|_| ())
+    }
+
     /// `GET /pilotage/concordance/{lot}`.
     pub async fn pil_concordance_ecarts(
         &self,
@@ -465,6 +516,54 @@ impl ApiClient {
     pub async fn pil_mon_activite(&self) -> Result<MonActiviteDto, ApiError> {
         self.appel(Methode::Get, "/pilotage/mon-activite", None)
             .await
+    }
+
+    pub async fn pil_activite_liste(&self) -> Result<Vec<ActiviteIndicateurDto>, ApiError> {
+        self.appel(Methode::Get, "/pilotage/activite-personnels", None)
+            .await
+    }
+
+    pub async fn pil_activite_valeurs(
+        &self,
+        code: &str,
+    ) -> Result<Vec<LigneActiviteDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/pilotage/activite-personnels/{code}/valeurs"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn pil_activite_attester(
+        &self,
+        code: &str,
+        b: &AttesterActiviteBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/pilotage/activite-personnels/{code}/attestations"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn pil_activite_retirer_attestation(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/pilotage/attestations-activite/{id}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn pil_activite_activer(&self, code: &str, actif: bool) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/pilotage/activite-personnels/{code}"),
+            Some(corps(&ActiverActiviteBody { actif })?),
+        )
+        .await
     }
 
     pub async fn pil_publiables(&self, periode: Uuid) -> Result<Vec<ChiffrePublieDto>, ApiError> {

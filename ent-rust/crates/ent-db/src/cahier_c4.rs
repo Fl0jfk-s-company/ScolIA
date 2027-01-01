@@ -208,6 +208,33 @@ async fn echeances_des_eleves(
             matiere: e.evaluation.matiere,
         });
     }
+    // Examens d'un calendrier publié (socle 38, EXA-131).
+    let examens: Vec<(Uuid, NaiveDate, String)> = sqlx::query_as(
+        "SELECT c.eleve_id, ent_aujourdhui_etab($1, e.debut), e.libelle
+           FROM ent_exa_candidat c
+           JOIN ent_exa_epreuve e ON e.etablissement_id = c.etablissement_id AND e.id = c.epreuve_id AND e.etat = 'prevue'
+           JOIN ent_exa_session s ON s.etablissement_id = e.etablissement_id AND s.id = e.session_id
+                AND s.calendrier_publie_le IS NOT NULL AND s.etat = 'planifiee'
+          WHERE c.etablissement_id = $1 AND c.eleve_id = ANY($2) AND c.retire_le IS NULL AND c.statut = 'inscrit'
+            AND ent_aujourdhui_etab($1, e.debut) BETWEEN $3 AND $4",
+    )
+    .bind(etab)
+    .bind(eleves)
+    .bind(du)
+    .bind(au)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db)?;
+    out.extend(examens.into_iter().map(|(eleve_id, jour, matiere)| Echeance {
+        eleve_id,
+        jour,
+        genre: Genre::Evaluation,
+        minutes: 0,
+        donne_le: jour,
+        nature: "Examen".to_string(),
+        classe_id: None,
+        matiere,
+    }));
     Ok(out)
 }
 

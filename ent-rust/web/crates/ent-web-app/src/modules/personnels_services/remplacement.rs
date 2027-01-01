@@ -119,6 +119,7 @@ fn FormRemplacement(refs: Referentiels, ecriture: Ecriture) -> impl IntoView {
             })
             .unwrap_or_default();
         if ids.is_empty() {
+            ecriture.manque("Sélectionnez au moins une ligne.");
             return;
         }
         if let Some(mut b) = corps(false) {

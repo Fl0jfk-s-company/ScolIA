@@ -29,11 +29,12 @@ pub const INDICATEURS_PI7: &[&str] = &[
     "services.internat_occupation",
     "communication.lecture_informations",
     "personnels.effectifs",
+    "democratie.participation",
     "automatismes.effets",
     "automatismes.non_pertinentes",
     "services.repas_passages",
     "services.repas_gaspillage",
-    "democratie.participation",
+    "resultats.reussite_examens",
 ];
 
 /// Une ligne de port : (clé de modalité, ou vide pour l'établissement ; numérateur ; dénominateur ; base ; complément).
@@ -43,6 +44,11 @@ type Ligne = (String, f64, Option<f64>, i64, Option<i64>);
 fn libelle(cle: &str) -> String {
     let fixe = match cle {
         "parents" => "Parents",
+        "brevet" | "dnb" => "Brevet",
+        "bac" => "Baccalauréat",
+        "bac_general" => "Baccalauréat général",
+        "bac_technologique" => "Baccalauréat technologique",
+        "bac_professionnel" => "Baccalauréat professionnel",
         "personnels_enseignement" => "Personnels d'enseignement et d'éducation",
         "personnels_atss" => "Personnels administratifs, techniques, sociaux et de santé",
         "eleves_classes" => "Élèves délégués de classe",
@@ -117,6 +123,14 @@ fn requete(code: &str) -> Option<&'static str> {
                JOIN ent_conseil_classe c ON c.etablissement_id = d.etablissement_id AND c.id = d.conseil_id \
               WHERE d.etablissement_id = $1 AND c.jour BETWEEN $2 AND $3 AND d.mention IS NOT NULL AND d.mention <> 'aucune' AND $4::uuid IS NOT NULL \
               GROUP BY ROLLUP (d.mention)"
+        }
+        // L'année des résultats : à partir de la rentrée, un an (les résultats tombent jusqu'à l'été).
+        "resultats.reussite_examens" => {
+            "SELECT r.examen_code, count(*) FILTER (WHERE r.decision <> 'ajourne')::float8, count(*)::float8, count(DISTINCT r.eleve_id), \
+                    count(DISTINCT r.eleve_id) FILTER (WHERE r.decision = 'ajourne') FROM ent_exa_resultat_officiel r \
+              WHERE r.etablissement_id = $1 AND r.publie_le IS NOT NULL AND r.decision IN ('admis', 'admis_apres_second_groupe', 'ajourne') \
+                AND r.date_resultat >= $2 AND r.date_resultat < ($2::date + interval '1 year') AND $3::date IS NOT NULL AND $4::uuid IS NOT NULL \
+              GROUP BY ROLLUP (r.examen_code)"
         }
         "resultats.non_notes" => {
             "SELECT NULL::text, count(*) FILTER (WHERE n.statut <> 'note')::float8, count(*)::float8, count(DISTINCT n.eleve_id), \

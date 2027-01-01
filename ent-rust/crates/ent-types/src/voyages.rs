@@ -548,6 +548,8 @@ pub struct LigneSuiviEngagementDto {
 /// Ce qu'un titulaire voit d'une sortie à signer pour son enfant.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EngagementFamilleDto {
+    #[serde(default)]
+    pub inscriptions_closes: bool,
     pub sortie_id: Uuid,
     pub participant_id: Uuid,
     pub titre: String,
@@ -812,6 +814,57 @@ pub struct BilanDto {
     pub solde_centimes: Option<i64>,
     pub decision: Option<BilanDecisionDto>,
     pub pret_a_clore: bool,
+}
+
+/// Facture fournisseur d'une sortie (`GET /voyages/{id}/factures`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FactureSortieDto {
+    pub id: Uuid,
+    pub numero: String,
+    pub fournisseur: String,
+    pub reference_fournisseur: String,
+    pub date_facture: String,
+    /// Toutes taxes comprises ; négatif pour un avoir.
+    pub ttc_centimes: i64,
+    pub etat: String,
+    pub imputee: bool,
+    /// L'écriture de reclassement au séjour est créée.
+    #[serde(default)]
+    pub reclassee: bool,
+    /// Écriture validée sans section « séjour » : un reclassement peut être proposé.
+    #[serde(default)]
+    pub reclassable: bool,
+}
+
+/// Reclassement proposé (ou créé, quand `ecriture_id` est renseigné).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReclassementDto {
+    pub facture_numero: String,
+    pub lignes: Vec<LigneReclassementDto>,
+    #[serde(default)]
+    pub ecriture_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneReclassementDto {
+    pub compte_numero: String,
+    pub montant_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NatureDemandeDto {
+    #[serde(default)]
+    pub nature: Option<String>,
+    pub choix: Vec<String>,
+    pub peut_choisir: bool,
+    pub peut_regler: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FacturesSortieDto {
+    pub rattachees: Vec<FactureSortieDto>,
+    pub disponibles: Vec<FactureSortieDto>,
+    pub total_centimes: i64,
 }
 
 // ───────────────────────── Lot V7a : répercussions du cœur sur la sortie ─────────────────────────

@@ -419,6 +419,7 @@ fn TransmissionDossier(depart_id: Uuid, accueil: Option<String>) -> impl IntoVie
                         (_, Some(d)) => format!("lien ouvert le {}", date_heure_paris(d)),
                         _ => "lien pas encore ouvert".to_string(),
                     };
+                    let fin = if t.mode != "papier" && !t.ouvert { ", lien fermé ou expiré" } else { "" };
                     let id = t.id;
                     let fermer = Callback::new(move |_| {
                         ecriture.lancer(async move {
@@ -427,7 +428,7 @@ fn TransmissionDossier(depart_id: Uuid, accueil: Option<String>) -> impl IntoVie
                         });
                     });
                     view! {
-                        <p>{format!("{} : {} à {} ({suite}) : {}", date_heure_paris(t.cree_le), t.titres.len(), t.destinataire, t.titres.join(", "))}</p>
+                        <p>{format!("{} : {} document(s) à {} ({suite}{fin}) : {}", date_heure_paris(t.cree_le), t.titres.len(), t.destinataire, t.titres.join(", "))}</p>
                         {t.ouvert.then(|| view! {
                             <Bouton variante=Variante::Discret on_click=fermer>"Fermer le lien"</Bouton>
                         })}

@@ -99,11 +99,25 @@ pub struct SujetExamen {
     pub publie_le: Option<DateTime<Utc>>,
     #[serde(default)]
     pub gel_a_faire: bool,
+    #[serde(default)]
+    pub banque_le: Option<DateTime<Utc>>,
+}
+
+/// Un ancien sujet de la banque de l'établissement.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SujetBanque {
+    pub sujet_id: Uuid,
+    pub epreuve: String,
+    pub matiere: Option<String>,
+    pub session: String,
+    pub variante: String,
+    pub debut: DateTime<Utc>,
 }
 
 /// Sujet ou corrigé publié après l'épreuve, pour l'élève et ses titulaires.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SujetPublie {
+    pub sujet_id: Uuid,
     pub eleve_id: Uuid,
     pub libelle: String,
     pub variante: String,
@@ -355,6 +369,36 @@ impl ApiClient {
 
     // ── Sujets (EX7) ──
 
+    /// Verse (ou retire) une version à la banque de sujets.
+    pub async fn examens_sujet_banque(&self, id: Uuid, verser: bool) -> Result<(), ApiError> {
+        self.appel(
+            if verser {
+                Methode::Post
+            } else {
+                Methode::Delete
+            },
+            &format!("/examens/sujets/{id}/banque"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn examens_banque_sujets(&self) -> Result<Vec<SujetBanque>, ApiError> {
+        self.appel(Methode::Get, "/examens/banque-sujets", None)
+            .await
+    }
+
+    pub async fn examens_banque_lien(&self, id: Uuid) -> Result<String, ApiError> {
+        Ok(self
+            .appel::<LienBanque>(
+                Methode::Post,
+                &format!("/examens/banque-sujets/{id}/lien"),
+                None,
+            )
+            .await?
+            .url)
+    }
+
     pub async fn examens_sujets(&self, epreuve: Uuid) -> Result<Vec<SujetExamen>, ApiError> {
         self.appel(
             Methode::Get,
@@ -408,6 +452,47 @@ impl ApiClient {
         )
         .await
         .map(|c| c.secours_disponible)
+    }
+
+    /// `POST /examens/epreuves/{id}/sujets/fichier` : dépose le fichier (PDF) d'une version.
+    pub async fn examens_sujet_deposer_fichier(
+        &self,
+        epreuve: Uuid,
+        variante: &str,
+        nom: &str,
+        contenu_base64: &str,
+    ) -> Result<(), ApiError> {
+        self.appel::<Cree>(
+            Methode::Post,
+            &format!("/examens/epreuves/{epreuve}/sujets/fichier"),
+            Some(serde_json::json!({ "variante": variante, "nom": nom, "contenu_base64": contenu_base64 })),
+        )
+        .await
+        .map(drop)
+    }
+
+    /// `POST /examens/sujets/{id}/lien` : lien court, téléchargement journalisé.
+    pub async fn examens_sujet_lien(&self, id: Uuid) -> Result<String, ApiError> {
+        let l: LienSujet = self
+            .appel(
+                Methode::Post,
+                &format!("/examens/sujets/{id}/lien"),
+                Some(serde_json::json!({})),
+            )
+            .await?;
+        Ok(l.url)
+    }
+
+    /// `POST /examens/mes-sujets-publies/{id}/lien` : sujet ou corrigé publié.
+    pub async fn examens_sujet_publie_lien(&self, id: Uuid) -> Result<String, ApiError> {
+        let l: LienSujet = self
+            .appel(
+                Methode::Post,
+                &format!("/examens/mes-sujets-publies/{id}/lien"),
+                Some(serde_json::json!({})),
+            )
+            .await?;
+        Ok(l.url)
     }
 
     /// Chaque ouverture est journalisée par le serveur.
@@ -513,6 +598,61 @@ impl ApiClient {
         )
         .await
         .map(|n| n.nombre)
+    }
+
+    /// `POST /examens/sessions/{id}/calendrier-publication` (EXA-129) ; rend le nombre d'élèves annoncés.
+    pub async fn examens_calendrier_publier(&self, session: Uuid) -> Result<i64, ApiError> {
+        let r: Annonces = self
+            .appel(
+                Methode::Post,
+                &format!("/examens/sessions/{session}/calendrier-publication"),
+                Some(serde_json::json!({})),
+            )
+            .await?;
+        Ok(r.candidats)
+    }
+
+    /// `GET /examens/mes-epreuves` : les épreuves à venir des calendriers publiés.
+    pub async fn examens_mes_epreuves(&self) -> Result<Vec<EpreuveCalendrier>, ApiError> {
+        self.appel(Methode::Get, "/examens/mes-epreuves", None)
+            .await
+    }
+
+    /// `GET /examens/sessions/{id}/conflits` (EXA-132).
+    pub async fn examens_conflits(&self, session: Uuid) -> Result<Vec<ConflitExamen>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/examens/sessions/{session}/conflits"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /examens/epreuves/{id}/requisition` : les cours qui seraient déplacés ; rien n'est écrit.
+    pub async fn examens_requisition_apercu(
+        &self,
+        epreuve: Uuid,
+    ) -> Result<Vec<CoursADeplacer>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/examens/epreuves/{epreuve}/requisition"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /examens/epreuves/{id}/requisition` : réserver les salles et, si demandé, déplacer les cours.
+    pub async fn examens_requisitionner(
+        &self,
+        epreuve: Uuid,
+        deplacer: bool,
+    ) -> Result<Requisition, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/epreuves/{epreuve}/requisition"),
+            Some(serde_json::json!({ "deplacer": deplacer })),
+        )
+        .await
     }
 
     /// `GET /examens/epreuves/{id}/seances-touchees` (EXA-126).
@@ -734,6 +874,63 @@ impl ApiClient {
 }
 
 #[derive(Clone, Debug, serde::Deserialize)]
+struct LienSujet {
+    url: String,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct EpreuveCalendrier {
+    pub epreuve_id: Uuid,
+    pub session: String,
+    pub libelle: String,
+    pub debut: chrono::DateTime<chrono::Utc>,
+    pub duree_minutes: i16,
+    #[serde(default)]
+    pub materiel: Option<String>,
+    #[serde(default)]
+    pub eleve_id: Option<Uuid>,
+    #[serde(default)]
+    pub eleve: Option<String>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct ConflitExamen {
+    pub epreuve_id: Uuid,
+    pub epreuve: String,
+    pub debut: chrono::DateTime<chrono::Utc>,
+    pub personne: String,
+    pub nature: String,
+    #[serde(default)]
+    pub detail: Option<String>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct Requisition {
+    pub salles: usize,
+    pub cours_deplaces: usize,
+    pub cours_sans_salle: usize,
+    pub cours_refuses: usize,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct CoursADeplacer {
+    pub seance_id: Uuid,
+    pub jour: chrono::NaiveDate,
+    pub heure_debut: chrono::NaiveTime,
+    pub heure_fin: chrono::NaiveTime,
+    pub classe: String,
+    pub matiere: String,
+    pub salle_actuelle: String,
+    #[serde(default)]
+    pub salle_proposee: Option<String>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+struct Annonces {
+    candidats: i64,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
 pub struct SeanceTouchee {
     pub seance_id: Uuid,
     pub jour: chrono::NaiveDate,
@@ -742,4 +939,9 @@ pub struct SeanceTouchee {
     pub classe: String,
     pub matiere: String,
     pub portee: String,
+}
+
+#[derive(Deserialize)]
+struct LienBanque {
+    url: String,
 }

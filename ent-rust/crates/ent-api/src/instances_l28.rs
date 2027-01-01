@@ -13,6 +13,7 @@ use chrono::NaiveDate;
 use ent_db::elections_materiel::MaterielVote;
 use ent_db::seances_suite::{Delegations, LigneTableauInstance};
 use ent_db::elections_ca::{Departager, DeposerListe, ElecteurVue, ElectionDetail, ElectionVue, MonElection, OuvrirElection, ProcesVerbal, SaisirElection};
+use ent_db::actes_appliques::{ActesAppliques, Rattacher};
 use ent_db::seances_instances::{AjouterPoint, CreerSeance, DelaiActe, DeliberationVue, Presence, SeanceDetail, SeanceVue, Voter};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
@@ -99,6 +100,9 @@ pub fn routes() -> Router<AppState> {
         .route("/deliberations/publiees", get(publiees))
         .route("/deliberations/organisme", get(deliberations_organisme))
         .route("/deliberations/export", get(deliberations_csv))
+        .route("/actes-appliques", get(actes_appliques))
+        .route("/actes-appliques/rattachement", post(acte_rattacher))
+        .route("/actes-appliques/surveillance", post(acte_surveillance))
         .route("/deliberations/delais", get(delais).post(regler_delai))
         .route("/deliberations/{id}/transmission", post(transmettre))
         .route("/deliberations/{id}/suivi", post(suivre))
@@ -304,6 +308,26 @@ async fn creer_seance(State(st): State<AppState>, s: EntSession, Json(c): Json<C
 async fn seance(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<SeanceDetail>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.seance_detail_for_actor(e, u, r, id).await)
+}
+
+async fn actes_appliques(State(st): State<AppState>, s: EntSession) -> Res<Json<ActesAppliques>> {
+    json(st.ent.actes_appliques_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn acte_rattacher(State(st): State<AppState>, s: EntSession, Json(c): Json<Rattacher>) -> Res<StatusCode> {
+    st.ent.acte_rattacher_for_actor(s.etablissement_id, s.user_id, &s.role, c).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(serde::Deserialize)]
+struct ReglerSurveillance {
+    objet_type: String,
+    surveiller: bool,
+}
+
+async fn acte_surveillance(State(st): State<AppState>, s: EntSession, Json(c): Json<ReglerSurveillance>) -> Res<StatusCode> {
+    st.ent.actes_surveillance_regler_for_actor(s.etablissement_id, s.user_id, &s.role, &c.objet_type, c.surveiller).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn ajouter_point(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<AjouterPoint>) -> Res<StatusCode> {

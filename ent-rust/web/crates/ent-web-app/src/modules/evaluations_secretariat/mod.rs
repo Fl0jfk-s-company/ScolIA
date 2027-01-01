@@ -34,7 +34,7 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::telechargement::enregistrer_telechargement;
-use crate::noyau::temps::{aujourdhui, date_heure_paris, date_longue};
+use crate::noyau::temps::{aujourdhui, date_complete, date_heure_paris, date_longue};
 use modele::{
     annulable, dua_depuis_choix, instant_programme, libelle_echec, libelle_nature, libelle_statut,
     lignes_par_eleve, motif_annulation, nom_fichier, phrase_controle, phrase_lot, programmable,
@@ -613,10 +613,20 @@ fn ResultatLot(l: LotImpressionDto) -> impl IntoView {
             Ok("Bordereau enregistré.".to_string())
         });
     };
+    let a_imprimer = move |_| {
+        ecriture.lancer(async move {
+            let octets = session::client().eva15_impression_lot(id).await?;
+            sauver_pdf(&nom_fichier("bulletins-a-imprimer", id), &octets)?;
+            Ok("Fichier à imprimer enregistré.".to_string())
+        });
+    };
     view! {
         <p>{phrase}</p>
         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(bordereau)>
             "Enregistrer le bordereau (PDF)"
+        </Bouton>
+        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(a_imprimer)>
+            "Enregistrer tous les bulletins à imprimer (PDF)"
         </Bouton>
         <RetourEcriture ecriture=ecriture/>
         {if l.enveloppes.is_empty() {
@@ -803,10 +813,10 @@ fn EleveArchive(e: EleveArchiveDto) -> impl IntoView {
     let titre = modele::nom_complet(&e.prenom, &e.nom);
     let naissance = e
         .date_naissance
-        .map(|d| format!("né(e) le {}", date_longue(d)));
+        .map(|d| format!("né(e) le {}", date_complete(d)));
     let sortie = e
         .date_sortie
-        .map(|d| format!("parti(e) le {}", date_longue(d)));
+        .map(|d| format!("parti(e) le {}", date_complete(d)));
     let identite = [naissance, sortie]
         .into_iter()
         .flatten()

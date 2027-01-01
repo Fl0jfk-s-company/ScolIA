@@ -148,6 +148,7 @@ fn SectionPaquet() -> impl IntoView {
     });
     let ouvrir = move |_| {
         let Ok(id) = Uuid::parse_str(&periode.get_untracked()) else {
+            ecriture.manque("Choisissez une période.");
             return;
         };
         ecriture.lancer(async move {
@@ -160,6 +161,7 @@ fn SectionPaquet() -> impl IntoView {
     };
     let relancer = move |_| {
         let Ok(id) = Uuid::parse_str(&periode.get_untracked()) else {
+            ecriture.manque("Choisissez une période.");
             return;
         };
         ecriture.lancer(async move {

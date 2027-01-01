@@ -7,6 +7,17 @@ import Foundation
 // la réponse à l'invitation se font sur le web (D-003). Le serveur juge qui peut lire. Rien en cache hors ligne.
 // Résultats (EX13) : seuls les résultats **publiés** à la date nationale (R-EX25) arrivent ici, le serveur filtre.
 
+/// Une épreuve d'un calendrier publié (`GET /examens/mes-epreuves`) : connue avant la salle.
+public struct EpreuveCalendrierExamen: Decodable, Equatable, Sendable {
+    public let eleveId: String?
+    public let session: String
+    public let libelle: String
+    /// Instant UTC (ISO 8601).
+    public let debut: String
+    public let dureeMinutes: Int
+    public let materiel: String?
+}
+
 /// Une convocation : jour, heure, salle, table, matériel, aménagements prévus.
 public struct ConvocationExamen: Decodable, Equatable, Sendable {
     public let eleveId: String
@@ -161,6 +172,17 @@ public enum Examens {
             let db = instant(b.element.debut) ?? Date(timeIntervalSince1970: 0)
             return da != db ? da < db : a.offset < b.offset
         }.map(\.element)
+    }
+
+    /// Épreuves du calendrier de l'enfant, dans l'ordre chronologique.
+    public static func calendrierDe(_ eleveId: String, _ l: [EpreuveCalendrierExamen]) -> [EpreuveCalendrierExamen] {
+        l.filter { $0.eleveId == eleveId }.sorted { (instant($0.debut) ?? .distantPast) < (instant($1.debut) ?? .distantPast) }
+    }
+
+    public static func detailEpreuve(_ e: EpreuveCalendrierExamen) -> String {
+        let base = "\(dateHeure(e.debut)) · \(duree(e.dureeMinutes)) · \(e.session)"
+        guard let m = e.materiel, !m.isEmpty else { return base }
+        return "\(base) · Matériel : \(m)"
     }
 
     public static func detailConvocation(_ c: ConvocationExamen) -> String {
@@ -343,6 +365,8 @@ public extension Examens {
 public extension ApiClient {
     /// `GET /examens/mes-inscriptions` : les inscriptions de l'élève ou des enfants mineurs du responsable.
     func mesInscriptionsExamens() async throws -> [InscriptionExamen] { try await get("/examens/mes-inscriptions") }
+    /// `GET /examens/mes-epreuves` : les épreuves des calendriers publiés.
+    func mesEpreuvesExamens() async throws -> [EpreuveCalendrierExamen] { try await get("/examens/mes-epreuves") }
     /// `GET /examens/mes-convocations` : les convocations de l'élève ou de tous les enfants du responsable.
     func mesConvocationsExamens() async throws -> [ConvocationExamen] { try await get("/examens/mes-convocations") }
     /// `GET /examens/oral/mes-passages` : les passages d'oral de l'élève ou de tous ses enfants (aucune note).
