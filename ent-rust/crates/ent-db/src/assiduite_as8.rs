@@ -225,9 +225,11 @@ const JOURS: [&str; 7] = [
     "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
 ];
 
+// Une même matière porte des libellés différents selon la classe : on prend celui de la classe de l'élève (`e`).
 const CIBLE_DISPENSE: &str = "CASE d.portee
     WHEN 'matiere' THEN (SELECT c.matiere_libelle FROM ent_edt_creneau c
-                          WHERE c.etablissement_id = d.etablissement_id AND c.matiere_id = d.matiere_id LIMIT 1)
+                          WHERE c.etablissement_id = d.etablissement_id AND c.matiere_id = d.matiere_id
+                          ORDER BY (c.classe = e.classe) DESC, c.matiere_libelle LIMIT 1)
     WHEN 'cours' THEN (SELECT c.matiere_libelle || ' · ' || c.classe FROM ent_edt_creneau c
                         WHERE c.etablissement_id = d.etablissement_id AND c.id = d.cours_id)
     ELSE (SELECT 'Séance du ' || to_char(a.jour, 'DD/MM/YYYY') || COALESCE(' · ' || a.matiere_libelle, '')
@@ -251,7 +253,8 @@ fn sql_demandes(filtre: &str) -> String {
         "SELECT m.id, m.eleve_id, trim(e.prenom || ' ' || e.nom) AS eleve_nom, m.portee,
                 CASE m.portee
                   WHEN 'matiere' THEN (SELECT c.matiere_libelle FROM ent_edt_creneau c
-                                        WHERE c.etablissement_id = m.etablissement_id AND c.matiere_id = m.matiere_id LIMIT 1)
+                                        WHERE c.etablissement_id = m.etablissement_id AND c.matiere_id = m.matiere_id
+                                        ORDER BY (c.classe = e.classe) DESC, c.matiere_libelle LIMIT 1)
                   ELSE (SELECT c.matiere_libelle || ' · ' || c.classe FROM ent_edt_creneau c
                          WHERE c.etablissement_id = m.etablissement_id AND c.id = m.cours_id) END AS cible,
                 m.jour_debut AS debut, m.jour_fin AS fin, m.intitule, m.etat, m.decision_code, m.dispense_id, m.cree_le

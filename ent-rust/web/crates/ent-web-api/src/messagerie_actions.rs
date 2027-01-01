@@ -200,6 +200,17 @@ impl ApiClient {
         .await
     }
 
+    /// `false` : la conversation était déjà gelée.
+    pub async fn geler_conversation(&self, fil_id: Uuid, motif: &str) -> Result<bool, ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/messagerie/fils/{fil_id}/gel"),
+            Some(serde_json::json!({ "motif": motif })),
+        )
+        .await
+        .map(|v| v["pose"].as_bool().unwrap_or(false))
+    }
+
     /// `false` : la conversation n'était pas gelée.
     pub async fn lever_gel_conversation(
         &self,
