@@ -243,16 +243,17 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let seuil = structure::entier(&mut tx, etab, "publications.budget_attention").await?;
         let auteurs: Vec<AuteurBudget> = sqlx::query_as(
-            "SELECT NULLIF(btrim(concat_ws(' ', pp.prenom, pp.nom)), '') AS auteur,
+            "SELECT COALESCE(NULLIF(btrim(concat_ws(' ', pp.prenom, pp.nom)), ''), NULLIF(btrim(u.display_name), '')) AS auteur,
                     count(DISTINCT p.id) AS nb_publications,
                     count(DISTINCT (e.source_id, e.destinataire_user_id))
                         FILTER (WHERE e.source_id IS NOT NULL) AS nb_avis
                FROM ent_pub_publication p
                LEFT JOIN ent_profil_personnel pp ON pp.user_id = p.auteur_user_id
+               LEFT JOIN ent_user u ON u.id = p.auteur_user_id
                LEFT JOIN ent_notification_envoi e ON e.etablissement_id = p.etablissement_id
                     AND e.source_type = 'systeme' AND e.source_id = p.id AND e.statut <> 'annule'
               WHERE p.etablissement_id = $1 AND p.publiee_le > now() - interval '30 days'
-              GROUP BY p.auteur_user_id, pp.prenom, pp.nom
+              GROUP BY p.auteur_user_id, pp.prenom, pp.nom, u.display_name
               ORDER BY nb_avis DESC, nb_publications DESC LIMIT 50",
         )
         .bind(etab)
