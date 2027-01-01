@@ -736,6 +736,14 @@ async fn i3_purge_des_non_aboutis() {
     assert_eq!(ap.candidats.iter().map(|x| x.dossier_id).collect::<Vec<_>>(), vec![refuse]);
     // Sans choix confirmé, rien n'est effacé ; avec, le dossier est anonymisé et reste compté.
     assert_eq!(ent.effacement_candidats_for_actor(etab, d, dr, true, &[]).await.unwrap().effaces, 0);
+    sqlx::query(
+        "UPDATE ent_inscription_dossier SET cand_nom_usage = 'Usage', cand_prenoms = ARRAY['Prenom'], cand_naissance_commune = 'Commune',
+                cand_naissance_pays = 'Pays', etablissement_origine = 'Ecole' WHERE id = $1",
+    )
+    .bind(refuse)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
     assert_eq!(ent.effacement_candidats_for_actor(etab, d, dr, true, &[refuse, valide]).await.unwrap().effaces, 1);
     let (nom, courriels): (String, i64) = sqlx::query_as(
         "SELECT d.eleve_nom, (SELECT count(*) FROM ent_inscription_responsable r WHERE r.dossier_id = d.id AND r.email IS NOT NULL)
@@ -746,6 +754,15 @@ async fn i3_purge_des_non_aboutis() {
     .await
     .unwrap();
     assert!(nom.starts_with("effacé") && courriels == 0, "{nom} {courriels}");
+    let (vide,): (bool,) = sqlx::query_as(
+        "SELECT cand_nom_usage IS NULL AND cand_prenoms IS NULL AND cand_naissance_commune IS NULL
+                AND cand_naissance_pays IS NULL AND etablissement_origine IS NULL FROM ent_inscription_dossier WHERE id = $1",
+    )
+    .bind(refuse)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(vide, "identité du candidat encore présente après effacement");
     let (intact,): (bool,) = sqlx::query_as("SELECT efface_le IS NULL AND eleve_prenom = 'Valide' FROM ent_inscription_dossier WHERE id = $1")
         .bind(valide)
         .fetch_one(ent.pool_verif())

@@ -104,8 +104,10 @@ async fn effacer_tx(conn: &mut PgConnection, etab: Uuid, dossier: Uuid) -> Resul
         "UPDATE ent_inscription_dossier
             SET eleve_prenom = 'Candidat', eleve_nom = 'effacé ' || left(id::text, 8),
                 eleve_date_naissance = NULL, eleve_ine = NULL, eleve_lieu_naissance = NULL,
+                cand_nom_usage = NULL, cand_prenoms = NULL, cand_naissance_commune = NULL,
+                cand_naissance_pays = NULL, etablissement_origine = NULL,
                 deposant_email = NULL, deposant_user_id = NULL, decision_motif = NULL,
-                efface_le = now(), updated_at = now()
+                efface_le = now()
           WHERE etablissement_id = $1 AND id = $2
           RETURNING demarche_id",
     )
