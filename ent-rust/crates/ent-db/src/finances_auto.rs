@@ -165,6 +165,24 @@ async fn effacer_lignes_brouillon(
     Ok(pieces)
 }
 
+/// Retire les lignes d'avoirs saisis à la main ou en lot sur des pièces **en brouillon** et rend le montant de chacune.
+/// L'appelant a vérifié le droit et verrouillé les foyers ; la base refuse de toucher une pièce émise.
+pub(crate) async fn retirer_lignes_avoirs_brouillons(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    pieces: &[Uuid],
+) -> Result<Vec<(Uuid, i64)>, EntDbError> {
+    sqlx::query_as(
+        "DELETE FROM ent_fac_ligne WHERE etablissement_id = $1 AND facture_id = ANY($2) AND source_cle LIKE 'avoir:%'
+         RETURNING facture_id, -(quantite::BIGINT * montant_unitaire_centimes)::BIGINT",
+    )
+    .bind(etab)
+    .bind(pieces)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)
+}
+
 /// Recalcule le total de brouillons et supprime ceux qui n'ont plus de ligne.
 pub(crate) async fn solder_brouillons(
     conn: &mut PgConnection,
