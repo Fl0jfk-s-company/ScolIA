@@ -140,7 +140,10 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
     let propose_vue_eleve = Memo::new(move |_| {
         detail.get().and_then(Result::ok).is_some_and(|d| {
             d.espace.role == "animateur"
-                && matches!(d.espace.type_espace.as_str(), "cours" | "groupe" | "classe" | "delegues" | "instance" | "projet")
+                && matches!(
+                    d.espace.type_espace.as_str(),
+                    "cours" | "groupe" | "classe" | "delegues" | "instance" | "projet"
+                )
         })
     });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {

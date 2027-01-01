@@ -44,13 +44,13 @@ pub use panneau::PanneauAssistant;
 pub use plans::{PageEnchainementIa, PageEnchainementsIa};
 
 use ent_web_api::ia_types::{
-    DemandeTacheIaBody, EtatIaDto, FournisseurIaDto, ModifReglagesIaBody,
-    OuvrirTacheIaBody, ReglagesIaDto, ReglerFournisseurIaBody, ReglerObservationIaBody, ReponseTacheIaDto, INTENTIONS_TEXTE, TEXTE_IA_MAX,
+    DemandeTacheIaBody, EtatIaDto, FournisseurIaDto, ModifReglagesIaBody, OuvrirTacheIaBody,
+    ReglagesIaDto, ReglerFournisseurIaBody, ReglerObservationIaBody, ReponseTacheIaDto,
+    INTENTIONS_TEXTE, TEXTE_IA_MAX,
 };
 use ent_web_ui::{
-    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, TonEtat,
-    Variante,
-    ZoneTexte,
+    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
+    TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
