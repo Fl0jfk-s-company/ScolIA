@@ -220,6 +220,33 @@ async fn demande_de_changement_deposee_par_la_famille_puis_appliquee_par_la_dire
         "déjà dans la classe"
     );
 
+    // Une offre réservée à un autre niveau n'est pas proposée à l'élève.
+    let niveaux = [Uuid::new_v4(), Uuid::new_v4()];
+    for (n, code) in niveaux.iter().zip(["NIV5", "NIV1"]) {
+        sqlx::query("INSERT INTO ent_niveau (id, etablissement_id, code, libelle) VALUES ($1,$2,$3,$3)")
+            .bind(n)
+            .bind(m.etab)
+            .bind(code)
+            .execute(ent.pool())
+            .await
+            .unwrap();
+    }
+    sqlx::query("UPDATE ent_classe SET niveau_id = $2 WHERE id = $1")
+        .bind(classes[1])
+        .bind(niveaux[0])
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    let mut ids = Vec::new();
+    for (code, niveau) in [("LCA5", niveaux[0]), ("NSI1", niveaux[1])] {
+        let mut o = saisie_offre(m.annee, code, "option_facultative");
+        o.niveau_ids = vec![niveau];
+        ids.push(offre_creer(&ent, &gest, o).await);
+    }
+    let offres = ent.demande_structure_contexte(&parent, bob).await.unwrap().offres;
+    assert!(offres.iter().any(|o| o.id == ids[0]));
+    assert!(!offres.iter().any(|o| o.id == ids[1]), "niveau de première");
+
     // Un élève mineur ne dépose pas lui-même.
     let eleve_compte = Acteur {
         etablissement_id: m.etab,
