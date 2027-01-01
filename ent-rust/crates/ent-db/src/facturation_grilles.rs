@@ -2659,6 +2659,8 @@ impl PgEnt {
                 "entrée en vigueur antérieure au vote de la grille",
             ));
         }
+        // DEM6 : une grille rattachée à une délibération ne s'applique pas avant qu'elle soit exécutoire (R-IVD20).
+        crate::actes_appliques::exiger_executoire_si_liee(&mut tx, etab, "tarif", version, b.du).await?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
             .bind(format!("fin:grille:{etab}:{}", v.annee_scolaire))
             .execute(&mut *tx)

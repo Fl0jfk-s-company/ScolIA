@@ -40,6 +40,9 @@ pub struct Emargement {
     pub statut: String,
     /// Heure d'arrivée ; absente : maintenant. Obligatoire de fait pour un retard.
     pub heure: Option<DateTime<Utc>>,
+    /// Pointage pris sans réseau : heure de l'appareil au moment du geste (EXA-421).
+    #[serde(default)]
+    pub saisi_appareil_le: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -50,6 +53,9 @@ pub struct Sortie {
     /// Abandon : le candidat quitte l'épreuve sans la terminer.
     #[serde(default)]
     pub abandon: bool,
+    /// Sortie prise sans réseau : heure de l'appareil au moment du geste.
+    #[serde(default)]
+    pub saisi_appareil_le: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -116,6 +122,22 @@ fn erreur_garde(e: sqlx::Error) -> EntDbError {
     db(e)
 }
 
+/// Un geste pris sans réseau se rejoue pendant deux jours, jamais par-dessus un pointage qu'une **autre** personne a saisi
+/// depuis (ses propres gestes se rejouent dans l'ordre).
+async fn rejeu_hors_ligne(conn: &mut sqlx::PgConnection, etab: Uuid, acteur: Uuid, candidat: Uuid, saisi: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Result<(), EntDbError> {
+    let Some(t) = saisi else { return Ok(()) };
+    if t > now + Duration::minutes(5) || t < now - Duration::hours(48) {
+        return Err(refus(RefusMetier::Invalide, "Cette saisie hors ligne est trop ancienne ou datée du futur."));
+    }
+    let depasse: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_exa_emargement WHERE etablissement_id = $1 AND candidat_id = $2 AND saisi_le > $3 AND saisi_par <> $4)")
+        .bind(etab).bind(candidat).bind(t).bind(acteur).fetch_one(conn).await.map_err(db)?;
+    if depasse {
+        return Err(refus(RefusMetier::Conflit, "Un autre pointage a été saisi depuis : votre saisie hors ligne n'est pas appliquée."));
+    }
+    Ok(())
+}
+
 impl PgEnt {
     /// La gestion, ou une personne affectée à la salle (surveillance ou responsable) : sinon `Forbidden`.
     pub(crate) async fn exa_salle_ou_gestion(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, salle: Uuid) -> Result<(), EntDbError> {
@@ -173,6 +195,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (epreuve, eleve, salle) = place_du_candidat(&mut tx, etab, candidat).await?;
         self.exa_salle_ou_gestion(&mut tx, etab, acteur, role, salle).await?;
+        rejeu_hors_ligne(&mut tx, etab, acteur, candidat, e.saisi_appareil_le, now).await?;
         let arrive = if e.statut == "absent" { None } else { Some(e.heure.unwrap_or(now)) };
         let deja_absent: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_exa_emargement WHERE etablissement_id = $1 AND candidat_id = $2 AND statut = 'absent')")
@@ -180,8 +203,8 @@ impl PgEnt {
         sqlx::query(
             "INSERT INTO ent_exa_emargement (id, etablissement_id, candidat_id, statut, arrive_le, saisi_par) VALUES ($1, $2, $3, $4, $5, $6)
              ON CONFLICT (etablissement_id, candidat_id) DO UPDATE SET statut = EXCLUDED.statut, arrive_le = EXCLUDED.arrive_le,
-                 sortie_le = CASE WHEN EXCLUDED.statut = 'absent' THEN NULL ELSE ent_exa_emargement.sortie_le END,
-                 copie_rendue = CASE WHEN EXCLUDED.statut = 'absent' THEN false ELSE ent_exa_emargement.copie_rendue END,
+                 sortie_le = CASE WHEN EXCLUDED.statut = 'absent' OR ent_exa_emargement.sortie_le < EXCLUDED.arrive_le THEN NULL ELSE ent_exa_emargement.sortie_le END,
+                 copie_rendue = CASE WHEN EXCLUDED.statut = 'absent' OR ent_exa_emargement.sortie_le < EXCLUDED.arrive_le THEN false ELSE ent_exa_emargement.copie_rendue END,
                  saisi_par = EXCLUDED.saisi_par, saisi_le = now()")
             .bind(Uuid::new_v4()).bind(etab).bind(candidat).bind(&e.statut).bind(arrive).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;
         exa_evenement(&mut tx, etab, types::EMARGEMENT, epreuve, acteur).await?;
@@ -210,6 +233,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (epreuve, _, salle) = place_du_candidat(&mut tx, etab, candidat).await?;
         self.exa_salle_ou_gestion(&mut tx, etab, acteur, role, salle).await?;
+        rejeu_hors_ligne(&mut tx, etab, acteur, candidat, s.saisi_appareil_le, now).await?;
         let n = sqlx::query(
             "UPDATE ent_exa_emargement SET sortie_le = $3, copie_rendue = $4, statut = CASE WHEN $5 THEN 'abandon' ELSE statut END, saisi_par = $6, saisi_le = now()
               WHERE etablissement_id = $1 AND candidat_id = $2 AND statut <> 'absent'")

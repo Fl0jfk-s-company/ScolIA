@@ -9,11 +9,13 @@ use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, Confirmation, EtatVide, Niveau, Selection, Squelette,
     TonEtat, Variante,
 };
+use leptos::html::Input;
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::commun::GardeExamens;
+use crate::modules::cahier::fichiers::{lire_fichier_choisi, ouvrir_adresse, Lecture};
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -126,24 +128,11 @@ pub fn SujetsEpreuve(epreuve: Uuid) -> impl IntoView {
 fn LigneSujet(s: SujetExamen, ecriture: Ecriture) -> impl IntoView {
     let moteur = use_droits_moteur();
     let id = s.id;
-    let reference = RwSignal::new(None::<String>);
     let compromettre = RwSignal::new(false);
-    let ouvrir = move |_| {
-        leptos::task::spawn_local(async move {
-            match session_web::client().examens_sujet_ouvrir(id).await {
-                Ok(o) => reference.set(Some(format!(
-                    "Fichier : {} (version {}, empreinte {})",
-                    o.fichier_ref, o.version, o.empreinte
-                ))),
-                Err(e) => ecriture
-                    .erreur
-                    .set(Some(crate::noyau::ecriture::message_echec(e))),
-            }
-        });
-    };
     let etat = s.etat.clone();
     let compromis = etat == "compromis";
     let publie = s.publie_le.is_some();
+    let au_banque = s.banque_le.is_some();
     let publiable = matches!(etat.as_str(), "valide" | "gele");
     view! {
         <li class="jvs-ligne exa-ligne">
@@ -152,7 +141,7 @@ fn LigneSujet(s: SujetExamen, ecriture: Ecriture) -> impl IntoView {
             {s.gel_a_faire.then(|| view! { <Badge libelle="À geler" ton=TonEtat::Avertissement/> })}
             <p class="texte-attenue">{format!("Déposé le {}", date_heure_paris(s.depose_le))}</p>
             {s.publie_le.map(|d| view! { <p>{format!("Publié aux élèves le {}", date_heure_paris(d))}</p> })}
-            {move || reference.get().map(|r| view! { <p>{r}</p> })}
+            {s.banque_le.map(|d| view! { <p>{format!("Dans la banque de sujets depuis le {}", date_heure_paris(d))}</p> })}
             <div class="exa-actions">
                 {publiable.then(|| view! {
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
@@ -161,7 +150,20 @@ fn LigneSujet(s: SujetExamen, ecriture: Ecriture) -> impl IntoView {
                             Ok(if publie { "Publication retirée." } else { "Publié aux élèves et à leurs responsables." }.to_string())
                         }))>{if publie { "Retirer la publication" } else { "Publier aux élèves (après l'épreuve)" }}</Bouton>
                 })}
-                <Bouton variante=Variante::Secondaire on_click=Callback::new(ouvrir)>"Ouvrir (journalisé)"</Bouton>
+                {(publiable || au_banque).then(|| view! {
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+                        on_click=Callback::new(move |_| ecriture.lancer(async move {
+                            session_web::client().examens_sujet_banque(id, !au_banque).await?;
+                            Ok(if au_banque { "Retiré de la banque de sujets." } else { "Versé à la banque de sujets : les professeurs le voient cinq ans." }.to_string())
+                        }))>{if au_banque { "Retirer de la banque" } else { "Verser à la banque de sujets (après l'épreuve)" }}</Bouton>
+                })}
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+                    on_click=Callback::new(move |_| ecriture.lancer(async move {
+                        let c = session_web::client();
+                        let url = c.examens_sujet_lien(id).await?;
+                        ouvrir_adresse(&c.adresse_signee(&url)).map_err(ent_web_api::ApiError::Conflit)?;
+                        Ok("Téléchargement lancé et inscrit au journal.".to_string())
+                    }))>"Télécharger (journalisé)"</Bouton>
                 {(etat == "depose").then(|| view! {
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
                         on_click=Callback::new(move |_| ecriture.lancer(async move {
@@ -190,44 +192,48 @@ fn LigneSujet(s: SujetExamen, ecriture: Ecriture) -> impl IntoView {
 #[component]
 fn DepotSujet(epreuve: Uuid, ecriture: Ecriture) -> impl IntoView {
     let variante = RwSignal::new(VARIANTES[0].0.to_string());
-    let reference = RwSignal::new(String::new());
-    let empreinte = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
+    let champ: NodeRef<Input> = NodeRef::new();
     let options: Vec<(String, String)> = VARIANTES
         .iter()
         .map(|(c, l)| (c.to_string(), l.to_string()))
         .collect();
     let soumettre = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let r = reference.get_untracked().trim().to_string();
-        let e = empreinte.get_untracked().trim().to_lowercase();
-        if r.is_empty() {
-            return erreur.set(Some("Indiquez la référence du fichier.".into()));
-        }
-        if !empreinte_valide(&e) {
-            return erreur.set(Some("L'empreinte compte 64 caractères (SHA-256).".into()));
-        }
-        erreur.set(None);
+        let Some(input) = champ.get_untracked() else {
+            return;
+        };
         let v = variante.get_untracked();
-        ecriture.lancer(async move {
-            session_web::client()
-                .examens_sujet_deposer(epreuve, &v, &r, &e)
-                .await?;
-            reference.set(String::new());
-            empreinte.set(String::new());
-            Ok("Version du sujet enregistrée.".to_string())
+        erreur.set(None);
+        leptos::task::spawn_local(async move {
+            let f = match lire_fichier_choisi(&input).await {
+                Lecture::Fichier(f) => f,
+                Lecture::Refuse(m) => return erreur.set(Some(m)),
+                Lecture::Aucun => return erreur.set(Some("Choisissez le PDF à déposer.".into())),
+            };
+            use base64::Engine;
+            let contenu = base64::engine::general_purpose::STANDARD.encode(&f.octets);
+            ecriture.lancer(async move {
+                session_web::client()
+                    .examens_sujet_deposer_fichier(epreuve, &v, &f.nom, &contenu)
+                    .await?;
+                input.set_value("");
+                Ok("Version déposée.".to_string())
+            });
         });
     };
     view! {
         <details>
             <summary>"Déposer une version"</summary>
-            <p class="texte-attenue">"Le fichier reste hors de ScolIA pour le moment : seules sa référence et son empreinte sont gardées."</p>
+            <p class="texte-attenue">"Un PDF. Une nouvelle version d'une variante ne remplace pas les précédentes et doit être validée."</p>
             <form class="exa-formulaire" on:submit=soumettre novalidate=true>
                 <Selection id="exa-suj-var" libelle="Variante" valeur=variante options=options requis=true/>
-                <ChampTexte id="exa-suj-ref" libelle="Référence du fichier" valeur=reference requis=true/>
-                <ChampTexte id="exa-suj-emp" libelle="Empreinte SHA-256" valeur=empreinte requis=true/>
+                <div class="ui-champ">
+                    <label class="ui-champ__libelle" for="exa-suj-fichier">"Fichier (PDF)"</label>
+                    <input id="exa-suj-fichier" class="ui-champ__controle" type="file" accept=".pdf,application/pdf" node_ref=champ/>
+                </div>
                 {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
-                <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer"</Bouton>
+                <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Déposer"</Bouton>
             </form>
         </details>
     }

@@ -45,6 +45,13 @@ public struct RacineScolIA: View {
                 }
             }
         }
+        .alert("Se déconnecter ?", isPresented: Binding(get: { modele.deconnexionAConfirmer != nil },
+                                                      set: { if !$0 { modele.deconnexionAConfirmer = nil } })) {
+            Button("Se déconnecter quand même", role: .destructive) { modele.confirmerDeconnexion() }
+            Button("Rester connecté", role: .cancel) { modele.deconnexionAConfirmer = nil }
+        } message: {
+            Text("\(modele.deconnexionAConfirmer ?? 0) saisie(s) ou pointage(s) pas encore envoyé(s) seront perdus.")
+        }
         // Texte sans style explicite : Inter (les styles nommés passent par `Academie.police`).
         .font(Academie.police(.body))
         .task { modele.appareilSansVerrou = Verrou.appareilSansCode() }

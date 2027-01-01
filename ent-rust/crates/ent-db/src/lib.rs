@@ -132,6 +132,7 @@ pub mod evaluations_v16;
 pub mod examens_ex1;
 pub mod examens_ex2;
 pub mod examens_ex2b;
+pub mod examens_ex2c;
 pub mod examens_ex3;
 pub mod examens_ex4;
 pub mod examens_ex4b;
@@ -149,6 +150,7 @@ pub mod examens_ex14;
 pub mod examens_ex15;
 pub mod examens_ex15_liens;
 pub mod examens_ex16;
+mod examens_ex16_ia;
 pub mod examens_ex13;
 pub mod examens_errata;
 pub mod orientation_or1;
@@ -849,6 +851,8 @@ mod restauration_r12;
 mod restauration_r4;
 mod restauration_r4_choix;
 pub mod instances_dem0;
+pub mod actes_appliques;
+pub mod pilotage_resume;
 pub mod elections_dem1;
 pub mod elections_ca;
 pub mod elections_listes;
@@ -964,6 +968,7 @@ pub mod pilotage_pi6;
 pub mod pilotage_pi7;
 pub mod pilotage_pi10;
 pub mod pilotage_pi8;
+pub mod pilotage_activite;
 pub mod pilotage_pi9;
 pub mod pilotage_reactions;
 pub mod pilotage_periodes;
@@ -2274,6 +2279,8 @@ mod tests_examens_ex1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex2;
 #[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex2c;
+#[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex4;
@@ -2483,6 +2490,8 @@ mod tests_pilotage_pi5;
 mod tests_pilotage_pi7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_pilotage_pi8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_pilotage_pi9b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba5;
 #[cfg(all(test, feature = "labo"))]

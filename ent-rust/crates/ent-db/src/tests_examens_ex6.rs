@@ -14,7 +14,7 @@ fn conflit<T: std::fmt::Debug>(r: Result<T, EntDbError>) -> bool {
 }
 
 fn em(statut: &str, heure: Option<DateTime<Utc>>) -> Emargement {
-    Emargement { statut: statut.into(), heure }
+    Emargement { statut: statut.into(), heure, saisi_appareil_le: None }
 }
 
 #[tokio::test]
@@ -58,7 +58,7 @@ async fn ex6_emargement_absents_incidents_convocations() {
     assert!(refus(ent.examens_emarger_for_actor(etab, prof, "prof", cand, em("dormeur", None)).await));
     assert!(refus(ent.examens_emarger_for_actor(etab, prof, "prof", cand, em("retard", None)).await), "un retard porte une heure");
     assert!(refus(ent.examens_emarger_for_actor(etab, prof, "prof", cand, em("present", Some(Utc::now() + Duration::hours(2)))).await), "pas dans le futur");
-    assert!(conflit(ent.examens_sortie_for_actor(etab, prof, "prof", cand, Sortie { heure: None, copie_rendue: true, abandon: false }).await), "sortie sans pointage");
+    assert!(conflit(ent.examens_sortie_for_actor(etab, prof, "prof", cand, Sortie { heure: None, copie_rendue: true, abandon: false, saisi_appareil_le: None }).await), "sortie sans pointage");
 
     // Absent, signalé ; puis corrigé en retard ; sortie avec copie rendue.
     ent.examens_emarger_for_actor(etab, prof, "prof", cand, em("absent", None)).await.unwrap();
@@ -73,9 +73,9 @@ async fn ex6_emargement_absents_incidents_convocations() {
     let avis: Vec<String> = sqlx::query_scalar("SELECT DISTINCT kind FROM ent_notification WHERE etablissement_id = $1 AND kind IN ('absence_epreuve', 'absence_epreuve_equipe') AND created_at > now() - interval '5 minutes'")
         .bind(etab).fetch_all(pool).await.unwrap();
     assert_eq!(avis, ["absence_epreuve_equipe"], "vie scolaire seule prévenue");
-    assert!(conflit(ent.examens_sortie_for_actor(etab, prof, "prof", cand, Sortie { heure: None, copie_rendue: true, abandon: false }).await), "un absent ne sort pas");
+    assert!(conflit(ent.examens_sortie_for_actor(etab, prof, "prof", cand, Sortie { heure: None, copie_rendue: true, abandon: false, saisi_appareil_le: None }).await), "un absent ne sort pas");
     ent.examens_emarger_for_actor(etab, adm, "administratif", cand, em("retard", Some(Utc::now() - Duration::minutes(10)))).await.unwrap();
-    ent.examens_sortie_for_actor(etab, prof, "prof", cand, Sortie { heure: None, copie_rendue: true, abandon: false }).await.unwrap();
+    ent.examens_sortie_for_actor(etab, prof, "prof", cand, Sortie { heure: None, copie_rendue: true, abandon: false, saisi_appareil_le: None }).await.unwrap();
     let l = ent.examens_appel_salle_for_actor(etab, adm, "administratif", salle).await.unwrap().into_iter().find(|l| l.candidat_id == cand).unwrap();
     assert_eq!(l.statut.as_deref(), Some("retard"));
     assert!(l.copie_rendue && l.sortie_le.is_some() && l.arrive_le.is_some());
@@ -92,9 +92,20 @@ async fn ex6_emargement_absents_incidents_convocations() {
     assert!(l.sortie_le.is_none() && !l.copie_rendue && l.arrive_le.is_none());
     // Abandon.
     ent.examens_emarger_for_actor(etab, adm, "administratif", cand, em("present", None)).await.unwrap();
-    ent.examens_sortie_for_actor(etab, prof, "prof", cand, Sortie { heure: None, copie_rendue: false, abandon: true }).await.unwrap();
+    ent.examens_sortie_for_actor(etab, prof, "prof", cand, Sortie { heure: None, copie_rendue: false, abandon: true, saisi_appareil_le: None }).await.unwrap();
     let l = ent.examens_appel_salle_for_actor(etab, adm, "administratif", salle).await.unwrap().into_iter().find(|l| l.candidat_id == cand).unwrap();
     assert_eq!(l.statut.as_deref(), Some("abandon"));
+    // Hors ligne (EXA-421) : un geste ancien ne passe pas par-dessus le pointage d'un autre ; les siens se rejouent dans l'ordre.
+    let avant = Utc::now() - Duration::minutes(3);
+    let hl = |statut: &str, t: DateTime<Utc>| Emargement { statut: statut.into(), heure: Some(t), saisi_appareil_le: Some(t) };
+    ent.examens_emarger_for_actor(etab, adm, "administratif", cand, em("present", None)).await.unwrap();
+    assert!(conflit(ent.examens_emarger_for_actor(etab, prof, "prof", cand, hl("absent", avant)).await), "saisi depuis par un autre");
+    assert!(refus(ent.examens_emarger_for_actor(etab, prof, "prof", cand, hl("present", Utc::now() - Duration::days(3))).await), "trop ancien");
+    ent.examens_emarger_for_actor(etab, prof, "prof", cand, em("present", None)).await.unwrap();
+    let t1 = Utc::now() - Duration::minutes(2);
+    ent.examens_emarger_for_actor(etab, prof, "prof", cand, hl("present", t1)).await.unwrap();
+    ent.examens_sortie_for_actor(etab, prof, "prof", cand, Sortie { heure: Some(t1), copie_rendue: true, abandon: false, saisi_appareil_le: Some(t1) }).await.unwrap();
+
     // Le pointage ne se supprime pas en base.
     assert!(sqlx::query("DELETE FROM ent_exa_emargement WHERE candidat_id = $1").bind(cand).execute(pool).await.is_err());
 

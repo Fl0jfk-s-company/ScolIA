@@ -164,6 +164,16 @@ async fn parcours_instance_sieges_mandats_composition_et_quorum() {
     let avant = ent.instance_composition_for_actor(etab, dir, "direction", ca.id, j(2026, 10, 1)).await.unwrap();
     assert_eq!(avant.en_exercice_deliberatif, 1);
 
+    // IVD-113 : la même composition en PDF, lisible et sans coordonnées ; les mêmes droits qu'à l'écran.
+    let pdf = ent.instance_composition_pdf_for_actor(etab, dir, "direction", ca.id, j(2026, 11, 2)).await.unwrap();
+    assert!(pdf.starts_with(b"%PDF"));
+    let texte = ent_pdf::releve::texte(&pdf);
+    for attendu in ["Parent A Test", "Siège vacant", "Collège parents", "02/11/2026"] {
+        assert!(texte.contains(attendu), "{attendu} absent de : {texte}");
+    }
+    assert!(!texte.contains('@'), "aucune coordonnée");
+    assert!(ent.instance_composition_pdf_for_actor(etab, Uuid::new_v4(), "parent", ca.id, j(2026, 11, 2)).await.is_err());
+
     // Quorum : majorité des membres en exercice ; une instance libre n'a aucun quorum déduit.
     let q = ent.instances_regle_quorum(etab, ca.id, j(2026, 11, 2)).await.unwrap();
     assert_eq!((q.quorum_mode.as_str(), q.en_exercice, q.quorum_requis), ("majorite_en_exercice", 2, Some(2)));

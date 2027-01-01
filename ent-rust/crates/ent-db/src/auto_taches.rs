@@ -464,6 +464,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "pilotage.resume_hebdo",
+        47,
+        "Résumé hebdomadaire de pilotage aux personnes abonnées (le lundi)",
+        3600,
+        true,
+    ),
+    t(
         "planning.remplacements",
         15,
         "Avancement des remplacements",

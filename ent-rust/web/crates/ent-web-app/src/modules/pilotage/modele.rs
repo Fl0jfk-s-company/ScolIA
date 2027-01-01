@@ -98,12 +98,43 @@ pub struct LigneComparaison {
     pub raison: Option<&'static str>,
 }
 
+/// Longueur d'une barre du graphique, en pourcentage de la plus grande ; une cellule masquée n'a pas de barre.
+pub fn longueurs_barres(valeurs: &[Option<f64>]) -> Vec<u32> {
+    let max = valeurs.iter().flatten().copied().fold(0.0_f64, f64::max);
+    valeurs
+        .iter()
+        .map(|v| match v {
+            Some(v) if max > 0.0 && *v > 0.0 => {
+                ((v / max) * 100.0).round().clamp(1.0, 100.0) as u32
+            }
+            _ => 0,
+        })
+        .collect()
+}
+
+/// La grandeur tracée : la part pour un taux, le compte sinon ; rien pour une cellule non publiable.
+pub fn grandeur(v: &ValeurDto, unite: &str) -> Option<f64> {
+    if v.diffusion != "publiable" {
+        return None;
+    }
+    match (unite, v.numerateur, v.denominateur) {
+        ("taux", Some(n), Some(d)) if d > 0.0 => Some(n / d),
+        ("taux", _, _) => None,
+        (_, n, _) => n,
+    }
+}
+
 /// Une ligne par cellule de la période actuelle, rapprochée de l'équivalente de l'an dernier par modalité.
 pub fn lignes_comparaison(c: &ComparaisonDto, unite: &str) -> Vec<LigneComparaison> {
     c.actuelle
         .iter()
         .map(|a| {
             let p = c.precedente.iter().find(|p| p.modalite_id == a.modalite_id);
+            let repris = c
+                .externe
+                .iter()
+                .find(|x| x.modalite_id == a.modalite_id)
+                .filter(|_| c.periode_precedente_id.is_none());
             let variation = match (p, a.diffusion.as_str(), a.numerateur) {
                 (Some(p), "publiable", Some(x))
                     if p.diffusion == "publiable" && unite != "taux" =>
@@ -119,13 +150,28 @@ pub fn lignes_comparaison(c: &ComparaisonDto, unite: &str) -> Vec<LigneComparais
                         }
                     })
                 }
-                _ => None,
+                _ => repris.and_then(|r| match (a.diffusion.as_str(), a.numerateur) {
+                    ("publiable", Some(x)) if unite != "taux" => {
+                        let d = x - r.valeur;
+                        Some(if d.abs() < 1e-9 {
+                            "stable".to_string()
+                        } else if d > 0.0 {
+                            format!("+{}", nombre(d))
+                        } else {
+                            format!("−{}", nombre(-d))
+                        })
+                    }
+                    _ => None,
+                }),
             };
             LigneComparaison {
                 libelle: libelle_cellule(a),
                 actuelle: phrase_valeur(a, unite),
                 precedente: match (c.periode_precedente_id, p) {
-                    (None, _) => "Non calculée".into(),
+                    (None, _) => match repris {
+                        Some(r) => format!("{} (source externe)", nombre(r.valeur)),
+                        None => "Non calculée".into(),
+                    },
                     (Some(_), None) => "—".into(),
                     (Some(_), Some(p)) => phrase_valeur(p, unite),
                 },
@@ -308,6 +354,15 @@ pub fn unite_de<'a>(catalogue: &'a [IndicateurDto], code: &str) -> &'a str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn les_barres_suivent_la_plus_grande_et_ignorent_les_masquees() {
+        assert_eq!(
+            longueurs_barres(&[Some(50.0), None, Some(200.0), Some(0.0)]),
+            vec![25, 0, 100, 0]
+        );
+        assert_eq!(longueurs_barres(&[None, Some(0.0)]), vec![0, 0]);
+    }
     use chrono::{DateTime, Utc};
     use uuid::Uuid;
 
@@ -376,6 +431,8 @@ mod tests {
                 valeur(Some(1), "publiable", Some(30.0), None),
                 valeur(Some(2), "masque_primaire", None, None),
             ],
+            externe: vec![],
+            mention: None,
             periode_precedente_id: Some(Uuid::from_u128(9)),
             precedente: vec![
                 valeur(None, "publiable", Some(110.0), None),
@@ -404,6 +461,22 @@ mod tests {
         assert!(lignes_comparaison(&sans, "effectif")
             .iter()
             .all(|x| x.precedente == "Non calculée" && x.variation.is_none()));
+        // Chiffres repris de l'ancien logiciel : montrés comme tels, écart calculé pour un effectif publié.
+        let repris = ComparaisonDto {
+            externe: vec![ent_types::pilotage::ValeurExterneDto {
+                modalite_id: None,
+                cellule: "Établissement".into(),
+                valeur: 100.0,
+                source: "charlemagne".into(),
+            }],
+            ..sans
+        };
+        let l = lignes_comparaison(&repris, "effectif");
+        assert_eq!(
+            (l[0].precedente.as_str(), l[0].variation.as_deref()),
+            ("100 (source externe)", Some("+20"))
+        );
+        assert_eq!(l[1].precedente, "Non calculée");
     }
 
     #[test]

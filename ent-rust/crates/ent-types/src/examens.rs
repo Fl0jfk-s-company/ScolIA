@@ -199,6 +199,8 @@ pub struct SessionExamenDto {
     pub version: i32,
     pub epreuves: i64,
     pub candidats: i64,
+    #[serde(default)]
+    pub calendrier_publie: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

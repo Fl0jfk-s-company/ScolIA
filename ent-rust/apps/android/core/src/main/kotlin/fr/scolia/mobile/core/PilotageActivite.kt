@@ -41,6 +41,16 @@ data class PublicationChiffres(
     val chiffres: List<ChiffrePublie> = emptyList(),
 )
 
+/** Indicateur collectif d'activité des personnels ; visible de tous les personnels (activation : sur le web). */
+@Serializable
+data class IndicateurActivite(val code: String, val libelle: String, val actif: Boolean = false)
+
+@Serializable
+data class LigneActivite(val libelle: String, val masque: Boolean = false, val valeur: String? = null, val detail: String? = null)
+
+/** Un indicateur et, s'il est activé et qu'on a le droit de les lire, ses valeurs collectives. */
+data class ActiviteCollective(val indicateur: IndicateurActivite, val valeurs: List<LigneActivite>? = null)
+
 object PilotageActivite {
     val MODULE = Module("PILOTAGE_ACTIVITE", "Mon activité", 89, "personne")
 
@@ -60,6 +70,12 @@ object PilotageActivite {
         "Séances renseignées au cahier de textes" to phrase(a.cahierMois, a.cahierAnnee),
         "Notes saisies" to phrase(a.notesMois, a.notesAnnee),
     )
+
+    fun etat(i: IndicateurActivite): String = if (i.actif) "Activé" else "Désactivé"
+
+    fun ligne(l: LigneActivite): String =
+        if (l.masque) "${l.libelle} : masqué (moins de trois personnes)"
+        else "${l.libelle} : ${l.valeur.orEmpty()}" + (l.detail?.let { " ($it)" } ?: "")
 }
 
 object PilotageChiffres {
@@ -89,3 +105,19 @@ suspend fun ApiClient.monActivite(): MonActivite = get(PilotageActivite.CHEMIN, 
 /** Les pages publiées, de la plus récente à la plus ancienne (vingt au plus, ordre du serveur). */
 suspend fun ApiClient.publicationsChiffres(): List<PublicationChiffres> =
     get(PilotageChiffres.CHEMIN, ListSerializer(PublicationChiffres.serializer()))
+
+suspend fun ApiClient.indicateursActivite(): List<IndicateurActivite> =
+    get("/pilotage/activite-personnels", ListSerializer(IndicateurActivite.serializer()))
+
+/** La liste, puis les valeurs des seuls indicateurs activés ; sans le droit de les lire, la liste reste seule. */
+suspend fun ApiClient.activiteCollective(): List<ActiviteCollective> = indicateursActivite().map { i ->
+    if (!i.actif) {
+        ActiviteCollective(i)
+    } else {
+        try {
+            ActiviteCollective(i, get("/pilotage/activite-personnels/${ApiClient.seg(i.code)}/valeurs", ListSerializer(LigneActivite.serializer())))
+        } catch (e: ErreurApi.Interdit) {
+            ActiviteCollective(i)
+        }
+    }
+}

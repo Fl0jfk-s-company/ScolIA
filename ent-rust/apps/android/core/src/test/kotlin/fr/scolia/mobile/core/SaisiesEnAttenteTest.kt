@@ -1,0 +1,84 @@
+package fr.scolia.mobile.core
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/** Saisies hors ligne : session expirée puis reconnexion, sans jamais passer sous le compte d'une autre personne. */
+class SaisiesEnAttenteTest {
+    private val moi = "https://a.test|u1"
+    private val autre = "https://a.test|u2"
+    private val t = 1_000_000L
+
+    private fun saisies(magasin: Cache) = SaisiesEnAttente(magasin, { t }, { t + 3_600_000 })
+
+    /** Saisit, laisse la session expirer, connecte une autre personne, puis revient (appli relancée). */
+    private fun expirationPuisRetour(noter: SaisiesEnAttente.() -> Unit, compter: SaisiesEnAttente.() -> Int) {
+        val magasin = CacheMemoire()
+        val s = saisies(magasin)
+        s.ouvrir(moi)
+        s.noter()
+        val attendu = s.compter()
+        assertEquals(true, attendu > 0)
+        s.fermer()
+        assertEquals(0, s.compter())
+        s.ouvrir(autre)
+        assertEquals(0, s.compter(), "rien de la personne précédente")
+        s.fermer()
+        s.ouvrir(moi)
+        assertEquals(attendu, s.compter())
+        val relancee = saisies(magasin)
+        relancee.ouvrir(moi)
+        assertEquals(attendu, relancee.compter())
+        relancee.abandonner()
+        assertEquals(0, relancee.compter())
+        val apres = saisies(magasin)
+        apres.ouvrir(moi)
+        assertEquals(0, apres.compter(), "la déconnexion voulue supprime")
+    }
+
+    @Test
+    fun appel_de_classe() = expirationPuisRetour({
+        appel.noter("a1", "e1", "absent", null)
+        enregistrerAppel()
+    }, { appel.nbEnAttente() })
+
+    @Test
+    fun retenues() = expirationPuisRetour({
+        retenue.noter("s1", PointerRetenueBody(listOf(PointageRetenue("p1", "present"))))
+        enregistrerRetenue()
+    }, { retenue.nbEnAttente() })
+
+    @Test
+    fun appels_de_voyage() = expirationPuisRetour({
+        voyage.noter("sortie", "etape", listOf("p1"))
+        enregistrerVoyage()
+    }, { voyage.nbEnAttente() })
+
+    @Test
+    fun appel_de_nuit_et_examen() {
+        expirationPuisRetour({
+            nuit.noter(PointageEnAttente("n1", "e1", "present", "2027-01-01T21:00:00Z"))
+            enregistrerNuit()
+        }, { nuit.enAttente().size })
+        expirationPuisRetour({
+            examen.noter(GesteExamen("se1", "c1", "present", le = "2027-01-01T08:00:00Z"))
+            enregistrerExamen()
+        }, { examen.enAttente().size })
+    }
+
+    @Test
+    fun hors_session_rien_ne_se_garde_et_l_effacement_ordonne_vide_tout() {
+        val magasin = CacheMemoire()
+        val s = saisies(magasin)
+        s.appel.noter("a1", "e1", "absent", null)
+        s.enregistrerAppel()
+        s.ouvrir(moi)
+        assertEquals(0, s.nbEnAttente())
+        s.appel.noter("a1", "e1", "absent", null)
+        s.enregistrerAppel()
+        s.toutEffacer()
+        val apres = saisies(magasin)
+        apres.ouvrir(moi)
+        assertEquals(0, apres.nbEnAttente())
+    }
+}

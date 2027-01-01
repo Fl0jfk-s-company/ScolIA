@@ -77,6 +77,34 @@ pub struct ValeurDto {
     pub calcule_le: DateTime<Utc>,
 }
 
+/// La valeur d'ensemble d'une période, pour l'évolution d'un indicateur (IND-116).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PointSerieDto {
+    pub debut: chrono::NaiveDate,
+    pub fin: chrono::NaiveDate,
+    pub valeur: ValeurDto,
+}
+
+/// « Ma classe » : une mesure par élève, pour la classe et pour le niveau ; rien sous cinq élèves.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LigneCompareeDto {
+    pub libelle: String,
+    pub classe: Option<f64>,
+    pub niveau: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MaClassePilotageDto {
+    pub classe_id: Uuid,
+    pub classe: String,
+    pub niveau: String,
+    pub effectif: usize,
+    pub effectif_niveau: usize,
+    pub periode: Option<String>,
+    pub assiduite: Vec<LigneCompareeDto>,
+    pub resultats: Vec<LigneCompareeDto>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ValeursDto {
     pub code: String,
@@ -92,6 +120,19 @@ pub struct ComparaisonDto {
     /// `null` : la période équivalente de l'an dernier n'a pas été calculée (jamais un zéro inventé).
     pub periode_precedente_id: Option<Uuid>,
     pub precedente: Vec<ValeurDto>,
+    #[serde(default)]
+    pub externe: Vec<ValeurExterneDto>,
+    #[serde(default)]
+    pub mention: Option<String>,
+}
+
+/// Chiffre de l'an dernier repris de l'ancien logiciel (« source externe »).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ValeurExterneDto {
+    pub modalite_id: Option<Uuid>,
+    pub cellule: String,
+    pub valeur: f64,
+    pub source: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -100,6 +141,8 @@ pub struct TuileDto {
     pub libelle: String,
     pub largeur: i16,
     pub epinglee: bool,
+    #[serde(default)]
+    pub mention: Option<String>,
     /// `null` : indisponible (masqué, absent ou pas encore calculé), jamais un zéro.
     pub valeurs: Option<Vec<ValeurDto>>,
 }
@@ -408,6 +451,46 @@ pub struct MonActiviteDto {
     pub cahier_mois: i64,
     pub notes_annee: i64,
     pub notes_mois: i64,
+}
+
+/// Indicateur collectif d'activité des personnels (R-PI21) : désactivé tant que les personnels ne sont pas informés.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ActiviteIndicateurDto {
+    pub code: String,
+    pub libelle: String,
+    pub actif: bool,
+    pub attestations: Vec<AttestationActiviteDto>,
+    /// Natures d'attestation encore exigées avant d'activer.
+    pub manque: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AttestationActiviteDto {
+    pub id: Uuid,
+    pub nature: String,
+    pub date_acte: NaiveDate,
+    pub instance_libelle: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AttesterActiviteBody {
+    pub nature: String,
+    pub date_acte: NaiveDate,
+    pub instance: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ActiverActiviteBody {
+    pub actif: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LigneActiviteDto {
+    pub libelle: String,
+    /// Moins de trois personnes : aucune valeur.
+    pub masque: bool,
+    pub valeur: Option<String>,
+    pub detail: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

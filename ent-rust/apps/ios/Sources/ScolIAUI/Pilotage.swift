@@ -97,6 +97,7 @@ private struct TuileVue: View {
 
     var body: some View {
         Section(t.libelle) {
+            if let m = t.mention { Text(m).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
             if let valeurs = t.valeurs {
                 ForEach(Array(valeurs.enumerated()), id: \.offset) { _, v in Text(Pilotage.ligne(v)) }
                 if let v = valeurs.first, !Pilotage.calculeLe(v).isEmpty { Text(Pilotage.calculeLe(v)).font(Academie.police(.footnote)).foregroundStyle(.secondary) }

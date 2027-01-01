@@ -159,6 +159,7 @@ public extension ApiClient {
         var refuses = 0
         var motif: String?
         for p in journal.enAttente() {
+            guard journal.enAttente().contains(p) else { continue }
             do {
                 try await cles.executer("internat-pointage:\(p.appel):\(p.eleve):\(p.marque):\(p.a)") { (k: String) async throws -> Void in
                     try await self.pointerNuit(p.appel, PointageNuit(eleveId: p.eleve, marque: p.marque, a: p.a), cle: k)

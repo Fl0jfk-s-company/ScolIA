@@ -42,6 +42,13 @@ impl ExecTache<'_> {
         if id == "notifications.bilan_matin.lire" {
             return self.lire_bilan_avis().await;
         }
+        // Socle 38, EX16 : les lectures des examens passent par le service de leur écran (et ouvrent leur propre transaction).
+        if id == "examens.plan.controler" {
+            return self.ent.examens_ia_controle(self.etab, self.acteur, self.role).await;
+        }
+        if id == "examens.mesure.expliquer" {
+            return self.ent.examens_ia_mesures(self.etab, self.acteur).await;
+        }
         // CH6a : même périmètre que les écrans, jamais celui du modèle. Lu avant d'ouvrir la transaction (une connexion à la fois).
         let perimetre = if id == "structure.classe.lire" {
             self.ent

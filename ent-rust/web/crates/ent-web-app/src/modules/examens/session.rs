@@ -19,10 +19,11 @@ use uuid::Uuid;
 
 use super::commun::{DialogueMotif, GardeExamens};
 use super::modele::{
-    brouillon_depuis_epreuve, debut_texte, duree_texte, libelle_etat_epreuve, libelle_etat_session,
-    libelle_nature_epreuve, libelle_nature_session, libelle_regle_notes, libelle_statut_candidat,
-    options_nature_epreuve, periode, points_a_regler, ton_etat_epreuve, ton_etat_session,
-    valider_duplication, valider_epreuve, valider_modif_epreuve, valider_motif, BrouillonEpreuve,
+    brouillon_depuis_epreuve, debut_texte, debut_texte_utc, duree_texte, libelle_etat_epreuve,
+    libelle_etat_session, libelle_nature_epreuve, libelle_nature_session, libelle_regle_notes,
+    libelle_statut_candidat, options_nature_epreuve, periode, points_a_regler, ton_etat_epreuve,
+    ton_etat_session, valider_duplication, valider_epreuve, valider_modif_epreuve, valider_motif,
+    BrouillonEpreuve,
 };
 use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::noyau::coquille::use_droits_moteur;
@@ -95,6 +96,16 @@ fn Detail(d: SessionDetailDto, version: RwSignal<u32>) -> impl IntoView {
     let ouvert_dup = RwSignal::new(false);
     let ouvert_annul = RwSignal::new(false);
     let version_session = s.version;
+    let publie = s.calendrier_publie;
+    let planifiee = etat == "planifiee";
+    let publier = Callback::new(move |_| {
+        ecriture.lancer(async move {
+            let n = session_web::client().examens_calendrier_publier(id).await?;
+            Ok(format!(
+                "Calendrier publié : {n} élève(s) et leurs responsables prévenus."
+            ))
+        });
+    });
     let planifier = Callback::new(move |_| {
         ecriture.lancer(async move {
             session_web::client()
@@ -142,6 +153,7 @@ fn Detail(d: SessionDetailDto, version: RwSignal<u32>) -> impl IntoView {
             <p>
                 <Badge libelle=libelle_etat_session(&etat) ton=ton_etat_session(&etat)/>
                 " "
+                {publie.then(|| view! { <Badge libelle="Calendrier publié" ton=TonEtat::Ok/> " " })}
                 <span class="texte-attenue">{format!(
                     "{} · {} · {}",
                     libelle_nature_session(&s.nature),
@@ -161,6 +173,9 @@ fn Detail(d: SessionDetailDto, version: RwSignal<u32>) -> impl IntoView {
                 <div class="exa-actions">
                     {brouillon.then(|| view! {
                         <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=planifier>"Planifier la session"</Bouton>
+                    })}
+                    {(planifiee && !publie).then(|| view! {
+                        <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=publier>"Publier le calendrier"</Bouton>
                     })}
                     <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert_dup.set(true))>"Dupliquer pour l'an prochain"</Bouton>
                     {m.a("examens.parametrer").then(|| view! {
@@ -183,7 +198,7 @@ fn Detail(d: SessionDetailDto, version: RwSignal<u32>) -> impl IntoView {
             </form>
         </Dialogue>
         <DialogueMotif ouvert=ouvert_annul id="exa-annul" titre="Annuler la session"
-            message="L'annulation est définitive : les épreuves de la session sont annulées avec elle et aucun élève n'est prévenu automatiquement."
+            message="L'annulation est définitive : les épreuves de la session sont annulées avec elle et les candidats et leurs responsables sont prévenus."
             libelle_confirmer="Annuler la session" controle=valider_motif on_confirmer=annuler/>
         <section aria-labelledby="exa-epreuves">
             <h3 id="exa-epreuves" class="vs-section-titre">"Épreuves"</h3>
@@ -201,6 +216,7 @@ fn Detail(d: SessionDetailDto, version: RwSignal<u32>) -> impl IntoView {
                 }.into_any()
             }}
         </section>
+        {move || (moteur.get().a("examens.session_gerer") && active).then(|| view! { <Conflits session=id/> })}
         {move || moteur.get().a("examens.session_gerer").then(|| view! { <VoisinsSession session=id/> })}
         {move || {
             let m = moteur.get();
@@ -208,6 +224,43 @@ fn Detail(d: SessionDetailDto, version: RwSignal<u32>) -> impl IntoView {
                 <FormulaireEpreuve session=id en_edition=en_edition ecriture=ecriture/>
             })
         }}
+    }
+}
+
+fn libelle_conflit(nature: &str, detail: Option<&str>) -> String {
+    match (nature, detail) {
+        ("sortie", Some(d)) => format!("En sortie : {d}"),
+        ("surveillant_en_sortie", Some(d)) => format!("Surveillant accompagnant la sortie : {d}"),
+        ("stage", _) => "En stage".to_string(),
+        ("exclusion", _) => "Exclu ce jour-là".to_string(),
+        _ => "En sortie".to_string(),
+    }
+}
+
+/// EXA-132 : ce qui croise une épreuve ; rien n'est résolu tout seul.
+#[component]
+fn Conflits(session: Uuid) -> impl IntoView {
+    let donnees =
+        LocalResource::new(
+            move || async move { session_web::client().examens_conflits(session).await },
+        );
+    view! {
+        <section aria-labelledby="exa-conflits">
+            <h3 id="exa-conflits" class="vs-section-titre">"Absences prévisibles"</h3>
+            {move || match donnees.get() {
+                None => view! { <Squelette lignes=2 libelle="Recherche des conflits…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucune sortie, aucun stage ni exclusion ne croise les épreuves."</p> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="jvs-liste">{l.into_iter().map(|c| view! {
+                        <li class="jvs-ligne exa-ligne">
+                            <p><strong>{c.personne}</strong>" · "{libelle_conflit(&c.nature, c.detail.as_deref())}</p>
+                            <p class="texte-attenue">{format!("{} · {}", c.epreuve, debut_texte_utc(c.debut))}</p>
+                        </li>
+                    }).collect_view()}</ul>
+                }.into_any(),
+            }}
+        </section>
     }
 }
 

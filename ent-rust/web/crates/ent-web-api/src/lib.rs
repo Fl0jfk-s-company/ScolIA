@@ -600,7 +600,8 @@ pub use evaluations_v4::MatiereCatalogue;
 pub use examens_campagnes::{CampagneDto, EleveViseDto, MaDemandeExamenDto, MesureServieDto};
 pub use examens_centre::{
     ChaineEpreuveDto, IndicateursExamensDto, LigneTableauBordDto, OuvertureEnveloppesDto, PurgeDto,
-    ReceptionSujetsDto, RemiseCopiesDto, SessionExamenDto, SuiviCentreDto, TableauBordExamensDto,
+    ReceptionSujetsDto, RemiseCopiesDto, ReussiteExamenDto, SessionExamenDto, SuiviCentreDto,
+    TableauBordExamensDto,
 };
 pub use examens_certifs_ceremonie::{
     CeremonieDto, CertificationRefDto, InvitationParLienDto, LienCeremonieDto, LigneListeDto,
@@ -612,9 +613,10 @@ pub use examens_conformite::{
     RubriqueDonneesExamens, SurveillantCentre,
 };
 pub use examens_gestes::{
-    AccesSujet, ComptageCopies, CopieExamen, DecisionAmenagement, IncidentExamen, LotImpression,
-    MesCopiesEpreuve, MesureDecision, MesureLue, MesuresCandidat, NouvelleDecision, OuvertureSujet,
-    PaireASeparer, ReponsesCeremonie, SeanceTouchee, SujetExamen, SujetPublie,
+    AccesSujet, ComptageCopies, CopieExamen, CoursADeplacer, DecisionAmenagement, IncidentExamen,
+    LotImpression, MesCopiesEpreuve, MesureDecision, MesureLue, MesuresCandidat, NouvelleDecision,
+    OuvertureSujet, PaireASeparer, ReponsesCeremonie, SeanceTouchee, SujetBanque, SujetExamen,
+    SujetPublie,
 };
 pub use examens_inscriptions::{
     AnomalieInscription, ConfirmationNonSignee, CorrectionInscription, InscriptionExamen,
@@ -907,11 +909,12 @@ pub use instances::{
     ScrutinDetailApi, SiegeInstance, TypeInstance,
 };
 pub use instances_l28::{
-    Bulletin, Canal, CandidatListe, DelaiActe, Deliberation, Depouillement, Electeur, ElectionCa,
-    ElectionDetail, Elu, EngagementPropose, EspaceClasse, EtapeElection, EvenementScrutin,
-    LienSeance, ListeElection, MaterielVote, MembreSeance, MessageClasse, MessageListe,
-    MonElection, PieceSeance, PointSeance, ProcesVerbal, Reclamation, Recours, Referent, Referents,
-    ReglageInstances, Seance, SeanceDetail, VoteSeance,
+    ActeApplique, ActesAppliques, Bulletin, Canal, CandidatListe, DelaiActe, Deliberation,
+    DeliberationCandidate, Depouillement, Electeur, ElectionCa, ElectionDetail, Elu,
+    EngagementPropose, EspaceClasse, EtapeElection, EvenementScrutin, LienSeance, ListeElection,
+    MaterielVote, MembreSeance, MessageClasse, MessageListe, MonElection, PieceSeance, PointSeance,
+    ProcesVerbal, Reclamation, Recours, Referent, Referents, ReglageInstances, Seance,
+    SeanceDetail, Surveillance, VoteSeance,
 };
 pub use invitations::adresse_export_invitation;
 pub use partenariats::adresse_export_partenariat;
