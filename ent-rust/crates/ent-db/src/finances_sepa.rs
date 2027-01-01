@@ -38,7 +38,7 @@ use uuid::Uuid;
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
 use crate::finances::{
     aujourd_hui, conflit, db, echeances_couvertes, euros, facture_row,
-    comptes_payeurs, introuvable, invalide, mode_paiement, notifier_payeurs, paliers_tx,
+    introuvable, invalide, mode_paiement, notifier_payeurs, paliers_tx,
     params_tx, prochain_numero, publier_finance, verrou_foyer, FactureRow,
     SELECT_FACTURE,
 };
@@ -366,7 +366,7 @@ impl PgEnt {
                 "date d'exécution trop proche : délai de pré-notification non respecté",
             ));
         }
-        if comptes_payeurs(&mut tx, etab, foyer).await?.is_empty() {
+        if crate::finances::payeurs_joignables_conn(&mut tx, etab, foyer).await?.is_empty() {
             return Err(invalide(
                 "aucun payeur joignable : la pré-notification ne peut pas être remise",
             ));
@@ -688,7 +688,7 @@ impl PgEnt {
             // F0 (FD-14, R-P6) : aucun prélèvement sans pré-notification remise. Sans
             // compte payeur joignable, la pré-notification ne peut pas être remise :
             // le foyer est écarté (tâche : obtenir un canal de contact) plutôt que prélevé.
-            if comptes_payeurs(&mut tx, etab, foyer).await?.is_empty() {
+            if crate::finances::payeurs_joignables_conn(&mut tx, etab, foyer).await?.is_empty() {
                 rapport.ecartes.push(FoyerEcarteDto {
                     foyer_id: foyer,
                     foyer: nom,
