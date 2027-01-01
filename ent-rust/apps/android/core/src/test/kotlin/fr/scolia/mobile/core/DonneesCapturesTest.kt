@@ -19,6 +19,7 @@ class DonneesCapturesTest {
     private val json = Json { ignoreUnknownKeys = true }
 
     private val formes: Map<String, KSerializer<*>> = mapOf(
+        "GET /portail/langue" to Dictionnaire.serializer(),
         "GET /afaire" to AFaireListe.serializer(),
         "GET /afaire/files" to MesFilesAFaire.serializer(),
         "GET /menus-cantine" to ListSerializer(MenuCantine.serializer()),

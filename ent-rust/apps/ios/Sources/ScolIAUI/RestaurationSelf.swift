@@ -267,6 +267,8 @@ struct MonQrRepas: View {
                 }
             }
         }
+        // Sans QR du jour, la rangée reste (pour `.task`) mais ne dessine pas de carte vide.
+        .listRowBackground(SelfRestauration.qrDuJour(liste, Cantine.aujourdhui()) == nil ? Color.clear : Color(.secondarySystemGroupedBackground))
         .task { await charger() }
     }
 
