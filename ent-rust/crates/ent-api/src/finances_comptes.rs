@@ -28,12 +28,12 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/journal", get(journal))
         .route("/finances/comptes-proteges", get(protections).post(regler_protection))
         .route("/finances/guichet/recherche", get(guichet_recherche))
-        .route("/finances/guichet/comptes/{id}", get(guichet_compte))
+        .route("/finances/guichet/comptes/{id}", get(guichet_compte).post(guichet_compte_motive))
         .route("/finances/guichet/quota", post(quota_guichet))
         // F2 : comptes.
         .route("/finances/comptes", get(comptes).post(creer_compte_organisme))
         .route("/finances/comptes/reprise", post(reprendre_comptes))
-        .route("/finances/comptes/{id}", get(compte))
+        .route("/finances/comptes/{id}", get(compte).post(compte_motive))
         .route("/finances/mes-comptes", get(mes_comptes))
         // F2 : payeurs.
         .route("/finances/eleves/{id}/payeurs", get(payeurs))
@@ -128,7 +128,6 @@ async fn quota_guichet(
 #[derive(Debug, Deserialize)]
 struct AuthQuery {
     auth: AuthentificationGuichet,
-    motif: Option<String>,
 }
 
 async fn guichet_compte(
@@ -139,7 +138,7 @@ async fn guichet_compte(
 ) -> Res<Json<GuichetCompteDto>> {
     let r = st
         .ent
-        .guichet_compte_motive_for_actor(s.etablissement_id, s.user_id, &s.role, id, q.auth, q.motif.as_deref())
+        .guichet_compte_for_actor(s.etablissement_id, s.user_id, &s.role, id, q.auth)
         .await
         .map_err(map_db)?;
     tracer_acces(&st, &s, "facturation", "lecture", "Vue guichet d'un compte").await?;
@@ -159,9 +158,48 @@ async fn comptes(
     ))
 }
 
+/// Le motif d'un compte protégé est un texte libre sur une famille : il voyage dans le corps, jamais dans l'adresse.
 #[derive(Debug, Deserialize)]
-struct MotifQuery {
-    motif: Option<String>,
+#[serde(deny_unknown_fields)]
+struct GuichetMotive {
+    auth: AuthentificationGuichet,
+    motif: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Motive {
+    motif: String,
+}
+
+async fn guichet_compte_motive(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<GuichetMotive>,
+) -> Res<Json<GuichetCompteDto>> {
+    let r = st
+        .ent
+        .guichet_compte_motive_for_actor(s.etablissement_id, s.user_id, &s.role, id, b.auth, Some(&b.motif))
+        .await
+        .map_err(map_db)?;
+    tracer_acces(&st, &s, "facturation", "lecture", "Vue guichet d'un compte").await?;
+    Ok(Json(r))
+}
+
+async fn compte_motive(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Motive>,
+) -> Res<Json<CompteDto>> {
+    let r = st
+        .ent
+        .compte_motive_for_actor(s.etablissement_id, s.user_id, &s.role, id, Some(&b.motif))
+        .await
+        .map_err(map_db)?;
+    tracer_acces(&st, &s, "facturation", "lecture", "Compte débiteur").await?;
+    Ok(Json(r))
 }
 
 async fn protections(State(st): State<AppState>, s: EntSession) -> Res<Json<ProtectionsDto>> {
@@ -186,15 +224,10 @@ async fn regler_protection(
     ))
 }
 
-async fn compte(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Query(q): Query<MotifQuery>,
-) -> Res<Json<CompteDto>> {
+async fn compte(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<CompteDto>> {
     let r = st
         .ent
-        .compte_motive_for_actor(s.etablissement_id, s.user_id, &s.role, id, q.motif.as_deref())
+        .compte_for_actor(s.etablissement_id, s.user_id, &s.role, id)
         .await
         .map_err(map_db)?;
     tracer_acces(&st, &s, "facturation", "lecture", "Compte débiteur").await?;

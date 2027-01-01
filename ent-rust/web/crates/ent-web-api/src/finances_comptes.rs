@@ -136,16 +136,17 @@ impl ApiClient {
         auth: &str,
         motif: &str,
     ) -> Result<GuichetCompteDto, ApiError> {
-        let motif = match motif.trim() {
-            "" => String::new(),
-            m => format!("&motif={}", crate::communication::encoder_requete(m)),
-        };
-        self.appel(
-            Methode::Get,
-            &format!("/finances/guichet/comptes/{compte}?auth={auth}{motif}"),
-            None,
-        )
-        .await
+        let chemin = format!("/finances/guichet/comptes/{compte}");
+        match motif.trim() {
+            "" => {
+                self.appel(Methode::Get, &format!("{chemin}?auth={auth}"), None)
+                    .await
+            }
+            m => {
+                let corps = serde_json::json!({ "auth": auth, "motif": m });
+                self.appel(Methode::Post, &chemin, Some(corps)).await
+            }
+        }
     }
 
     /// `GET /finances/comptes-proteges` : comptes désignés et protection d'office des familles du personnel.
