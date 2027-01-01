@@ -22,9 +22,9 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::{navigation, session};
 
 use modele::{
-    correspond, mention_defaut, options, options_cadre, options_contrat, options_secteur, par_rubrique,
-    preparer_discipline, preparer_dpo, preparer_fiche, texte_de, valeur_saisie, SaisieFiche,
-    DEGRES, JOURS,
+    correspond, mention_defaut, options, options_cadre, options_contrat, options_secteur,
+    par_rubrique, preparer_discipline, preparer_dpo, preparer_fiche, texte_de, valeur_saisie,
+    SaisieFiche, DEGRES, JOURS,
 };
 
 #[component]
