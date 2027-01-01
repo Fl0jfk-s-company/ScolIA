@@ -975,7 +975,7 @@ pub fn registre() -> Vec<DefinitionParam> {
         booleen("inscriptions.messages_tous_responsables", "Messages d'inscription (décision, report de date, relance de pièces) envoyés à tous les titulaires de l'autorité parentale, et non au seul premier responsable", true, 3),
         entier("inscriptions.invitation_jours", "Durée de validité (jours) d'une invitation aux familles", 3, 60, 14, 3),
         entier("inscriptions.accord_jours", "Durée (jours) laissée au second responsable pour donner son accord", 7, 45, 15, 3),
-        entier("inscriptions.purge_non_aboutis_jours", "Jours avant destruction des pièces d'un dossier d'inscription non abouti", 60, 730, 180, 3),
+        entier("inscriptions.purge_non_aboutis_jours", "Jours avant destruction des pièces d'un dossier non abouti (puis effacement des données du candidat, sur aperçu)", 60, 730, 180, 3),
         entier("dossier.echange_garde_jours_max", "Durée maximale (jours) d'un échange ponctuel de résidence", 1, 62, 14, 2),
         entier("personnels.invitation_jours", "Durée de validité (jours) du lien d'invitation d'un personnel envoyé par courriel", 1, 30, 7, 6),
         booleen("personnels.equipe_familles", "Les familles et les élèves voient l'équipe de l'élève (enseignants et responsables)", true, 6),

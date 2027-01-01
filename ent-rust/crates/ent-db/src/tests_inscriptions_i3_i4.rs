@@ -717,6 +717,58 @@ async fn i3_purge_des_non_aboutis() {
     // Idempotente : une seconde passe ne détruit plus rien.
     let b = ent.purger_pieces_non_aboutis(etab, 0).await.unwrap();
     assert_eq!((b.dossiers, b.fichiers_detruits), (0, 0));
+    // I16 : le secrétariat ne prépare pas l'effacement ; chaque lecture du dossier est tracée.
+    assert!(matches!(ent.effacement_candidats_for_actor(etab, a, ar, false, &[]).await, Err(EntDbError::Forbidden)));
+    ent.dossier_for_actor(etab, a, ar, refuse).await.unwrap();
+    assert!(ent.consultations_dossier_for_actor(etab, a, ar, refuse).await.is_err());
+    assert!(!ent.consultations_dossier_for_actor(etab, d, dr, refuse).await.unwrap().is_empty());
+    // Avant le délai : rien ; après : le seul dossier non admis, jamais celui de l'élève inscrit.
+    let ap = ent.effacement_candidats_for_actor(etab, d, dr, false, &[]).await.unwrap();
+    assert!(ap.candidats.is_empty(), "{ap:?}");
+    sqlx::query("UPDATE ent_inscription_dossier SET clos_le = now() - interval '400 days' WHERE etablissement_id = $1 AND id IN ($2, $3)")
+        .bind(etab)
+        .bind(refuse)
+        .bind(valide)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let ap = ent.effacement_candidats_for_actor(etab, d, dr, false, &[]).await.unwrap();
+    assert_eq!(ap.candidats.iter().map(|x| x.dossier_id).collect::<Vec<_>>(), vec![refuse]);
+    // Sans choix confirmé, rien n'est effacé ; avec, le dossier est anonymisé et reste compté.
+    assert_eq!(ent.effacement_candidats_for_actor(etab, d, dr, true, &[]).await.unwrap().effaces, 0);
+    sqlx::query(
+        "UPDATE ent_inscription_dossier SET cand_nom_usage = 'Usage', cand_prenoms = ARRAY['Prenom'], cand_naissance_commune = 'Commune',
+                cand_naissance_pays = 'Pays', etablissement_origine = 'Ecole' WHERE id = $1",
+    )
+    .bind(refuse)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(ent.effacement_candidats_for_actor(etab, d, dr, true, &[refuse, valide]).await.unwrap().effaces, 1);
+    let (nom, courriels): (String, i64) = sqlx::query_as(
+        "SELECT d.eleve_nom, (SELECT count(*) FROM ent_inscription_responsable r WHERE r.dossier_id = d.id AND r.email IS NOT NULL)
+           FROM ent_inscription_dossier d WHERE d.id = $1",
+    )
+    .bind(refuse)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(nom.starts_with("effacé") && courriels == 0, "{nom} {courriels}");
+    let (vide,): (bool,) = sqlx::query_as(
+        "SELECT cand_nom_usage IS NULL AND cand_prenoms IS NULL AND cand_naissance_commune IS NULL
+                AND cand_naissance_pays IS NULL AND etablissement_origine IS NULL FROM ent_inscription_dossier WHERE id = $1",
+    )
+    .bind(refuse)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(vide, "identité du candidat encore présente après effacement");
+    let (intact,): (bool,) = sqlx::query_as("SELECT efface_le IS NULL AND eleve_prenom = 'Valide' FROM ent_inscription_dossier WHERE id = $1")
+        .bind(valide)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(intact);
 }
 
 #[tokio::test]
@@ -886,6 +938,34 @@ async fn i4_reponse_en_ligne_sans_compte() {
     .unwrap();
     assert_eq!(traces, 2);
     ent.decider_for_actor(etab, d, dr, f.dossier, &DecisionBody { decision: "admis".into(), motif: None }).await.unwrap();
+}
+
+/// INS-57 : la direction protège un responsable après le dépôt : le lien d'accord déjà reçu ne montre plus
+/// rien, aucune nouvelle demande ne part, et le secrétariat ne peut pas faire ce geste.
+#[tokio::test]
+async fn i4_parent_a_ne_pas_solliciter_apres_depot() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (a, ar) = adm(&c);
+    let (d, dr) = dir(&c);
+    let f = famille_privee(&ent, &c, "tous_les_titulaires").await;
+    expedier(&ent).await;
+    let (demande, jeton) = lien_accord(&ent, &f.pere);
+    assert!(ent.accord_public(etab, demande, &jeton).await.is_ok());
+    let b = NePasSolliciterBody { rang: 2, motif: "ordonnance de protection".into() };
+    assert!(matches!(
+        ent.ne_pas_solliciter_for_actor(etab, a, ar, f.dossier, &b).await,
+        Err(EntDbError::Forbidden)
+    ));
+    ent.ne_pas_solliciter_for_actor(etab, d, dr, f.dossier, &b).await.unwrap();
+    assert!(ent.accord_public(etab, demande, &jeton).await.is_err());
+    assert!(ent.envoyer_code_accord(etab, demande, &jeton).await.is_err());
+    let relance = DemanderAccordsBody { rangs: vec![2] };
+    assert_eq!(ent.demander_accords_for_actor(etab, a, ar, f.dossier, &relance).await.unwrap(), 0);
+    assert!(!accords(&ent, &c, f.dossier).await.accords.iter().any(|x| x.rang == 2 && x.demande_en_cours));
 }
 
 #[tokio::test]

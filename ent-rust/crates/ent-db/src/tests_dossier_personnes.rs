@@ -255,7 +255,7 @@ async fn parent_sans_compte_et_parents_separes() {
         nouvelle_personne: Some(personne("Dursley", "Pétunia", None, None)),
         relation: "tante".into(),
         ordre: 1,
-        peut_recuperer: true,
+        jours_recuperation: vec![], peut_recuperer: true,
         commentaire: None,
     };
     assert!(matches!(
@@ -673,7 +673,7 @@ async fn fusion_et_defusion_de_personnes() {
             nouvelle_personne: None,
             relation: "tante".into(),
             ordre: 2,
-            peut_recuperer: true,
+            jours_recuperation: vec![], peut_recuperer: true,
             commentaire: None,
         })
         .await
@@ -837,4 +837,33 @@ async fn demande_refusee_apres_suspension_du_demandeur() {
     ));
     assert_eq!(compter(&ent, contacts, harry).await, avant);
     ent.decider_demande_famille(etab, d, r, id, false, Some("Droits suspendus")).await.unwrap();
+}
+
+/// Socle 4 A5 : jours de sortie autorisés ; un jour hors de la semaine est refusé.
+#[tokio::test]
+async fn jour_de_recuperation_hors_semaine_refuse() {
+    let Some((ent, cast)) = crate::tests_evaluations::labo().await else { return };
+    let etab = cast.etablissement_id;
+    let eleve = cast.eleve_lea_id;
+    let saisie = |jours: Vec<i16>| crate::dossier_personnes::ContactSaisie {
+        personne_id: None,
+        nouvelle_personne: Some(crate::dossier_personnes::PersonneSaisie {
+            nom: format!("Voisin{}", uuid::Uuid::new_v4().simple()),
+            prenom: None,
+            civilite: None,
+            email: None,
+            telephone: Some("06 00 00 00 01".into()),
+            telephone_2: None,
+            adresse: None,
+        }),
+        relation: "voisin".into(),
+        ordre: 1,
+        peut_recuperer: true,
+        jours_recuperation: jours,
+        commentaire: None,
+    };
+    let d = cast.direction.user_id;
+    assert!(ent.ajouter_contact_for_actor(etab, d, "direction", eleve, &saisie(vec![8])).await.is_err());
+    let c = ent.ajouter_contact_for_actor(etab, d, "direction", eleve, &saisie(vec![4, 1, 4])).await.unwrap();
+    assert_eq!(c.jours_recuperation, vec![1, 4]);
 }

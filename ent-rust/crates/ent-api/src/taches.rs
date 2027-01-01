@@ -72,6 +72,30 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         (d.clone(), d.lancer())
     });
 
+    // Socle 1 A8 : les retraits de passkeys demandés avec délai s'appliquent seuls.
+    let ent = state.ent.clone();
+    tokio::spawn(async move {
+        loop {
+            match ent.appliquer_retraits_passkeys_echus().await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!("{n} retrait(s) de passkeys appliqué(s)"),
+                Err(e) => tracing::warn!("retraits de passkeys : {e}"),
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        }
+    });
+
+    // Socle 16 M8 : à la majorité de l'élève, ses responsables sortent des fils ouverts par l'établissement.
+    let ent = state.ent.clone();
+    tokio::spawn(async move {
+        loop {
+            if let Err(e) = ent.appliquer_majorite_messagerie_tache().await {
+                tracing::warn!("majorité dans la messagerie : {e}");
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+        }
+    });
+
     // Cases « professeur principal » cochées avant qu'elles ne nomment la mission : rattrapées une fois.
     let ent = state.ent.clone();
     tokio::spawn(async move {

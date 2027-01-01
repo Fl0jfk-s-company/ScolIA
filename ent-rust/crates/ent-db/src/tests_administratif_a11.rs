@@ -44,7 +44,7 @@ async fn ordre_d_appel_apercu_et_interdiction() {
                 nouvelle_personne: Some(saisie("Voisin", None, Some("06 99 99 99 99"))),
                 relation: "voisin".into(),
                 ordre: 1,
-                peut_recuperer: false,
+                jours_recuperation: vec![], peut_recuperer: false,
                 commentaire: None,
             },
         )

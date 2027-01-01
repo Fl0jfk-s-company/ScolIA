@@ -703,7 +703,7 @@ async fn as3_justificatif_medical_lu_de_la_vie_scolaire_seule_avec_journal() {
     assert!(!l.url.is_empty());
     let lectures = ent.lectures_justificatifs_for_actor(etab, dir, "direction", ep.id).await.unwrap();
     assert_eq!(lectures.len(), 1);
-    assert_eq!((lectures[0].1, lectures[0].2), (cpe, true));
+    assert_eq!((lectures[0].lecteur_user_id, lectures[0].medical), (cpe, true));
     assert!(introuvable(ent.lectures_justificatifs_for_actor(etab, cpe.min(secretariat), "administratif", ep.id).await));
     // Le journal est en ajout seul ; le justificatif ne se supprime pas.
     assert!(sqlx::query("DELETE FROM ent_asd_justificatif_lecture WHERE etablissement_id = $1").bind(etab).execute(ent.pool_verif()).await.is_err());

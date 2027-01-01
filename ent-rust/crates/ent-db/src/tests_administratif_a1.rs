@@ -305,7 +305,7 @@ async fn conflit_d_interet_agent_parent_de_l_eleve() {
                 }),
                 relation: "voisine".into(),
                 ordre: 1,
-                peut_recuperer: false,
+                jours_recuperation: vec![], peut_recuperer: false,
                 commentaire: None,
             },
         )
@@ -422,7 +422,7 @@ async fn conflit_d_interet_contact_d_urgence() {
             nouvelle_personne: None,
             relation: "tante".into(),
             ordre: 2,
-            peut_recuperer: false,
+            jours_recuperation: vec![], peut_recuperer: false,
             commentaire: None,
         },
     )
@@ -468,7 +468,7 @@ async fn droit_d_acces_d_un_parent_sans_les_donnees_de_l_autre() {
         }),
         relation: "proche".into(),
         ordre: 1,
-        peut_recuperer: false,
+        jours_recuperation: vec![], peut_recuperer: false,
         commentaire: None,
     };
     ent.ajouter_contact_for_actor(etab, user_b, "parent", dos.eleve, &contact("GrandMereDeB", "0655555555"))

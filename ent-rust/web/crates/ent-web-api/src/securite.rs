@@ -114,6 +114,9 @@ pub struct PolitiqueSecurite {
     /// Délai avant qu'une réinitialisation de passkey prenne effet : 0 (tout de suite), 4 ou 24 heures.
     #[serde(default)]
     pub passkey_reset_delai_heures: i32,
+    /// `AAAA-MM-JJ` : jour à partir duquel l'obligation vaut ; vide : tout de suite.
+    #[serde(default)]
+    pub passkey_obligatoire_le: Option<String>,
 }
 
 /// Défi d'enrôlement renvoyé par `POST /auth/passkey/register/start`.

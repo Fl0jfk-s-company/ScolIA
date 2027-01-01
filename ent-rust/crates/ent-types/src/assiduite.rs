@@ -419,6 +419,16 @@ pub struct LienJustificatifDto {
     pub expires_at: i64,
 }
 
+/// Une lecture d'une pièce justificative (journal réservé à qui peut lire le médical).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LectureJustificatifDto {
+    pub justificatif_id: Uuid,
+    pub lecteur_user_id: Uuid,
+    pub lecteur: String,
+    pub medical: bool,
+    pub quand: DateTime<Utc>,
+}
+
 /// Motif d'établissement (le service ne rend à la famille que les motifs actifs et visibles).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MotifAsdDto {

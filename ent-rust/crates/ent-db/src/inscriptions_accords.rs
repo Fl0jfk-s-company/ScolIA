@@ -232,6 +232,29 @@ async fn protege_tx(
     Ok(p)
 }
 
+/// La personne visée par une demande déjà partie est-elle marquée depuis (déclaration ou fiche) ?
+/// Le lien reçu ne doit alors plus rien montrer de l'enfant ni de l'établissement.
+async fn demande_protegee_tx(conn: &mut PgConnection, etab: Uuid, demande_id: Uuid) -> Result<bool, EntDbError> {
+    let p: Option<bool> = sqlx::query_scalar(
+        "SELECT r.ne_pas_solliciter OR EXISTS (
+                    SELECT 1 FROM ent_personne_reserve nps
+                      JOIN ent_personne p ON p.id = nps.personne_id AND p.etablissement_id = nps.etablissement_id
+                     WHERE nps.etablissement_id = r.etablissement_id AND nps.ne_pas_solliciter
+                       AND (p.id = r.personne_id OR lower(p.email) = lower(r.email)))
+           FROM ent_inscription_accord_demande dm
+           JOIN ent_inscription_accord a ON a.etablissement_id = dm.etablissement_id AND a.id = dm.accord_id
+           JOIN ent_inscription_declaration_responsable r
+             ON r.etablissement_id = a.etablissement_id AND r.id = a.declaration_id
+          WHERE dm.etablissement_id = $1 AND dm.id = $2",
+    )
+    .bind(etab)
+    .bind(demande_id)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    Ok(p.unwrap_or(false))
+}
+
 /// Élève connu : la personne derrière cette adresse a-t-elle un lien suspendu ou interdit, sans aucun lien ouvert ?
 /// Un nouvel élève, ou une adresse sans lien, n'est pas bloqué. Un titulaire seulement privé de remise, de visite ou de
 /// contact garde son autorité parentale : il donne encore son accord (même règle que les droits de la défense, 6437).
@@ -1195,7 +1218,9 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        if lien_ferme_tx(&mut tx, etab, eleve, email.as_deref().unwrap_or("")).await? {
+        if demande_protegee_tx(&mut tx, etab, demande_id).await?
+            || lien_ferme_tx(&mut tx, etab, eleve, email.as_deref().unwrap_or("")).await?
+        {
             return Err(lien_invalide());
         }
         let nom = nom_etablissement_tx(&mut tx, etab).await?;
@@ -1249,7 +1274,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         // Lien fermé depuis l'envoi : plus de courriel, réponse neutre.
-        if lien_ferme_tx(&mut tx, etab, eleve, &email).await? {
+        if demande_protegee_tx(&mut tx, etab, demande_id).await? || lien_ferme_tx(&mut tx, etab, eleve, &email).await? {
             return Err(lien_invalide());
         }
         let nouveau = compteur + 1;
@@ -1375,7 +1400,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         // Élève connu : un lien suspendu ou interdit depuis l'envoi ferme la réponse.
-        if lien_ferme_tx(&mut tx, etab, d.eleve_id, email.as_deref().unwrap_or("")).await? {
+        if demande_protegee_tx(&mut tx, etab, demande_id).await?
+            || lien_ferme_tx(&mut tx, etab, d.eleve_id, email.as_deref().unwrap_or("")).await?
+        {
             return Err(lien_invalide());
         }
         if autorite != "oui" {

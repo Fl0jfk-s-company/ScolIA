@@ -3,6 +3,7 @@
 //! ou rétablir un lien. Chaque écriture : erreurs affichées dans le dialogue, arrêt sur
 //! 401 (reconnexion par-dessus la page), rechargement de la fiche après succès.
 
+use crate::composants_metier::personnes_recuperation::{jours_en_clair, JOURS_SEMAINE};
 use ent_web_api::{
     ApiError, ContactUrgenceDto, LienEnAttenteEleveDto, ResponsableDto, ResultatLien,
     RubriquesLienDto,
@@ -248,6 +249,7 @@ pub fn DialogueContact(
     let telephone = RwSignal::new(String::new());
     let relation = RwSignal::new(String::new());
     let recuperer = RwSignal::new(false);
+    let jours: [RwSignal<bool>; 7] = std::array::from_fn(|_| RwSignal::new(false));
     let erreur = RwSignal::new(None::<String>);
     let en_cours = RwSignal::new(false);
     let envoyer = Callback::new(move |_| {
@@ -257,6 +259,11 @@ pub fn DialogueContact(
             &telephone.get_untracked(),
             &relation.get_untracked(),
             recuperer.get_untracked(),
+            (1_i16..=7)
+                .zip(jours)
+                .filter(|(_, c)| recuperer.get_untracked() && c.get_untracked())
+                .map(|(j, _)| j)
+                .collect(),
         ) {
             Ok(c) => c,
             Err(m) => return erreur.set(Some(m)),
@@ -298,6 +305,14 @@ pub fn DialogueContact(
                 <ChampTexte id="contact-tel" libelle="Téléphone" valeur=telephone genre="tel" inputmode="tel" requis=true/>
                 <ChampTexte id="contact-relation" libelle="Relation avec l'élève" valeur=relation requis=true aide="Grand-parent, voisin, assistante maternelle…"/>
                 <Case id="contact-recuperer" libelle="Autorisé(e) à récupérer l'élève" coche=recuperer/>
+                {move || recuperer.get().then(|| view! {
+                    <fieldset class="pile">
+                        <legend>"Seulement certains jours (aucun coché : tous les jours)"</legend>
+                        {JOURS_SEMAINE.iter().zip(jours).enumerate().map(|(i, (nom, coche))| view! {
+                            <Case id=format!("contact-jour-{i}") libelle=*nom coche=coche/>
+                        }).collect_view()}
+                    </fieldset>
+                })}
                 <div class="ui-dialogue__actions">
                     <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(false))>"Annuler"</Bouton>
                     <Bouton variante=Variante::Primaire soumettre=true en_cours=en_cours>"Enregistrer"</Bouton>
@@ -356,6 +371,9 @@ pub fn ListeContacts(
                 let mut detail = format!("{} · {}", c.relation, tel);
                 if c.peut_recuperer {
                     detail.push_str(" · peut récupérer l'élève");
+                    if !c.jours_recuperation.is_empty() {
+                        detail.push_str(&format!(" seulement {}", jours_en_clair(&c.jours_recuperation)));
+                    }
                 }
                 let propose = c.statut == "propose";
                 let (id, pour) = (c.id, nom.clone());

@@ -466,7 +466,7 @@ async fn retirer_justificatif(State(state): State<AppState>, session: EntSession
     state.ent.retirer_justificatif_for_actor(session.etablissement_id, session.user_id, &session.role, id, jid).await.map(Json).map_err(map_db)
 }
 
-async fn lectures_justificatifs(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<(Uuid, Uuid, bool, chrono::DateTime<chrono::Utc>)>>> {
+async fn lectures_justificatifs(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_types::assiduite::LectureJustificatifDto>>> {
     state.ent.lectures_justificatifs_for_actor(session.etablissement_id, session.user_id, &session.role, id).await.map(Json).map_err(map_db)
 }
 

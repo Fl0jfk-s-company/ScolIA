@@ -53,6 +53,37 @@ pub enum Finalisation {
     Invalide,
 }
 
+/// Supprime passkeys, défis, sessions et liens de mot de passe, et clôt la demande.
+async fn retirer_tout(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: Uuid,
+    user_id: Uuid,
+) -> Result<(u64, u64), sqlx::Error> {
+    let passkeys = sqlx::query("DELETE FROM ent_passkey_credential WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected();
+    sqlx::query("DELETE FROM ent_passkey_challenge WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+    let sessions = sqlx::query("UPDATE ent_session SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL")
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected();
+    sqlx::query("UPDATE ent_password_reset SET used_at = now() WHERE user_id = $1 AND used_at IS NULL")
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("UPDATE ent_recuperation_passkey SET statut = 'terminee', closed_at = now() WHERE id = $1")
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    Ok((passkeys, sessions))
+}
+
 pub struct PgRecuperationRepo {
     pool: PgPool,
 }
@@ -135,6 +166,7 @@ impl PgRecuperationRepo {
         annul_hash: &str,
         final_hash: &str,
         delai_heures: i64,
+        par_direction: bool,
     ) -> Result<Option<DemandeConfirmee>, sqlx::Error> {
         let row: Option<(Uuid, Uuid, DateTime<Utc>)> = sqlx::query_as(
             "UPDATE ent_recuperation_passkey
@@ -143,7 +175,8 @@ impl PgRecuperationRepo {
                  effective_at = now() + make_interval(hours => $4::int),
                  final_expires_at = now() + make_interval(hours => $4::int + $5::int),
                  annul_hash = $2,
-                 final_hash = $3
+                 final_hash = $3,
+                 par_direction = $6
              WHERE confirm_hash = $1 AND statut = 'demandee' AND confirm_expires_at > now()
                AND NOT EXISTS (SELECT 1 FROM ent_user u
                                WHERE u.id = ent_recuperation_passkey.user_id
@@ -155,6 +188,7 @@ impl PgRecuperationRepo {
         .bind(final_hash)
         .bind(delai_heures as i32)
         .bind(FINALISATION_FENETRE_HEURES as i32)
+        .bind(par_direction)
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(|(id, user_id, effective_at)| DemandeConfirmee {
@@ -179,12 +213,13 @@ impl PgRecuperationRepo {
     }
 
     /// Annule toute demande active de la personne (connexion réussie par
-    /// passkey pendant le délai). Renvoie le nombre de demandes annulées.
+    /// passkey pendant le délai). Renvoie le nombre de demandes annulées. Un retrait demandé par la direction
+    /// (appareil perdu ou volé) n'est pas annulé ainsi : celui qui tient l'appareil s'y connecterait.
     pub async fn annuler_pour_user(&self, user_id: Uuid) -> Result<u64, sqlx::Error> {
         let res = sqlx::query(
             "UPDATE ent_recuperation_passkey
              SET statut = 'annulee', closed_at = now()
-             WHERE user_id = $1 AND statut IN ('demandee', 'en_attente')",
+             WHERE user_id = $1 AND statut IN ('demandee', 'en_attente') AND NOT par_direction",
         )
         .bind(user_id)
         .execute(&self.pool)
@@ -237,43 +272,47 @@ impl PgRecuperationRepo {
             tx.rollback().await?;
             return Ok(Finalisation::DelaiEnCours(effective_at));
         }
-        let passkeys = sqlx::query("DELETE FROM ent_passkey_credential WHERE user_id = $1")
-            .bind(user_id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-        sqlx::query("DELETE FROM ent_passkey_challenge WHERE user_id = $1")
-            .bind(user_id)
-            .execute(&mut *tx)
-            .await?;
-        let sessions = sqlx::query(
-            "UPDATE ent_session SET revoked_at = now()
-             WHERE user_id = $1 AND revoked_at IS NULL",
-        )
-        .bind(user_id)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        sqlx::query(
-            "UPDATE ent_password_reset SET used_at = now()
-             WHERE user_id = $1 AND used_at IS NULL",
-        )
-        .bind(user_id)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query(
-            "UPDATE ent_recuperation_passkey SET statut = 'terminee', closed_at = now()
-             WHERE id = $1",
-        )
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+        let (passkeys, sessions) = retirer_tout(&mut tx, id, user_id).await?;
         tx.commit().await?;
         Ok(Finalisation::Terminee {
             user_id,
             passkeys,
             sessions,
         })
+    }
+
+    /// Retraits demandés par la direction dont le délai est écoulé (et non annulés par la personne).
+    pub async fn retraits_direction_echus(&self) -> Result<Vec<Uuid>, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT r.id FROM ent_recuperation_passkey r JOIN ent_user u ON u.id = r.user_id
+              WHERE r.statut = 'en_attente' AND r.par_direction AND r.effective_at <= now()
+                AND NOT COALESCE(u.recuperation_gel_jusqu > now(), false)
+              ORDER BY r.effective_at LIMIT 100",
+        )
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    /// Applique un retrait échu. `None` : déjà traité, annulé ou pris par un autre serveur.
+    pub async fn appliquer_retrait_direction(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<(Uuid, Uuid, u64, u64)>, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let row: Option<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT user_id, etablissement_id FROM ent_recuperation_passkey
+              WHERE id = $1 AND statut = 'en_attente' AND par_direction AND effective_at <= now()
+              FOR UPDATE SKIP LOCKED",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((user_id, etab)) = row else {
+            return Ok(None);
+        };
+        let (passkeys, sessions) = retirer_tout(&mut tx, id, user_id).await?;
+        tx.commit().await?;
+        Ok(Some((user_id, etab, passkeys, sessions)))
     }
 
     /// Purge les demandes closes ou périmées de plus de 30 jours (maintenance).

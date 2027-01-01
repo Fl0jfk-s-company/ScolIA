@@ -1385,6 +1385,7 @@ pub mod inscriptions_pieces;
 pub mod documents_pieces_dossier;
 pub mod inscriptions_accords;
 pub mod inscriptions_reactions;
+mod inscriptions_effacement;
 mod inscriptions_effectifs;
 mod inscriptions_echeances;
 mod inscriptions_avis_externe;

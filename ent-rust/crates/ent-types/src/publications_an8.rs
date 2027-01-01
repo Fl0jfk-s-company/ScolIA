@@ -44,7 +44,8 @@ pub struct PublicationRepresentantDto {
     pub auteur_est_moi: bool,
     pub publiee_le: Option<DateTime<Utc>>,
     pub nb_destinataires: i64,
-    pub nb_lues: i64,
+    /// `None` : moins de 5 lectures, le nombre exact n'est pas montré (R-PB64).
+    pub nb_lues: Option<i64>,
     pub suspendue: bool,
     pub suspension_limite: Option<String>,
     pub suspension_motif: Option<String>,
