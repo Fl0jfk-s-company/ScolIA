@@ -210,6 +210,19 @@ fn Formulaire(mode: Mode) -> impl IntoView {
             }
         }
     });
+    // Famille : le professeur principal et les professeurs de l'enfant.
+    let professeurs = LocalResource::new(move || {
+        let id = eleve.get().map(|(id, _)| id);
+        async move {
+            match id {
+                Some(id) if mode == Mode::Famille => session::client()
+                    .professeurs_joignables(id)
+                    .await
+                    .unwrap_or_default(),
+                _ => Vec::new(),
+            }
+        }
+    });
     let crise = LocalResource::new(|| async {
         session::client()
             .messagerie_en_crise()
@@ -242,9 +255,49 @@ fn Formulaire(mode: Mode) -> impl IntoView {
             erreur_envoi.set(None);
             let piece = fichier.get_untracked();
             let vers_service = Uuid::parse_str(&service.get_untracked()).ok();
+            let vers_professeur = service
+                .get_untracked()
+                .strip_prefix(PREFIXE_PROF)
+                .and_then(|i| Uuid::parse_str(i).ok());
             let navigate = navigate.clone();
             spawn_local(async move {
                 let client = session::client();
+                if let Some(professeur) = vers_professeur {
+                    match client
+                        .ecrire_a_un_professeur(eleve_id, professeur, &sujet_ok, &corps_ok)
+                        .await
+                    {
+                        Ok(fil) => {
+                            if let Some(p) = piece {
+                                let joint = match client.detail_fil(fil).await {
+                                    Ok(d) => match d.messages.first() {
+                                        Some(m) => client
+                                            .joindre_piece(m.id, &p.nom, &p.mime, &p.octets)
+                                            .await
+                                            .map(|_| ()),
+                                        None => Ok(()),
+                                    },
+                                    Err(e) => Err(e),
+                                };
+                                if let Err(e) = joint {
+                                    notifications.info(traiter_echec(&e));
+                                }
+                            }
+                            notifications.succes("Message envoyé.".to_string());
+                            en_envoi.set(false);
+                            navigate(
+                                &format!("{}/{}", navigation::MESSAGES, fil),
+                                Default::default(),
+                            );
+                        }
+                        Err(e) => {
+                            erreur_envoi.set(Some(traiter_echec(&e)));
+                            en_envoi.set(false);
+                            focaliser("msg-erreur-envoi");
+                        }
+                    }
+                    return;
+                }
                 // Vers un service : la boîte reçoit le fil, sa réponse automatique est affichée.
                 if let Some(boite) = vers_service {
                     match client
@@ -343,13 +396,15 @@ fn Formulaire(mode: Mode) -> impl IntoView {
         })}
         {move || {
             let l = services.get().unwrap_or_default();
-            (!l.is_empty()).then(|| {
-                let bandeau = l[0].bandeau_urgence.clone();
+            let profs = professeurs.get().unwrap_or_default();
+            (!l.is_empty() || !profs.is_empty()).then(|| {
+                let bandeau = l.first().map(|s| s.bandeau_urgence.clone());
                 let liste = StoredValue::new(l.clone());
                 view! {
-                    <Alerte niveau=Niveau::Info titre=bandeau/>
+                    {bandeau.map(|b| view! { <Alerte niveau=Niveau::Info titre=b/> })}
                     <Selection id="msg-service" libelle="À qui voulez-vous écrire ?" valeur=service
                         options={std::iter::once((String::new(), "L'équipe de l'établissement".to_string()))
+                            .chain(profs.iter().map(|p| (format!("{PREFIXE_PROF}{}", p.user_id), libelle_professeur(p))))
                             .chain(l.iter().map(|s| (s.boite_id.to_string(), s.libelle.clone())))
                             .collect::<Vec<_>>()}/>
                     {move || liste.with_value(|l| l.iter().find(|s| s.boite_id.to_string() == service.get()).cloned()).map(|s| view! {
@@ -448,7 +503,11 @@ fn Formulaire(mode: Mode) -> impl IntoView {
                 <dd>{move || eleve.get().map(|(_, l)| l).unwrap_or_default()}</dd>
                 <dt>"Visible par"</dt>
                 <dd>
-                    {destinataires}
+                    {move || if service.get().starts_with(PREFIXE_PROF) {
+                        "Le professeur choisi (la direction peut lire les messages des familles)."
+                    } else {
+                        destinataires
+                    }}
                     {(mode == Mode::Personnel).then(|| view! { <QuiRecevra eleve=eleve/> })}
                 </dd>
                 <dt>"Objet"</dt>
@@ -467,6 +526,17 @@ fn Formulaire(mode: Mode) -> impl IntoView {
                 <Bouton on_click=envoyer>"Envoyer le message"</Bouton>
             </div>
         </Dialogue>
+    }
+}
+
+const PREFIXE_PROF: &str = "prof:";
+
+fn libelle_professeur(p: &ent_types::messagerie_boites::ProfesseurJoignableDto) -> String {
+    match (p.professeur_principal, &p.matieres) {
+        (true, Some(m)) => format!("{} (professeur principal, {m})", p.nom),
+        (true, None) => format!("{} (professeur principal)", p.nom),
+        (false, Some(m)) => format!("{} ({m})", p.nom),
+        (false, None) => p.nom.clone(),
     }
 }
 

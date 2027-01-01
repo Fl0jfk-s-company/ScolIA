@@ -41,6 +41,8 @@ pub fn routes() -> Router<AppState> {
             get(membres).post(designer_membre),
         )
         .route("/messagerie/boites/{id}/missions", post(mission))
+        .route("/messagerie/eleves/{eleve_id}/professeurs", get(professeurs_joignables))
+        .route("/messagerie/eleves/{eleve_id}/professeurs/{user_id}/fils", post(ecrire_au_professeur))
         .route("/messagerie/boites/{id}/astreinte", post(astreinte))
         .route("/messagerie/boites/{id}/etiquettes", post(etiquette_creer))
         // Familles et élèves : à qui écrire, puis ouvrir un fil vers une boîte (R-M26).
@@ -449,6 +451,45 @@ async fn boites_ecrivables(
         )
         .await
         .map(Json)
+        .map_err(map_db)
+}
+
+async fn professeurs_joignables(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(eleve_id): Path<Uuid>,
+) -> Res<Json<Vec<ent_types::messagerie_boites::ProfesseurJoignableDto>>> {
+    s.ent
+        .professeurs_joignables_for_actor(session.etablissement_id, session.user_id, &session.role, eleve_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(serde::Deserialize)]
+struct MessageAuProfesseur {
+    sujet: String,
+    corps: String,
+}
+
+async fn ecrire_au_professeur(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path((eleve_id, professeur)): Path<(Uuid, Uuid)>,
+    Json(b): Json<MessageAuProfesseur>,
+) -> Res<(StatusCode, Json<IdDto>)> {
+    s.ent
+        .ouvrir_fil_professeur_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            eleve_id,
+            professeur,
+            &b.sujet,
+            &b.corps,
+        )
+        .await
+        .map(|id| (StatusCode::CREATED, Json(IdDto { id })))
         .map_err(map_db)
 }
 

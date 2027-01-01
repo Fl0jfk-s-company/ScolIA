@@ -18073,7 +18073,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
 
     /// Événements `messagerie.*` de l'ouverture d'un fil (R-M14) : jamais de sujet, de corps ni de
     /// nom, que des identifiants, la nature, la sensibilité et le nombre de participants par côté.
-    async fn publier_ouverture_fil(&self, fil: &MsgFil, message_id: Uuid) -> Result<(), EntDbError> {
+    pub(crate) async fn publier_ouverture_fil(&self, fil: &MsgFil, message_id: Uuid) -> Result<(), EntDbError> {
         let (famille, personnel, eleve) = self
             .messages
             .compter_participants(fil.etablissement_id, fil.id)
