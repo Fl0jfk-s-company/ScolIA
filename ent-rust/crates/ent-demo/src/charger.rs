@@ -225,7 +225,9 @@ pub async fn charger_socle(
         .map(|s| s.code)
         .collect();
     if let Some(t) = jeu.tables.get("04_salles") {
-        for (code, lib) in t.colonne("code").into_iter().zip(t.colonne("libelle")) {
+        // Colonne absente d'un jeu plus ancien : salle créée sans capacité.
+        let places = t.colonne("capacite");
+        for (i, (code, lib)) in t.colonne("code").into_iter().zip(t.colonne("libelle")).enumerate() {
             if salles_existantes.iter().any(|e| e == code) {
                 continue;
             }
@@ -233,7 +235,7 @@ pub async fn charger_socle(
                 etablissement_id: etab,
                 code: code.into(),
                 libelle: lib.into(),
-                capacite: None,
+                capacite: places.get(i).and_then(|c| c.parse().ok()),
                 site: Some(SITE.into()),
                 actor_user_id: admin,
             };
