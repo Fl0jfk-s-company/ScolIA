@@ -438,6 +438,9 @@ const CONTRAINTES_REMPLACEES: &[(&str, &str)] = &[
     ("7560_publications_personnels", "ent_pub_critere_type_chk"),
     ("7560_publications_personnels", "ent_pub_critere_colonne_chk"),
     ("7830_accueil_main_courante", "ent_accueil_lecture_objet_check"),
+    // 8572 ajoute « effectifs », « registre_eleves » et « transfert » aux listes de 7656 et 8570.
+    ("7656_echanges_exports_apple", "ent_ech_export_type_export_check"),
+    ("8570_echanges_traces_personne", "ent_ech_export_type_export_check"),
 ];
 
 /// Retire du fichier les `ALTER TABLE … CONSTRAINT <nom>` listés ci-dessus (ordre lu jusqu'à son `;` de fin de ligne).
