@@ -235,6 +235,8 @@ pub mod documents_signature_repo;
 pub mod documents_signature_signer;
 pub mod stages_convention;
 mod stages_convention_pdf;
+#[cfg(all(test, feature = "labo"))]
+mod tests_mobile_mb0;
 mod evaluations_bilan_cycle;
 mod evaluations_conseil;
 pub mod module_sante;
@@ -315,19 +317,177 @@ pub mod competences_c3c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_evaluations;
 #[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bulletins_demande;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bulletins_reglages;
+#[cfg(all(test, feature = "labo"))]
 mod tests_evaluations_v1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v1_revue;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v3c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v14;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_evaluations_v7;
 #[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v3f;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v4b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v16;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v15;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c1b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c2b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c7;
+#[cfg(all(test, feature = "labo"))]
 mod tests_competences_c7b;
 #[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b2b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_brouillons;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_annonces_an0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_publications_an1a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_publications_an2a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_publications_an3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_publications_an4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_publications_an8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_publications_an6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_publications_an5_an7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_publications_jour;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c8a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_classe;
+#[cfg(all(test, feature = "labo"))]
+mod tests_reglages_lot2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_restauration_r0;
+#[cfg(all(test, feature = "labo"))]
 mod tests_competences_c3;
+#[cfg(test)]
+mod tests_competences_suivi_parite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_restauration_r1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cdi_bib1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cdi_bib2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cdi_bib3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cdi_campagne;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cdi_lieu;
 #[cfg(all(test, feature = "labo"))]
 mod tests_reglages_p28;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cdi_portail;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cdi_stock;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cdi_manuels;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cdi_avis;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cdi_bib4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_restauration_r2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_restauration_r10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_restauration_r4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_restauration_suites;
+#[cfg(all(test, feature = "labo"))]
+mod tests_instances_dem0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_elections_dem1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_instances_l28;
+#[cfg(all(test, feature = "labo"))]
+mod tests_espace_elu;
+#[cfg(all(test, feature = "labo"))]
+mod tests_vie_eleves;
+#[cfg(all(test, feature = "labo"))]
+mod tests_restauration_r5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_restauration_r5_menus;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c3b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c3c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bulletins_b0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ecole_e0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ecole_e1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ecole_e2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ecole_e3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ecole_e4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ecole_e5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ecole_e6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ecole_l35;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ecole_manques_c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_documents_d0;
 pub mod campagnes;
 pub mod formulaires;
 pub mod accords;
@@ -531,14 +691,86 @@ pub(crate) use ent_db_noyau::option_repo;
 pub(crate) use ent_db_noyau::periode_repo;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::pg_err;
+#[cfg(test)]
+mod tests_l6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g3a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g6a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g6b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g6c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_l26_fin;
+#[cfg(all(test, feature = "labo"))]
+mod tests_l26_gardes;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g12;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g3a_correctifs;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g3b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g3b2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g3b3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g3b4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_ecrans;
+#[cfg(all(test, feature = "labo"))]
+mod tests_acces_g4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_acces_massifs;
+#[cfg(all(test, feature = "labo"))]
+mod tests_acces_g4b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_communication;
 #[cfg(all(test, feature = "labo"))]
 mod tests_formulaires_fo0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accords_fo1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accords_fo8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_formulaires_fo2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_formulaires_fo4;
 #[cfg(all(test, feature = "labo"))]
+mod tests_accords_fo3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accords_fo5;
+#[cfg(all(test, feature = "labo"))]
 mod tests_agenda_ag0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_agenda_ag1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_agenda_ag3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_agenda_ag4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_agenda_ag5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_agenda_ag6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_agenda_l12;
 mod ecole_e0;
 mod ecole_e1;
 mod ecole_e1b;
@@ -552,9 +784,63 @@ mod ecole_livret_pdf;
 mod ecole_l35;
 mod ecole_tableau;
 #[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m0a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m0b;
+#[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m1;
 #[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_msg_collegues;
+#[cfg(all(test, feature = "labo"))]
+mod tests_msg_groupes;
+#[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_msg_cartes;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_msg_suite_a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m10b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m10c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m10d;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_corr;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m12;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_complements;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_revue;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_p2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_p3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_p4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_p5;
+#[cfg(test)]
+mod tests_champs_chiffres;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::repas_repo;
 mod restauration_r0;
@@ -1528,10 +1814,54 @@ pub use url_guard::{assert_local_postgres_url, UrlGuardError};
 mod scenarios;
 
 #[cfg(all(test, feature = "labo"))]
+mod tests_referentiel;
+#[cfg(all(test, feature = "labo"))]
+mod tests_referentiel_s2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_structure_s8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_edt_s2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_absences_personnels;
+#[cfg(all(test, feature = "labo"))]
+mod tests_absences_personnels_pieces;
+#[cfg(all(test, feature = "labo"))]
+mod tests_absences_personnels_parametres;
+#[cfg(all(test, feature = "labo"))]
+mod tests_individu;
+#[cfg(all(test, feature = "labo"))]
+mod tests_individu_voyages;
+#[cfg(all(test, feature = "labo"))]
+mod tests_individu_socles;
+#[cfg(all(test, feature = "labo"))]
+mod tests_individu_avis;
+#[cfg(all(test, feature = "labo"))]
+mod tests_edt_t0;
+#[cfg(all(test, feature = "labo"))]
 mod tests_edt_t1_t2;
 #[cfg(all(test, feature = "labo"))]
+mod tests_edt_t3;
+#[cfg(all(test, feature = "labo"))]
 mod tests_edt_t4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_edt_t5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_edt_t6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_edt_t8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_edt_t13;
+#[cfg(all(test, feature = "labo"))]
+mod tests_edt_t9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_edt_ateliers;
 
+#[cfg(all(test, feature = "labo"))]
+mod tests_socle1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_d036;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rls;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rls_lots;
 #[cfg(test)]
@@ -1539,22 +1869,274 @@ mod garde_rls_stricte;
 #[cfg(all(test, feature = "labo"))]
 mod garde_search_path;
 #[cfg(all(test, feature = "labo"))]
+mod tests_search_path_t1;
+#[cfg(all(test, feature = "labo"))]
 mod tests_rls_stricte;
+#[cfg(all(test, feature = "labo"))]
+mod tests_objets;
+#[cfg(all(test, feature = "labo"))]
+mod tests_reprise_bytea;
 // Socle 28, R2 : base de test migrée seulement (pas de jeu de labo).
+#[cfg(test)]
+mod tests_reprise_r2;
 // Socle 28, R3 : rapprochement, file « à décider », décisions (PgEnt : droits côté serveur).
+#[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_attendus;
+#[cfg(test)]
+mod tests_reprise_r3;
 
+#[cfg(all(test, feature = "labo"))]
+mod tests_roles;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sso_securite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_correctif_s01;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptes_securite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_outbox;
+#[cfg(all(test, feature = "labo"))]
+mod tests_revue_finale;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_st0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_imports_sts;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rentree_complete;
+#[cfg(all(test, feature = "labo"))]
+mod tests_imports_epreuves_csv;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_st1a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_st1b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_offres;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_convention;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_suivi;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_abri;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_allocation;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_attestation;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_incidents;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_visites;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_college;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_mobilite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_pilotage;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_reglementaire;
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_discipline_d2;
 #[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_prevention;
+#[cfg(all(test, feature = "labo"))]
+mod tests_obligations;
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d13;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n0a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n0b;
+#[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n12;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_l6b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_l6c1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_l6c2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_l6d;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_modules;
+#[cfg(all(test, feature = "labo"))]
+mod tests_d022;
+#[cfg(all(test, feature = "labo"))]
+mod tests_d022_bis;
+#[cfg(all(test, feature = "labo"))]
+mod tests_recette_personas;
+#[cfg(all(test, feature = "labo"))]
+mod tests_structure_s1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_structure_s2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_structure_s3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_structure_l4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_structure_s4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_structure_s6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_structure_s5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_structure_s7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_dossier_personnes;
+#[cfg(all(test, feature = "labo"))]
+mod tests_separation;
+#[cfg(all(test, feature = "labo"))]
+mod tests_administratif_a0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_administratif_a0bis;
+#[cfg(all(test, feature = "labo"))]
+mod tests_administratif_a11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_courriers;
+#[cfg(all(test, feature = "labo"))]
+mod tests_courriers_imprimes;
+#[cfg(test)]
+mod tests_courriers_serie;
+#[cfg(all(test, feature = "labo"))]
+mod tests_parcours;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p1a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p1b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p1c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p1d;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p9_p10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p3;
 #[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p6a_p7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p7b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_facturation_annee;
+#[cfg(all(test, feature = "labo"))]
+mod tests_controle_remboursements;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p6bc;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p13_recours;
+#[cfg(all(test, feature = "labo"))]
+mod tests_periscolaire;
+#[cfg(all(test, feature = "labo"))]
+mod tests_periscolaire_suites;
+#[cfg(all(test, feature = "labo"))]
+mod tests_periscolaire_services;
+#[cfg(all(test, feature = "labo"))]
+mod tests_association_sportive;
+#[cfg(all(test, feature = "labo"))]
+mod tests_periscolaire_regles;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p15;
+#[cfg(all(test, feature = "labo"))]
+mod tests_lot_a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_lot_b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_lot_c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p16;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_prevision;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_installation;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_contre_revue;
+#[cfg(all(test, feature = "labo"))]
+mod tests_controle_credits;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_securite_643;
+#[cfg(all(test, feature = "labo"))]
+mod tests_verif_finances_a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p13;
+#[cfg(all(test, feature = "labo"))]
+mod tests_administratif_a1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_administratif_a2;
+#[cfg(all(test, feature = "labo"))]
 mod tests_vie_scolaire;
+#[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_assiduite_as1;
 #[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as4;
+#[cfg(all(test, feature = "labo"))]
 mod tests_assiduite_as5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_espaces_et0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_espaces_et1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_espaces_et2;
 #[cfg(test)]
 mod garde_espaces;
 #[cfg(test)]
@@ -1562,13 +2144,91 @@ mod garde_paie_rh0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_assiduite_as6;
 #[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as9b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as11b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as10;
+#[cfg(all(test, feature = "labo"))]
 mod tests_assiduite_tableau;
 #[cfg(all(test, feature = "labo"))]
+mod tests_famille_restreinte;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_argent;
+#[cfg(all(test, feature = "labo"))]
+mod tests_f1834_securite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_f1834_suite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_courriers;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_ia;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_dossiers;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_inscriptions;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_paie;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_rgpd;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_stages;
+#[cfg(all(test, feature = "labo"))]
+mod tests_securite_attributions;
+#[cfg(all(test, feature = "labo"))]
+mod tests_securite_lectures;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_public;
+#[cfg(all(test, feature = "labo"))]
+mod tests_invitations;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evenements_invitations;
+#[cfg(all(test, feature = "labo"))]
+mod tests_partenariats;
+#[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions;
+#[cfg(all(test, feature = "labo"))]
+mod tests_echanges_ecrans;
+#[cfg(all(test, feature = "labo"))]
+mod tests_echanges_suivi;
+#[cfg(all(test, feature = "labo"))]
+mod tests_imports_epreuves_familles;
+#[cfg(all(test, feature = "labo"))]
+mod tests_imports_epreuves_reprise;
+#[cfg(all(test, feature = "labo"))]
+mod tests_imports_rentree;
+#[cfg(all(test, feature = "labo"))]
+mod tests_reprise_fichiers;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions_i2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions_i3_i4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions_i5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions_i5_revue;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions_i5_passe3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions_i5_passe4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions_i5_suites;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions_i5_suites6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions_i5_suites7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cahier;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bascule;
 #[cfg(all(test, feature = "labo"))]
 mod tests_finances;
 #[cfg(all(test, feature = "labo"))]
@@ -1576,45 +2236,567 @@ mod tests_finances_f2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_finances_f3;
 #[cfg(all(test, feature = "labo"))]
+mod tests_sante;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_s0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_in0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_s1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_pool_jit;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_s2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_s2b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_s2c;
+#[cfg(all(test, feature = "labo"))]
 mod tests_sante_s3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_s7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_s8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_s6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_s10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_s9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_accidents;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_in1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_in2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_in2b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_in3b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_in4a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_in5a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_in5b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_in6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex1;
 #[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex2c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_suite37;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex5;
+#[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_errata;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex8;
 #[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex12;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex14;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex15;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex16;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex18;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex13;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_in7a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_in7b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_lsl;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_in8a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_in12;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_in8d;
+#[cfg(test)]
+mod tests_inclusion_w2_parite;
+#[cfg(test)]
+mod tests_examens_web_parite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_in11b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_in9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_reprise;
+#[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in11a;
 #[cfg(all(test, feature = "labo"))]
+mod tests_eleve_socle;
+#[cfg(all(test, feature = "labo"))]
+mod tests_eleve_identite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_eleve_identifiants;
+#[cfg(all(test, feature = "labo"))]
+mod tests_eleve_jour_etablissement;
+#[cfg(all(test, feature = "labo"))]
+mod tests_eleve_scolarite;
+#[cfg(all(test, feature = "labo"))]
 mod tests_demandes;
+#[cfg(all(test, feature = "labo"))]
+mod tests_demandes_service;
+#[cfg(all(test, feature = "labo"))]
+mod tests_demandes_n1_1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_demandes_n1_2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_demandes_n1_3;
 #[cfg(all(test, feature = "labo"))]
+mod tests_demandes_n1_5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_documents_d2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_documents_d3;
+#[cfg(all(test, feature = "labo"))]
 mod tests_documents_d4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_documents_d5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_documents_d6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_documents_d10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_documents_elimination;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_conseils_b1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_conseils_b2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_conseils_b3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_conseils_b4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_b8a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_fiches;
+#[cfg(all(test, feature = "labo"))]
+mod tests_visio_vi1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_visio_classe;
+#[cfg(all(test, feature = "labo"))]
+mod tests_visio_continuite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_ch1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_conversations;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_plans;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_commandes;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_declaration;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_documentation;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_copilote;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_metiers;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_incidents;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_consommation;
 #[cfg(all(test, feature = "labo"))]
+mod tests_ia_exclusion;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_ch2_ch3b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_recherche;
+#[cfg(all(test, feature = "labo"))]
+mod tests_remise_gestes;
+#[cfg(all(test, feature = "labo"))]
+mod tests_fiche_rentree;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh0;
+#[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh1b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh1c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_pilotage_pi1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_pilotage_pi2;
 #[cfg(all(test, feature = "labo"))]
+mod tests_pilotage_pi3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_pilotage_pi4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_pilotage_pi5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_pilotage_pi7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_pilotage_pi8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_pilotage_pi9b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba4_suite;
+#[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so12;
 #[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_reglages_figes;
 #[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_compl;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba9_pba10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba12;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_manques_c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cfa;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba13_14;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_controle_compta;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_reglementaire;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_achats;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_pieces;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_regie;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_notes_frais;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_recurrences;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_complements;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh23;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh2c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh8_obligations;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh26;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh_listes;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh24;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh25;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh3b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh4b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh22;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_moi;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh21;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_dsn;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh12;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_confidentialite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh12c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh13a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_depart;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_dossier;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh13b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh13e;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh16;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh16c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh19b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh19c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_virements;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_complements;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i4_correctifs;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i4_passe2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i4_passe3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i4_suites2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i4_suites3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_sorties_avis;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i12_purges;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_suites;
+#[cfg(all(test, feature = "labo"))]
+mod tests_horloge_fuseau;
+#[cfg(all(test, feature = "labo"))]
+mod tests_semis_relatif;
+#[cfg(all(test, feature = "labo"))]
+mod tests_eleve_propositions;
+#[cfg(all(test, feature = "labo"))]
+mod tests_eleve_recherche;
+#[cfg(all(test, feature = "labo"))]
+mod tests_eleve_doublons;
+#[cfg(all(test, feature = "labo"))]
+mod tests_eleve_fusion;
+#[cfg(all(test, feature = "labo"))]
 mod tests_eleve_protection;
 #[cfg(all(test, feature = "labo"))]
+mod tests_eleve_indicateurs;
+#[cfg(all(test, feature = "labo"))]
 mod tests_eleve_revue_securite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_eleve_e9;
 #[cfg(test)]
 mod tests_voyages_v0a;
 #[cfg(test)]
 mod tests_automatismes;
+#[cfg(all(test, feature = "labo"))]
+mod tests_transversaux;
+#[cfg(all(test, feature = "labo"))]
+mod tests_specialites;
+#[cfg(all(test, feature = "labo"))]
+mod tests_repartition;
+#[cfg(all(test, feature = "labo"))]
+mod tests_portail_p1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_mise_en_service_ms2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_aide;
+#[cfg(all(test, feature = "labo"))]
+mod tests_activation_lettre;
+#[cfg(all(test, feature = "labo"))]
+mod tests_doublon;
+#[cfg(all(test, feature = "labo"))]
+mod tests_etat_service;
+#[cfg(all(test, feature = "labo"))]
+mod tests_support_editeur;
+#[cfg(all(test, feature = "labo"))]
+mod tests_portail_p7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_portail_p8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_afaire_p2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_afaire_p3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_afaire_p4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_recherche_p5;
+#[cfg(test)]
+mod tests_voyages_v0b;
+#[cfg(test)]
+mod tests_voyages_v0d;
+#[cfg(test)]
+mod tests_voyages_annulation;
+#[cfg(test)]
+mod tests_voyages_v1;
+#[cfg(test)]
+mod tests_voyages_v2a;
+#[cfg(test)]
+mod tests_voyages_v3;
+#[cfg(test)]
+mod tests_materiel_m1;
+#[cfg(test)]
+mod tests_materiel_m3;
+#[cfg(test)]
+mod tests_materiel_m4;
+#[cfg(test)]
+mod tests_materiel_m5;
+#[cfg(test)]
+mod tests_materiel_cles;
+#[cfg(test)]
+mod tests_materiel_astreinte;
+#[cfg(test)]
+mod tests_materiel_securite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_materiel_conventions;
+#[cfg(test)]
+mod tests_materiel_pertes;
+#[cfg(test)]
+mod tests_materiel_pilotage;
+#[cfg(test)]
+mod tests_materiel_rentree;
+#[cfg(test)]
+mod tests_materiel_resa;
+#[cfg(all(test, feature = "labo"))]
+mod tests_materiel_sortie;
+#[cfg(test)]
+mod tests_voyages_v7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_voyages_appels;
+#[cfg(test)]
+mod tests_voyages_v10;
+#[cfg(test)]
+mod tests_voyages_v3a;
+#[cfg(test)]
+mod tests_voyages_v6a;
+#[cfg(test)]
+mod tests_voyages_v8;
+#[cfg(test)]
+mod tests_voyages_v8_premier_degre;
+#[cfg(test)]
+mod tests_voyages_v9;
+#[cfg(test)]
+mod tests_voyages_v9_etranger;
+#[cfg(test)]
+mod tests_voyages_v5;
+#[cfg(test)]
+mod tests_voyages_v11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_voyages_factures;
+#[cfg(test)]
+mod tests_voyages_v15;
+#[cfg(test)]
+mod tests_voyages_v13;
+#[cfg(test)]
+mod tests_voyages_v8b;
+#[cfg(test)]
+mod tests_voyages_v12;
+#[cfg(test)]
+mod tests_voyages_v0c;
+#[cfg(test)]
+mod tests_voyages_equipe;
+#[cfg(all(test, feature = "labo"))]
+mod tests_perf_seances_comptes;
 
 /// URL de la base des tests d'intégration (`ENT_DATABASE_URL`).
 ///
@@ -1636,6 +2818,12 @@ pub fn url_base_de_test() -> Option<String> {
     url
 }
 
+#[cfg(all(test, feature = "labo"))]
+mod tests_dossier_majeur;
+#[cfg(all(test, feature = "labo"))]
+mod tests_dossier_deces;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions_effectifs;
 
 #[cfg(test)]
 mod integration_tests {
