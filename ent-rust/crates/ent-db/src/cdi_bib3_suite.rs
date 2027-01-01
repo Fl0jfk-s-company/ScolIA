@@ -17,9 +17,6 @@ use crate::sante_s1::{introuvable, refus};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 
-/// Un départ annoncé compte dès qu'il est à moins d'un mois.
-const JOURS_AVANT_DEPART: i64 = 30;
-
 impl PgEnt {
     /// CDI-165 : un responsable demande les titres en prêt ; le documentaliste en juge et répond par la messagerie.
     /// Une demande par jour et par élève suffit (les suivantes ne renvoient pas d'avis).
@@ -82,8 +79,10 @@ impl PgEnt {
     /// CDI-242 : élèves partis ou sur le départ qui ont encore des documents. Rien n'est bloqué.
     pub async fn cdi_departs_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<DepartPretDto>, EntDbError> {
         self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
-        let limite: NaiveDate = domain_eleve::horloge::jour_paris() + chrono::Duration::days(JOURS_AVANT_DEPART);
         let mut t = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Un départ annoncé compte dès qu'il est plus proche que le délai réglé (30 jours par défaut).
+        let avance = crate::structure_etab::structure::entier(&mut t, etab, "cdi.rappel_depart_jours").await?;
+        let limite: NaiveDate = domain_eleve::horloge::jour_paris() + chrono::Duration::days(avance);
         let lignes = sqlx::query(
             "SELECT e.id, e.nom, e.prenom, e.classe, e.date_sortie, count(*) AS en_cours
                FROM ent_pret p
@@ -145,11 +144,12 @@ impl PgEnt {
             return Ok(None);
         }
         let jour = domain_eleve::horloge::jour_paris();
-        let limite = jour + chrono::Duration::days(JOURS_AVANT_DEPART);
         let mut t = TenantTx::begin(self.pool(), e).await.map_err(db)?;
         if exiger_module_actif(&mut t, e).await.is_err() {
             return Ok(None);
         }
+        let avance = crate::structure_etab::structure::entier(&mut t, e, "cdi.rappel_depart_jours").await?;
+        let limite = jour + chrono::Duration::days(avance);
         let (retards, reservations, departs): (i64, i64, i64) = sqlx::query_as(
             "SELECT (SELECT count(*) FROM ent_pret WHERE etablissement_id = $1 AND etat = 'ouvert' AND echeance < $2),
                     (SELECT count(*) FROM ent_reservation WHERE etablissement_id = $1 AND etat = 'disponible'),

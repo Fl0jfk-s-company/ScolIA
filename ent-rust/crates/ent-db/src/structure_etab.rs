@@ -991,6 +991,10 @@ pub fn registre() -> Vec<DefinitionParam> {
         booleen("restauration.rappel_reservation", "Rappeler aux familles de réserver les repas de la semaine suivante", true, 40),
         entier("restauration.rappel_reservation_jour", "Jour de ce rappel (1 lundi … 5 vendredi)", 1, 5, 4, 40),
         entier("cdi.reservation_horizon_jours", "CDI : jusqu'à combien de jours à l'avance un élève réserve sa place", 1, 60, 14, 25),
+        entier("cdi.rappel_depart_jours", "CDI : signaler les prêts non rendus d'un élève qui part dans moins de (jours)", 7, 90, 30, 25),
+        entier("finances.information_echeance_jours", "Prévenir le payeur avant l'échéance d'une facture non prélevée (jours avant)", 1, 15, 3, 44),
+        entier("pilotage.resume_jour", "Jour d'envoi du résumé hebdomadaire de pilotage (1 lundi … 7 dimanche)", 1, 7, 1, 47),
+        entier("comptabilite.piece_manquante_jours", "Comptabilité : signaler une pièce des finances restée sans écriture après (jours)", 3, 30, 7, 45),
         booleen("edt.rappel_matin", "Rappeler le matin même un changement de cours annoncé la veille au soir", true, 10),
         DefinitionParam {
             cle: "edt.heure_rappel_matin",

@@ -4,7 +4,7 @@
 //! Les valeurs d'établissement passent par la porte unique `pilotage_valeur` (secret statistique). « Ma classe » ne rend
 //! que des moyennes par élève, et rien en dessous de cinq élèves.
 
-use chrono::{Datelike, NaiveDate, Timelike, Weekday};
+use chrono::{Datelike, NaiveDate, Timelike};
 use ent_auth::Action;
 use uuid::Uuid;
 
@@ -63,7 +63,7 @@ fn moyenne_niveau(niveau: &[f64], dans_la_classe: usize) -> Option<f64> {
     moyenne(niveau)
 }
 
-/// Heure de l'établissement à partir de laquelle le résumé du lundi part.
+/// Heure de l'établissement à partir de laquelle le résumé hebdomadaire part.
 const HEURE_ENVOI: u32 = 7;
 
 impl PgEnt {
@@ -258,11 +258,17 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
-    /// Envoie le résumé de la semaine aux abonnés d'un établissement, le lundi à partir de sept heures (heure de
-    /// l'établissement). Une fois par personne et par semaine, aux droits du moment. Un échec sur un abonné n'arrête pas
+    /// Envoie le résumé de la semaine aux abonnés d'un établissement, au jour réglé (lundi par défaut) à partir de
+    /// sept heures (heure de l'établissement). Une fois par personne et par semaine, aux droits du moment. Un échec sur un abonné n'arrête pas
     /// les autres.
     pub async fn pilotage_resume_envoyer_a(&self, etab: Uuid, jour: NaiveDate, heure: u32) -> Result<usize, EntDbError> {
-        if jour.weekday() != Weekday::Mon || heure < HEURE_ENVOI {
+        if heure < HEURE_ENVOI {
+            return Ok(0);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let choisi = crate::structure_etab::structure::entier(&mut tx, etab, "pilotage.resume_jour").await?;
+        tx.commit().await.map_err(db)?;
+        if i64::from(jour.weekday().number_from_monday()) != choisi {
             return Ok(0);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
