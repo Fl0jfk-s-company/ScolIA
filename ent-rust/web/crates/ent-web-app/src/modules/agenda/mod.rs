@@ -40,7 +40,7 @@ use ent_types::agenda::{
 use ent_web_api::ApiError;
 use ent_web_ui::{
     classes_bouton, Alerte, Annonce, Badge, Bouton, Case, ChampTexte, Dialogue, EnTetePage,
-    EtatVide, Icone, Niveau, NomIcone, Selection, Squelette, Taille, TonEtat, Variante,
+    EtatVide, Icone, Niveau, NomIcone, Selection, Squelette, Taille, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -52,7 +52,7 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 use modele::{
-    composer_audience, composer_creneau_semaine, composer_evenement, est_annule, horaire,
+    composer_audience, composer_creneau_semaine, completer_evenement, composer_evenement, est_annule, horaire,
     libelle_reponse, libelle_semaine, libelle_source, libelle_sources_indisponibles,
     libelle_statut, lundi_de, peut_repondre, regrouper_par_jour, resume_apercu, semaine_voisine,
     ton_reponse, ton_statut, SaisieEvenement, AUDIENCES, SOURCES,
@@ -653,6 +653,9 @@ fn FormulaireEvenement(
     let h_fin = RwSignal::new("18:00".to_string());
     let lieu = RwSignal::new(String::new());
     let confidentialite = RwSignal::new("participants".to_string());
+    let description = RwSignal::new(String::new());
+    let question = RwSignal::new(String::new());
+    let reponses = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let choix = salle_libre::ChoixSalle::nouveau();
     let repeter = RwSignal::new(false);
@@ -694,6 +697,9 @@ fn FormulaireEvenement(
                     heure_fin: &hf,
                     lieu: &l,
                     confidentialite: &c,
+                })
+                .and_then(|n| {
+                    completer_evenement(n, &description.get_untracked(), &question.get_untracked(), &reponses.get_untracked())
                 }) {
                     Err(m) => erreur.set(Some(m)),
                     Ok(n) if repeter.get_untracked() => {
@@ -740,6 +746,12 @@ fn FormulaireEvenement(
             <ChampTexte id="agd-h-debut" libelle="Heure de début (vide : journée entière)" genre="time" valeur=h_debut/>
             <ChampTexte id="agd-h-fin" libelle="Heure de fin" genre="time" valeur=h_fin/>
             <ChampTexte id="agd-lieu" libelle="Lieu" valeur=lieu/>
+            <ZoneTexte id="agd-description" libelle="Description (facultatif)" valeur=description/>
+            <details>
+                <summary>"Demander une réponse (coupon)"</summary>
+                <ChampTexte id="agd-coupon-question" libelle="Question" valeur=question/>
+                <ZoneTexte id="agd-coupon-choix" libelle="Réponses proposées, une par ligne" valeur=reponses/>
+            </details>
             {move || (!repeter.get()).then(|| view! {
                 <salle_libre::SallesLibres
                     choix=choix
