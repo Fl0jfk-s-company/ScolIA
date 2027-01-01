@@ -604,6 +604,7 @@ fn Lots(classe: Uuid, periode: Uuid) -> impl IntoView {
 #[component]
 fn ResultatLot(l: LotImpressionDto) -> impl IntoView {
     let phrase = phrase_lot(&l);
+    let vide = l.enveloppes.is_empty();
     let id = l.id;
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
     let bordereau = move |_| {
@@ -622,12 +623,20 @@ fn ResultatLot(l: LotImpressionDto) -> impl IntoView {
     };
     view! {
         <p>{phrase}</p>
-        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(bordereau)>
-            "Enregistrer le bordereau (PDF)"
-        </Bouton>
-        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(a_imprimer)>
-            "Enregistrer tous les bulletins à imprimer (PDF)"
-        </Bouton>
+        // Rien à imprimer : ni bordereau vide ni fichier vide à enregistrer.
+        {if vide {
+            view! { <p>"Aucun bulletin à imprimer dans ce lot."</p> }.into_any()
+        } else {
+            view! {
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(bordereau)>
+                    "Enregistrer le bordereau (PDF)"
+                </Bouton>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(a_imprimer)>
+                    "Enregistrer tous les bulletins à imprimer (PDF)"
+                </Bouton>
+            }
+            .into_any()
+        }}
         <RetourEcriture ecriture=ecriture/>
         {if l.enveloppes.is_empty() {
             ().into_any()

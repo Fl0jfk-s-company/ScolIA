@@ -9,6 +9,7 @@ use leptos::task::spawn_local;
 use uuid::Uuid;
 
 use crate::modules::sante_inaptitudes::modele::{incapacites_texte, periode};
+use crate::noyau::ecriture::message_echec;
 use crate::noyau::session;
 
 /// Libellé court que le serveur pose sur une ligne « présent, dispensé de pratique ».
@@ -47,7 +48,7 @@ pub fn DispensePonctuelle(
                     ouvert.set(false);
                     recharger.run(());
                 }
-                Err(e) => erreur.set(Some(e.to_string())),
+                Err(e) => erreur.set(Some(message_echec(e))),
             }
         });
     };

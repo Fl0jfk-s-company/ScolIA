@@ -53,7 +53,8 @@ pub fn PageBaremeDetaille() -> impl IntoView {
     let donnees = LocalResource::new(|| async {
         let client = session::client();
         let enseignements = client.mes_enseignements(aujourdhui()).await?;
-        let periodes = client.periodes_notes().await?;
+        // La grille des notes (`/eva/grille`) désigne une période de l'année : un identifiant de période de notes répond 404.
+        let periodes = client.periodes_notes_annee().await?;
         Ok::<_, ApiError>((enseignements, periodes))
     });
     view! {

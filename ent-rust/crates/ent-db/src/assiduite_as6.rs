@@ -73,12 +73,6 @@ pub const RAISONS_PREVENIR: [&str; 5] = [
 /// Issues qu'une personne peut donner à une alerte (« corrigé » est réservé au système).
 /// Issues d'une incohérence d'appel traitée.
 pub const CLOTURES_INCOHERENCE: [&str; 3] = ["corrige", "sans_suite", "fausse_alerte"];
-/// Heure locale à partir de laquelle part le rappel groupé des appels non faits.
-pub const HEURE_RAPPEL_FIN_DE_JOURNEE: NaiveTime = match NaiveTime::from_hms_opt(17, 30, 0) {
-    Some(h) => h,
-    None => unreachable!(),
-};
-
 pub const CLOTURES_ALERTE: [&str; 6] = [
     "localise",
     "arrive",
@@ -531,7 +525,7 @@ impl PgEnt {
         Ok(bilan)
     }
 
-    /// Rappel **groupé** de fin de journée (AS-228) : à partir de [`HEURE_RAPPEL_FIN_DE_JOURNEE`], un seul rappel
+    /// Rappel **groupé** de fin de journée (AS-228) : à partir de l'heure réglée par l'établissement, un seul rappel
     /// par intervenant pour ses appels du jour encore non faits ou non clos ; jamais deux le même jour. Coupé avec
     /// la relance automatique (`assiduite.relance_appel`).
     async fn rappel_fin_de_journee(
@@ -541,11 +535,21 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
         bilan: &mut BilanVerification,
     ) -> Result<(), EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if heure_locale(&mut tx, etab, maintenant).await? < HEURE_RAPPEL_FIN_DE_JOURNEE {
+        let minutes = self
+            .automatisme_parametre(etab, "assiduite.relance_appel", crate::automatismes::PARAM_HEURE_RAPPEL)
+            .await?;
+        let heure = NaiveTime::from_num_seconds_from_midnight_opt(minutes as u32 * 60, 0)
+            .ok_or_else(|| invalide("heure de rappel hors bornes"))?;
+        // Courte transaction pour l'heure, rendue avant le calcul de la liste (qui prend sa propre connexion).
+        let maintenant_local = {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            heure_locale(&mut tx, etab, maintenant).await?
+        };
+        if maintenant_local < heure {
             return Ok(());
         }
         let (attendues, _) = self.seances_sans_appel_valide(etab, jour).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut par_intervenant: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
         for a in attendues {
             if a.substitution || instant_local(&mut tx, etab, jour, a.seance.heure_fin).await? > maintenant {
