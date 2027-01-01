@@ -8,7 +8,7 @@
 //! n'affiche que ce que la fiche contient et que les actions qu'elle annonce.
 
 mod actions;
-mod appel_famille;
+pub mod appel_famille;
 mod deces;
 mod interdictions;
 pub mod modele;
