@@ -17,6 +17,7 @@ public struct SaisiesEnAttente {
     private let magasin: Cache
     private let maintenant: () -> Date
 
+    private static let cleProprietaires = "saisies.proprietaires"
     private static let cleAppel = "appel.hors_ligne.journal"
     private static let cleRetenue = "retenue.hors_ligne.journal"
     private static let cleVoyage = "voyage.appels_etape.journal"
@@ -34,6 +35,7 @@ public struct SaisiesEnAttente {
         if nouveau == proprietaire { return }
         fermer()
         proprietaire = nouveau
+        retenirProprietaires(proprietaires().union([nouveau]))
         if let d = relire(Self.cleAppel), (try? appel.importer(d)) == nil { oublier(Self.cleAppel) }
         if let d = relire(Self.cleRetenue), (try? retenue.importer(d)) == nil { oublier(Self.cleRetenue) }
         if let d = relire(Self.cleVoyage), (try? voyage.importer(d)) == nil { oublier(Self.cleVoyage) }
@@ -53,7 +55,28 @@ public struct SaisiesEnAttente {
         vider()
     }
 
-    /// Établissement retiré ou effacement ordonné : tout le magasin.
+    /// Établissement retiré de l'appli : ses saisies, toutes personnes confondues, et elles seules.
+    public mutating func retirer(_ etablissement: String) {
+        let retires = proprietaires().filter { $0.hasPrefix("\(etablissement)|") }
+        for p in retires { (Self.noms + [FileComptoir.cle]).forEach { magasin.effacer("\($0)|\(p)") } }
+        if proprietaire?.hasPrefix("\(etablissement)|") == true { fermer() }
+        retenirProprietaires(proprietaires().subtracting(retires))
+    }
+
+    /// Saisies pas encore parties d'un établissement (avant de le retirer).
+    public func nbDe(_ etablissement: String) -> Int {
+        proprietaires().filter { $0.hasPrefix("\(etablissement)|") }.reduce(0) { total, p in
+            var autre = SaisiesEnAttente(magasin: magasin, maintenant: maintenant)
+            autre.ouvrir(p)
+            var comptoir = 0
+            if let e = magasin.lire("\(FileComptoir.cle)|\(p)"), !e.echue(maintenant()) {
+                comptoir = (try? JSONDecoder().decode(EtatFileComptoir.self, from: e.json))?.attente.count ?? 0
+            }
+            return total + autre.nbEnAttente() + comptoir
+        }
+    }
+
+    /// Effacement ordonné : tout le magasin.
     public mutating func toutEffacer() {
         magasin.toutEffacer()
         vider()
@@ -98,10 +121,25 @@ public struct SaisiesEnAttente {
         examen.toutEffacer()
     }
 
+    // Les noms de fichiers du magasin sont des empreintes : la liste des propriétaires est gardée à part.
+    private func proprietaires() -> Set<String> {
+        guard let e = magasin.lire(Self.cleProprietaires), let t = String(data: e.json, encoding: .utf8) else { return [] }
+        return Set(t.split(separator: "\n").map(String.init))
+    }
+
+    private func retenirProprietaires(_ liste: Set<String>) {
+        if liste.isEmpty { return magasin.effacer(Self.cleProprietaires) }
+        let t = maintenant()
+        magasin.ecrire(Self.cleProprietaires, EntreeCache(json: Data(liste.joined(separator: "\n").utf8), horodatage: t,
+                                                          expire: t.addingTimeInterval(DureeCache.plafondVoyage),
+                                                          plafond: DureeCache.plafondVoyage))
+    }
+
     private func cle(_ nom: String) -> String? { proprietaire.map { "\(nom)|\($0)" } }
 
     private func garder(_ nom: String, vide: Bool, expire: Date, plafond: TimeInterval = DureeCache.max, _ json: () throws -> Data) {
         guard let c = cle(nom) else { return }
+        if let p = proprietaire { retenirProprietaires(proprietaires().union([p])) }
         guard !vide, let data = try? json() else {
             magasin.effacer(c)
             return

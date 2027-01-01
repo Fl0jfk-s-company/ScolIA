@@ -451,12 +451,17 @@ public final class AppModele {
     }
 
     /// Retire l'établissement : session révoquée au mieux, puis jeton, cache et e-mail effacés.
+    /// Saisies qui seraient perdues en retirant cet établissement.
+    public func saisiesDe(_ r: Rattachement) -> Int { saisies.nbDe(r.id) }
+
     public func oublier(_ r: Rattachement) {
         let s = actif?.id == r.id ? service : nil
         let coffre = CoffreKeychain(etablissement: r.id)
         let c = cache
-        effacerEnFinDeSession(abandon: true)
-        saisies.toutEffacer()
+        saisies.retirer(r.id)
+        exclusionsNonTransmises = [:]
+        effacerSelf()
+        effacerVoyages()
         Task {
             await s?.deconnexion() // lit le jeton avant de l'effacer
             coffre.effacer()
@@ -464,7 +469,6 @@ public final class AppModele {
             MemoirePushDefauts(etablissement: r.id).effacer()
         }
         defauts.removeObject(forKey: "email")
-        fileComptoir.toutEffacer()
         rattachements.removeAll { $0.id == r.id }
         if actif?.id == r.id {
             actif = rattachements.first

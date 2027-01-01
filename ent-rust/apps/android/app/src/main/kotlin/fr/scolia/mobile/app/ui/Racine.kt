@@ -250,11 +250,17 @@ fun EcranConnexion(modele: AppModele) {
             Text("Retirer cet établissement de l'appli")
         }
         if (confirmerOubli) {
+            val perdues = remember { modele.actif?.let { modele.saisiesDe(it) } ?: 0 }
             AlertDialog(properties = DIALOGUE_SECURISE, 
                 onDismissRequest = { confirmerOubli = false },
                 title = { Text("Retirer cet établissement ?") },
-                text = { Text("La session et les données gardées sur ce téléphone pour cet établissement seront effacées.") },
-                confirmButton = { TextButton(onClick = { confirmerOubli = false; modele.oublierEtablissement(modele.actif!!) }) { Text("Retirer") } },
+                text = {
+                    Text(
+                        "La session et les données gardées sur ce téléphone pour cet établissement seront effacées." +
+                            if (perdues > 0) " $perdues saisie(s) ou pointage(s) pas encore envoyé(s) seront perdus." else "",
+                    )
+                },
+                confirmButton = { TextButton(onClick = { confirmerOubli = false; modele.oublierEtablissement(modele.actif!!) }) { Text(if (perdues > 0) "Retirer quand même" else "Retirer") } },
                 dismissButton = { TextButton(onClick = { confirmerOubli = false }) { Text("Annuler") } },
             )
         }

@@ -123,7 +123,7 @@ class FileComptoir(
     }
 
     companion object {
-        private const val CLE = "cdi.comptoir.journal"
+        internal const val CLE = "cdi.comptoir.journal"
         const val MAXIMUM = 200
         const val DUREE_MS: Long = 3L * 24 * 60 * 60 * 1000
 

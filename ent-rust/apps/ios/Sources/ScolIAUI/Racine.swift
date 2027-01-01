@@ -196,7 +196,9 @@ struct EcranConnexion: View {
             .confirmationDialog("Retirer cet établissement ?", isPresented: $confirmerOubli, titleVisibility: .visible) {
                 Button("Retirer", role: .destructive) { if let a = modele.actif { modele.oublier(a) } }
             } message: {
-                Text("La session et les données gardées sur ce téléphone pour cet établissement seront effacées.")
+                let perdues = modele.actif.map { modele.saisiesDe($0) } ?? 0
+                Text("La session et les données gardées sur ce téléphone pour cet établissement seront effacées."
+                     + (perdues > 0 ? " \(perdues) saisie(s) ou pointage(s) pas encore envoyé(s) seront perdus." : ""))
             }
             .overlay { if modele.occupe { ProgressView().accessibilityLabel("Connexion en cours") } }
         }

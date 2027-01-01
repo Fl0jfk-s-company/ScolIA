@@ -34,7 +34,7 @@ public struct EtatFileComptoir: Codable, Equatable, Sendable {
 public final class FileComptoir {
     public static let maximum = 200
     public static let duree: TimeInterval = 3 * 24 * 60 * 60
-    private static let cle = "cdi.comptoir.journal"
+    nonisolated static let cle = "cdi.comptoir.journal"
 
     private let magasin: Cache
     private let proprietaire: () -> String?
