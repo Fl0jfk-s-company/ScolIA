@@ -75,7 +75,7 @@ async fn payeur_interdit_de_communication_rien_ne_part_et_la_compta_le_sait() {
         return;
     };
     let (etab, parent) = (cast.etablissement_id, cast.parent_lea.user_id);
-    let jour = chrono::Utc::now().date_naive() + chrono::Duration::days(30);
+    let jour = domain_eleve::horloge::jour_paris() + chrono::Duration::days(30);
     let f = crate::tests_paiements_p3::famille(&ent, &cast, parent, &[(1, 1000, jour)]).await;
     let foyer = f.foyer;
     let eleve: Uuid = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_lien WHERE etablissement_id = $1 AND foyer_id = $2")
@@ -168,7 +168,7 @@ async fn payeur_interdit_de_communication_rien_ne_part_et_la_compta_le_sait() {
     assert_eq!(motif, 0, "jamais le motif");
 }
 
-/// L'autre parent est prévenu d'un départ même s'il a coupé l'e-mail : seuls l'heure et les autres canaux se règlent.
+/// L'autre parent est prévenu d'un départ même s'il a choisi le seul SMS pour ce sujet : seuls l'heure et les autres canaux se règlent.
 #[tokio::test]
 async fn avis_de_depart_impossible_a_couper() {
     let Some((ent, cast)) = labo().await else {
@@ -178,8 +178,8 @@ async fn avis_de_depart_impossible_a_couper() {
     let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
     sqlx::query(
         "INSERT INTO ent_preference_notification_ligne (etablissement_id, user_id, ligne, canal_email, canal_sms, canal_push, resume)
-         VALUES ($1, $2, 'argent', false, false, false, 'immediat')
-         ON CONFLICT (etablissement_id, user_id, ligne) DO UPDATE SET canal_email = false, canal_push = false",
+         VALUES ($1, $2, 'argent', false, true, false, 'immediat')
+         ON CONFLICT (etablissement_id, user_id, ligne) DO UPDATE SET canal_email = false, canal_sms = true, canal_push = false",
     )
     .bind(etab)
     .bind(parent)

@@ -2907,10 +2907,20 @@ async fn facture_et_bourse_notifient_les_responsables() {
         .list_mails_recents_for_actor(etab, Role::Direction.as_str(), 200)
         .await
         .expect("lecture outbox mail");
+    // N11 : l'avis de facture passe par la brique pour qui a un compte ; seul un payeur sans compte reçoit un courriel direct.
+    let avises: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'facture' AND source_event_id = $2",
+    )
+    .bind(etab)
+    .bind(crate::notif_modules::uuid_stable(&format!("facture:{}", facture.id)))
+    .fetch_one(ent.pool_verif())
+    .await
+    .expect("lecture des notifications");
     assert!(
-        mails
-            .iter()
-            .any(|m| m.kind == "facture" && m.source_id == Some(facture.id)),
+        avises > 0
+            || mails
+                .iter()
+                .any(|m| m.kind == "facture" && m.source_id == Some(facture.id)),
         "la facture émise doit être notifiée aux responsables"
     );
     assert!(
