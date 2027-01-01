@@ -133,6 +133,8 @@ fn Dossier(d: DossierPerteDto, gerer: bool, ecriture: Ecriture) -> impl IntoView
     let motif = RwSignal::new(String::new());
     let proposition = RwSignal::new(None::<String>);
     let erreur = RwSignal::new(None::<String>);
+    // Le calcul ne change rien : il ne doit pas faire relire le tableau, qui effacerait la proposition.
+    let lecture = Ecriture::nouveau(Callback::new(|_| {}));
     let degradation = d.nature == "degradation";
     let a_decider = gerer && matches!(d.decision.as_deref(), None | Some("recherche"));
     let a_revoir = gerer && d.contestation.is_some() && d.issue.is_none();
@@ -185,7 +187,8 @@ fn Dossier(d: DossierPerteDto, gerer: bool, ecriture: Ecriture) -> impl IntoView
                     <ChampTexte id=format!("per-val-{id}") libelle="Prix du neuf (€)" valeur=valeur/>
                     <ChampTexte id=format!("per-an-{id}") libelle="Année scolaire de mise en service (ex. 2025 ; vide : inconnue ou date d'achat)" valeur=annee genre="number"/>
                     {degradation.then(|| view! { <Selection id=format!("per-grav-{id}") libelle="Gravité" valeur=gravite options=options(&GRAVITES)/> })}
-                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    <RetourEcriture ecriture=lecture/>
+                    <Bouton variante=Variante::Secondaire en_cours=lecture.en_cours on_click=Callback::new(move |_| {
                         let Some(v) = centimes(&valeur.get_untracked()) else {
                             erreur.set(Some("Indiquez le prix du neuf.".into()));
                             return;
@@ -195,7 +198,7 @@ fn Dossier(d: DossierPerteDto, gerer: bool, ecriture: Ecriture) -> impl IntoView
                             annee_service: annee.get_untracked().trim().parse().ok(),
                             gravite: degradation.then(|| gravite.get_untracked()),
                         };
-                        ecriture.lancer(async move {
+                        lecture.lancer(async move {
                             let p = session::client().pertes_calculer(id, &s).await?;
                             proposition.set(Some(format!("Proposition : {} € (barème {}).", euros(p.montant_centimes), p.bareme_reference)));
                             montant.set(euros(p.montant_centimes));

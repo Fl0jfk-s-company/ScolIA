@@ -321,7 +321,7 @@ fn Photos(eleve: Uuid) -> impl IntoView {
                         let alt = if p.legende.is_empty() { "Photo de la classe".to_string() } else { p.legende.clone() };
                         view! {
                             <figure>
-                                <img src=ent_web_api::lien_photo_classe(p.id, Some(eleve)) alt=alt loading="lazy" style="max-width:100%;height:auto"/>
+                                <img src=ent_web_api::lien_photo_classe(p.id, Some(eleve)) alt=alt loading="lazy" class="image-fluide"/>
                                 <figcaption>{format!("{} ({})", p.legende, p.publiee_le.format("%d/%m/%Y"))}</figcaption>
                             </figure>
                         }

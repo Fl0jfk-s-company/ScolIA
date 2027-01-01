@@ -102,7 +102,7 @@ fn Abri(id: Uuid, a: AbriStageDto, ecriture: Ecriture) -> impl IntoView {
             <p>{prevenu}</p>
             {peut_agir.then(|| view! {
                 <p><strong>{a.message_sujet.clone()}</strong></p>
-                <p style="white-space: pre-line">{a.message_texte.clone()}</p>
+                <p class="texte-lignes">{a.message_texte.clone()}</p>
                 <p class="texte-attenue">
                     {if sans_adresse {
                         "Aucune adresse électronique connue pour l'organisme.".to_string()

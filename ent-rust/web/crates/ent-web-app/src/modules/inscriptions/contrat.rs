@@ -21,7 +21,7 @@ fn Texte(contrat: ContratDto) -> impl IntoView {
     view! {
         <details>
             <summary>"Lire le contrat"</summary>
-            <div style="white-space: pre-wrap">{contrat.texte}</div>
+            <div class="texte-tel-quel">{contrat.texte}</div>
         </details>
         {contrat.signe_le.map(|le| view! {
             <p>{format!("Signé par {} le {}.", contrat.signataire_nom.unwrap_or_default(), date_heure_paris(le))}</p>

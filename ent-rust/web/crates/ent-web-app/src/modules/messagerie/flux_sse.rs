@@ -45,7 +45,7 @@ pub(crate) fn ouvrir(relire: Callback<()>) -> FluxSse {
     let mut premier = true;
     let rappel = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |_| {
         if !std::mem::take(&mut premier) {
-            relire.run(());
+            relire.try_run(());
         }
     });
     if source

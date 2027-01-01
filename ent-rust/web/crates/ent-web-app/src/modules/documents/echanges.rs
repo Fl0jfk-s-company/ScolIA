@@ -200,7 +200,7 @@ fn LigneCommentaire(
     let masque = c.etat == "masque";
     let auteur = StoredValue::new(c.auteur_nom.clone());
     view! {
-        <li style=c.parent_id.map(|_| "margin-inline-start:2rem")>
+        <li class:retrait=c.parent_id.is_some()>
             <strong>{c.auteur_nom.clone()}</strong>
             <span class="documents__note">{date_heure_paris(c.cree_le)}</span>
             {c.alerte.then(|| view! { <Badge libelle="Mot d'alerte".to_string() ton=TonEtat::Avertissement/> })}
