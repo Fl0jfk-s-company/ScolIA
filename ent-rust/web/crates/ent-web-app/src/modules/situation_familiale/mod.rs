@@ -4,6 +4,7 @@
 
 mod interdictions;
 mod liens;
+mod membres;
 pub mod modele;
 mod residence;
 

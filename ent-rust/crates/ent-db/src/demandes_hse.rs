@@ -324,6 +324,10 @@ pub struct LigneHse {
     pub transmis_quarts: i64,
     pub decision: Option<String>,
     pub periode_au: NaiveDate,
+    /// Demande déposée au nom du bénéficiaire, qu'il n'a pas encore confirmée : la direction ne la voit pas.
+    pub attend_confirmation: bool,
+    /// La même, quand le bénéficiaire est la personne qui lit.
+    pub a_confirmer: bool,
 }
 
 /// Répartition des HSE accordées par agent sur l'année (DEM-280, DEM-377) : **jamais visible des collègues**.
@@ -2024,7 +2028,10 @@ const SELECT_LIGNE: &str =
         COALESCE((SELECT sum(COALESCE(s.retenu_quarts, 0)) FROM ent_dem_hse_seance s
                    WHERE s.etablissement_id = h.etablissement_id AND s.demande_id = h.demande_id
                      AND s.transmission <> 'aucune'), 0)::bigint AS transmis,
-        h.decision, h.periode_au
+        h.decision, h.periode_au,
+        (h.confirmation_requise AND h.confirmee_le IS NULL AND d.statut <> 'annulee') AS attend_confirmation,
+        EXISTS (SELECT 1 FROM ent_agent b WHERE b.etablissement_id = h.etablissement_id
+                   AND b.id = h.beneficiaire_agent_id AND b.personne_id = $2) AS je_suis_beneficiaire
    FROM ent_dem_hse h
    JOIN ent_dem_demande d ON d.etablissement_id = h.etablissement_id AND d.id = h.demande_id";
 
@@ -2039,6 +2046,8 @@ type LigneHseSql = (
     i64,
     Option<String>,
     NaiveDate,
+    bool,
+    bool,
 );
 
 fn ligne_hse(l: LigneHseSql) -> LigneHse {
@@ -2053,6 +2062,8 @@ fn ligne_hse(l: LigneHseSql) -> LigneHse {
         transmis_quarts: l.7,
         decision: l.8,
         periode_au: l.9,
+        attend_confirmation: l.10,
+        a_confirmer: l.10 && l.11,
     }
 }
 

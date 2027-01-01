@@ -4,11 +4,11 @@
 
 use ent_types::dossier::{
     AdresseProtegeeDto, AjoutResponsableBody, AlertesProtectionDto, ConfirmationGuichetBody,
-    ConfirmationGuichetDto, ContactBody, ContactUrgenceDto, EntreeChronologieDto, FicheEleveDto,
-    InterdictionBody, LeverInterdictionBody, LienBody, LienEnAttenteDto, LienEnAttenteEleveDto,
-    MonLienEnAttenteDto, NePasSolliciterBody, PayeursBody, PersonneBody, PersonneDto,
-    ReglageResponsableInterditBody, ReglageResponsableInterditDto, ReponseLienBody, ResponsableDto,
-    SuspensionBody,
+    ConfirmationGuichetDto, ConflitInteretBody, ConflitInteretDto, ContactBody, ContactUrgenceDto,
+    EntreeChronologieDto, FicheEleveDto, InterdictionBody, LeverInterdictionBody, LienBody,
+    LienEnAttenteDto, LienEnAttenteEleveDto, MonLienEnAttenteDto, NePasSolliciterBody, PayeursBody,
+    PersonneBody, PersonneDto, ReglageResponsableInterditBody, ReglageResponsableInterditDto,
+    ReponseLienBody, ResponsableDto, SuspensionBody,
 };
 use ent_types::dossier_deces::{DecesPersonneBody, DecesPersonneDto};
 use ent_types::dossier_droits_parents::{
@@ -119,6 +119,37 @@ impl ApiClient {
             Methode::Put,
             &format!("/dossier/liens/{lien_id}"),
             Some(corps(demande)?),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// `POST /dossier/eleves/{id}/conflit-interet` : pour soi, ou pour un agent (direction).
+    pub async fn declarer_conflit_interet(
+        &self,
+        eleve_id: Uuid,
+        demande: &ConflitInteretBody,
+    ) -> Result<Uuid, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/dossier/eleves/{eleve_id}/conflit-interet"),
+            Some(corps(demande)?),
+        )
+        .await
+    }
+
+    /// `GET /dossier/conflits-interet` : déclarations actives et accès tracés (direction).
+    pub async fn conflits_interet(&self) -> Result<Vec<ConflitInteretDto>, ApiError> {
+        self.appel(Methode::Get, "/dossier/conflits-interet", None)
+            .await
+    }
+
+    /// `POST /dossier/conflits-interet/{id}/lever`.
+    pub async fn lever_conflit_interet(&self, declaration_id: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/dossier/conflits-interet/{declaration_id}/lever"),
+            Some(serde_json::json!({})),
         )
         .await
         .map(|_| ())

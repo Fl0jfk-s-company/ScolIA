@@ -552,6 +552,7 @@ fn Contenu() -> impl IntoView {
                             view! {
                                 <li class="rh-carte">
                                     {format!("Du {} au {}{}", x.du.format("%d/%m/%Y"), x.au.format("%d/%m/%Y"), if x.annule { " · annulée" } else { "" })}
+                                    <Propositions annualisation=id ecriture=ecriture/>
                                     {(!x.annule).then(|| view! {
                                         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=regulariser>"Proposer la régularisation"</Bouton>
                                         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=annuler>"Annuler"</Bouton>
@@ -767,5 +768,22 @@ fn SectionDecompte(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView 
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=enregistrer>"Enregistrer le décompte"</Bouton>
             </div>
         </section>
+    }
+}
+
+/// Les propositions déjà calculées pour une période : on les relit sans les recalculer.
+#[component]
+fn Propositions(annualisation: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let lues = LocalResource::new(move || {
+        // Relire après une écriture.
+        let _ = ecriture.en_cours.get();
+        async move { session::client().paie_regularisations(annualisation).await }
+    });
+    view! {
+        {move || lues.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
+            <ul aria-label="Régularisations déjà proposées">
+                {l.into_iter().map(|r| view! { <li>{phrase_regularisation(&r, euros)}</li> }).collect_view()}
+            </ul>
+        })}
     }
 }
