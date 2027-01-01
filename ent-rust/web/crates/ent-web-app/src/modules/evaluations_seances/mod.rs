@@ -397,8 +397,10 @@ pub(crate) fn SujetsAesh(
     seulement_si_rempli: bool,
 ) -> impl IntoView {
     let donnees = LocalResource::new(|| async { session::client().eva4b_sujets_aesh().await });
-    let cachee = move || seulement_si_rempli && !matches!(donnees.get(), Some(Ok(ref l)) if !l.is_empty());
-    move || (!cachee()).then(|| view! {
+    let cachee =
+        move || seulement_si_rempli && !matches!(donnees.get(), Some(Ok(ref l)) if !l.is_empty());
+    move || {
+        (!cachee()).then(|| view! {
         <section class="ra-section" aria-labelledby="sea-aesh">
             <h2 id="sea-aesh" class="vs-section-titre">"Sujets partagés avec moi (AESH)"</h2>
             {move || match donnees.get() {
@@ -409,6 +411,7 @@ pub(crate) fn SujetsAesh(
             }}
         </section>
     })
+    }
 }
 
 #[component]

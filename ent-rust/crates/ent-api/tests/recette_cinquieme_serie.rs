@@ -526,7 +526,7 @@ fn badge_rappele_au_depart_d_un_agent() {
         let r = m.appel("POST", "/materiel/prets", Some(&admin), Some(&pret)).await;
         assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
 
-        let depart = json!({ "date_depart": chrono::Utc::now().date_naive(), "motif_fin": "demission" });
+        let depart = json!({ "date_depart": domain_eleve::horloge::jour_paris(), "motif_fin": "demission" });
         let r = m.appel("POST", &format!("/personnels/agents/{agent_id}/departs"), Some(&dir), Some(&depart)).await;
         assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
         assert_eq!(r.json["recap"]["badges_a_desactiver"], json!(1), "{}", r.texte);

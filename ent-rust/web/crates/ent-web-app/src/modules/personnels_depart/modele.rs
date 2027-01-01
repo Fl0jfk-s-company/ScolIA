@@ -99,7 +99,11 @@ pub fn lignes_recap(r: &RecapDepartDto) -> Vec<LigneRecap> {
         ),
         ligne("Contrats de paie à terminer", r.contrats_paie, true),
         ligne("Matériel et ouvrages à rendre", r.prets_a_rendre, true),
-        ligne("Badges d'accès à reprendre et désactiver", r.badges_a_desactiver, true),
+        ligne(
+            "Badges d'accès à reprendre et désactiver",
+            r.badges_a_desactiver,
+            true,
+        ),
         ligne("Conversations à confier", r.conversations, true),
     ]
 }

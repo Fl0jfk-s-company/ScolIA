@@ -3422,7 +3422,7 @@ async fn reprise_des_immobilisations_et_colonne_n_moins_1() {
 }
 
 
-/// CG2, pré-remplissage (migration 8763) : la proposition rend des lignes, n'écrit rien au budget et laisse son geste au journal.
+/// CG2, pré-remplissage (migration 8769) : la proposition rend des lignes, n'écrit rien au budget et laisse son geste au journal.
 #[tokio::test]
 async fn budget_proposition_depuis_un_mois_de_paie() {
     let Some((ent, cast)) = labo().await else { return };
