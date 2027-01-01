@@ -1787,6 +1787,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_ia_ouverture", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_plan", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_plan_etape", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_observation", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_preference", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_reglage", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_retour", "conformite", Portee::Etablissement).perso(),

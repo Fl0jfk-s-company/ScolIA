@@ -429,6 +429,33 @@ impl PgEnt {
         dossier_id: Option<Uuid>,
         maintenant: DateTime<Utc>,
     ) -> Result<Contenu, EntDbError> {
+        self.parcourir_en_tant_que(etab, user, role, espace_id, dossier_id, false, maintenant).await
+    }
+
+    /// ETR-275 « voir comme un élève » : l'animateur d'un espace avec élèves regarde le même contenu que celui qu'un
+    /// élève verrait (règles des dossiers appliquées, fichiers analysés seulement, aucun dépôt propre), en lecture.
+    pub async fn espaces_parcourir_comme_eleve(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        espace_id: Uuid,
+        dossier_id: Option<Uuid>,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Contenu, EntDbError> {
+        self.parcourir_en_tant_que(etab, user, role, espace_id, dossier_id, true, maintenant).await
+    }
+
+    async fn parcourir_en_tant_que(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        espace_id: Uuid,
+        dossier_id: Option<Uuid>,
+        comme_eleve: bool,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Contenu, EntDbError> {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let (e, acces) = if let Some(d) = dossier_id {
@@ -442,9 +469,23 @@ impl PgEnt {
             let (e, a) = mon_acces_espace(&mut tx, etab, espace_id, moi, jour, None).await?;
             (e, a)
         };
-        let voit_tout = acces.anime();
+        if comme_eleve {
+            if !acces.anime() {
+                return Err(introuvable());
+            }
+            if !espace_avec_eleves(&e.type_espace) {
+                return Err(conflit("Cet espace ne comprend pas d'élèves."));
+            }
+        }
+        // L'élève imaginé n'a ni animation, ni dépôt à son nom, ni partage nominatif.
+        let voit_tout = acces.anime() && !comme_eleve;
+        let regardeur = if comme_eleve { Uuid::nil() } else { moi.personne };
         // Règle du dossier courant : un élève ne voit, sous « dépôt sans lecture », que ses propres dépôts.
         let seulement_les_miens = match (dossier_id, acces.role) {
+            (Some(d), _) if comme_eleve => match regle_effective(&mut tx, etab, d).await? {
+                "animateurs_seuls" => return Err(introuvable()),
+                regle => regle == "depot_sans_lecture",
+            },
             (Some(d), Some(r)) if !r.est_animateur() => {
                 regle_effective(&mut tx, etab, d).await? == "depot_sans_lecture" && est_eleve(&mut tx, etab, moi.personne).await?
             }
@@ -484,7 +525,7 @@ impl PgEnt {
         .bind(espace_id)
         .bind(dossier_id)
         .bind(voit_tout)
-        .bind(moi.personne)
+        .bind(regardeur)
         .bind(seulement_les_miens)
         .fetch_all(&mut *tx)
         .await
@@ -522,8 +563,8 @@ impl PgEnt {
                     modifie_le: r.get(10),
                 })
                 .collect(),
-            role: acces.role,
-            peut_ecrire: (e.etat == "ouvert" || e.etat == "propose") && acces.ecrit(),
+            role: if comme_eleve { Some(RoleEspace::Lecteur) } else { acces.role },
+            peut_ecrire: !comme_eleve && (e.etat == "ouvert" || e.etat == "propose") && acces.ecrit(),
         })
     }
 
