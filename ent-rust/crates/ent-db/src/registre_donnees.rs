@@ -2406,6 +2406,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_pay_cosignataire_deces", "finances", Portee::Etablissement).perso().export(),
     t("ent_pay_creance_perte", "finances", Portee::Etablissement),
     t("ent_pay_creancier", "finances", Portee::Etablissement),
+    t("ent_pay_caution_annulation", "finances", Portee::Etablissement).perso().export(),
     t("ent_pay_caution_declaree", "finances", Portee::Etablissement).perso().export(),
     t("ent_pay_credit", "finances", Portee::Etablissement).perso().export(),
     t("ent_pay_credit_mouvement", "finances", Portee::Etablissement).perso().export(),

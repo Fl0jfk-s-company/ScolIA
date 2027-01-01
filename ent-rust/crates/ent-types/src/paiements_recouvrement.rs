@@ -99,6 +99,26 @@ pub struct CautionFoyerDto {
     /// Restitutions déjà enregistrées au registre des crédits.
     pub rendue_centimes: i64,
     pub disponible_centimes: i64,
+    /// Les déclarations faites à la main, la plus récente d'abord, annulées comprises.
+    #[serde(default)]
+    pub declarations: Vec<DeclarationCautionDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct DeclarationCautionDto {
+    pub id: Uuid,
+    pub montant_centimes: i64,
+    pub motif: String,
+    pub declaree_le: DateTime<Utc>,
+    /// Motif de l'annulation ; absent : la déclaration compte.
+    #[serde(default)]
+    pub annulation_motif: Option<String>,
+}
+
+/// `POST /paiements/cautions/declarations/{id}/annulation` : la déclaration était fausse.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct AnnulerCautionBody {
+    pub motif: String,
 }
 
 /// `POST /paiements/cautions/declarations` : caution reçue hors de l'ENT.

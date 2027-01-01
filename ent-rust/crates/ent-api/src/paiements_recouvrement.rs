@@ -27,6 +27,7 @@ pub fn routes() -> Router<AppState> {
         .route("/paiements/alertes-prescription", get(alertes))
         .route("/paiements/credits", get(credits).post(creer_credit))
         .route("/paiements/cautions/declarations", post(declarer_caution))
+        .route("/paiements/cautions/declarations/{id}/annulation", post(annuler_declaration))
         .route("/paiements/cautions/{foyer}", get(caution_foyer))
         .route("/paiements/credits/reprise", post(reprise))
         .route("/paiements/credits/dormants", post(dormants))
@@ -158,6 +159,19 @@ async fn creer_credit(
 async fn caution_foyer(State(s): State<AppState>, se: EntSession, Path(foyer): Path<Uuid>) -> Res<Json<CautionFoyerDto>> {
     s.ent
         .caution_foyer_for_actor(se.etablissement_id, se.user_id, &se.role, foyer)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn annuler_declaration(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<AnnulerCautionBody>,
+) -> Res<Json<CautionFoyerDto>> {
+    s.ent
+        .annuler_declaration_caution_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b)
         .await
         .map(Json)
         .map_err(map_db)
