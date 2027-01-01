@@ -3,7 +3,9 @@
 //! rendu, motif d'identité restreinte, contacts d'urgence réservés).
 
 use chrono::{DateTime, NaiveDate, Utc};
-use ent_types::personnels::{AgentResumeDto, EngagementDto, InvitationDto, QualificationDto};
+use ent_types::personnels::{
+    AgentResumeDto, EngagementDto, IdentifiantAgentBody, InvitationDto, QualificationDto,
+};
 use ent_types::personnels_renouvellement::RenouvellementDto;
 use ent_web_ui::TonEtat;
 
@@ -91,6 +93,28 @@ pub fn libelle_systeme(code: &str) -> &'static str {
         "annuaire_entreprise" => "Annuaire d'entreprise",
         _ => "Système inconnu",
     }
+}
+
+/// Systèmes dont un identifiant se saisit sur la fiche (liste du serveur).
+pub const SYSTEMES_IDENTIFIANT: [&str; 7] = [
+    "sts",
+    "aaf_jointure",
+    "guichet_agents",
+    "gar",
+    "edt_logiciel",
+    "ancien_logiciel",
+    "annuaire_entreprise",
+];
+
+pub fn saisie_identifiant(systeme: &str, valeur: &str) -> Result<IdentifiantAgentBody, String> {
+    let v = valeur.trim();
+    if v.is_empty() || v.chars().count() > 200 {
+        return Err("Saisissez l'identifiant (200 caractères au plus).".into());
+    }
+    Ok(IdentifiantAgentBody {
+        systeme: systeme.to_string(),
+        valeur: v.to_string(),
+    })
 }
 
 /// « 01/09/2026 → 31/08/2027 » ou « depuis le 01/09/2026 » (période ouverte).
@@ -669,5 +693,15 @@ mod tests {
         assert!(phrase_retrait(0, None).contains("Aucune"));
         assert!(phrase_retrait(0, Some(Utc::now())).contains("prendra effet"));
         assert!(message_geste_acces(GesteAcces::RetirerPasskeys, "A").contains("identité"));
+    }
+
+    #[test]
+    fn l_identifiant_sts_se_saisit_tel_que_le_serveur_l_attend() {
+        let b = saisie_identifiant("sts", "  1234 ").unwrap();
+        assert_eq!((b.systeme.as_str(), b.valeur.as_str()), ("sts", "1234"));
+        assert!(saisie_identifiant("sts", " ").is_err());
+        for s in SYSTEMES_IDENTIFIANT {
+            assert_ne!(libelle_systeme(s), "Système inconnu");
+        }
     }
 }
