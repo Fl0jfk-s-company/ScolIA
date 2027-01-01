@@ -417,7 +417,7 @@ public extension ApiClient {
     func banqueSujetsExamens() async throws -> [SujetBanque] { try await get("/examens/banque-sujets") }
 
     func lienSujetBanque(_ sujetId: String, cle: String) async throws -> LienSujet {
-        try await post("/examens/banque-sujets/\(ApiClient.seg(sujetId))/lien", [:], cle: cle)
+        try await post("/examens/banque-sujets/\(seg(sujetId))/lien", [:], cle: cle)
     }
 
     func mesSurveillancesExamen() async throws -> [MaSurveillance] { try await get("/examens/mes-surveillances") }
