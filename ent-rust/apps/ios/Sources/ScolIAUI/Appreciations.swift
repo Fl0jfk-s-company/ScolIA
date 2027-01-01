@@ -70,7 +70,7 @@ struct EcranAppreciations: View {
             }
             Section { Text(Appreciations.resteWeb).font(Academie.police(.footnote)) }
         }
-        .navigationTitle("Appréciations de bulletin")
+        .navigationTitle("Appréciations")
         .masqueSiCapture()
     }
 

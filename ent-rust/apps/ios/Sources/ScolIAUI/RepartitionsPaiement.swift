@@ -53,7 +53,7 @@ struct EcranRepartitionsPaiement: View {
                 Section { Text(RepartitionsPaiement.mentionWeb).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
             }
         }
-        .navigationTitle("Répartition de paiement")
+        .navigationTitle("Répartition")
         .masqueSiCapture()
     }
 

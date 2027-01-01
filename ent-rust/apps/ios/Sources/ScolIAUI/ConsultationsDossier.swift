@@ -33,7 +33,7 @@ struct EcranConsultationsDossier: View {
                 }
             }
         }
-        .navigationTitle("Qui a consulté le dossier")
+        .navigationTitle("Consultations")
     }
 }
 #endif

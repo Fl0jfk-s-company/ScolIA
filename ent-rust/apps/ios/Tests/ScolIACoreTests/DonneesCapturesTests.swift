@@ -17,6 +17,7 @@ final class DonneesCapturesTests: XCTestCase {
             "GET /afaire": forme(AFaireListe.self),
             "GET /afaire/files": forme(MesFilesAFaire.self),
             "GET /menus-cantine": forme([MenuCantine].self),
+            "GET /portail/langue": forme(Dictionnaire.self),
             "GET /eleves/{id}/repas/calendrier": forme([JourRepas].self),
             "GET /eleves/{id}/repas/jours": forme([JoursRepasEleve].self),
             "GET /repas/mon-repas": forme([MonRepas].self),
