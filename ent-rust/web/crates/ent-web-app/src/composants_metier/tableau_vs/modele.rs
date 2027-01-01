@@ -491,6 +491,22 @@ pub const ISSUES_CONTACT: [(&str, &str); 3] = [
     ("ne_repond_pas", "Ne répond pas"),
 ];
 
+/// Issues d'une incohérence d'appel traitée (liste fermée du serveur, `CLOTURES_INCOHERENCE`).
+pub const ISSUES_INCOHERENCE: [(&str, &str); 3] = [
+    ("corrige", "Corrigé sur l'appel"),
+    ("sans_suite", "Sans suite"),
+    ("fausse_alerte", "Fausse alerte"),
+];
+
+/// Messages à laisser sur un répondeur : trames fixes, sans motif ni détail (langue, texte).
+pub fn messages_types(prenom: &str) -> [(&'static str, &'static str, String); 3] {
+    [
+        ("Français", "fr", format!("Bonjour, ici la vie scolaire. Nous avons besoin de vous parler au sujet de {prenom}. Merci de nous rappeler dès que possible.")),
+        ("English", "en", format!("Hello, this is the school office. We need to talk to you about {prenom}. Please call us back as soon as possible.")),
+        ("Español", "es", format!("Buenos días, le llamamos del colegio. Necesitamos hablar con usted sobre {prenom}. Por favor, llámenos lo antes posible.")),
+    ]
+}
+
 // ─── Ancienne carte « Vie scolaire du jour » de l'accueil ─────────────────────────────────
 
 /// Code de la tuile serveur (`ent-db/src/portail.rs`) que le tableau en panneaux recouvre en grande partie.
@@ -569,6 +585,15 @@ mod tests {
             contacts_sans_succes: 0,
             pris_par: None,
             pris_jusqua: None,
+            meme_famille: vec![],
+        }
+    }
+
+    #[test]
+    fn les_messages_types_ne_disent_aucun_motif() {
+        for (_, _, t) in messages_types("Lina") {
+            assert!(t.contains("Lina"));
+            assert!(!t.to_lowercase().contains("absen"), "{t}");
         }
     }
 

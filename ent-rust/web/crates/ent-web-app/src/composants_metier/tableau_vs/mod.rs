@@ -39,8 +39,10 @@ use modele::{
     appliquer, depuis, disposition, est_epinglee, est_prise, heure_courte, libelle_categorie,
     libelle_compteur, libelle_detail, lignes_visibles, limiter_aux_classes, moment, nom_complet,
     regrouper, titre_ligne, vers_preference, Modif, Moment, Panneau, PanneauAffiche, Regroupement,
-    ISSUES_ALERTE, ISSUES_CONTACT, RAISONS_A_LA_PLACE, RAISONS_PREVENIR,
+    messages_types, ISSUES_ALERTE, ISSUES_CONTACT, ISSUES_INCOHERENCE, RAISONS_A_LA_PLACE,
+    RAISONS_PREVENIR,
 };
+use crate::modules::dossier::appel_famille::JoindreFamille;
 
 /// Période du rafraîchissement automatique.
 #[cfg(target_arch = "wasm32")]
@@ -65,6 +67,16 @@ enum Cible {
     ALaPlace {
         creneau_id: Uuid,
         titre: String,
+    },
+    Appeler {
+        eleve_id: Uuid,
+        prenom: String,
+        nom: String,
+    },
+    Incoherence {
+        eleve_id: Uuid,
+        kind: String,
+        nom: String,
     },
 }
 
@@ -220,12 +232,17 @@ pub fn TableauVieScolaire() -> impl IntoView {
     let ouvre_traiter = RwSignal::new(false);
     let ouvre_prevenir = RwSignal::new(false);
     let ouvre_a_la_place = RwSignal::new(false);
+    let ouvre_appeler = RwSignal::new(false);
+    let ouvre_incoherence = RwSignal::new(false);
+    let ouvre_vigilances = RwSignal::new(false);
     let ouvrir = Callback::new(move |c: Cible| {
         let o = match &c {
             Cible::Contact { .. } => ouvre_contact,
             Cible::Traiter { .. } => ouvre_traiter,
             Cible::Prevenir { .. } => ouvre_prevenir,
             Cible::ALaPlace { .. } => ouvre_a_la_place,
+            Cible::Appeler { .. } => ouvre_appeler,
+            Cible::Incoherence { .. } => ouvre_incoherence,
         };
         cible.set(Some(c));
         o.set(true);
@@ -296,6 +313,12 @@ pub fn TableauVieScolaire() -> impl IntoView {
                         on_click=Callback::new(move |_| recharger.run(()))>
                         "Actualiser"
                     </Bouton>
+                    {move || moteur.get().a("absences.qualifier").then(|| view! {
+                        <Bouton variante=Variante::Secondaire taille=Taille::Compacte
+                            on_click=Callback::new(move |_| ouvre_vigilances.set(true))>
+                            "Sous vigilance"
+                        </Bouton>
+                    })}
                     <button type="button" class="ui-btn ui-btn--secondaire ui-btn--compact"
                         aria-expanded=move || dispo_ouverte.get().to_string()
                         aria-controls="tdb-dispo"
@@ -326,7 +349,9 @@ pub fn TableauVieScolaire() -> impl IntoView {
                 }.into_any(),
             }}
             <Dialogues cible=cible ctx=ctx ouvre_contact=ouvre_contact ouvre_traiter=ouvre_traiter
-                ouvre_prevenir=ouvre_prevenir ouvre_a_la_place=ouvre_a_la_place/>
+                ouvre_prevenir=ouvre_prevenir ouvre_a_la_place=ouvre_a_la_place
+                ouvre_appeler=ouvre_appeler ouvre_incoherence=ouvre_incoherence/>
+            <Vigilances ouvert=ouvre_vigilances ecriture=ecriture/>
         </div>
     }
 }
@@ -639,6 +664,40 @@ fn LigneFile(e: EntreeFileDto, ctx: Ctx, urgent: bool) -> impl IntoView {
         view! { <a class="tdb-lien" href="/web/journee">"Ouvrir la journée"</a> }
     });
     let fiche = lien_fiche(eleve, &titre);
+    let appeler = eleve.map(|eleve_id| {
+        let (nom, prenom) = (titre.clone(), e.prenom.clone().unwrap_or_default());
+        move || {
+            moteur.get().a("assiduite.suivre").then(|| {
+                let (n, p) = (nom.clone(), prenom.clone());
+                view! {
+                    <Bouton taille=Taille::Compacte variante=Variante::Secondaire
+                        libelle_accessible=format!("Appeler la famille de {n}")
+                        on_click=Callback::new(move |_| ctx.ouvrir.run(Cible::Appeler { eleve_id, prenom: p.clone(), nom: n.clone() }))>
+                        "Appeler…"
+                    </Bouton>
+                }
+            })
+        }
+    });
+    let incoherence = eleve
+        .zip(e.detail_code.clone())
+        .filter(|_| e.categorie == "incoherence")
+        .map(|(eleve_id, kind)| {
+            let nom = titre.clone();
+            move || {
+                moteur.get().a("assiduite.suivre").then(|| {
+                    let (n, k) = (nom.clone(), kind.clone());
+                    view! {
+                        <Bouton taille=Taille::Compacte variante=Variante::Secondaire
+                            libelle_accessible=format!("Traiter l'incohérence : {n}")
+                            on_click=Callback::new(move |_| ctx.ouvrir.run(Cible::Incoherence { eleve_id, kind: k.clone(), nom: n.clone() }))>
+                            "Traiter…"
+                        </Bouton>
+                    }
+                })
+            }
+        });
+    let famille = (!e.meme_famille.is_empty()).then(|| format!("Même famille : {}", e.meme_famille.join(", ")));
 
     view! {
         <li class="tdb-ligne">
@@ -651,6 +710,7 @@ fn LigneFile(e: EntreeFileDto, ctx: Ctx, urgent: bool) -> impl IntoView {
                 {e.vigilance.then(|| view! { <Badge libelle="Sous vigilance" ton=TonEtat::Avertissement/> })}
                 {quand.map(|q| view! { <span class="tdb-ligne__meta">{q}</span> })}
                 {prise.then(|| view! { <Badge libelle="Pris en charge" ton=TonEtat::Info/> })}
+                {famille.map(|f| view! { <span class="tdb-ligne__meta">{f}</span> })}
                 {(e.contacts_sans_succes > 0).then(|| view! {
                     <span class="tdb-ligne__meta">{format!("{} tentative(s) sans succès", e.contacts_sans_succes)}</span>
                 })}
@@ -663,11 +723,13 @@ fn LigneFile(e: EntreeFileDto, ctx: Ctx, urgent: bool) -> impl IntoView {
             <div class="tdb-ligne__actions">
                 {je_prends}
                 {traiter}
+                {appeler}
                 {contact}
                 {prevenir}
                 {vigilance}
                 {a_la_place}
                 {ouvrir_journee}
+                {incoherence}
                 {fiche}
             </div>
         </li>
@@ -874,6 +936,8 @@ fn Dialogues(
     ouvre_traiter: RwSignal<bool>,
     ouvre_prevenir: RwSignal<bool>,
     ouvre_a_la_place: RwSignal<bool>,
+    ouvre_appeler: RwSignal<bool>,
+    ouvre_incoherence: RwSignal<bool>,
 ) -> impl IntoView {
     let ecriture = ctx.ecriture;
     let jour = ctx.jour;
@@ -935,9 +999,22 @@ fn Dialogues(
             });
         }
     });
+    let confirmer_incoherence = Callback::new(move |code: String| {
+        if let Some(Cible::Incoherence { eleve_id, kind, .. }) = cible.get_untracked() {
+            let j = jour.get_untracked();
+            ecriture.lancer(async move {
+                session::client().incoherence_traiter(eleve_id, &kind, &code, j).await?;
+                Ok("Incohérence traitée : elle quitte la file. Aucun appel n'a été modifié.".to_string())
+            });
+        }
+    });
     let nom_de = move || match cible.get() {
         Some(
-            Cible::Contact { nom, .. } | Cible::Traiter { nom, .. } | Cible::Prevenir { nom, .. },
+            Cible::Contact { nom, .. }
+            | Cible::Traiter { nom, .. }
+            | Cible::Prevenir { nom, .. }
+            | Cible::Appeler { nom, .. }
+            | Cible::Incoherence { nom, .. },
         ) => nom,
         Some(Cible::ALaPlace { titre, .. }) => titre,
         None => String::new(),
@@ -959,5 +1036,83 @@ fn Dialogues(
             consigne=Signal::derive(move || format!("{} : l'appel s'ouvre à votre nom, la substitution est tracée.", nom_de()))
             libelle="Raison" options=options_avec_invite(&RAISONS_A_LA_PLACE)
             confirmer="Ouvrir l'appel" danger=false on_confirmer=confirmer_place/>
+        <DialogueChoix id="tdb-dlg-incoherence" titre="Traiter l'incohérence" ouvert=ouvre_incoherence
+            consigne=Signal::derive(move || format!("{} : qu'avez-vous constaté ? Corrigez d'abord l'appel s'il est faux.", nom_de()))
+            libelle="Issue" options=options_avec_invite(&ISSUES_INCOHERENCE)
+            confirmer="Marquer traitée" danger=false on_confirmer=confirmer_incoherence/>
+        <Dialogue ouvert=ouvre_appeler titre="Appeler la famille" id="tdb-dlg-appeler">
+            {move || match cible.get() {
+                Some(Cible::Appeler { eleve_id, prenom, nom }) => Some(view! {
+                    <p><strong>{nom}</strong></p>
+                    <JoindreFamille eleve_id=eleve_id/>
+                    <h3>"Message à laisser"</h3>
+                    {messages_types(&prenom).into_iter().map(|(langue, code, texte)| view! {
+                        <p><span class="tdb-ligne__meta">{format!("{langue} : ")}</span><span lang=code>{texte}</span></p>
+                    }).collect_view()}
+                    <p class="texte-attenue">"Après l'appel, notez son issue avec « Contact… »."</p>
+                }),
+                _ => None,
+            }}
+            <div class="ui-dialogue__actions">
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvre_appeler.set(false))>"Fermer"</Bouton>
+            </div>
+        </Dialogue>
+    }
+}
+
+/// Liste des élèves sous vigilance, avec la levée du drapeau. Lue à l'ouverture seulement.
+#[component]
+fn Vigilances(ouvert: RwSignal<bool>, ecriture: Ecriture) -> impl IntoView {
+    let liste = LocalResource::new(move || {
+        let lire = ouvert.get();
+        async move {
+            if lire {
+                session::client().vigilances().await
+            } else {
+                Ok(Vec::new())
+            }
+        }
+    });
+    view! {
+        <Dialogue ouvert=ouvert titre="Élèves sous vigilance" id="tdb-dlg-vigilances">
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p>"Aucun élève sous vigilance."</p> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="tdb-liste">
+                        {l.into_iter().map(|v| {
+                            let nom = nom_complet(Some(&v.prenom), Some(&v.nom));
+                            let id = v.eleve_id;
+                            view! {
+                                <li class="tdb-ligne">
+                                    <div class="tdb-ligne__texte">
+                                        <strong class="tdb-ligne__qui">{nom.clone()}</strong>
+                                        <span class="tdb-ligne__meta">{format!("Depuis le {}", v.pose_le.format("%d/%m/%Y"))}</span>
+                                    </div>
+                                    <div class="tdb-ligne__actions">
+                                        <Bouton taille=Taille::Compacte variante=Variante::Secondaire en_cours=ecriture.en_cours
+                                            libelle_accessible=format!("Lever la vigilance : {nom}")
+                                            on_click=Callback::new(move |_| {
+                                                ecriture.lancer(async move {
+                                                    session::client().vigilance(id, false).await?;
+                                                    liste.refetch();
+                                                    Ok("Vigilance levée.".to_string())
+                                                });
+                                            })>
+                                            "Lever"
+                                        </Bouton>
+                                        {lien_fiche(Some(id), &nom)}
+                                    </div>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+            <div class="ui-dialogue__actions">
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(false))>"Fermer"</Bouton>
+            </div>
+        </Dialogue>
     }
 }

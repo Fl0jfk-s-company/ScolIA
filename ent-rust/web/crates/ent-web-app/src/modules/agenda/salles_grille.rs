@@ -147,7 +147,7 @@ fn tableau(f: Formulaire, actions: Actions, p: PlanningSalle) -> impl IntoView {
                                                         </button>
                                                     }.into_any(),
                                                     None => {
-                                                        let echange = (o.genre == "cours").then(|| DemandeEchangeSalle {
+                                                        let echange = (o.genre == "cours").then_some(DemandeEchangeSalle {
                                                             salle_id: p.salle_id,
                                                             jour: j,
                                                             heure_debut: l.debut,

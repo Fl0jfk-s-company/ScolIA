@@ -104,6 +104,7 @@ fn EcranFeuille(
     let etat = feuille.etat;
     let en_cours_appel = etat == EtatAppel::EnCours;
     let appel_id = feuille.appel_id;
+    let jour_seance = feuille.jour;
     let total = feuille.eleves.len();
     let eleves = StoredValue::new(feuille.eleves.clone());
     let lignes: Vec<LigneVue> = feuille
@@ -550,6 +551,15 @@ fn EcranFeuille(
         <Show when=move || en_cours_appel>
             <super::dictee::Dictee appel_id=appel_id on_proposition=dicter/>
         </Show>
+        {en_cours_appel.then(|| view! {
+            <super::dispense_seance::DispensePonctuelle
+                appel_id=appel_id
+                jour=jour_seance
+                eleves=eleves.with_value(|e| e.iter().map(|x| (x.eleve_id, x.nom.clone())).collect())
+                modifications=nb_modifications.into()
+                recharger=recharger
+            />
+        })}
 
         <section
             class="ui-tableau-cadre"
@@ -1024,6 +1034,8 @@ fn LigneEleve(
                     <Avatar nom=nom.clone()/>
                     <span class="appel-eleve__nom">{nom.clone()}</span>
                     {badge}
+                    {(eleve.libelle_court.as_deref() == Some(super::dispense_seance::DISPENSE_DE_PRATIQUE))
+                        .then(|| view! { <super::dispense_seance::RestrictionsEps eleve_id=id_eleve nom=nom.clone()/> })}
                     {use_context::<Amenages>().map(|a| view! {
                         {move || a.0.with(|m| m.get(&id_eleve).cloned()).map(|l| view! {
                             <details class="appel-eleve__amenagements">

@@ -686,6 +686,8 @@ async fn notifier_relance(tx: &mut PgConnection, evt: &EvenementDistribue) -> Re
     else {
         return Ok(());
     };
+    // Rappel groupé de fin de journée : nombre d'autres appels manquants (texte seulement, jamais le destinataire).
+    let autres = evt.event().payload.get("nb").and_then(|v| v.as_u64()).unwrap_or(1).saturating_sub(1);
     let row: Option<(Uuid, chrono::NaiveDate, String, String, chrono::NaiveTime)> = sqlx::query_as(
         r#"
         SELECT r.destinataire_user_id, r.jour, c.classe, c.matiere_libelle, c.heure_debut
@@ -717,11 +719,12 @@ async fn notifier_relance(tx: &mut PgConnection, evt: &EvenementDistribue) -> Re
     .bind(Uuid::new_v4())
     .bind(etab)
     .bind(user_id)
-    .bind(format!("Appel à faire : {classe}"))
+    .bind(if autres > 0 { format!("Appels non faits : {}", autres + 1) } else { format!("Appel à faire : {classe}") })
     .bind(format!(
-        "L'appel de {matiere} ({classe}) du {} à {} n'est pas fait. Merci de le faire dès que possible.",
+        "L'appel de {matiere} ({classe}) du {} à {} n'est pas fait{}. Merci de le faire dès que possible.",
         jour_fr(Some(&jour.to_string())),
-        heure.format("%H:%M")
+        heure.format("%H:%M"),
+        if autres > 0 { format!(", et {autres} autre(s) de la journée non plus") } else { String::new() }
     ))
     .bind(evt.event().id)
     .execute(&mut *tx)

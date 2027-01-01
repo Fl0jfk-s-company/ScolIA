@@ -3,6 +3,7 @@
 //! et l'emploi du temps). Règles métier et droits : côté serveur, inchangés.
 
 mod dictee;
+mod dispense_seance;
 mod feuille;
 mod ma_classe;
 mod mes_absences;
