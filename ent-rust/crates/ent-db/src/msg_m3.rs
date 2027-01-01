@@ -885,6 +885,8 @@ impl PgEnt {
         boite: Uuid,
         instant: DateTime<Utc>,
     ) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let suit_calendrier = crate::structure_etab::structure::booleen(&mut tx, etab, "messagerie.boites_fermees_vacances").await?;
         let (ouverte,): (bool,) = sqlx::query_as(
             "WITH loc AS (
                 SELECT ($3::timestamptz AT TIME ZONE COALESCE(
@@ -894,12 +896,18 @@ impl PgEnt {
                  OR EXISTS (SELECT 1 FROM ent_msg_boite_horaire h, loc
                              WHERE h.etablissement_id = $1 AND h.boite_id = $2
                                AND h.jour_iso = extract(isodow FROM loc.t)::int
-                               AND loc.t::time >= h.debut AND loc.t::time < h.fin)",
+                               AND loc.t::time >= h.debut AND loc.t::time < h.fin
+                               AND NOT ($4 AND (EXISTS (SELECT 1 FROM ent_periode_vacances v
+                                                         WHERE v.etablissement_id = $1 AND loc.t::date BETWEEN v.debut AND v.fin)
+                                             OR EXISTS (SELECT 1 FROM ent_jour_calendrier j
+                                                         WHERE j.etablissement_id = $1 AND j.jour = loc.t::date AND j.site_id IS NULL
+                                                           AND j.kind IN ('ferme', 'ferie', 'vacances')))))",
         )
         .bind(etab)
         .bind(boite)
         .bind(instant)
-        .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+        .bind(suit_calendrier)
+        .fetch_one(&mut *tx)
         .await?;
         Ok(ouverte)
     }

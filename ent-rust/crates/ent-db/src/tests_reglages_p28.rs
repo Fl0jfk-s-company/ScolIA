@@ -224,3 +224,46 @@ async fn signalement_au_cpe_d_un_demi_pensionnaire_absent_du_self() {
     regle(2).await.unwrap();
     assert_eq!(ent.repas_signaler_absents_au(etab, jour).await.unwrap(), 1);
 }
+
+#[tokio::test]
+async fn seances_de_retenue_creees_seules_hors_vacances() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    forcer(&ent, sqlx::query(
+        "INSERT INTO ent_dis_retenue_gabarit (id, etablissement_id, libelle, jour_semaine, heure_debut, heure_fin, lieu_texte, capacite, cree_par)
+         VALUES ($1, $2, 'Retenue du mercredi', 3, '13:00', '14:00', 'B12', 10, $3)",
+    ).bind(Uuid::new_v4()).bind(etab).bind(dir)).await;
+    regler(&ent, etab, dir, "discipline.seances_retenue_auto", json!(false)).await;
+    assert_eq!(ent.discipline_seances_auto(etab).await.unwrap(), 0, "réglage décoché : rien n'est créé");
+    regler(&ent, etab, dir, "discipline.seances_retenue_auto", json!(true)).await;
+    let creees = ent.discipline_seances_auto(etab).await.unwrap();
+    assert!(creees > 0, "les séances à venir sont créées");
+    assert_eq!(ent.discipline_seances_auto(etab).await.unwrap(), 0, "idempotent");
+    let (en_vacances,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM ent_dis_retenue_seance s JOIN ent_periode_vacances v
+           ON v.etablissement_id = s.etablissement_id AND (s.debut AT TIME ZONE 'Europe/Paris')::date BETWEEN v.debut AND v.fin
+          WHERE s.etablissement_id = $1 AND (s.debut AT TIME ZONE 'Europe/Paris')::date >= $2",
+    ).bind(etab).bind(jour).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(en_vacances, 0);
+}
+
+#[tokio::test]
+async fn boite_de_service_fermee_les_jours_de_fermeture() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    let boite = Uuid::new_v4();
+    forcer(&ent, sqlx::query(
+        "INSERT INTO ent_msg_boite_horaire (etablissement_id, boite_id, jour_iso, debut, fin) VALUES ($1, $2, 5, '08:00', '17:00')",
+    ).bind(etab).bind(boite)).await;
+    // Vendredi 13 novembre 2026, 11 h à Paris.
+    let vendredi = Utc.with_ymd_and_hms(2026, 11, 13, 10, 0, 0).unwrap();
+    assert!(ent.boite_ouverte_a(etab, boite, vendredi).await.unwrap());
+    forcer(&ent, sqlx::query(
+        "INSERT INTO ent_periode_vacances (id, etablissement_id, libelle, kind, debut, fin, created_by_user_id)
+         VALUES ($1, $2, 'Fermeture', 'fermeture', '2026-11-13', '2026-11-13', $3)",
+    ).bind(Uuid::new_v4()).bind(etab).bind(dir)).await;
+    assert!(!ent.boite_ouverte_a(etab, boite, vendredi).await.unwrap(), "fermée pendant les vacances");
+    regler(&ent, etab, dir, "messagerie.boites_fermees_vacances", json!(false)).await;
+    assert!(ent.boite_ouverte_a(etab, boite, vendredi).await.unwrap(), "réglage décoché : seuls les horaires comptent");
+}

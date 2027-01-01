@@ -365,6 +365,7 @@ impl PgEnt {
             let r: Result<(), EntDbError> = async {
                 self.rh_actualiser_contrats_interne(etab, Uuid::nil(), jour, maintenant).await?;
                 self.rh_recalculer_echeances_interne(etab, None, jour, maintenant).await?;
+                self.appliquer_departs_echus(etab).await?;
                 Ok(())
             }
             .await;
