@@ -2951,6 +2951,17 @@ pub fn avec_compteur_messages(mut entrees: Vec<EntreeNav>, non_lus: i64) -> Vec<
     entrees
 }
 
+/// « Liens à confirmer » : proposé en tête de menu à toute personne que l'établissement a déclarée responsable et
+/// qui n'a pas encore répondu (quel que soit son profil : le compte existait peut-être pour un autre usage).
+pub fn avec_liens_a_confirmer(mut entrees: Vec<EntreeNav>, en_attente: usize) -> Vec<EntreeNav> {
+    if en_attente > 0 {
+        let mut e = entree("Liens à confirmer", MES_LIENS, NomIcone::Personne);
+        e.badge = libelle_compteur(i64::try_from(en_attente).unwrap_or(i64::MAX));
+        entrees.insert(entrees.len().min(1), e);
+    }
+    entrees
+}
+
 /// Écrans de saisie : navigation réduite au rail d'icônes pour laisser la place au tableau.
 pub fn ecran_de_saisie(chemin: &str) -> bool {
     chemin == APPEL || chemin.starts_with(&format!("{APPEL}/"))
@@ -2960,6 +2971,17 @@ pub fn ecran_de_saisie(chemin: &str) -> bool {
 mod tests {
     use super::*;
     use crate::noyau::droits::droits_du_role;
+
+    #[test]
+    fn un_lien_a_confirmer_se_voit_au_menu_quel_que_soit_le_profil() {
+        for role in ["prof", "parent"] {
+            let base = entrees(droits_du_role(role));
+            assert!(base.iter().all(|e| e.href != MES_LIENS));
+            assert_eq!(avec_liens_a_confirmer(base.clone(), 0), base);
+            let v = avec_liens_a_confirmer(base, 2);
+            assert_eq!((v[1].href.as_str(), v[1].badge.as_deref()), (MES_LIENS, Some("2")));
+        }
+    }
 
     #[test]
     fn circuit_du_prelevement_au_menu_de_la_comptabilite() {
