@@ -145,6 +145,25 @@ struct ReserverPlaceCdiBody: Encodable {
     let fin: String
 }
 
+/// Manuels scolaires d'un élève : ses exemplaires, et la réception à confirmer s'il y en a une demandée.
+public struct ManuelCdi: Decodable, Equatable, Sendable {
+    public let titre: String
+    public let codeBarres: String
+}
+
+public struct AccuseManuelsCdi: Decodable, Equatable, Sendable {
+    public let id: String
+    public let liste: [String]
+    public let demandeLe: String
+    public let accuseLe: String?
+}
+
+/// `GET /cdi/moi/manuels` et `GET /cdi/enfants/{eleve_id}/manuels`.
+public struct ManuelsEleveCdi: Decodable, Equatable, Sendable {
+    public let manuels: [ManuelCdi]
+    public let accuse: AccuseManuelsCdi?
+}
+
 public extension Module {
     static let cdi = Module(id: "cdi", titre: "CDI", ordre: 185, symbole: "books.vertical")
 }
@@ -160,6 +179,15 @@ public extension ApiClient {
     /// Le parent demande les titres empruntés : le documentaliste répond par la messagerie.
     func demanderTitresCdi(_ eleveId: String, cle: String? = nil) async throws {
         _ = try await envoyer("POST", "/cdi/enfants/\(seg(eleveId))/titres/demande", corps: nil, cle: cle)
+    }
+
+    func mesManuelsCdi() async throws -> ManuelsEleveCdi { try await get("/cdi/moi/manuels") }
+
+    func manuelsEnfantCdi(_ eleveId: String) async throws -> ManuelsEleveCdi { try await get("/cdi/enfants/\(seg(eleveId))/manuels") }
+
+    /// « J'ai bien reçu ces manuels » : par l'élève ou un titulaire de l'autorité parentale.
+    func accuserManuelsCdi(_ accuseId: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/cdi/manuels/accuses/\(seg(accuseId))/confirmation", corps: nil, cle: cle)
     }
 
     func chercherNoticesCdi(_ texte: String) async throws -> [NoticeCdi] { try await get("/cdi/notices?q=\(q(texte))&limite=20") }
@@ -264,6 +292,13 @@ public enum Cdi {
     }
 
     public static func intentionPlace(_ p: PlaceCdi) -> String { "cdi-place:\(p.jour):\(p.debut)" }
+
+    public static func intentionManuels(_ accuseId: String) -> String { "cdi-manuels:\(accuseId)" }
+
+    public static func phraseAccuse(_ a: AccuseManuelsCdi) -> String {
+        if let le = a.accuseLe { return "Réception confirmée le \(jour(le))" }
+        return "Le CDI attend votre confirmation depuis le \(jour(a.demandeLe))."
+    }
 
     public static func intentionDemande(_ code: String) -> String { "cdi-demande:\(code)" }
     public static func intentionProlongation(_ pretId: String) -> String { "cdi-prolonge:\(pretId)" }

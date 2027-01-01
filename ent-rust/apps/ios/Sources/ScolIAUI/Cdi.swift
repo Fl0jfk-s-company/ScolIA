@@ -31,6 +31,7 @@ struct EcranCdi: View {
                     }) { titres, _ in
                         if !titres.isEmpty { Text("En retard depuis plus de trois semaines : \(titres.joined(separator: ", "))") }
                     }
+                    ManuelsCdiVue(modele: modele, cle: enfant.id, titre: "Manuels de \(enfant.prenom)") { try await modele.client!.manuelsEnfantCdi(enfant.id) }
                     Text(Cdi.phraseViePrivee).font(Academie.police(.footnote))
                 }
             }
@@ -38,6 +39,34 @@ struct EcranCdi: View {
         } else {
             MesPretsCdiVue(modele: modele, eleve: espace.profil == .eleve)
                 .navigationTitle("CDI")
+        }
+    }
+}
+
+/// Manuels remis et accusé de réception ; rien tant qu'il n'y a ni manuel ni demande.
+private struct ManuelsCdiVue: View {
+    let modele: AppModele
+    let cle: String
+    let titre: String
+    let lire: () async throws -> ManuelsEleveCdi
+
+    var body: some View {
+        Chargeur(modele: modele, cle: "cdi-manuels-\(cle)", charger: { direct(try await lire()) }) { m, _ in
+            if !m.manuels.isEmpty || m.accuse != nil {
+                Section(titre) {
+                    ForEach(Array(m.manuels.enumerated()), id: \.offset) { _, x in Ligne(titre: x.titre, detail: x.codeBarres) }
+                    if let a = m.accuse {
+                        if m.manuels.isEmpty { ForEach(a.liste, id: \.self) { Text($0) } }
+                        Text(Cdi.phraseAccuse(a)).font(Academie.police(.footnote))
+                        if a.accuseLe == nil {
+                            BoutonEnvoi(modele: modele, id: "cdi-manuels-\(cle)", libelle: "J'ai bien reçu ces manuels",
+                                        intention: Cdi.intentionManuels(a.id), fait: "Merci, la réception est confirmée.") { k in
+                                try await modele.client!.accuserManuelsCdi(a.id, cle: k)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -53,6 +82,9 @@ private struct MesPretsCdiVue: View {
     var body: some View {
         let q = saisie.trimmingCharacters(in: .whitespacesAndNewlines)
         List {
+            if eleve {
+                ManuelsCdiVue(modele: modele, cle: "moi", titre: "Mes manuels") { try await modele.client!.mesManuelsCdi() }
+            }
             Chargeur(modele: modele, cle: "cdi-moi-\(version)", charger: { direct(try await modele.client!.mesPretsCdi()) }) { m, _ in
                 Section("Mes prêts") {
                     if let message { Text(message).font(Academie.police(.footnote)) }
