@@ -549,7 +549,7 @@ fn SectionModules() -> impl IntoView {
             navigation::REFERENTIEL,
         ),
         (
-            "Plage calme de la messagerie (remise des messages)",
+            "Messages remis plus tard le soir et le week-end",
             navigation::MESSAGERIE_PLAGE_CALME,
         ),
         (

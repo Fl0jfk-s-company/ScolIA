@@ -522,6 +522,28 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             }
         });
     }
+    // Socle 13 (EQ072) : séances de retenue des huit prochaines semaines, une fois par jour, idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(r) = ent
+                    .tache_de_fond_valeur("discipline.seances_retenue", &instance_id(), || {
+                        ent.discipline_seances_auto_tache()
+                    })
+                    .await
+                    .transpose()
+                {
+                    match r {
+                        Ok(n) if n > 0 => tracing::info!(seances = n, "séances de retenue créées"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("séances de retenue : {e}"),
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(86400)).await;
+            }
+        });
+    }
     // Socle 48, lot CG3b : brouillons des demandes d'achat récurrentes arrivées à échéance (idempotent : une échéance, une issue)
     // et relances des demandes soumises sans décision. Toutes les heures, au jour de Paris.
     {
