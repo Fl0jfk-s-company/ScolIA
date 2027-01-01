@@ -926,3 +926,12 @@
   body:has(.agd-affichette) .agd-affichette { position: absolute; top: 0; left: 0; }
   body:has(.agd-affichette) .agd-affichette button { display: none; }
 }
+
+/* Les attributs style sont bloqués par la politique de sécurité (style-src 'self') : passer par des classes. */
+.texte-lignes { white-space: pre-line; overflow-wrap: anywhere; }
+.texte-tel-quel { white-space: pre-wrap; overflow-wrap: anywhere; }
+.image-vignette { max-width: 12rem; height: auto; }
+.image-code { max-width: 14rem; }
+.image-moyenne { max-width: 20rem; height: auto; }
+.image-fluide { max-width: 100%; height: auto; }
+li.retrait { margin-inline-start: 2rem; }

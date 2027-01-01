@@ -549,7 +549,7 @@ fn GererVisite(client: ClientAccueilPublic, lien: String) -> impl IntoView {
                     // Image tracée par le serveur, à présenter à l'accueil le jour venu.
                     {v.qr_svg.clone().map(|svg| view! {
                         <figure>
-                            <div style="max-width: 14rem" inner_html=svg></div>
+                            <div class="image-code" inner_html=svg></div>
                             <figcaption>"Présentez ce code à l'accueil le jour de votre visite."</figcaption>
                         </figure>
                     })}
