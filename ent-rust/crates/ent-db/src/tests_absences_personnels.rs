@@ -4645,23 +4645,24 @@ async fn a8_un_rattrapage_du_est_solde_par_une_seance_ajoutee_assuree() {
     let e = confirmer(x.prof, "prof", Some(ajoutee)).await.unwrap_err();
     assert!(matches!(e, EntDbError::Forbidden), "l'agent ne confirme pas : {e:?}");
     // Sans séance désignée, celle de l'emploi du temps aux mêmes horaires est retrouvée ; s'il n'y en a pas, refus.
-    let etat_ajoutee = |etat: &'static str| {
+    let prof_de_la_seance = |prof: Uuid| {
         let ent = &x.ent;
         let etab = x.etab;
         async move {
-            sqlx::query("UPDATE ent_edt_seance SET etat = $3 WHERE etablissement_id = $1 AND id = $2")
+            let r = sqlx::query("UPDATE ent_edt_seance SET prof_user_id = $3 WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
                 .bind(ajoutee)
-                .bind(etat)
-                .execute(ent.pool())
+                .bind(prof)
+                .execute(ent.pool_verif())
                 .await
-                .unwrap()
+                .unwrap();
+            assert_eq!(r.rows_affected(), 1, "séance ajoutée confiée à {prof}");
         }
     };
-    etat_ajoutee("annulee").await;
+    prof_de_la_seance(x.prof2).await;
     let e = confirmer(x.dir, "direction", None).await.unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "un cours rendu exige la séance : {e:?}");
-    etat_ajoutee("ajoutee").await;
+    prof_de_la_seance(x.prof).await;
     let e = confirmer(x.dir, "direction", Some(cours)).await.unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "une séance du plan n'est pas une séance ajoutée : {e:?}");
     let c_autre = x.creneau(&x.classe, x.prof2, 5, (14, 0), (15, 0)).await;
