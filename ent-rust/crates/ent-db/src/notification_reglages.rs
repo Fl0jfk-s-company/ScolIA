@@ -32,6 +32,13 @@ pub fn alerte_urgente(kind: &str) -> bool {
         )
 }
 
+/// Avis qu'aucune préférence ne supprime : la personne choisit les autres canaux et l'heure, jamais de le perdre.
+/// Départ de son enfant annoncé à l'autre titulaire de l'autorité parentale. Le filtre d'interdiction de
+/// communication, lui, s'applique toujours (il est appliqué au choix des destinataires).
+pub fn avis_obligatoire(kind: &str) -> bool {
+    kind == "inscriptions.depart"
+}
+
 /// Ligne de réglage d'une nature ; `None` : seul le réglage général s'applique.
 pub fn ligne_de(kind: &str) -> Option<&'static str> {
     if alerte_urgente(kind) {
@@ -142,6 +149,9 @@ pub(crate) async fn pour_nature(
         if let Some((email, sms, push, resume)) = l {
             (pref.email, pref.sms, pref.push, pref.resume) = (email, sms, push, resume);
         }
+    }
+    if avis_obligatoire(kind) {
+        pref.email = true;
     }
     let we = plage_we(conn, etab, user).await?;
     Ok((pref, we))

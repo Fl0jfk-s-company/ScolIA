@@ -167,3 +167,28 @@ async fn payeur_interdit_de_communication_rien_ne_part_et_la_compta_le_sait() {
     assert!(signales >= 4, "signalés : {signales}");
     assert_eq!(motif, 0, "jamais le motif");
 }
+
+/// L'autre parent est prévenu d'un départ même s'il a coupé l'e-mail : seuls l'heure et les autres canaux se règlent.
+#[tokio::test]
+async fn avis_de_depart_impossible_a_couper() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, parent) = (cast.etablissement_id, cast.parent_lea.user_id);
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    sqlx::query(
+        "INSERT INTO ent_preference_notification_ligne (etablissement_id, user_id, ligne, canal_email, canal_sms, canal_push, resume)
+         VALUES ($1, $2, 'argent', false, false, false, 'immediat')
+         ON CONFLICT (etablissement_id, user_id, ligne) DO UPDATE SET canal_email = false, canal_push = false",
+    )
+    .bind(etab)
+    .bind(parent)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let (coupe, _) = crate::notification_reglages::pour_nature(&mut tx, etab, parent, "inscriptions.autre").await.unwrap();
+    let (garde, _) = crate::notification_reglages::pour_nature(&mut tx, etab, parent, "inscriptions.depart").await.unwrap();
+    assert!(!coupe.email, "un avis ordinaire suit la préférence");
+    assert!(garde.email, "l'avis de départ ne se coupe pas");
+    tx.rollback().await.unwrap();
+}

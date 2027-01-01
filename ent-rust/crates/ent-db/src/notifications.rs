@@ -1708,7 +1708,9 @@ impl Expediteur {
                 };
                 // Désabonnement en un clic, sauf pour les alertes qu'on ne peut pas refuser. Un résumé coupe tout
                 // l'e-mail (ses avis n'ont pas forcément la même ligne de réglage).
-                let lien = if crate::notification_reglages::alerte_urgente(&e.kind) {
+                let lien = if crate::notification_reglages::alerte_urgente(&e.kind)
+                    || crate::notification_reglages::avis_obligatoire(&e.kind)
+                {
                     None
                 } else {
                     let ligne = (!resume).then(|| crate::notification_reglages::ligne_de(&e.kind)).flatten();
