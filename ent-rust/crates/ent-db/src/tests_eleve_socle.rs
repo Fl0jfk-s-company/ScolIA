@@ -223,6 +223,20 @@ async fn creation_defaite_si_le_journal_echoue() {
     assert_eq!(avant, apres, "identité modifiée malgré l'échec du journal");
 }
 
+fn sans_uuid(v: serde_json::Value) -> String {
+    fn purger(v: &mut serde_json::Value) {
+        match v {
+            serde_json::Value::String(s) if Uuid::parse_str(s).is_ok() => s.clear(),
+            serde_json::Value::Array(a) => a.iter_mut().for_each(purger),
+            serde_json::Value::Object(o) => o.values_mut().for_each(purger),
+            _ => {}
+        }
+    }
+    let mut v = v;
+    purger(&mut v);
+    v.to_string()
+}
+
 /// E0 : la modification d'identité ne publie et ne journalise que des NOMS de champs.
 #[tokio::test]
 async fn identite_evenement_et_journal_sans_valeurs() {
@@ -270,7 +284,9 @@ async fn identite_evenement_et_journal_sans_valeurs() {
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    for t in [payload.to_string(), journal.to_string(), libelle] {
+    // Un identifiant aléatoire peut contenir « 2009 » : les valeurs qui sont des UUID
+    // sont retirées avant de chercher les valeurs d'identité.
+    for t in [sans_uuid(payload), sans_uuid(journal), libelle] {
         assert!(!t.contains(&nouveau) && !t.contains("2009"), "valeur d'identité en clair : {t}");
     }
 }
