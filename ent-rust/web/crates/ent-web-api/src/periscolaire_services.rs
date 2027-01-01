@@ -61,6 +61,50 @@ impl ApiClient {
             .await
     }
 
+    pub async fn transports_historique(&self, ligne: Uuid) -> Result<Vec<FaitLigneDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/transports/lignes/{ligne}/historique"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn transports_noter_incident(
+        &self,
+        ligne: Uuid,
+        b: &IncidentLigneBody,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/transports/lignes/{ligne}/incidents"),
+            Some(corps(b)?),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn transports_tracer_exercice(
+        &self,
+        ligne: Uuid,
+        b: &ExerciceCarBody,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/transports/lignes/{ligne}/exercices"),
+            Some(corps(b)?),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn transports_covoiturage_a_regarder(
+        &self,
+    ) -> Result<Vec<CompteCovoitARegarderDto>, ApiError> {
+        self.appel(Methode::Get, "/transports/covoiturage-a-regarder", None)
+            .await
+    }
+
     pub async fn services_infos(&self) -> Result<Vec<InfoServiceDto>, ApiError> {
         self.appel(Methode::Get, "/services/infos", None).await
     }

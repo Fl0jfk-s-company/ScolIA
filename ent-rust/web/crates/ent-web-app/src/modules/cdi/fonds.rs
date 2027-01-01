@@ -28,6 +28,7 @@ pub fn Fonds(cataloguer: bool) -> impl IntoView {
         <Etiquettes ecriture=ecriture/>
         {cataloguer.then(|| view! {
             <Import ecriture=ecriture/>
+            <LotsImport ecriture=ecriture version=version/>
             <ImportUnimarc ecriture=ecriture/>
             <ExportUnimarc ecriture=ecriture/>
         })}
@@ -410,6 +411,47 @@ async fn octets_choisis(_input: &web_sys::HtmlInputElement) -> Result<Option<Vec
     Ok(None)
 }
 
+/// Les derniers imports, pour en annuler un : ce qui a déjà servi est gardé.
+#[component]
+fn LotsImport(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let lots = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().cdi_lots_import().await.unwrap_or_default() }
+    });
+    view! {
+        {move || lots.get().filter(|l| !l.is_empty()).map(|l| view! {
+            <section aria-labelledby="cdi-lots">
+                <h3 id="cdi-lots" class="vs-section-titre">"Derniers imports"</h3>
+                <ul class="voy-liste voy-liste--simple">
+                    {l.into_iter().map(|x| {
+                        let id = x.id;
+                        let texte = format!("{} du {} : {} document(s), {} exemplaire(s)",
+                            if x.format == "csv" { "CSV" } else { "Autre logiciel" },
+                            date_longue(x.cree_le.date_naive()), x.notices, x.exemplaires);
+                        let confirmer = RwSignal::new(false);
+                        view! {
+                            <li class="voy-ligne">
+                                <span>{texte}{x.annule_le.map(|_| " · annulé")}</span>
+                                {x.annule_le.is_none().then(|| view! {
+                                    <Bouton variante=Variante::Discret on_click=Callback::new(move |_| confirmer.set(true))>"Annuler cet import"</Bouton>
+                                    <Confirmation ouvert=confirmer id=format!("cdi-lot-{id}") titre="Annuler cet import ?"
+                                        message="Les exemplaires jamais prêtés sortent de l'inventaire et leurs notices sont retirées."
+                                        libelle_confirmer="Annuler l'import"
+                                        on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                                            let r = session::client().cdi_annuler_lot_import(id).await?;
+                                            Ok(format!("{} exemplaire(s) retiré(s), {} notice(s) retirée(s), {} gardé(s).",
+                                                r.exemplaires_retires, r.notices_retirees, r.conserves))
+                                        }))/>
+                                })}
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            </section>
+        })}
+    }
+}
+
 #[component]
 fn ImportUnimarc(ecriture: Ecriture) -> impl IntoView {
     let champ = NodeRef::<leptos::html::Input>::new();
@@ -466,7 +508,7 @@ fn ImportUnimarc(ecriture: Ecriture) -> impl IntoView {
     };
     view! {
         <section aria-labelledby="cdi-unimarc">
-            <h3 id="cdi-unimarc" class="vs-section-titre">"Importer depuis un autre logiciel (UNIMARC)"</h3>
+            <h3 id="cdi-unimarc" class="vs-section-titre">"Importer depuis un autre logiciel (UNIMARC ou MARC21)"</h3>
             <p>"Export ISO 2709 de votre logiciel de CDI : notices et exemplaires. Aucun prêt ni lecteur n'est repris."</p>
             <div class="ui-champ">
                 <label class="ui-champ__libelle" for="cdi-unimarc-fichier">"Fichier d'export (5 Mo au plus)"</label>

@@ -35,7 +35,10 @@ pub fn PageSurete() -> impl IntoView {
             titre="Mise en sûreté".to_string()
             sous_titre="Alerte en cours, personnes à l'abri et élèves à retrouver.".to_string()
         />
-        <p class="fin-rangee"><a href="/web/surete/registre">"Registre de sécurité et rappels d'exercice"</a></p>
+        <p class="fin-rangee">
+            <a href="/web/surete/exercices">"Préparer un exercice"</a>" · "
+            <a href="/web/surete/registre">"Registre de sécurité et rappels d'exercice"</a>
+        </p>
         <p><a href="/web/ppms">"Consignes PPMS"</a></p>
         <RetourEcriture ecriture=ecriture/>
         {move || match ouverte.get() {
@@ -44,7 +47,12 @@ pub fn PageSurete() -> impl IntoView {
             Some(Ok(None)) => view! { <Declencher ecriture=ecriture lancee=lancee/> }.into_any(),
             Some(Ok(Some(a))) => {
                 let id = a.id;
-                view! { <EnCours a=a ecriture=ecriture lancee=lancee/> <Decisions alerte=id/> }.into_any()
+                let exercice = a.exercice;
+                view! {
+                    <EnCours a=a ecriture=ecriture lancee=lancee/>
+                    {exercice.then(|| view! { <AlerteReelle ecriture=ecriture lancee=lancee/> })}
+                    <Decisions alerte=id/>
+                }.into_any()
             }
         }}
         <Signalements/>
@@ -85,6 +93,40 @@ fn Declencher(ecriture: Ecriture, lancee: RwSignal<Option<Uuid>>) -> impl IntoVi
             </div>
             <Confirmation ouvert=confirmer id="sur-confirmer" titre="Déclencher l'alerte ?"
                 message="Vérifiez la nature et la case « exercice » avant de confirmer."
+                libelle_confirmer="Déclencher" danger=true on_confirmer=envoyer/>
+        </section>
+    }
+}
+
+/// Pendant un exercice, une alerte réelle reste possible : elle arrête l'exercice (R-AS14).
+#[component]
+fn AlerteReelle(ecriture: Ecriture, lancee: RwSignal<Option<Uuid>>) -> impl IntoView {
+    let genre = RwSignal::new("intrusion".to_string());
+    let confirmer = RwSignal::new(false);
+    let envoyer = Callback::new(move |_| {
+        let b = AlerteSaisieDto {
+            kind: genre.get_untracked(),
+            exercice: false,
+        };
+        ecriture.lancer(async move {
+            session::client().declencher_alerte(&b).await.map(|a| {
+                lancee.set(Some(a.id));
+                "Alerte réelle déclenchée, exercice arrêté.".to_string()
+            })
+        });
+    });
+    view! {
+        <section aria-labelledby="sur-reelle">
+            <h2 id="sur-reelle" class="vs-section-titre">"Ce n'est plus un exercice"</h2>
+            <div class="dis-ligne">
+                <Selection id="sur-reelle-kind" libelle="Nature" valeur=genre
+                    options={ALERTES.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect::<Vec<_>>()}/>
+                <Bouton variante=Variante::Danger on_click=Callback::new(move |_| confirmer.set(true))>
+                    "Déclencher une alerte réelle"
+                </Bouton>
+            </div>
+            <Confirmation ouvert=confirmer id="sur-reelle-confirmer" titre="Alerte réelle ?"
+                message="L'exercice s'arrête et l'alerte réelle part immédiatement."
                 libelle_confirmer="Déclencher" danger=true on_confirmer=envoyer/>
         </section>
     }

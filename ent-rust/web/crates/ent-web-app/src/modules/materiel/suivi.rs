@@ -447,6 +447,13 @@ pub fn EtatsLieux() -> impl IntoView {
     let lieu = RwSignal::new(String::new());
     let moment = RwSignal::new("entree".to_string());
     let observations = RwSignal::new(String::new());
+    // Chambre choisie dans la liste ; vide : le lieu est saisi à la main.
+    let chambre = RwSignal::new(None::<uuid::Uuid>);
+    let ouvert = RwSignal::new(false);
+    let chambres = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().materiel_chambres_etats().await.unwrap_or_default() }
+    });
     view! {
         <section aria-labelledby="mat-etats-lieux">
             <h2 id="mat-etats-lieux" class="vs-section-titre">"États des lieux"</h2>
@@ -474,17 +481,49 @@ pub fn EtatsLieux() -> impl IntoView {
                     }).collect_view()}
                 </ul>
             })}
-            <details>
+            {move || chambres.get().filter(|l| !l.is_empty()).map(|l| {
+                let entrees = l.iter().filter(|c| c.occupants > 0 && c.entree_le.is_none()).count();
+                let sorties = l.iter().filter(|c| c.entree_le.is_some() && c.sortie_le.is_none()).count();
+                view! {
+                    <details>
+                        <summary>{format!("Chambres de l'internat : {entrees} entrée(s) et {sorties} sortie(s) à faire")}</summary>
+                        <ul class="voy-liste voy-liste--simple">
+                            {l.into_iter().map(|c| {
+                                let id = c.chambre_id;
+                                let nom = c.libelle.clone();
+                                let etat = |d: Option<chrono::DateTime<chrono::Utc>>| d.map(|d| date_longue(d.date_naive())).unwrap_or_else(|| "à faire".into());
+                                let texte = format!("{} ({} occupant(s)) · entrée : {} · sortie : {}", c.libelle, c.occupants, etat(c.entree_le), etat(c.sortie_le));
+                                let m = if c.entree_le.is_none() { "entree" } else { "sortie" };
+                                view! {
+                                    <li class="voy-ligne">
+                                        <span>{texte}</span>
+                                        <Bouton variante=Variante::Discret libelle_accessible=format!("État des lieux de la chambre {nom}") on_click=Callback::new(move |_| {
+                                            chambre.set(Some(id));
+                                            lieu.set(format!("Chambre {nom}"));
+                                            moment.set(m.to_string());
+                                            ouvert.set(true);
+                                        })>"Faire l'état des lieux"</Bouton>
+                                    </li>
+                                }
+                            }).collect_view()}
+                        </ul>
+                    </details>
+                }
+            })}
+            <details prop:open=move || ouvert.get()>
                 <summary>"Faire un état des lieux"</summary>
                 <ChampTexte id="mat-edl-lieu" libelle="Chambre ou local" valeur=lieu/>
                 <Selection id="mat-edl-moment" libelle="Moment" valeur=moment
                     options={vec![("entree".to_string(), "Entrée".to_string()), ("sortie".to_string(), "Sortie".to_string())]}/>
                 <ZoneTexte id="mat-edl-obs" libelle="État constaté (sans nom d'élève)" valeur=observations/>
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                    let e = EtatLieuxSaisieDto { lieu: lieu.get_untracked(), moment: moment.get_untracked(), observations: observations.get_untracked() };
+                    // Un lieu retapé à la main n'est plus la chambre choisie.
+                    let choisie = chambre.get_untracked().filter(|_| lieu.get_untracked().starts_with("Chambre "));
+                    let e = EtatLieuxSaisieDto { chambre_id: choisie, lieu: lieu.get_untracked(), moment: moment.get_untracked(), observations: observations.get_untracked() };
                     ecriture.lancer(async move {
                         session::client().materiel_etat_lieux_creer(&e).await?;
                         observations.set(String::new());
+                        chambre.set(None);
                         Ok("État des lieux enregistré.".to_string())
                     })
                 })>"Enregistrer"</Bouton>

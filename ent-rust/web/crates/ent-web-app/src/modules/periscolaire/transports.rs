@@ -90,12 +90,15 @@ fn Corps(gerer: bool) -> impl IntoView {
         }}
         {gerer.then(|| view! { <NouvelleLigne ecriture=ecriture/> })}
         <super::services::ServicesTransports gerer=gerer/>
+        {gerer.then(|| view! { <super::historique::CovoiturageARegarder/> })}
     }
 }
 
 #[component]
 fn CarteLigne(l: LigneDto, gerer: bool, ecriture: Ecriture) -> impl IntoView {
     let ouverte = RwSignal::new(false);
+    let historique = RwSignal::new(false);
+    let ligne = l.id;
     let titre = l.libelle.clone();
     view! {
         <li class="per-carte">
@@ -123,9 +126,17 @@ fn CarteLigne(l: LigneDto, gerer: bool, ecriture: Ecriture) -> impl IntoView {
                 >
                     {move || if ouverte.get() { "Masquer" } else { "Qui monte et abonnements" }}
                 </Bouton>
+                <Bouton
+                    variante=Variante::Discret
+                    libelle_accessible=format!("Historique, incidents et exercices : {}", l.libelle)
+                    on_click=Callback::new(move |_| historique.update(|o| *o = !*o))
+                >
+                    {move || if historique.get() { "Masquer l'historique" } else { "Historique et exercices" }}
+                </Bouton>
             </div>
             {gerer.then(|| view! { <AvisLigne ligne=l.id ecriture=ecriture/> })}
             {move || ouverte.get().then(|| view! { <DetailLigne l=l.clone() gerer=gerer ecriture=ecriture/> })}
+            {move || historique.get().then(|| view! { <super::historique::HistoriqueLigne ligne=ligne gerer=gerer/> })}
         </li>
     }
 }

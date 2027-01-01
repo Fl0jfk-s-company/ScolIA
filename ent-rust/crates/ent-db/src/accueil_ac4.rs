@@ -46,15 +46,42 @@ impl PgEnt {
             return Err(refus("nature d'alerte inconnue"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let ouverte: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT id FROM ent_accueil_alerte WHERE etablissement_id = $1 AND levee_le IS NULL FOR UPDATE",
+        let ouverte: Option<(Uuid, String, bool, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT id, kind, exercice, declenchee_le FROM ent_accueil_alerte \
+              WHERE etablissement_id = $1 AND levee_le IS NULL FOR UPDATE",
         )
         .bind(etab)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        if ouverte.is_some() {
-            return Err(conflit("une alerte est déjà ouverte"));
+        if let Some((exercice_id, kind, est_exercice, depuis)) = ouverte {
+            // R-AS14 : un exercice en cours n'empêche jamais une alerte réelle, il s'arrête. Aucun avis « alerte levée »
+            // n'est envoyé : il se confondrait avec la fin de l'alerte réelle qui commence.
+            if !est_exercice || b.exercice {
+                return Err(conflit("une alerte est déjà ouverte"));
+            }
+            sqlx::query(
+                "UPDATE ent_accueil_alerte SET levee_par = $3, levee_le = $4 WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(exercice_id)
+            .bind(actor)
+            .bind(maintenant.max(depuis))
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            publier(
+                &mut tx,
+                etab,
+                types::ACCUEIL_ALERTE_LEVEE,
+                AggregateKind::Accueil,
+                exercice_id,
+                None,
+                json!({ "kind": kind, "exercice": true }),
+                Some(actor),
+                Causalite::default(),
+            )
+            .await?;
         }
         let id = Uuid::new_v4();
         // Deux déclenchements au même instant : le second apprend que l'alerte est déjà ouverte.

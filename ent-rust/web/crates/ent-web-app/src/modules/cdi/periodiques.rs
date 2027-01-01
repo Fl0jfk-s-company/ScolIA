@@ -75,6 +75,9 @@ fn LigneNumero(n: NumeroCdiDto, ecriture: Ecriture, rayon: RwSignal<String>) -> 
         texte.push_str(" · conservation dépassée : désherbage proposé");
     }
     let qui = format!("{} {}", n.titre, n.libelle);
+    // Un numéro au fonds se dépouille : ses articles deviennent des notices que la recherche trouve.
+    let au_fonds = n.code_barres.is_some();
+    let depouiller = RwSignal::new(false);
     // Un numéro déjà au fonds ne s'annule pas d'ici.
     let gestes = gestes_numero(&n.etat)
         .iter()
@@ -100,7 +103,61 @@ fn LigneNumero(n: NumeroCdiDto, ecriture: Ecriture, rayon: RwSignal<String>) -> 
                         })>{libelle}</Bouton>
                 }
             }).collect_view()}
+            {au_fonds.then(|| view! {
+                <Bouton variante=Variante::Discret libelle_accessible=format!("Articles de {}", n.libelle)
+                    on_click=Callback::new(move |_| depouiller.update(|o| *o = !*o))>"Articles"</Bouton>
+                {move || depouiller.get().then(|| view! { <Articles numero=id/> })}
+            })}
         </li>
+    }
+}
+
+#[component]
+fn Articles(numero: uuid::Uuid) -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().cdi_articles(numero).await }
+    });
+    let moteur = crate::noyau::coquille::use_droits_moteur();
+    let titre = RwSignal::new(String::new());
+    let nom = RwSignal::new(String::new());
+    let prenom = RwSignal::new(String::new());
+    let ajouter = Callback::new(move |_| {
+        let b = ArticleCdiBody {
+            titre: titre.get_untracked(),
+            auteur_nom: Some(nom.get_untracked()),
+            auteur_prenom: Some(prenom.get_untracked()),
+            resume: None,
+        };
+        ecriture.lancer(async move {
+            session::client().cdi_ajouter_article(numero, &b).await?;
+            titre.set(String::new());
+            nom.set(String::new());
+            prenom.set(String::new());
+            Ok("Article ajouté au catalogue.".to_string())
+        });
+    });
+    view! {
+        <div>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match liste.get() {
+                None => view! { <p>"Chargement des articles…"</p> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul>{l.into_iter().map(|a| view! {
+                        <li>{if a.auteurs.is_empty() { a.titre } else { format!("{}, {}", a.titre, a.auteurs) }}</li>
+                    }).collect_view()}</ul>
+                }.into_any(),
+            }}
+            {move || moteur.get().a("cdi.cataloguer").then(|| view! {
+                <ChampTexte id=format!("cdi-art-titre-{numero}") libelle="Titre de l'article" valeur=titre/>
+                <ChampTexte id=format!("cdi-art-nom-{numero}") libelle="Nom de l'auteur (facultatif)" valeur=nom/>
+                <ChampTexte id=format!("cdi-art-prenom-{numero}") libelle="Prénom (facultatif)" valeur=prenom/>
+                <Bouton variante=Variante::Secondaire on_click=ajouter>"Ajouter l'article"</Bouton>
+            })}
+        </div>
     }
 }
 

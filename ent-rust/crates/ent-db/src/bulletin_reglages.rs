@@ -85,6 +85,7 @@ struct LigneReglage {
     mises_en_garde: bool,
     competences: bool,
     projets: bool,
+    activites: bool,
     stages: bool,
     attestations: bool,
     accompagnements: bool,
@@ -135,7 +136,7 @@ impl PgEnt {
             "SELECT sans_note, regrouper_par_pole, nom_professeur, professeur_principal, coefficients, moyenne_classe,
                     min_max, moyenne_generale, rang, evolution, absences, retards, appreciation_generale, mentions,
                     mises_en_garde, avis_orientation, signataire, phrase_pied,
-                    competences, projets, stages, attestations, accompagnements
+                    competences, projets, stages, attestations, accompagnements, activites
                FROM ent_bul_reglage WHERE etablissement_id = $1 AND type_classe = $2",
         )
         .bind(etab)
@@ -164,6 +165,7 @@ impl PgEnt {
                 mises_en_garde: l.mises_en_garde,
                 competences: l.competences,
                 projets: l.projets,
+                activites: l.activites,
                 stages: l.stages,
                 attestations: l.attestations,
                 accompagnements: l.accompagnements,
@@ -285,8 +287,8 @@ impl PgEnt {
             "INSERT INTO ent_bul_reglage (etablissement_id, type_classe, sans_note, regrouper_par_pole, nom_professeur,
                     professeur_principal, coefficients, moyenne_classe, min_max, moyenne_generale, rang, evolution,
                     absences, retards, appreciation_generale, mentions, mises_en_garde, avis_orientation, signataire,
-                    phrase_pied, modifie_par, competences, projets, stages, attestations, accompagnements)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
+                    phrase_pied, modifie_par, competences, projets, stages, attestations, accompagnements, activites)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)
              ON CONFLICT (etablissement_id, type_classe) DO UPDATE SET
                     sans_note = EXCLUDED.sans_note, regrouper_par_pole = EXCLUDED.regrouper_par_pole,
                     nom_professeur = EXCLUDED.nom_professeur, professeur_principal = EXCLUDED.professeur_principal,
@@ -298,6 +300,7 @@ impl PgEnt {
                     signataire = EXCLUDED.signataire, phrase_pied = EXCLUDED.phrase_pied,
                     competences = EXCLUDED.competences, projets = EXCLUDED.projets, stages = EXCLUDED.stages,
                     attestations = EXCLUDED.attestations, accompagnements = EXCLUDED.accompagnements,
+                    activites = EXCLUDED.activites,
                     version = ent_bul_reglage.version + 1, modifie_le = now(), modifie_par = EXCLUDED.modifie_par",
         )
         .bind(etab)
@@ -326,6 +329,7 @@ impl PgEnt {
         .bind(r.stages)
         .bind(r.attestations)
         .bind(r.accompagnements)
+        .bind(r.activites)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -606,6 +610,10 @@ fn rubriques_fictives(r: &ReglageBulletinDto) -> RubriquesBulletinDto {
                 intitule: "Exemple de projet".into(),
             })
             .into_iter()
+            .chain(r.activites.then(|| ProjetBulletinDto {
+                genre: "Activité".into(),
+                intitule: "Exemple de club".into(),
+            }))
             .collect(),
         stages: r
             .stages
