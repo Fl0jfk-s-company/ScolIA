@@ -196,6 +196,7 @@ mod echanges_suivi;
 pub use echanges_suivi::{lien_export_effectifs, lien_export_registre_eleves};
 mod referentiels_globaux;
 pub use referentiels_globaux::{AdresseRef, CommuneRef};
+pub mod inclusion_confiance;
 pub mod inclusion_dispositifs;
 pub mod inclusion_pilotage;
 pub mod inclusion_reprise;

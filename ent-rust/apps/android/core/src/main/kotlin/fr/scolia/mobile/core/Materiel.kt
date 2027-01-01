@@ -34,6 +34,7 @@ data class SignalementMaterielBody(
     val nature: String,
     val urgence: String,
     val description: String,
+    @SerialName("salle_code") val salleCode: String? = null,
 )
 
 /** Une demande d'intervention (`POST` et `GET /materiel/interventions`) ; `mienne` distingue celles du compte. */
@@ -50,6 +51,8 @@ data class DemandeMateriel(
     val version: Int = 0,
     @SerialName("cree_le") val creeLe: String,
     val mienne: Boolean = false,
+    @SerialName("salle_id") val salleId: String? = null,
+    @SerialName("salle_fermee") val salleFermee: Boolean = false,
 )
 
 /** `GET /materiel/traitements` : une demande ouverte vue par qui la traite (l'agent : celles qu'on lui confie). */
@@ -117,6 +120,16 @@ object Materiel {
     const val LIEU_MAX = 120
     const val PREFIXE_CODE = "MAT:"
 
+    /** Code affiché dans une salle (RM4) : `SALLE:<code>`. */
+    const val PREFIXE_SALLE = "SALLE:"
+
+    fun salleDuCode(code: String): String? {
+        val t = code.trim()
+        if (!t.startsWith(PREFIXE_SALLE)) return null
+        val c = t.removePrefix(PREFIXE_SALLE).trim()
+        return c.takeIf { it.length in 1..60 && it.none { x -> x.isISOControl() } }
+    }
+
     /** Après une erreur de transport l'issue est incertaine : renvoyer sans rien changer rejoue la même clé. */
     const val MESSAGE_COUPURE = "La connexion a échoué : la demande n'est peut-être pas partie. Renvoyez-la sans modifier le texte (elle ne sera pas enregistrée deux fois) ou ouvrez « Mes demandes » pour vérifier."
 
@@ -169,12 +182,18 @@ object Materiel {
         SignalementMaterielBody(bienId = bienId, nature = nature, urgence = urgence, description = net(description))
 
     /** Demande sur un lieu (objet absent de l'inventaire : fuite, prise arrachée…). */
-    fun corpsLieu(lieu: String, nature: String, urgence: String, description: String) =
-        SignalementMaterielBody(lieuLibelle = net(lieu), nature = nature, urgence = urgence, description = net(description))
+    fun corpsLieu(lieu: String, nature: String, urgence: String, description: String, salle: String? = null) =
+        SignalementMaterielBody(
+            lieuLibelle = net(lieu).takeIf { it.isNotEmpty() },
+            nature = nature,
+            urgence = urgence,
+            description = net(description),
+            salleCode = salle,
+        )
 
     /** Intention d'écriture : le même contenu, la même intention (clé d'idempotence gardée après un échec incertain). */
     fun intention(c: SignalementMaterielBody): String =
-        "materiel:${c.bienId.orEmpty()}\u001F${c.lieuLibelle.orEmpty()}\u001F${c.nature}\u001F${c.urgence}\u001F${c.description}"
+        "materiel:${c.bienId.orEmpty()}\u001F${c.lieuLibelle.orEmpty()}\u001F${c.nature}\u001F${c.urgence}\u001F${c.description}\u001F${c.salleCode.orEmpty()}"
 
     fun libelleNature(n: String) = when (n) {
         "panne" -> "Panne"

@@ -120,7 +120,7 @@ fn Resultats(r: ResultatsFrm, id: Uuid, ecriture: Ecriture) -> impl IntoView {
         </EnTetePage>
         {anonyme.then(|| view! {
             <Alerte niveau=Niveau::Info
-                titre="Sondage anonyme : ni le nom, ni la classe d'un répondant ne sont conservés avec sa réponse. Les petits effectifs sont masqués.".to_string()/>
+                titre="Sondage anonyme : ni le nom, ni la classe d'un répondant ne sont conservés avec sa réponse. Les petits effectifs sont masqués. Une panne brutale du serveur peut faire perdre des réponses envoyées juste avant.".to_string()/>
         })}
         <section class="ra-section" aria-labelledby="frm-res-actions">
             <h2 id="frm-res-actions" class="vs-section-titre">"Actions"</h2>

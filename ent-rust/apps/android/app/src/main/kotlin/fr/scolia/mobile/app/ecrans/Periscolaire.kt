@@ -68,6 +68,7 @@ import fr.scolia.mobile.core.etatTransports
 import fr.scolia.mobile.core.libellePerturbation
 import fr.scolia.mobile.core.demanderInscription
 import fr.scolia.mobile.core.retirerInscriptionFamille
+import fr.scolia.mobile.core.accepterPlaceFamille
 import fr.scolia.mobile.core.activitesPeriscolaires
 import fr.scolia.mobile.core.appelActivite
 import fr.scolia.mobile.core.faireAppelActivite
@@ -290,6 +291,31 @@ fun EcranActivitesEnfant(modele: AppModele) {
                         Text(Periscolaire.phraseHoraire(a.activite))
                         Text(PeriscolaireFamille.libelleEtat(a.inscriptionEtat), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         val actif = PeriscolaireFamille.inscrit(a)
+                        val propose = a.inscriptionEtat == "proposee"
+                        val inscription = a.inscriptionId
+                        if (propose && inscription != null) {
+                            Button(
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("accepter-$inscription"),
+                                onClick = {
+                                    portee.launch {
+                                        erreur = null
+                                        try {
+                                            modele.cles.executer("per-accepter:$inscription") { k -> client.accepterPlaceFamille(inscription, k) }
+                                            info = "La place est prise."
+                                            version++
+                                        } catch (e: ErreurApi.NonAuthentifie) {
+                                            modele.sessionPerdue()
+                                        } catch (e: ErreurApi.AppliTropAncienne) {
+                                            MiseAJour.exiger(e.message)
+                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            erreur = e.message
+                                        }
+                                    }
+                                },
+                            ) { Text("Prendre la place") }
+                        }
                         Button(
                             modifier = Modifier.heightIn(min = 48.dp).testTag("activite-${a.activite.id}-${a.eleveId}"),
                             onClick = {
@@ -318,7 +344,7 @@ fun EcranActivitesEnfant(modele: AppModele) {
                                     }
                                 }
                             },
-                        ) { Text(if (actif) "Retirer l'inscription" else "Inscrire mon enfant") }
+                        ) { Text(if (propose) "Refuser la place" else if (actif) "Retirer l'inscription" else "Inscrire mon enfant") }
                     }
                 }
             }

@@ -182,3 +182,27 @@ pub struct SommePerteCdiDto {
     #[serde(default)]
     pub reference_externe: String,
 }
+
+/// Passages d'un jour de semaine (1 = lundi) à une heure d'arrivée.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaseFrequentationDto {
+    pub jour_semaine: i16,
+    pub heure: i16,
+    pub passages: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrequentationCdiDto {
+    pub passages: i64,
+    /// Élèves distincts ; absent en dessous de cinq.
+    pub eleves: Option<i64>,
+    pub envoyes_par_la_vie_scolaire: i64,
+    pub jours_ouverts: i64,
+    pub cases: Vec<CaseFrequentationDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglageNonArrivesDto {
+    pub actif: bool,
+    pub minutes: i16,
+}

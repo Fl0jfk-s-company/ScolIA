@@ -16,8 +16,8 @@
 //!
 //! **Limites assumées, écrites dans la notice** ([`NOTICE_ANONYMAT`]) : un administrateur de la plateforme qui observerait les
 //! écritures en temps réel pourrait corréler la participation et l'arrivée d'un lot ; la file est en mémoire d'**un** processus
-//! (un redémarrage avant l'écriture du lot perd les réponses en attente, la participation restant enregistrée) ; sous
-//! [`SEUIL_ANONYMAT`] participants, rien n'est affiché.
+//! (à l'arrêt du service elle est mise à l'abri, chiffrée, puis reprise au démarrage suivant ; seul un arrêt brutal la perd,
+//! la participation restant enregistrée) ; sous [`SEUIL_ANONYMAT`] participants, rien n'est affiché.
 
 use crate::frm_moteur::*;
 use crate::frm_service::{
@@ -137,6 +137,7 @@ pub fn masquer_cellules(comptes: &[i64], seuil: i64) -> Vec<Option<i64>> {
 // File d'attente en mémoire
 // ---------------------------------------------------------------------------------------------------------------------
 
+#[derive(Serialize, serde::Deserialize)]
 struct EnAttente {
     version_id: Uuid,
     lignes: Vec<(Uuid, LigneValeur)>,
@@ -164,6 +165,16 @@ fn prendre(etab: Uuid, form: Uuid) -> Vec<EnAttente> {
 fn remettre(etab: Uuid, form: Uuid, mut l: Vec<EnAttente>) {
     let mut g = file().lock().unwrap_or_else(|p| p.into_inner());
     g.entry((etab, form)).or_default().append(&mut l);
+}
+
+/// Ordre aléatoire : tri sur des clés tirées au hasard.
+fn melanger(lot: &mut [EnAttente]) {
+    lot.sort_by_cached_key(|_| Uuid::new_v4());
+}
+
+/// Sondages qui ont des réponses en mémoire.
+fn sondages_en_file() -> Vec<(Uuid, Uuid)> {
+    file().lock().unwrap_or_else(|p| p.into_inner()).keys().copied().collect()
 }
 
 /// Nombre de réponses en file pour ce sondage (tests ; jamais montré aux auteurs : il révélerait le rythme des réponses).
@@ -206,6 +217,69 @@ fn conflit(m: &'static str) -> EntDbError {
 }
 
 impl PgEnt {
+    /// À l'arrêt du service : la file de chaque sondage est mélangée, chiffrée et écrite en **une** ligne. Jamais à la réponse :
+    /// une ligne qui suivrait chaque participation permettrait de relier les deux. Rend le nombre de réponses mises à l'abri.
+    pub async fn frm_anonyme_sauver_file(&self) -> usize {
+        let mut sauvees = 0;
+        for (etab, form) in sondages_en_file() {
+            // Ce qui était déjà à l'abri repart avec le reste.
+            if let Err(e) = self.frm_anonyme_reprendre(etab, form).await {
+                tracing::warn!(error = %e, "sondage anonyme : reprise avant arrêt impossible");
+                continue;
+            }
+            let mut lot = prendre(etab, form);
+            let n = lot.len();
+            if n == 0 {
+                continue;
+            }
+            melanger(&mut lot);
+            let r: Result<(), EntDbError> = async {
+                let clair = serde_json::to_string(&lot).map_err(|_| conflit("file anonyme illisible"))?;
+                let scelle = crate::champs_chiffres::ChampsSensibles::depuis_env().sceller("ent_frm_file_anonyme", "contenu", form, &clair)?;
+                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                sqlx::query("INSERT INTO ent_frm_file_anonyme (etablissement_id, formulaire_id, contenu) VALUES ($1, $2, $3)")
+                    .bind(etab)
+                    .bind(form)
+                    .bind(scelle)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
+                tx.commit().await.map_err(db)?;
+                Ok(())
+            }
+            .await;
+            match r {
+                Ok(()) => sauvees += n,
+                Err(e) => {
+                    tracing::warn!(error = %e, "sondage anonyme : réponses en attente non mises à l'abri");
+                    remettre(etab, form, lot);
+                }
+            }
+        }
+        sauvees
+    }
+
+    /// Remet en mémoire ce qu'un arrêt précédent a mis à l'abri, et efface la ligne.
+    async fn frm_anonyme_reprendre(&self, etab: Uuid, form: Uuid) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ligne: Option<String> = sqlx::query_scalar(
+            "DELETE FROM ent_frm_file_anonyme WHERE etablissement_id = $1 AND formulaire_id = $2 RETURNING contenu",
+        )
+        .bind(etab)
+        .bind(form)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let Some(scelle) = ligne else {
+            return Ok(());
+        };
+        let clair = crate::champs_chiffres::ChampsSensibles::depuis_env().ouvrir("ent_frm_file_anonyme", "contenu", form, &scelle)?;
+        let lot: Vec<EnAttente> = serde_json::from_str(&clair).map_err(|_| conflit("file anonyme illisible"))?;
+        tx.commit().await.map_err(db)?;
+        remettre(etab, form, lot);
+        Ok(())
+    }
+
     /// Activer ou retirer le texte libre d'un sondage anonyme (FRM-229) : avant la première publication, par un auteur.
     pub async fn frm_texte_libre(
         &self,
@@ -395,6 +469,10 @@ impl PgEnt {
         .map_err(db)?;
         // Ni journal, ni événement : ils porteraient l'acteur et l'heure de la réponse.
         tx.commit().await.map_err(db)?;
+        // Une reprise après redémarrage ne bloque jamais la réponse en cours.
+        if let Err(e) = self.frm_anonyme_reprendre(etab, formulaire_id).await {
+            tracing::warn!(error = %e, "sondage anonyme : file à reprendre illisible");
+        }
         let n = deposer(etab, formulaire_id, EnAttente { version_id, lignes });
         if n >= TAILLE_LOT {
             self.frm_anonyme_ecrire(etab, formulaire_id, false).await?;
@@ -413,15 +491,14 @@ impl PgEnt {
         formulaire_id: Uuid,
         force: bool,
     ) -> Result<usize, EntDbError> {
+        self.frm_anonyme_reprendre(etab, formulaire_id).await?;
         let mut lot = prendre(etab, formulaire_id);
         if lot.is_empty() || (!force && lot.len() < TAILLE_LOT) {
             remettre(etab, formulaire_id, lot);
             return Ok(0);
         }
-        // Ordre aléatoire : tri sur des clés tirées au hasard.
-        let mut cles: Vec<(Uuid, EnAttente)> = lot.drain(..).map(|e| (Uuid::new_v4(), e)).collect();
-        cles.sort_by_key(|(k, _)| *k);
-        let ordre: Vec<EnAttente> = cles.into_iter().map(|(_, e)| e).collect();
+        melanger(&mut lot);
+        let ordre = lot;
         match self.ecrire_lot(etab, formulaire_id, &ordre).await {
             Ok(n) => Ok(n),
             Err(e) => {

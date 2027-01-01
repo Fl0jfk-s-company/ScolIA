@@ -27,6 +27,7 @@ import fr.scolia.mobile.core.envoyerEnAttente
 import fr.scolia.mobile.core.FicheAppelVoyage
 import fr.scolia.mobile.core.JournalAppelsVoyage
 import fr.scolia.mobile.core.ClesIntention
+import fr.scolia.mobile.core.FileComptoir
 import fr.scolia.mobile.core.CoffreFichesSecours
 import fr.scolia.mobile.core.fichesSecours
 import fr.scolia.mobile.core.EntreeCache
@@ -145,6 +146,11 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         private set
     /** Clés d'idempotence gardées par intention pour les nouveaux essais (§5.5). */
     val cles = ClesIntention()
+    /**
+     * Comptoir du CDI pendant une coupure (CDI-258) : magasin à part, que l'expiration de la session ne vide pas ; chaque
+     * personne ne retrouve et n'envoie que ses propres saisies.
+     */
+    val fileComptoir = FileComptoir(CacheChiffre(app, "saisies_en_attente"), { proprietaireFiches() })
 
     /** M12 : brouillon d'une réponse, gardé chiffré sur le téléphone (24 h au plus, effacé à la déconnexion). */
     private fun cleBrouillon(filId: String) =
@@ -504,6 +510,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     init {
         // DA1 : aucune lecture échue ne survit au démarrage.
         cache.purgerEchues(System.currentTimeMillis())
+        fileComptoir.purger()
         relireJournalAppel()
         relireJournalRetenue()
         relireJournalAppelsVoyage()
@@ -614,6 +621,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
             s?.deconnexion() // révocation côté serveur au mieux (le jeton est lu avant effacement)
             coffre.effacer()
             effacerJournalAppel()
+            fileComptoir.toutEffacer()
             cache.toutEffacer()
             MemoirePushPrefs(getApplication(), r.baseUrl).effacer()
         }
@@ -631,11 +639,13 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     private var reprise: kotlinx.coroutines.Job? = null
 
     /** Gestes et lectures gardés sur le téléphone et non envoyés (écran « Sur ce téléphone »). */
-    fun gestesNonEnvoyes(): Int = journalAppel.nbEnAttente() + journalRetenue.nbEnAttente() + journalAppelsVoyage.nbEnAttente()
+    fun gestesNonEnvoyes(): Int = journalAppel.nbEnAttente() + journalRetenue.nbEnAttente() + journalAppelsVoyage.nbEnAttente() +
+        fileComptoir.etat().attente.size
 
     /** MB7 : tout effacer (ordre à distance, ou geste de la personne) : lectures, journaux et fiches de secours. */
     fun effacerHorsLigne() {
         effacerJournalAppel()
+        fileComptoir.toutEffacer()
         cache.toutEffacer()
     }
 
@@ -763,6 +773,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     }
 
     fun deconnexion() = action {
+        fileComptoir.abandonner()
         effacerJournalAppel()
         oublierPortail()
         service?.deconnexion()

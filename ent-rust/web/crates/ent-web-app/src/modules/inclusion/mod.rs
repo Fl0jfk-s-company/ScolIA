@@ -8,6 +8,7 @@ pub mod accompagnants;
 pub mod accompagnes;
 pub mod accompagnes_modele;
 pub mod choix_agent;
+pub mod confiance;
 pub mod convocations;
 pub mod convocations_modele;
 pub mod dispositifs;

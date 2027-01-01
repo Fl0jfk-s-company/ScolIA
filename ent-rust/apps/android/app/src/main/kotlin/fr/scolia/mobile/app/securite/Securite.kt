@@ -95,8 +95,8 @@ class CoffreKeystore(context: Context, private val etablissement: String) : Coff
  * Format chiffré : `v2\n<horodatage>\n<expiration>\n<json>`. Une entrée d'un format antérieur (sans date de fin,
  * DA1) ou illisible est effacée, jamais servie.
  */
-class CacheChiffre(context: Context) : Cache {
-    private val dossier = File(context.noBackupFilesDir, "cache_lecture").apply { mkdirs() }
+class CacheChiffre(context: Context, nom: String = "cache_lecture") : Cache {
+    private val dossier = File(context.noBackupFilesDir, nom).apply { mkdirs() }
     private val chiffreur = ChiffreurKeystore("scolia.cache")
 
     override fun lire(cle: String): EntreeCache? = lireFichier(File(dossier, empreinte(cle)))

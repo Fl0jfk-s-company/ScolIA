@@ -144,6 +144,9 @@ pub struct InterventionVue {
     pub cree_le: DateTime<Utc>,
     /// La demande est celle de l'acteur.
     pub mienne: bool,
+    pub salle_id: Option<Uuid>,
+    /// La salle est fermée à cause de cette demande.
+    pub salle_fermee: bool,
 }
 
 /// Un emprunteur possible : un élève scolarisé ou un agent (identifiant et nom d'usage, rien d'autre).
@@ -854,7 +857,10 @@ const SELECT_PRET: &str = "SELECT p.id, p.bien_id, b.etiquette, b.libelle, p.ele
     LEFT JOIN ent_classe c ON c.id = p.classe_id AND c.etablissement_id = p.etablissement_id";
 
 const SELECT_INTERVENTION: &str = "SELECT i.id, i.bien_id, i.lieu_libelle, i.nature, i.urgence, i.description, i.etat, i.version, i.cree_le,
-    (i.demandeur_user_id = $3) AS mienne FROM ent_materiel_intervention i";
+    (i.demandeur_user_id = $3) AS mienne, i.salle_id,
+    EXISTS (SELECT 1 FROM ent_salle_indisponibilite x WHERE x.etablissement_id = i.etablissement_id
+              AND x.id = i.indisponibilite_id AND x.annulee_le IS NULL AND x.au > now()) AS salle_fermee
+    FROM ent_materiel_intervention i";
 
 async fn bien(c: &mut PgConnection, a: &Acteur<'_>, id: Uuid) -> Result<BienVue, EntDbError> {
     sqlx::query_as::<_, BienVue>(&format!(
@@ -917,7 +923,7 @@ async fn journaliser(
     Ok(())
 }
 
-async fn suivre(
+pub(crate) async fn suivre(
     c: &mut PgConnection,
     a: &Acteur<'_>,
     intervention: Uuid,

@@ -9,8 +9,8 @@ import kotlinx.serialization.builtins.ListSerializer
 // `ent-db/src/cdi.rs` (`ExemplaireVue`) et `ent-api/src/cdi.rs`. Personnel qui a le droit `cdi.preter`. Le serveur décide de
 // tout (maximum, retard, exemplaire réservé, catégorie) ; un refus se lit tel quel et la dérogation exige un motif (R-CDI7).
 // Le jeton de la carte (secret, R-CDI9) voyage dans le corps d'un POST, jamais dans une URL, ne se garde qu'en mémoire le
-// temps du passage au comptoir et n'est jamais journalisé. Aucune liste nominative de retardataires (R-CDI4). Rien n'est
-// gardé hors ligne (préfixe `/cdi/`). Le catalogage, les séries de classe et les cartes restent sur le web (D-003).
+// temps du passage au comptoir et n'est jamais journalisé. Aucune liste nominative de retardataires (R-CDI4). Aucune
+// lecture n'est gardée ; seules les écritures d'une coupure le sont (`CdiFileComptoir.kt`). Le reste du CDI est sur le web (D-003).
 
 /** Identité minimale au comptoir (R-CDI21) : nom, prénom, catégorie et comptes. Rien d'autre. */
 @Serializable

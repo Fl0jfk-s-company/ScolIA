@@ -138,7 +138,7 @@ data class ActiviteFamille(
     @SerialName("eleve_libelle") val eleveLibelle: String = "",
     val activite: ActivitePeriscolaire,
     @SerialName("inscription_id") val inscriptionId: String? = null,
-    /** `inscrit`, `attente`, `attente_autorisation` ; absent = pas inscrit. */
+    /** `inscrit`, `attente`, `attente_autorisation`, `proposee` ; absent = pas inscrit. */
     @SerialName("inscription_etat") val inscriptionEtat: String? = null,
 )
 
@@ -213,6 +213,10 @@ suspend fun ApiClient.demanderInscription(activiteId: String, eleveId: String, c
         cle = cle,
     )
 
+/** La famille prend la place proposée (43 PS7) ; le serveur refuse si le délai est passé. */
+suspend fun ApiClient.accepterPlaceFamille(inscriptionId: String, cle: String? = null) =
+    envoyerSansReponse("POST", "/famille/periscolaire/inscriptions/${ApiClient.seg(inscriptionId)}/accepter", "{}", cle = cle)
+
 suspend fun ApiClient.retirerInscriptionFamille(inscriptionId: String, cle: String? = null): InscriptionActivite =
     post("/famille/periscolaire/inscriptions/${ApiClient.seg(inscriptionId)}/retrait", "{}", InscriptionActivite.serializer(), cle = cle)
 
@@ -281,11 +285,12 @@ object PeriscolaireRemise {
 }
 
 object PeriscolaireFamille {
-    fun inscrit(a: ActiviteFamille): Boolean = a.inscriptionEtat in setOf("inscrit", "attente", "attente_autorisation")
+    fun inscrit(a: ActiviteFamille): Boolean = a.inscriptionEtat in setOf("inscrit", "attente", "attente_autorisation", "proposee")
 
     fun libelleEtat(etat: String?): String = when (etat) {
         "inscrit" -> "Inscrit"
         "attente" -> "Liste d'attente"
+        "proposee" -> "Une place vous est proposée"
         "attente_autorisation" -> "En attente d'autorisation"
         else -> "Non inscrit"
     }

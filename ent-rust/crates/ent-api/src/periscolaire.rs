@@ -77,6 +77,25 @@ pub fn routes() -> Router<AppState> {
             post(depart_famille),
         )
         .route(
+            "/famille/periscolaire/inscriptions/{id}/accepter",
+            post(accepter_famille),
+        )
+        .route("/periscolaire/inscriptions/{id}/accepter", post(accepter))
+        .route(
+            "/periscolaire/inscriptions/{id}/place-reservee",
+            post(place_reservee),
+        )
+        .route(
+            "/periscolaire/activites/{id}/places-reservees",
+            get(reservees).put(regler_reservees),
+        )
+        .route(
+            "/periscolaire/reglage-attente",
+            get(delai_attente).put(regler_delai_attente),
+        )
+        .route("/periscolaire/etat-facturation", get(etat_facturation))
+        .route("/periscolaire/heures", get(heures))
+        .route(
             "/famille/periscolaire/seances/{id}/absence",
             post(absence_famille),
         )
@@ -405,5 +424,133 @@ async fn absence_famille(
         .absence_famille_for_actor(se.etablissement_id, se.user_id, id, &b)
         .await
         .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct Nombre {
+    nombre: i16,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct Bornes {
+    du: chrono::NaiveDate,
+    au: chrono::NaiveDate,
+}
+
+async fn accepter_famille(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .accepter_place_famille_for_actor(se.etablissement_id, se.user_id, id)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn accepter(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .accepter_place_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn place_reservee(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .attribuer_place_reservee_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn reservees(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ent_db::periscolaire_places::PlacesReservees>> {
+    s.ent
+        .places_reservees_for_actor(se.etablissement_id, se.user_id, &se.role, id, None)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn regler_reservees(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Nombre>,
+) -> Res<Json<ent_db::periscolaire_places::PlacesReservees>> {
+    s.ent
+        .places_reservees_for_actor(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            Some(b.nombre),
+        )
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn delai_attente(State(s): State<AppState>, se: EntSession) -> Res<Json<Nombre>> {
+    s.ent
+        .delai_attente_for_actor(se.etablissement_id, se.user_id, &se.role, None)
+        .await
+        .map(|nombre| Json(Nombre { nombre }))
+        .map_err(map_db)
+}
+
+async fn regler_delai_attente(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<Nombre>,
+) -> Res<Json<Nombre>> {
+    s.ent
+        .delai_attente_for_actor(se.etablissement_id, se.user_id, &se.role, Some(b.nombre))
+        .await
+        .map(|nombre| Json(Nombre { nombre }))
+        .map_err(map_db)
+}
+
+async fn etat_facturation(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<Bornes>,
+) -> Res<Json<Vec<ent_db::periscolaire_places::LigneFacturation>>> {
+    s.ent
+        .etat_facturation_periscolaire_for_actor(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            q.du,
+            q.au,
+        )
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn heures(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<Bornes>,
+) -> Res<Json<Vec<ent_db::periscolaire_places::HeuresIntervenant>>> {
+    s.ent
+        .heures_intervenants_for_actor(se.etablissement_id, se.user_id, &se.role, q.du, q.au)
+        .await
+        .map(Json)
         .map_err(map_db)
 }
