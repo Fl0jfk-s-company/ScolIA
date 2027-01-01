@@ -56,7 +56,7 @@ impl PgEnt {
         t.commit().await.map_err(db)?;
         let Some((salle, libelle)) = salle else { return Err(introuvable()) };
         let mut saisie = s.saisie;
-        if saisie.lieu_libelle.as_deref().map_or(true, |l| l.trim().is_empty()) {
+        if saisie.lieu_libelle.as_deref().is_none_or(|l| l.trim().is_empty()) {
             saisie.lieu_libelle = Some(libelle.chars().take(120).collect());
         }
         let v = self.materiel_intervention_ouvrir(a, saisie).await?;

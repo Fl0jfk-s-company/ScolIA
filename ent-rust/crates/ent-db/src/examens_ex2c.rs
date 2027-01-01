@@ -71,7 +71,7 @@ pub struct Conflit {
 }
 
 fn refus(m: &'static str) -> EntDbError {
-    EntDbError::Refus(RefusMetier::Conflit, m.into())
+    EntDbError::Refus(RefusMetier::Conflit, m)
 }
 
 /// Lève les réservations de salles qui ne correspondent plus à l'épreuve (salle retirée, horaire changé).
