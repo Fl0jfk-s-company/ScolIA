@@ -305,6 +305,28 @@ pub fn composer_evenement(
     })
 }
 
+/// Cibles d'un événement d'après les niveaux et classes cochés ; rien de coché = tout l'établissement.
+pub fn cibles_choisies(niveaux: &[Uuid], classes: &[Uuid]) -> Vec<CibleEvenementDto> {
+    let vide = CibleEvenementDto {
+        site_id: None,
+        niveau_id: None,
+        classe_id: None,
+        groupe_id: None,
+        service: None,
+    };
+    niveaux
+        .iter()
+        .map(|id| CibleEvenementDto {
+            niveau_id: Some(*id),
+            ..vide.clone()
+        })
+        .chain(classes.iter().map(|id| CibleEvenementDto {
+            classe_id: Some(*id),
+            ..vide.clone()
+        }))
+        .collect()
+}
+
 /// Motif obligatoire (annulation, levée).
 pub fn composer_motif(motif: &str, champ: &'static str) -> Result<String, Vec<ErreurChamp>> {
     let m = motif.trim();
@@ -974,5 +996,15 @@ mod tests {
     fn le_message_de_fermeture_distingue_apercu_et_declaration() {
         assert!(message_fermeture(true).starts_with("Fermeture déclarée"));
         assert_eq!(message_fermeture(false), "Aperçu de la fermeture.");
+    }
+
+    #[test]
+    fn une_journee_banalisee_peut_ne_viser_qu_une_classe_ou_un_niveau() {
+        let (n, c) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        assert!(cibles_choisies(&[], &[]).is_empty());
+        let l = cibles_choisies(&[n], &[c]);
+        assert_eq!(l.len(), 2);
+        assert_eq!((l[0].niveau_id, l[0].classe_id), (Some(n), None));
+        assert_eq!((l[1].niveau_id, l[1].classe_id), (None, Some(c)));
     }
 }

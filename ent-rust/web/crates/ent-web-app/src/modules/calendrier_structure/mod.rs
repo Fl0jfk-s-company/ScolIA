@@ -28,7 +28,7 @@ use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
-    composer_evenement, composer_fermeture, composer_levee, composer_motif, composer_prolongation,
+    cibles_choisies, composer_evenement, composer_fermeture, composer_levee, composer_motif, composer_prolongation,
     date_courte, differences_a_accepter, est_annule, est_fermeture_exceptionnelle, etat_evenement,
     filtrer_evenements, libelle_effet, libelle_periode, libelle_portee, libelle_publication,
     libelle_service, libelle_type, message_fermeture, phrases_adoption, phrases_apercu_fermeture,
@@ -308,11 +308,36 @@ fn DialogueEvenement(
     let (familles, personnels) = (RwSignal::new(true), RwSignal::new(true));
     let erreurs = RwSignal::new(Vec::<ErreurChamp>::new());
     let envoye = RwSignal::new(false);
+    // Rien de coché : tout l'établissement.
+    let niveaux_choisis = RwSignal::new(Vec::<Uuid>::new());
+    let classes_choisies = RwSignal::new(Vec::<Uuid>::new());
+    let publics = LocalResource::new(move || {
+        let a = annee.get().parse::<Uuid>().ok();
+        let visible = ouvert.get();
+        async move {
+            let (Some(a), true) = (a, visible) else {
+                return None;
+            };
+            let client = session::client();
+            let niveaux = client.niveaux().await;
+            let classes = client
+                .classes_annee(a, crate::noyau::temps::aujourdhui())
+                .await;
+            Some(niveaux.and_then(|n| classes.map(|c| (n, c))))
+        }
+    });
+    // Une classe appartient à une année : le choix ne survit pas au changement d'année.
+    Effect::new(move |_| {
+        annee.track();
+        classes_choisies.set(Vec::new());
+    });
     fermer_apres_succes(ouvert, envoye, ecriture);
     Effect::new(move |_| {
         if !ouvert.get() {
             envoye.set(false);
             erreurs.set(Vec::new());
+            niveaux_choisis.set(Vec::new());
+            classes_choisies.set(Vec::new());
             for s in [libelle, du, au, effet, jour_ref, motif, du_demi, au_demi] {
                 s.set(String::new());
             }
@@ -341,7 +366,11 @@ fn DialogueEvenement(
             &motif.get_untracked(),
         ) {
             Err(e) => erreurs.set(e),
-            Ok(s) => {
+            Ok(mut s) => {
+                s.cibles = cibles_choisies(
+                    &niveaux_choisis.get_untracked(),
+                    &classes_choisies.get_untracked(),
+                );
                 erreurs.set(Vec::new());
                 envoye.set(true);
                 ecriture.lancer(async move {
@@ -396,6 +425,21 @@ fn DialogueEvenement(
                     <Selection id="ev-jour-ref" libelle="Emploi du temps suivi" valeur=jour_ref options=jours.clone()
                         aide="La journée de rattrapage suit l'emploi du temps de ce jour de la semaine." erreur=erreur_de(erreurs, "ev-jour-ref")/>
                 })}
+                <fieldset class="ra-cibles">
+                    <legend>"Concerne (rien de coché : tout l'établissement)"</legend>
+                    {move || match publics.get().flatten() {
+                        None => view! { <p class="texte-attenue">"Chargement des niveaux et des classes…"</p> }.into_any(),
+                        Some(Err(e)) => view! { <Alerte niveau=Niveau::Erreur titre=message_echec(e)/> }.into_any(),
+                        Some(Ok((niveaux, classes))) => view! {
+                            {niveaux.into_iter().map(|n| view! {
+                                <CaseCible id=n.id libelle=format!("Niveau {}", n.libelle) choisis=niveaux_choisis/>
+                            }).collect_view()}
+                            {classes.into_iter().map(|c| view! {
+                                <CaseCible id=c.id libelle=format!("Classe {}", c.libelle) choisis=classes_choisies/>
+                            }).collect_view()}
+                        }.into_any(),
+                    }}
+                </fieldset>
                 <Case id="ev-familles" libelle="Annoncer aux familles" coche=familles/>
                 <Case id="ev-personnels" libelle="Annoncer aux personnels" coche=personnels/>
                 <ZoneTexte id="ev-motif" libelle="Motif (facultatif)" valeur=motif/>
@@ -408,6 +452,29 @@ fn DialogueEvenement(
                 </div>
             </form>
         </Dialogue>
+    }
+}
+
+/// Une case d'une liste de cibles.
+#[component]
+fn CaseCible(id: Uuid, libelle: String, choisis: RwSignal<Vec<Uuid>>) -> impl IntoView {
+    let ident = format!("ev-cible-{id}");
+    let pour = ident.clone();
+    view! {
+        <label class="ui-case" for=pour>
+            <input id=ident type="checkbox"
+                prop:checked=move || choisis.with(|l| l.contains(&id))
+                on:change=move |ev| {
+                    let coche = event_target_checked(&ev);
+                    choisis.update(|l| {
+                        l.retain(|x| *x != id);
+                        if coche {
+                            l.push(id);
+                        }
+                    });
+                }/>
+            <span>{libelle}</span>
+        </label>
     }
 }
 
