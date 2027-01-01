@@ -1,0 +1,34 @@
+{
+  "route": "GET /paiements/mon-porte-monnaie",
+  "statut": 200,
+  "corps": [
+    {
+      "eleve_id": "00000000-0000-4000-8000-000000000001",
+      "eleve_libelle": "Marie-Charlotte de La Rochefoucauld-Montmorency",
+      "solde_centimes": 450,
+      "etat": "bas",
+      "mouvements": [
+        {
+          "id": "00000000-0000-4000-8000-000000000030",
+          "numero": "PM-2027-0004",
+          "nature": "debit",
+          "montant_centimes": -420,
+          "jour": "2027-01-04",
+          "moyen": null,
+          "annule": false,
+          "solde_apres_centimes": 450
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000031",
+          "numero": "PM-2027-0003",
+          "nature": "recharge",
+          "montant_centimes": 2000,
+          "jour": "2027-01-02",
+          "moyen": "carte",
+          "annule": false,
+          "solde_apres_centimes": 870
+        }
+      ]
+    }
+  ]
+}

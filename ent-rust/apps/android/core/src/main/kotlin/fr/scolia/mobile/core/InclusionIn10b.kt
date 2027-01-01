@@ -3,6 +3,8 @@ package fr.scolia.mobile.core
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 // ---------- Inclusion (socle 35, lot IN10b) ----------
 // Sources : `ent-db/src/inclusion_in3b.rs` (`EleveAmenage`) et `inclusion_in5a.rs` (`MaConvocation`). Même règle que l'IN10a :
@@ -54,6 +56,8 @@ data class MaConvocation(
     val qualite: String,
     val releve: List<DecisionConvocation>? = null,
     @SerialName("modele_traduit") val modeleTraduit: ModeleTraduit? = null,
+    @SerialName("accuse_convocation") val accuseConvocation: Boolean = false,
+    @SerialName("accuse_releve") val accuseReleve: Boolean = false,
 )
 
 /** Logique d'écran pure du lot IN10b (testée hors Android). Aucune règle métier : le serveur valide. */
@@ -133,3 +137,12 @@ suspend fun ApiClient.mesConvocations(langue: String? = null): List<MaConvocatio
         "/inclusion/mes-convocations" + (langue?.let { "?langue=${ApiClient.q(it)}" } ?: ""),
         ListSerializer(MaConvocation.serializer()),
     )
+
+/** « J'ai bien reçu » : [objet] vaut `convocation` ou `releve` (le second seulement une fois le relevé diffusé). */
+suspend fun ApiClient.accuserConvocation(reunionId: String, objet: String, cle: String? = null) {
+    postSansReponse(
+        "/inclusion/mes-convocations/${ApiClient.seg(reunionId)}/accuse",
+        buildJsonObject { put("objet", objet) }.toString(),
+        cle,
+    )
+}

@@ -1,0 +1,7 @@
+{
+  "route": "GET /cdi/pret-mobile",
+  "statut": 200,
+  "corps": {
+    "pret_mobile": false
+  }
+}

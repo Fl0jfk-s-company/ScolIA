@@ -154,6 +154,14 @@ public extension ApiClient {
 
     func pretsEnfantCdi(_ eleveId: String) async throws -> PretsEnfantCdi { try await get("/cdi/enfants/\(seg(eleveId))/prets") }
 
+    /// Titres en retard de plus de trois semaines, seulement avant 15 ans et si l'établissement l'a réglé (le serveur décide).
+    func titresEnRetardCdi(_ eleveId: String) async throws -> [String] { try await get("/cdi/enfants/\(seg(eleveId))/retards") }
+
+    /// Le parent demande les titres empruntés : le documentaliste répond par la messagerie.
+    func demanderTitresCdi(_ eleveId: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/cdi/enfants/\(seg(eleveId))/titres/demande", corps: nil, cle: cle)
+    }
+
     func chercherNoticesCdi(_ texte: String) async throws -> [NoticeCdi] { try await get("/cdi/notices?q=\(q(texte))&limite=20") }
 
     func placesCdi() async throws -> [PlaceCdi] { try await get("/cdi/moi/places") }
@@ -229,6 +237,9 @@ public enum Cdi {
 
     /// Une réservation n'a de sens que si tous les exemplaires sont sortis (le serveur refuse sinon).
     public static func reservable(_ n: NoticeCdi) -> Bool { n.exemplaires > 0 && n.disponibles == 0 }
+
+    public static let phraseViePrivee =
+        "Pour sa vie privée, le titre des documents empruntés par votre enfant n'est pas affiché, sauf, avant 15 ans, après un long retard."
 
     public static func libelleFamille(_ p: PretsEnfantCdi) -> String {
         if p.enCours == 0 { return "Aucun prêt en cours" }

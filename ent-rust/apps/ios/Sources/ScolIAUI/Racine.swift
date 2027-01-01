@@ -300,6 +300,8 @@ struct Coquille: View {
                 NavigationStack {
                     EcranModule(module: m, modele: modele, me: me, espace: espace, ouvrir: { courant = $0 })
                         .navigationTitle(Portail.traduire(modele.dictionnaire, m.titre))
+                        // Titre compact, comme sur Android : le grand titre coupait « Mon planning de servi… ».
+                        .navigationBarTitleDisplayMode(.inline)
                         .safeAreaInset(edge: .top) {
                             VStack(spacing: 6) {
                                 ForEach(Avertissement.pour(me, appareilSansVerrou: modele.appareilSansVerrou), id: \.self) {

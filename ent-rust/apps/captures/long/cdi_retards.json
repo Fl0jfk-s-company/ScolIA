@@ -1,0 +1,7 @@
+{
+  "route": "GET /cdi/enfants/{id}/retards",
+  "statut": 200,
+  "corps": [
+    "Vendredi ou la vie sauvage : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi"
+  ]
+}

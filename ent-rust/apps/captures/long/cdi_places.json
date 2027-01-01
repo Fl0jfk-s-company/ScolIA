@@ -1,0 +1,22 @@
+{
+  "route": "GET /cdi/moi/places",
+  "statut": 200,
+  "corps": [
+    {
+      "jour": "2027-01-05",
+      "debut": "12:00:00",
+      "fin": "13:00:00",
+      "restantes": 8,
+      "empechement": null,
+      "ma_venue": null
+    },
+    {
+      "jour": "2027-01-05",
+      "debut": "13:00:00",
+      "fin": "14:00:00",
+      "restantes": 0,
+      "empechement": "Complet : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+      "ma_venue": null
+    }
+  ]
+}

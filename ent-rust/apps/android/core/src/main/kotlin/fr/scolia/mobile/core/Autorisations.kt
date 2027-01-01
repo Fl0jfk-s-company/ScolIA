@@ -141,6 +141,16 @@ object Autorisations {
 
 // ---------- Appels ----------
 
+/** Prévenir l'établissement sans changer la réponse (FRM-119, FRM-282) : [nature] vaut `erreur` ou `refus`. */
+suspend fun ApiClient.signalerAccord(objetCode: String, eleveId: String?, nature: String, cle: String? = null) {
+    val corps = buildJsonObject {
+        put("objet_code", objetCode)
+        eleveId?.let { put("eleve_id", it) }
+        put("nature", nature)
+    }
+    postSansReponse("/accords/mes/signaler", corps.toString(), cle)
+}
+
 suspend fun ApiClient.mesAccords(): List<MesAccordsSujet> =
     get("/accords/mes", ListSerializer(MesAccordsSujet.serializer()))
 

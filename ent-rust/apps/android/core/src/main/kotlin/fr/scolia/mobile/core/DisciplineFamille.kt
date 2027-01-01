@@ -147,8 +147,17 @@ object DisciplineFamille {
         p.reponse?.trim()?.takeIf { it.isNotEmpty() }?.let { add("Réponse de l'établissement : $it") }
     }
 
+    /** Le serveur envoie un code : l'écran affiche les mots du site, et un code inconnu tel quel. */
+    fun libelleQualite(code: String): String = when (code) {
+        "eleve" -> "Élève"
+        "representant_legal" -> "Représentant légal"
+        "responsable_informe" -> "Responsable informé"
+        "parent_information" -> "Parent informé"
+        else -> code
+    }
+
     fun detailProcedure(p: ProcedureFamille): String =
-        listOf("Procédure ${p.numero}".trim(), p.etat, p.qualite.takeIf { it.isNotBlank() }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
+        listOf("Procédure ${p.numero}".trim(), p.etat, libelleQualite(p.qualite).takeIf { it.isNotBlank() }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
 
     fun complementsProcedure(p: ProcedureFamille): List<String> = buildList {
         p.faitsReproches?.trim()?.takeIf { it.isNotEmpty() }?.let { add("Faits reprochés : $it") }
