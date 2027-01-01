@@ -96,6 +96,7 @@ async fn concordance_compare_et_explique() {
     assert!(matches!(ent.pilotage_externe_importer(etab, prof, "prof", "charlemagne", periode, repris).await, Err(EntDbError::Forbidden)));
     assert!(ent.pilotage_externe_importer(etab, dir, "direction", "charlemagne", periode, "effectifs.au_jour;Établissement;3").await.is_err(), "petit nombre");
     assert!(ent.pilotage_externe_importer(etab, dir, "direction", "charlemagne", Uuid::new_v4(), repris).await.is_err(), "période inconnue");
+    assert!(ent.pilotage_externe_importer(etab, dir, "direction", "charlemagne", periode, "effectifs.au_jour;Niveau inventé;300").await.is_err(), "cellule inconnue");
     ent.pilotage_externe_importer(etab, dir, "direction", "charlemagne", periode, "effectifs.au_jour;Établissement;300").await.unwrap();
     assert_eq!(ent.pilotage_externe_importer(etab, dir, "direction", "charlemagne", periode, repris).await.unwrap(), 1);
     let c = ent.pilotage_comparaison_n1(etab, dir, "direction", "effectifs.au_jour", periode).await.unwrap();
