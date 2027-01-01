@@ -98,6 +98,7 @@ pub fn PageMateriel() -> impl IntoView {
         {move || moteur.get().a("agenda.lieux.gerer").then(|| view! {
             <suivi::Fiches aujourdhui=crate::noyau::temps::aujourdhui()/>
             <suivi::Stocks/>
+            <suivi::DureesPret/>
             <inventaire::Tableau ecriture=ecriture/>
             <Inventaire biens=biens ecriture=ecriture/>
             <sortie::SortieInventaire recharger_inventaire=Callback::new(move |_| biens.refetch())/>
@@ -399,6 +400,26 @@ fn Preter(
             } else {
                 session::client().materiel_emprunteurs(&t).await
             }
+        }
+    });
+    // La date de retour est préremplie avec la durée habituelle de la catégorie ; elle reste modifiable.
+    let durees = LocalResource::new(|| async { session::client().materiel_durees_pret().await });
+    Effect::new(move |_| {
+        let choisi_bien = bien.get();
+        let jours = biens
+            .get()
+            .and_then(|b| b.ok())
+            .and_then(|l| l.into_iter().find(|b| b.id.to_string() == choisi_bien))
+            .and_then(|b| {
+                durees
+                    .get()
+                    .and_then(|d| d.ok())
+                    .and_then(|d| d.into_iter().find(|d| d.categorie == b.categorie))
+                    .and_then(|d| d.jours)
+            });
+        if let Some(j) = jours {
+            let d = crate::noyau::temps::aujourdhui() + chrono::Duration::days(j.into());
+            retour.set(d.format("%Y-%m-%d").to_string());
         }
     });
     view! {

@@ -861,9 +861,11 @@ jobs:
     needs: portee
     if: needs.portee.outputs.frontend == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # 31-12 (paquet 24) : à -j2 rustc d'ent-api est tué faute de mémoire après ~47 min, et le nouvel essai à -j1 ne tient
+    # plus dans 90 min. Directement à -j1, avec la marge des autres compilations lourdes.
+    timeout-minutes: 180
     env:
-      CARGO_BUILD_JOBS: "2"
+      CARGO_BUILD_JOBS: "1"
       LEPTOS_OUTPUT_NAME: ent-web
       LEPTOS_SITE_PKG_DIR: pkg
     defaults:
@@ -894,10 +896,10 @@ jobs:
       - name: En-têtes de sécurité et parité des droits SANS la feature labo (configuration de production, sans base ni backend)
         # Même commande que l'ancien job unique : l'archive des tests est compilée AVEC labo, cette étape garde
         # la vérification de la CSP à nonce et de la parité des droits dans la configuration réelle.
-        # Un essai à -j2 ; tué faute de mémoire : un seul nouvel essai à -j1.
+        # Une compilation à la fois ; en cas d'échec, un seul nouvel essai.
         run: |
           essai() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo test --locked -p ent-web-server --test entetes_securite --test droits_parite; }
-          essai || { echo "::warning::échec ou tué, nouvel essai à -j1"; CARGO_BUILD_JOBS=1 essai; }
+          essai || { echo "::warning::échec ou tué, nouvel essai"; essai; }
 
   # Build de production du WebAssembly (profil wasm-release, wasm-opt, précompression) : seule vérification
   # du paquet envoyé au navigateur. Indépendant du serveur natif (compilé dans frontend-build-serveur).
@@ -966,7 +968,8 @@ jobs:
     needs: portee
     if: needs.portee.outputs.frontend == 'true' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/'))
     runs-on: ubuntu-latest
-    timeout-minutes: 160
+    # 31-12 : 129 min en file d'ENT (98 sur la PR), borne d'étape relevée à 180 min.
+    timeout-minutes: 220
     env:
       # Mémoire (2026-12-04) : ces jobs compilent ent-api/ent-db (très gros) ; à 4 compilations simultanées le
       # runner (16 Go) est tué (« runner perdu » après ~50 min, sans journal). Même remède que backend-archive.
@@ -1016,7 +1019,7 @@ jobs:
           build() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo leptos build --release --server-only; }
           export -f build
           # Paquet 15 : ent-web-app a grossi, 85 min ne suffisent plus.
-          CARGO_BUILD_JOBS=1 timeout 130m bash -c build
+          CARGO_BUILD_JOBS=1 timeout 180m bash -c build
 
   # Compile UNE fois les binaires de test (une seule configuration de features : labo), en archive nextest.
   frontend-archive:
@@ -1029,7 +1032,8 @@ jobs:
       actions: write
     # 4-12 : à froid (cache absent), l'archive dépasse 60 min sur un runner lent (annulée à 65 min, run 47341602277) ;
     # 120 min laissent le premier run finir et remplir le cache, les suivants repassent à ~30 min.
-    timeout-minutes: 170
+    # 31-12 : 103 min sur la PR, puis coupée à 110 min en file d'ENT (run 52897680014) : borne d'étape 180 min.
+    timeout-minutes: 240
     env:
       # Mémoire (2026-12-04) : ces jobs compilent ent-api/ent-db (très gros) ; à 4 compilations simultanées le
       # runner (16 Go) est tué (« runner perdu » après ~50 min, sans journal). Même remède que backend-archive.
@@ -1086,7 +1090,7 @@ jobs:
           # trop pour les 60 min d'alors archivage compris. Un seul essai, directement à -j1.
           archive() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo nextest archive --locked -p ent-web-server -p ent-web-session --features ent-web-server/labo,ent-api/labo --archive-file "$RUNNER_TEMP/frontend.tar.zst"; }
           export -f archive
-          CARGO_BUILD_JOBS=1 timeout 110m bash -c archive
+          CARGO_BUILD_JOBS=1 timeout 180m bash -c archive
       - name: Tests de documentation (cargo test --doc, non couverts par nextest)
         run: $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo test --locked -p ent-web-server -p ent-web-session --features ent-web-server/labo,ent-api/labo --doc
       - name: Libérer la cible (l'archive la contient, son dépaquetage saturerait le disque)

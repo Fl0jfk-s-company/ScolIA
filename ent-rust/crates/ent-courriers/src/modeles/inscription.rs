@@ -116,6 +116,100 @@ Signature :",
         a_relire: None,
     },
     Modele {
+        code: "decision_admission",
+        titre: "Décision sur une candidature",
+        domaine: Domaine::Inscription,
+        forme: Forme::Lettre,
+        objet: "Candidature de {eleve}",
+        champs: &[
+            req("eleve", "Élève"),
+            req("classe", "Classe demandée"),
+            req("annee", "Année scolaire demandée"),
+            req("decision", "Décision"),
+            opt("motif", "Motif"),
+            opt("suite", "Démarches à accomplir"),
+            opt("signataire", "Signataire"),
+        ],
+        tables: &[],
+        corps: "Madame, Monsieur,
+
+Après étude du dossier de {eleve} pour une entrée en {classe} à la rentrée {annee}, voici notre décision : {decision}.
+
+?motif Motif : {motif}.
+
+?suite {suite}
+
+Nous vous prions d'agréer l'expression de nos salutations distinguées.
+
+?signataire {signataire}",
+        signatures: &[],
+        mentions_obligatoires: &[],
+        references: &[],
+        a_relire: None,
+    },
+    Modele {
+        code: "proposition_de_place",
+        titre: "Proposition de place",
+        domaine: Domaine::Inscription,
+        forme: Forme::Lettre,
+        objet: "Une place pour {eleve}",
+        champs: &[
+            req("eleve", "Élève"),
+            req("classe", "Classe proposée"),
+            req("annee", "Année scolaire"),
+            req("date_limite", "Date limite de réponse"),
+            opt("conditions", "Conditions de confirmation"),
+            opt("signataire", "Signataire"),
+        ],
+        tables: &[],
+        corps: "Madame, Monsieur,
+
+Une place est disponible pour {eleve} en {classe} à la rentrée {annee}.
+
+> Merci de nous répondre avant le {date_limite}. Sans réponse à cette date, la place sera proposée à une autre famille.
+
+?conditions {conditions}
+
+Nous vous prions d'agréer l'expression de nos salutations distinguées.
+
+?signataire {signataire}",
+        signatures: &[],
+        mentions_obligatoires: &[],
+        references: &[],
+        a_relire: None,
+    },
+    Modele {
+        code: "reponse_recours",
+        titre: "Réponse à un recours",
+        domaine: Domaine::Inscription,
+        forme: Forme::Lettre,
+        objet: "Votre recours pour {eleve}",
+        champs: &[
+            req("eleve", "Élève"),
+            req("recu_le", "Date de réception du recours"),
+            req("reponse", "Réponse apportée"),
+            opt("motif", "Motifs"),
+            opt("voies", "Autres voies possibles"),
+            opt("signataire", "Signataire"),
+        ],
+        tables: &[],
+        corps: "Madame, Monsieur,
+
+Nous avons réexaminé la situation de {eleve} à la suite de votre recours reçu le {recu_le}. Notre réponse : {reponse}.
+
+?motif {motif}
+
+?voies {voies}
+
+Nous vous prions d'agréer l'expression de nos salutations distinguées.
+
+?signataire {signataire}",
+        signatures: &[],
+        mentions_obligatoires: &[],
+        references: &[],
+        a_relire: None,
+    },
+    Modele {
         code: "lettre_reinscription",
         titre: "Réinscription",
         domaine: Domaine::Inscription,

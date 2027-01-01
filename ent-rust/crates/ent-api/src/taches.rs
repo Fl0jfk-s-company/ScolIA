@@ -2011,6 +2011,14 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                 if let Err(e) = ent.acces_massifs_signaler_tous_etablissements().await {
                     tracing::warn!("accès massifs : {e}");
                 }
+                // Socle 45, CDI-280 : exemplaires de série restés chez un élève sorti du cours.
+                if let Err(e) = ent.cdi_series_hors_cours_tous_etablissements().await {
+                    tracing::warn!("CDI : veille des séries : {e}");
+                }
+                // Socle 20, CDT-266 : aménagements de délai appliqués par défaut aux travaux publiés.
+                if let Err(e) = ent.cdt_amenagements_auto_tous_etablissements().await {
+                    tracing::warn!("cahier : aménagements par défaut : {e}");
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         })

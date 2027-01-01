@@ -53,7 +53,7 @@ async fn presences_droits_accueil_et_fermeture() {
     assert!(matches!(ent.cdi_journee_for_actor(etab, parent, "parent", jour).await, Err(EntDbError::Forbidden)));
     assert!(matches!(ent.cdi_venues_ajouter_for_actor(etab, parent, "parent", venue(vec![lea], 9, 10)).await, Err(EntDbError::Forbidden)));
     // La vie scolaire localise, mais ne règle pas les horaires.
-    let creneau = NouveauCreneauCdi { jour_semaine: chrono::Datelike::weekday(&jour).number_from_monday() as i16, debut: h(8), fin: h(18), jauge: 1 };
+    let creneau = NouveauCreneauCdi { jour_semaine: chrono::Datelike::weekday(&jour).number_from_monday() as i16, debut: h(8), fin: h(18), jauge: 1, reservable: true };
     assert!(matches!(ent.cdi_creneau_ajouter_for_actor(etab, cpe, "cpe", creneau.clone()).await, Err(EntDbError::Forbidden)));
     for c in ent.cdi_creneaux_for_actor(etab, adm, "admin").await.unwrap() {
         if c.jour_semaine == creneau.jour_semaine {
@@ -227,4 +227,72 @@ async fn perte_constat_issue_et_deliement() {
     let liste = ent.cdi_pertes_for_actor(etab, adm, "admin").await.unwrap();
     let close = liste.iter().find(|x| x.id == p.id).unwrap();
     assert_eq!((close.issue.as_deref(), close.emprunteur.as_deref()), (Some("retrouve"), None));
+}
+
+/// CDI-195, 196 : une place par jour, jauge tenue, l'annulation libère la place ; un adulte ne réserve pas.
+#[tokio::test]
+async fn un_eleve_reserve_et_annule_sa_place() {
+    let Some((ent, cast)) = crate::tests_evaluations::labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    ouvrir_module(&ent, etab, dir).await;
+    let compte = cast.parent_tom.user_id;
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    sqlx::query("DELETE FROM ent_eleve_compte WHERE etablissement_id = $1 AND (user_id = $2 OR eleve_id = $3)")
+        .bind(etab)
+        .bind(compte)
+        .bind(cast.eleve_lea_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id) VALUES ($1, $2, $3)")
+        .bind(etab)
+        .bind(cast.eleve_lea_id)
+        .bind(compte)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    // La base de labo est rejouée : on part sans venue ni créneau ce soir-là.
+    sqlx::query("DELETE FROM ent_cdi_venue WHERE etablissement_id = $1 AND debut >= '19:00'").bind(etab).execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE ent_cdi_creneau SET retire_le = now() WHERE etablissement_id = $1 AND debut >= '19:00'").bind(etab).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let eleve = crate::ref_commun::Acteur { etablissement_id: etab, user_id: compte, role: "eleve" };
+    let demain = domain_eleve::horloge::jour_paris() + chrono::Duration::days(2);
+    let n = NouveauCreneauCdi {
+        jour_semaine: chrono::Datelike::weekday(&demain).number_from_monday() as i16,
+        debut: chrono::NaiveTime::from_hms_opt(19, 0, 0).unwrap(),
+        fin: chrono::NaiveTime::from_hms_opt(20, 0, 0).unwrap(),
+        jauge: 1,
+        reservable: true,
+    };
+    ent.cdi_creneau_ajouter_for_actor(etab, dir, "direction", n.clone()).await.unwrap();
+    let d = ent_types::cdi_lieu::ReserverPlaceDto { jour: demain, debut: n.debut, fin: n.fin };
+    let prof = crate::ref_commun::Acteur { etablissement_id: etab, user_id: cast.prof.user_id, role: "prof" };
+    assert!(ent.cdi_place_reserver_for_actor(&prof, d.clone()).await.is_err());
+    ent.cdi_place_reserver_for_actor(&eleve, d.clone()).await.unwrap();
+    assert!(ent.cdi_place_reserver_for_actor(&eleve, d.clone()).await.is_err());
+    let p = ent.cdi_places_for_actor(&eleve).await.unwrap().into_iter().find(|p| p.jour == demain && p.debut == n.debut).unwrap();
+    assert_eq!(p.restantes, 0);
+    // Créneau passé : la réservation non honorée ne s'efface pas.
+    let venue = p.ma_venue.unwrap();
+    let dater = |jour: chrono::NaiveDate| {
+        let pool = ent.pool().clone();
+        async move {
+            let mut tx = crate::tenant_tx::TenantTx::begin(&pool, etab).await.unwrap();
+            sqlx::query("UPDATE ent_cdi_venue SET jour = $3 WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(venue)
+                .bind(jour)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        }
+    };
+    dater(demain - chrono::Duration::days(3)).await;
+    assert!(ent.cdi_place_annuler_for_actor(&eleve, venue).await.is_err());
+    dater(demain).await;
+    ent.cdi_place_annuler_for_actor(&eleve, venue).await.unwrap();
+    assert!(ent.cdi_places_for_actor(&eleve).await.unwrap().iter().any(|x| x.jour == demain && x.debut == n.debut && x.restantes == 1 && x.ma_venue.is_none()));
 }

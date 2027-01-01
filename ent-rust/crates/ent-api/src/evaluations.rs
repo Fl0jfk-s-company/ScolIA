@@ -14,7 +14,7 @@ use ent_types::evaluations::{
     DemandeATraiterDto, DemandeExplicationDto, DemandeExplicationSaisieDto, ReponseDemandeDto,
     AppreciationBody, AppreciationDto, AvisVoeuBody, BilanCycleBody, BilanCycleDto,
     BulletinDetailDto, BulletinDto, CoefMatiereBody, CoefficientsDto, ConseilDto, CreerConseilBody,
-    DecisionConseilBody, DecisionConseilDto, ExportLivretDto, GenererBulletinsBody,
+    DecisionConseilBody, DecisionConseilDto, DemandeAppuiBody, ExportLivretDto, GenererBulletinsBody, VisaLotDto,
     PeriodeNotesDto, PreparationConseilDto, PublierBulletinsBody, RapportBulletinsDto,
     ReglesCalculDto, ReleveEleveDto, ReponseFamilleBody, ServiceEvaluationDto,
     StatutPeriodeBody, TenirConseilBody, VoeuAvisDto, VueClasseDto,
@@ -72,6 +72,9 @@ pub fn routes() -> Router<AppState> {
         .route("/evaluations/bilans-cycle/classes", get(bilan_classes))
         .route("/evaluations/bilans-cycle/classes/{id}", get(bilan_classe))
         .route("/evaluations/bilans-cycle/classes/{id}/relance", post(bilan_relance))
+        .route("/evaluations/bilans-cycle/classes/{id}/viser", post(bilan_viser_classe))
+        .route("/evaluations/eleves/{id}/bilans-cycle/demandes", post(bilan_demander))
+        .route("/evaluations/eleves/{eleve}/bilans-cycle/{id}/document", get(bilan_document))
         .route("/evaluations/bilans-cycle/{id}/viser", post(bilan_viser))
         .route("/evaluations/bilans-cycle/{id}/rouvrir", post(bilan_rouvrir))
         .route("/evaluations/bilans-cycle/{id}/connaissance-papier", post(bilan_papier))
@@ -408,6 +411,19 @@ async fn bilan_dossier(State(s): State<AppState>, se: EntSession, Path(id): Path
 
 async fn bilan_avis(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<AvisBilanBody>) -> Res<StatusCode> {
     s.ent.c4_avis_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn bilan_viser_classe(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<VisaLotDto>> {
+    s.ent.c4_viser_classe_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+}
+
+async fn bilan_demander(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<DemandeAppuiBody>) -> Res<StatusCode> {
+    s.ent.c4_demander_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn bilan_document(State(s): State<AppState>, se: EntSession, Path((eleve, id)): Path<(Uuid, Uuid)>) -> Res<axum::response::Response> {
+    let (nom, octets) = s.ent.c4_document_for_actor(se.etablissement_id, se.user_id, &se.role, eleve, id).await.map_err(map_db)?;
+    crate::routes::attachment_response(octets, &nom, "application/pdf")
 }
 
 async fn bilan_connaissance(State(s): State<AppState>, se: EntSession, Path((eleve, id)): Path<(Uuid, Uuid)>) -> Res<StatusCode> {

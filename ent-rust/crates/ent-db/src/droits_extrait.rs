@@ -554,6 +554,8 @@ fn condition_payeur(table: &str) -> Option<String> {
     );
     let compte = match table {
         "ent_fin_exception" => format!("AND (x.foyer_id IS NULL OR {DEBITEUR} = x.foyer_id)"),
+        // Recours contre un co-signataire : il décrit l'impayé d'un foyer, pour le seul payeur de ce foyer.
+        "ent_pay_recours" => format!("AND {DEBITEUR} = x.foyer_id"),
         "ent_fac_ligne" => format!(
             "AND {DEBITEUR} = (SELECT f.foyer_id FROM public.ent_fac_facture f \
                   WHERE f.etablissement_id = x.etablissement_id AND f.id = x.facture_id)"

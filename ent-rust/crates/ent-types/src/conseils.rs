@@ -228,6 +228,9 @@ pub struct EtatPreparationDto {
 pub struct EmargementDto {
     pub user_id: Uuid,
     pub presence: String,
+    /// BUL-464 : la confidentialité a été rappelée et acceptée (délégués).
+    #[serde(default)]
+    pub confidentialite: bool,
 }
 
 /// Arrêt de l'examen d'un élève (BUL-139 à BUL-145) : tout est proposition du conseil, jamais décision.
@@ -370,6 +373,25 @@ pub struct AccueilConseilsDto {
     pub salles: Vec<ChoixDto>,
     pub personnel: Vec<ChoixDto>,
     pub mentions: Vec<MentionTypeDto>,
+    /// BUL-114 : séries des années passées, à reprendre.
+    #[serde(default)]
+    pub series_passees: Vec<ChoixDto>,
+}
+
+/// BUL-114 : reprendre la série d'une année passée, 52 semaines plus tard par année d'écart.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CopieSerieDto {
+    pub source_serie_id: Uuid,
+    pub periode_id: Uuid,
+    pub libelle: String,
+    pub president_user_id: Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CopieSerieResultatDto {
+    pub planifies: u32,
+    /// Classes de la série reprise sans classe de même code cette année.
+    pub classes_absentes: Vec<String>,
 }
 
 /// Planification saisie à l'heure de l'établissement.
@@ -439,6 +461,8 @@ pub struct ParticipantNommeDto {
     pub nom: String,
     pub role: String,
     pub presence: String,
+    #[serde(default)]
+    pub confidentialite_acceptee: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -453,6 +477,9 @@ pub struct EleveConseilDto {
     /// BUL-140 : mentions que les règles de l'établissement proposent ; jamais appliquées seules (R-V20).
     #[serde(default)]
     pub mentions_proposees: Vec<Uuid>,
+    /// BUL-463 : l'élève est un délégué du conseil ou l'enfant d'un parent délégué : « délégués sortis » est proposé.
+    #[serde(default)]
+    pub delegue_concerne: bool,
 }
 
 /// Une matière du dossier « en un clic » (BUL-120) : réservé au personnel du conseil, statistiques complètes.
@@ -478,6 +505,28 @@ pub struct MentionPasseeDto {
     pub appreciation: Option<String>,
 }
 
+/// Seuils des signaux du dossier (EVA-209). 0 dans `nb_matieres` ou `absences_nj` éteint le signal.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReglageAlertesDto {
+    pub moyenne_sous: f64,
+    pub baisse: f64,
+    pub matiere_sous: f64,
+    pub nb_matieres: i16,
+    pub absences_nj: i16,
+}
+
+impl Default for ReglageAlertesDto {
+    fn default() -> Self {
+        Self {
+            moyenne_sous: 10.0,
+            baisse: 2.0,
+            matiere_sous: 8.0,
+            nb_matieres: 2,
+            absences_nj: 4,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DossierEleveDto {
     pub eleve_id: Uuid,
@@ -490,6 +539,9 @@ pub struct DossierEleveDto {
     pub mentions_passees: Vec<MentionPasseeDto>,
     /// Signaux calculés (EVA-209), jamais une décision.
     pub alertes: Vec<String>,
+    /// Vœux d'orientation de l'élève les plus récents, dans son ordre.
+    #[serde(default)]
+    pub voeux: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

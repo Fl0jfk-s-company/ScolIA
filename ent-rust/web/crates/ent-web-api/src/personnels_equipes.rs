@@ -3,7 +3,7 @@
 //! Les corps de requête du serveur sont désérialisés seulement : ils sont écrits ici en JSON.
 
 use chrono::NaiveDate;
-use ent_types::personnels_equipes::{EquipeDto, TypeEquipeDto};
+use ent_types::personnels_equipes::{EquipeCalculeeDto, EquipeDto, TypeEquipeDto};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -18,6 +18,19 @@ impl ApiClient {
             "/personnels/equipes"
         };
         self.appel(Methode::Get, chemin, None).await
+    }
+
+    /// `GET /personnels/equipes/calculee?nature=eleve` : l'équipe d'un élève (sa famille et lui n'y ont que la leur).
+    pub async fn equipe_de_l_eleve(
+        &self,
+        eleve: uuid::Uuid,
+    ) -> Result<EquipeCalculeeDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/personnels/equipes/calculee?nature=eleve&cible_id={eleve}"),
+            None,
+        )
+        .await
     }
 
     /// `GET /personnels/equipes/types`.

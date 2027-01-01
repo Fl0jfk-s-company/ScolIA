@@ -13,6 +13,7 @@ use ent_types::discipline_d8::{
     EcheancesEducativesDto, EntreeDto, MembreSuiviDto, MesureDto, MesureTypeDto, SuiviDetailDto,
     SuiviDto, SuiviFamilleDto,
 };
+use ent_web_api::ApiError;
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, Confirmation, EnTetePage, EtatVide, LienBouton,
     Niveau, Selection, Squelette, TonEtat, Variante, ZoneTexte,
@@ -462,7 +463,10 @@ fn CorpsSuivi(d: SuiviDetailDto, ecriture: Ecriture) -> impl IntoView {
         })}
         <Entrees suivi=s.id entrees=d.entrees.clone() equipe=noms.clone() ouvert=ouvert ecriture=ecriture/>
         <Mesures suivi=s.clone() mesures=d.mesures.clone() equipe=noms ouvert=ouvert ecriture=ecriture/>
-        {move || (ouvert && conduit.get()).then(|| view! { <Cloture suivi=s.id ecriture=ecriture/> })}
+        {move || (ouvert && conduit.get()).then(|| view! {
+            <Entretien suivi=s.id ecriture=ecriture/>
+            <Cloture suivi=s.id ecriture=ecriture/>
+        })}
     }
 }
 
@@ -805,6 +809,52 @@ fn LigneMesure(m: MesureDto, equipe: Vec<MembreSuiviDto>, ecriture: Ecriture) ->
     }
 }
 
+/// Planifier un entretien de suivi à l'agenda (DIS-234).
+#[component]
+fn Entretien(suivi: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let jour = RwSignal::new(String::new());
+    let debut = RwSignal::new(String::new());
+    let fin = RwSignal::new(String::new());
+    let lieu = RwSignal::new(String::new());
+    let planifier = move |_| {
+        let (Ok(j), Ok(d), Ok(f)) = (
+            jour.get_untracked().parse::<chrono::NaiveDate>(),
+            chrono::NaiveTime::parse_from_str(&debut.get_untracked(), "%H:%M"),
+            chrono::NaiveTime::parse_from_str(&fin.get_untracked(), "%H:%M"),
+        ) else {
+            ecriture
+                .erreur
+                .set(Some("Indiquez le jour et les heures.".into()));
+            return;
+        };
+        let l = lieu.get_untracked().trim().to_string();
+        ecriture.lancer(async move {
+            session::client()
+                .discipline_planifier_entretien(
+                    suivi,
+                    j,
+                    d,
+                    f,
+                    (!l.is_empty()).then_some(l.as_str()),
+                )
+                .await
+                .map(|_| "Entretien inscrit à l'agenda ; l'équipe est prévenue.".to_string())
+        });
+    };
+    view! {
+        <section class="ra-section" aria-labelledby="sd-entretien">
+            <h2 id="sd-entretien" class="vs-section-titre">"Planifier un entretien"</h2>
+            <ChampTexte id="sd-ent-jour" libelle="Jour" valeur=jour genre="date" requis=true/>
+            <ChampTexte id="sd-ent-debut" libelle="Début" valeur=debut genre="time" requis=true/>
+            <ChampTexte id="sd-ent-fin" libelle="Fin" valeur=fin genre="time" requis=true/>
+            <ChampTexte id="sd-ent-lieu" libelle="Lieu (facultatif)" valeur=lieu/>
+            <div class="dis-actions">
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(planifier)>"Inscrire à l'agenda"</Bouton>
+            </div>
+        </section>
+    }
+}
+
 #[component]
 fn Cloture(suivi: Uuid, ecriture: Ecriture) -> impl IntoView {
     let bilan = RwSignal::new(String::new());
@@ -846,6 +896,8 @@ pub fn SuivisFamille(eleve_id: Uuid) -> impl IntoView {
     view! {
         {move || match liste.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement du suivi éducatif…"/> }.into_any(),
+            // Élève sans le réglage : le serveur refuse, la section ne s'affiche pas.
+            Some(Err(ApiError::Interdit(_))) => ().into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
             Some(Ok(l)) if l.is_empty() => ().into_any(),
             Some(Ok(l)) => view! {

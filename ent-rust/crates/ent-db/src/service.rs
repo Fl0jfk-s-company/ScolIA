@@ -8659,13 +8659,16 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         .bind(jour)
         .fetch_one(&mut *TenantTx::begin(&self.pool, creneau.etablissement_id).await?)
         .await?;
-        if !supervision && !sans_structure {
+        if !supervision {
             let suivis: std::collections::HashSet<Uuid> = self
                 .eleves_suivis_par_prof(creneau.etablissement_id, acteur_user_id, jour)
                 .await?
                 .into_iter()
                 .collect();
-            effectif.retain(|e| suivis.contains(&e.id));
+            // Le repli ne vaut que si le professeur ne suit personne ici : sinon D-022 s'applique (son groupe seul).
+            if !sans_structure || effectif.iter().any(|e| suivis.contains(&e.id)) {
+                effectif.retain(|e| suivis.contains(&e.id));
+            }
         }
         Ok(effectif)
     }

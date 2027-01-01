@@ -4,7 +4,7 @@
 use super::tests_sante_s3::{interdit, labo, refus};
 use crate::orientation_externes::NouvelIntervenant;
 use crate::orientation_fait_psy::NouveauFaitPsy;
-use crate::orientation_fiche_suite::{NouvelleDelegation, NouvelleDemandeCorrection};
+use crate::orientation_fiche_suite::{ChoixSource, NouvelleDelegation, NouvelleDemandeCorrection};
 use crate::orientation_or1::MajModeCampagne;
 use crate::orientation_or5::OuvertureCampagne;
 use crate::orientation_or5_suite::ImportResultats;
@@ -134,6 +134,34 @@ async fn suite37_fait_psy_delegation_import_doublon_rappels() {
             .is_ok(),
         "le délégué rédige"
     );
+    // ── Reprise : le sort d'une appréciation est retenu, un texte changé depuis est signalé.
+    let appreciation = Uuid::new_v4();
+    let posee = sqlx::query("INSERT INTO eva_appreciation (id, etablissement_id, periode_id, eleve_id, type, texte, etat, auteur)
+         SELECT $1, $2, p.id, $3, 'generale', 'Élève investi.', 'validee', $4 FROM ent_periode p JOIN ent_annee_scolaire a ON a.id = p.annee_id AND a.courante
+          WHERE p.etablissement_id = $2 LIMIT 1")
+        .bind(appreciation).bind(etab).bind(nv).bind(dir).execute(pool).await.unwrap();
+    assert_eq!(posee.rows_affected(), 1);
+    let choisir = |c: Option<&str>| ChoixSource { choix: c.map(str::to_string) };
+    assert!(interdit(ent.orientation_fiche_source_choisir_for_actor(etab, par, "parent", nv, appreciation, choisir(Some("ecartee"))).await));
+    assert!(refus(ent.orientation_fiche_source_choisir_for_actor(etab, cpe, "cpe", nv, appreciation, choisir(Some("autre"))).await));
+    ent.orientation_fiche_source_choisir_for_actor(etab, cpe, "cpe", nv, appreciation, choisir(Some("ecartee"))).await.unwrap();
+    let sources = ent.orientation_fiche_sources_for_actor(etab, cpe, "cpe", nv).await.unwrap();
+    assert!(sources.iter().any(|x| x.id == appreciation && x.choix.as_deref() == Some("ecartee") && x.texte_vu.is_none()));
+    sqlx::query("UPDATE eva_appreciation SET texte = 'Élève très investi.', version = version + 1, modifie_par = $2 WHERE id = $1").bind(appreciation).bind(dir).execute(pool).await.unwrap();
+    let sources = ent.orientation_fiche_sources_for_actor(etab, cpe, "cpe", nv).await.unwrap();
+    assert!(sources.iter().any(|x| x.id == appreciation && x.texte_vu.as_deref() == Some("Élève investi.")));
+    ent.orientation_fiche_source_choisir_for_actor(etab, cpe, "cpe", nv, appreciation, choisir(None)).await.unwrap();
+    let sources = ent.orientation_fiche_sources_for_actor(etab, cpe, "cpe", nv).await.unwrap();
+    assert!(sources.iter().any(|x| x.id == appreciation && x.choix.is_none()));
+    // ── Avis du chef : pré-rempli depuis le dernier conseil de classe de l'année.
+    assert!(ent.orientation_avis_suggestion_for_actor(etab, adm, "administratif", nv).await.unwrap().is_none());
+    let conseil = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_conseil_classe (id, etablissement_id, classe, periode_libelle, jour, heure, created_by_user_id) VALUES ($1, $2, '3Z', 'T2', ent_aujourdhui_etab($2), '17:00', $3)")
+        .bind(conseil).bind(etab).bind(dir).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO ent_conseil_classe_dossier (id, etablissement_id, conseil_id, eleve_id, avis_orientation) VALUES ($1, $2, $3, $4, 'Très favorable.')")
+        .bind(Uuid::new_v4()).bind(etab).bind(conseil).bind(nv).execute(pool).await.unwrap();
+    assert_eq!(ent.orientation_avis_suggestion_for_actor(etab, adm, "administratif", nv).await.unwrap().map(|a| a.texte_conseil).as_deref(), Some("Très favorable."));
+    assert!(interdit(ent.orientation_avis_suggestion_for_actor(etab, par, "parent", nv).await));
     assert!(interdit(
         ent.orientation_fiche_lectures_for_actor(etab, cpe, "cpe", nv)
             .await
@@ -151,6 +179,25 @@ async fn suite37_fait_psy_delegation_import_doublon_rappels() {
     ));
 
     // ── Import de résultats : une ligne fausse est rejetée avec son numéro, sans rien bloquer.
+    // L'ouverture de la campagne prévient les élèves de 3ᵉ et leurs responsables (sur une année à part, pour ce test seul).
+    let annee = Uuid::new_v4();
+    let code = annee.simple().to_string()[..8].to_string();
+    sqlx::query("INSERT INTO ent_annee_scolaire (id, etablissement_id, libelle, date_debut, date_fin) VALUES ($1, $2, $3, '2040-09-01', '2041-07-05')")
+        .bind(annee).bind(etab).bind(format!("2040-{code}")).execute(pool).await.unwrap();
+    let niveau: Uuid = sqlx::query_scalar("WITH n AS (INSERT INTO ent_niveau (id, etablissement_id, code, libelle) VALUES ($1, $2, '3e', 'Troisième') ON CONFLICT DO NOTHING RETURNING id)
+         SELECT id FROM n UNION ALL SELECT id FROM ent_niveau WHERE etablissement_id = $2 AND code = '3e' LIMIT 1")
+        .bind(Uuid::new_v4()).bind(etab).fetch_one(pool).await.unwrap();
+    let classe = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_classe (id, etablissement_id, annee_id, code, libelle, niveau_id) VALUES ($1, $2, $3, '3Z', '3e Z', $4)")
+        .bind(classe).bind(etab).bind(annee).bind(niveau).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO ent_affectation (id, etablissement_id, annee_id, eleve_id, classe_id, date_debut) VALUES ($1, $2, $3, $4, $5, '2040-09-02')")
+        .bind(Uuid::new_v4()).bind(etab).bind(annee).bind(nv).bind(classe).execute(pool).await.unwrap();
+    ent.orientation_aff_campagne_ouvrir_for_actor(etab, adm, "administratif", OuvertureCampagne { annee_id: Some(annee), nb_voeux_max: None, prevenir: None })
+        .await
+        .unwrap();
+    let prevenus: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'orientation.affectation_ouverte'")
+        .bind(etab).bind(par).fetch_one(pool).await.unwrap();
+    assert_eq!(prevenus, 1);
     let _ = ent
         .orientation_aff_campagne_ouvrir_for_actor(
             etab,
@@ -159,6 +206,7 @@ async fn suite37_fait_psy_delegation_import_doublon_rappels() {
             OuvertureCampagne {
                 annee_id: None,
                 nb_voeux_max: None,
+                prevenir: None,
             },
         )
         .await;

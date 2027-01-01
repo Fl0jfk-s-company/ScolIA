@@ -430,6 +430,7 @@ pub fn Budget(exercice: RwSignal<String>, rev: RwSignal<u32>, ecriture: Ecriture
                             {(propose && moteur.get().a("budget.voter")).then(|| view! {
                                 <ChampTexte id="cg-budget-date-vote" libelle="Date du vote" valeur=date_vote genre="date"/>
                                 <ChampTexte id="cg-budget-instance" libelle="Instance (par exemple Conseil d'administration)" valeur=instance/>
+                                <crate::modules::deliberations_organisme::DecisionsOrganisme/>
                                 <ChampTexte id="cg-budget-deliberation" libelle="Référence de la délibération (facultatif)" valeur=deliberation/>
                                 <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                                     match composer_vote(&date_vote.get_untracked(), &instance.get_untracked(), &deliberation.get_untracked()) {

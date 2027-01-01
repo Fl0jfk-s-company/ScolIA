@@ -65,12 +65,14 @@ pub const NATURES_INCIDENT: [&str; 2] = ["violation", "incident_securite"];
 /// Catégories de données dont l'atteinte fait proposer un risque **élevé** (données de santé, décisions de justice,
 /// discipline, coordonnées bancaires, aides sociales, secrets d'authentification) : art. 9 et 10 du RGPD, et
 /// lignes directrices du CEPD 9/2022 sur les violations (nature sensible des données, mineurs).
-pub const CATEGORIES_PARTICULIERES: [&str; 7] = [
+pub const CATEGORIES_PARTICULIERES: [&str; 9] = [
     "sante.dossier",
     "adm.decision_justice",
     "disc.sanction",
     "disc.conseil",
-    "fin.iban",
+    "fin.iban_mandat_actif",
+    "fin.iban_mandat_revoque",
+    "fin.iban_sans_mandat",
     "fin.bourse",
     "cpt.securite",
 ];
@@ -2842,7 +2844,7 @@ mod tests_grille {
             "avere"
         );
         assert_eq!(
-            g(false, false, true, &["fin.iban"], Some(3), false),
+            g(false, false, true, &["fin.iban_mandat_actif"], Some(3), false),
             "avere"
         );
     }

@@ -311,6 +311,15 @@ fn LigneEvenement(evenement: EvenementDto, ecriture: Ecriture) -> impl IntoView 
                             "Transmettre à la discipline"
                         </Bouton>
                     })}
+                    {moteur.get().peut_gerer_internat().then(|| view! {
+                        <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours
+                            on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                session::client().internat_prevenir_famille(id).await?;
+                                Ok("Famille prévenue.".to_string())
+                            }))>
+                            "Prévenir la famille"
+                        </Bouton>
+                    })}
                     {intervenable.then(|| view! {
                         <Bouton variante=Variante::Primaire taille=Taille::Compacte en_cours=ecriture.en_cours
                             on_click=Callback::new(move |_| ecriture.lancer(async move {

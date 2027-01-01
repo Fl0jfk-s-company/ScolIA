@@ -3596,9 +3596,10 @@ async fn f3s_alerte_second_regard_et_ordre_des_controles() {
     );
     // faible a : jamais d'adresse e-mail en repli, jamais de date de rentrée en dur ; l'alerte ne va qu'à ceux qui
     // règlent ou votent (le secrétariat, qui lit seulement, ne la reçoit pas)
+    // la date de désactivation est retirée d'abord : elle tombe en 2027 dès le 1er janvier à Auckland
+    let sans_date = alerte.replace(&attendu, "");
     assert!(
-        // La date réelle de la désactivation est retirée avant le contrôle : depuis le 1er janvier 2027, elle porte ce millésime.
-        !alerte.contains('@') && !alerte.replace(&attendu, "").contains("2027"),
+        !sans_date.contains('@') && !sans_date.contains("2027"),
         "{alerte}"
     );
     sqlx::query("UPDATE ent_user SET display_name = NULL WHERE id = $1")

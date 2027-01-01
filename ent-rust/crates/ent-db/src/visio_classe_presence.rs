@@ -34,6 +34,8 @@ pub struct PresenceVisio {
 pub struct DistanceVisio {
     pub id: Uuid,
     pub eleve_id: Uuid,
+    /// Prénom et nom, pour que la liste se lise sans autre requête.
+    pub nom: String,
     pub du: NaiveDate,
     pub au: NaiveDate,
     pub leve_le: Option<DateTime<Utc>>,
@@ -321,7 +323,8 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l = sqlx::query_as(
-            "SELECT d.id, d.eleve_id, d.du, d.au, d.leve_le FROM ent_visio_distance d \
+            "SELECT d.id, d.eleve_id, btrim(concat_ws(' ', el.prenom, el.nom)) AS nom, d.du, d.au, d.leve_le FROM ent_visio_distance d \
+               JOIN ent_eleve el ON el.etablissement_id = d.etablissement_id AND el.id = d.eleve_id \
               WHERE d.etablissement_id = $1 AND d.leve_le IS NULL AND d.du <= $3 AND d.au >= $2 AND ($4 OR EXISTS ( \
                 SELECT 1 FROM ent_edt_seance s WHERE s.etablissement_id = d.etablissement_id AND s.jour BETWEEN GREATEST(d.du, $2) AND LEAST(d.au, $3) \
                   AND COALESCE(s.remplacant_user_id, s.prof_user_id) = $5 \

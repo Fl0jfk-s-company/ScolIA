@@ -461,6 +461,8 @@ async fn droits_du_moteur_navigation_et_refus() {
             navigation::FICHES_DIALOGUE,
             navigation::MESSAGES,
             navigation::SORTIES_EXCEPTIONNELLES,
+            navigation::LES_ENSEIGNANTS,
+            navigation::MON_MATERIEL,
             navigation::PERTES,
             navigation::MON_ASSOCIATION_SPORTIVE,
             navigation::MES_CONVENTIONS_STAGE,

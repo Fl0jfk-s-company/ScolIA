@@ -209,6 +209,20 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
+        if b.confidentialite {
+            sqlx::query(
+                "UPDATE cns_participant SET confidentialite_le = COALESCE(confidentialite_le, $4) \
+                  WHERE etablissement_id = $1 AND conseil_id = $2 AND user_id = $3 \
+                    AND role IN ('delegue_parents', 'delegue_eleves')",
+            )
+            .bind(etab)
+            .bind(conseil)
+            .bind(b.user_id)
+            .bind(maintenant)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
         tx.commit().await.map_err(db)
     }
 

@@ -22,8 +22,10 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/competences/positionnements", post(positionner))
         .route("/competences/positionnements/{id}/annulation", post(annuler))
+        .route("/competences/positionnements/{id}/correction", post(corriger))
         .route("/competences/positionnements/{id}/historique", get(historique))
         .route("/competences/eleves/{id}/positionnements", get(de_l_eleve))
+        .route("/competences/eleves/{id}/apercu-famille", get(apercu_famille))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -54,8 +56,24 @@ async fn annuler(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>
     json(st.ent.competences_positionnement_annuler_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b.motif).await)
 }
 
+#[derive(Deserialize)]
+struct CorrectionBody {
+    statut: String,
+    #[serde(default)]
+    niveau: Option<String>,
+    motif: String,
+}
+
+async fn corriger(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<CorrectionBody>) -> Res<Json<PositionnementVue>> {
+    json(st.ent.competences_positionnement_corriger_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b.statut, b.niveau.as_deref(), &b.motif).await)
+}
+
 async fn historique(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<VersionPositionnement>>> {
     json(st.ent.competences_positionnement_historique_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn apercu_famille(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<PositionnementVue>>> {
+    json(st.ent.competences_apercu_famille_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
 async fn de_l_eleve(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Query(f): Query<FiltreElement>) -> Res<Json<Vec<PositionnementVue>>> {

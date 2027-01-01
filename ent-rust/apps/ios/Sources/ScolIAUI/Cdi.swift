@@ -25,7 +25,7 @@ struct EcranCdi: View {
             }
             .navigationTitle("CDI")
         } else {
-            MesPretsCdiVue(modele: modele)
+            MesPretsCdiVue(modele: modele, eleve: espace.profil == .eleve)
                 .navigationTitle("CDI")
         }
     }
@@ -33,6 +33,7 @@ struct EcranCdi: View {
 
 private struct MesPretsCdiVue: View {
     let modele: AppModele
+    let eleve: Bool
     @State private var version = 0
     @State private var message: String?
     @State private var saisie = ""
@@ -58,6 +59,25 @@ private struct MesPretsCdiVue: View {
                             VStack(alignment: .leading) {
                                 Ligne(titre: r.titre ?? "Document", detail: Cdi.libelleReservation(r))
                                 action("Annuler la réservation", id: "annule-\(r.id)", intention: Cdi.intentionAnnulation(r.id)) { k in try await modele.client!.annulerReservationCdi(r.id, cle: k) }
+                            }
+                        }
+                    }
+                }
+            }
+            // CDI-195, 196 : rien si aucun créneau n'est réservable.
+            if eleve {
+                Chargeur(modele: modele, cle: "cdi-places-\(version)", charger: { direct(try await modele.client!.placesCdi()) }) { l, _ in
+                    if !l.isEmpty {
+                        Section("Réserver ma place au CDI") {
+                            ForEach(l, id: \.jourEtHeure) { p in
+                                VStack(alignment: .leading) {
+                                    Ligne(titre: Cdi.libellePlace(p), detail: Cdi.detailPlace(p))
+                                    if let venue = p.maVenue {
+                                        action("Annuler ma place", id: "place-annule-\(venue)", intention: "cdi-place-annule:\(venue)") { k in try await modele.client!.annulerPlaceCdi(venue, cle: k) }
+                                    } else if p.empechement == nil {
+                                        action("Réserver", id: "place-\(p.jourEtHeure)", intention: Cdi.intentionPlace(p)) { k in try await modele.client!.reserverPlaceCdi(p, cle: k) }
+                                    }
+                                }
                             }
                         }
                     }

@@ -98,6 +98,7 @@ fn Reglages() -> impl IntoView {
         RwSignal::new(String::new()),
     );
     let familles_absence = RwSignal::new(true);
+    let recap_hebdo = RwSignal::new(true);
     let (voisins, telephones, honorabilite, impression) = (
         RwSignal::new(false),
         RwSignal::new(false),
@@ -120,6 +121,7 @@ fn Reglages() -> impl IntoView {
             honorabilite.set(s.honorabilite);
             impression.set(s.impression);
             familles_absence.set(s.familles_absence);
+            recap_hebdo.set(s.recap_hebdo);
         }
     });
     let envoyer = move |ev: leptos::ev::SubmitEvent| {
@@ -136,6 +138,7 @@ fn Reglages() -> impl IntoView {
             impression: impression.get_untracked(),
             majeur: majeur.get_untracked(),
             familles_absence: familles_absence.get_untracked(),
+            recap_hebdo: recap_hebdo.get_untracked(),
         };
         match composer_reglages(&s) {
             Err(e) => erreurs.set(e),
@@ -174,6 +177,7 @@ fn Reglages() -> impl IntoView {
                             <Case id="par-honorabilite" libelle="Contrôle d'honorabilité des surveillants" coche=honorabilite/>
                             <Case id="par-impression" libelle="Impression de la liste des présents" coche=impression/>
                             <Case id="par-familles-absence" libelle="Prévenir les familles d'une absence constatée la nuit" coche=familles_absence/>
+                            <Case id="par-recap" libelle="Envoyer chaque semaine aux familles les sorties à venir (jour du bilan)" coche=recap_hebdo/>
                             {modifiable.then(|| view! { <Bouton soumettre=true en_cours=ecriture.en_cours>"Enregistrer les réglages"</Bouton> })}
                         </form>
                     }.into_any()

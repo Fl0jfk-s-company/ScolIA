@@ -370,7 +370,7 @@ impl PgEnt {
     }
 
     /// Envoie le lien par e-mail. Aucun journal ni message d'erreur ne contient le lien.
-    async fn envoyer_invitation(&self, a: &str, lien: &str) -> bool {
+    async fn envoyer_invitation(&self, a: &str, lien: &str, jours: i64) -> bool {
         let envoi = self
             .mailer()
             .send(OutgoingMail {
@@ -379,7 +379,7 @@ impl PgEnt {
                 body_text: format!(
                     "Bonjour,\n\nVotre établissement vous invite à activer votre accès à l'ENT. \
                      Ouvrez ce lien pour confirmer votre identité et enregistrer votre clé de \
-                     sécurité (passkey) ; il est valable 7 jours et ne peut servir qu'une fois :\n\
+                     sécurité (passkey) ; il est valable {jours} jour(s) et ne peut servir qu'une fois :\n\
                      {lien}\n\nSi vous n'êtes pas concerné(e), ignorez ce message.\n"
                 ),
                 attachments: vec![],
@@ -508,7 +508,9 @@ impl PgEnt {
         let lien = Self::lien_invitation(public_base_url, &brut);
         if canal == "email" {
             let a = ligne.email_cible.clone().unwrap_or_default();
-            if !self.envoyer_invitation(&a, &lien).await {
+            // La durée annoncée est celle du réglage de l'établissement, lue sur l'invitation émise.
+            let jours = ((ligne.expire_le - ligne.cree_le).num_hours() + 12) / 24;
+            if !self.envoyer_invitation(&a, &lien, jours).await {
                 self.annuler_apres_echec(etab, actor, ligne.id).await;
                 return Err(EntDbError::EnvoiImpossible);
             }

@@ -404,23 +404,60 @@ const CONTRAINTES_REMPLACEES: &[(&str, &str)] = &[
     ("7496_materiel_sortie", "ent_materiel_journal_action_check"),
     ("3031_postbac_pba9_suivi_livret", "ent_apprentissage_lien_acces_objet_consulte_check"),
     ("7410_voyages_conservation_purge_auto", "ent_sortie_purge_categorie_check"),
+    // 7416 remplace la liste de codes des rappels de sortie (v9) : 748 ne repose plus la v3, plus courte
+    // (instruction indentée dans un bloc DO).
+    ("748_sortie_cloture_liste", "ent_sortie_rappel_code_v3_chk"),
     ("7651_echanges_exports_sds", "ent_ech_export_type_export_check"),
-    // 8502 puis 8503 ajoutent des motifs d'écart : rejouer la liste plus courte échoue sur les lignes qui les portent déjà.
+    // 8572 ajoute « effectifs », « registre_eleves » et « transfert » aux listes de 7656 et 8570.
+    ("7656_echanges_exports_apple", "ent_ech_export_type_export_check"),
+    ("8570_echanges_traces_personne", "ent_ech_export_type_export_check"),
     ("6811_lot_prelevement_automatique", "ent_pay_lot_ecarte_code_check"),
     ("8502_pay_lot_retrait_manuel", "ent_pay_lot_ecarte_code_check"),
+    ("333_structure_calendrier", "ent_structure_journal_objet_check"),
+    ("338_structure_offre", "ent_structure_journal_objet_check"),
+    ("339_structure_groupes", "ent_structure_journal_objet_check"),
+    ("341_cours", "ent_structure_journal_objet_check"),
+    ("481_msg_m0b_securite_fiabilite", "ent_notif_envoi_statut_chk"),
+    ("2242_assiduite_as2_appel_v2", "ent_appel_ligne_lieu_chk"),
+    ("2264_dis_d2_punitions_retenues", "ent_dis_journal_objet_type_chk"),
+    ("2265_dis_d3_procedures_sanctions", "ent_dis_journal_objet_type_chk"),
+    ("2266_dis_d4_execution", "ent_dis_journal_objet_type_chk"),
+    ("2267_dis_d5_conseil_discipline", "ent_dis_journal_objet_type_chk"),
+    ("2269_dis_d7_effacement_gel_droits", "ent_dis_journal_objet_type_chk"),
+    ("2270_dis_d8_suivi_commission", "ent_dis_journal_objet_type_chk"),
+    ("2271_dis_d9_harcelement", "ent_dis_journal_objet_type_chk"),
+    ("2272_dis_d10_vigilance_pilotage", "ent_dis_journal_objet_type_chk"),
+    ("2267_dis_d5_conseil_discipline", "ent_dis_procedure_instance_check"),
+    ("2267_dis_d5_conseil_discipline", "ent_dis_sanction_prononcee_par_instance_check"),
+    ("2343_publications_an2a_cycle", "ent_pub_journal_acte_chk"),
+    ("2344_publications_an3_suivi", "ent_pub_journal_acte_chk"),
+    ("7560_publications_personnels", "ent_pub_journal_acte_chk"),
+    ("7561_publications_an2b", "ent_pub_journal_acte_chk"),
+    ("6410_sante_s2a_mouvements", "ent_san_acces_categorie_check"),
+    ("6412_sante_s2c_consignes_trousses", "ent_san_acces_categorie_check"),
+    ("6440_sante_s8_crises", "ent_san_acces_categorie_check"),
+    ("6441_sante_s6_vaccination_admission", "ent_san_acces_categorie_check"),
+    ("6422_inclusion_in4a_accompagnement", "ent_inc_acces_objet_check"),
+    ("6423_inclusion_in5a_reunions", "ent_inc_acces_objet_check"),
+    ("6427_inclusion_in8a_collectifs", "ent_inc_acces_objet_check"),
+    ("6429_inclusion_in6_examens", "ent_inc_acces_objet_check"),
+    ("7560_publications_personnels", "ent_pub_critere_type_chk"),
+    ("7560_publications_personnels", "ent_pub_critere_colonne_chk"),
+    ("7830_accueil_main_courante", "ent_accueil_lecture_objet_check"),
 ];
 
 /// Retire du fichier les `ALTER TABLE … CONSTRAINT <nom>` listés ci-dessus (ordre lu jusqu'à son `;` de fin de ligne).
 #[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))]
 fn sans_contraintes_remplacees<'a>(nom: &str, sql: &'a str) -> std::borrow::Cow<'a, str> {
-    let Some((_, contrainte)) = CONTRAINTES_REMPLACEES.iter().find(|(f, _)| *f == nom) else {
+    let contraintes: Vec<&str> = CONTRAINTES_REMPLACEES.iter().filter(|(f, _)| *f == nom).map(|(_, c)| *c).collect();
+    if contraintes.is_empty() {
         return sql.into();
-    };
+    }
     let mut garde = String::with_capacity(sql.len());
     let mut saute = false;
     for ligne in sql.lines() {
-        saute = saute || (ligne.starts_with("ALTER TABLE") && ligne.contains(contrainte));
+        saute = saute || (ligne.trim_start().starts_with("ALTER TABLE") && contraintes.iter().any(|c| ligne.contains(c)));
         if saute {
             saute = !ligne.trim_end().ends_with(';');
             continue;
@@ -693,6 +730,25 @@ const REJEUX_GROUPES: &[&[&str]] = &[
         "2546_rgpd_g4_traces_acces",
         "6871_acc_trace_duree_par_etablissement",
         "6872_acc_trace_purge_horloge_base",
+    ],
+    // 281, 283, 285 et 286 posent les gardes élève strictes que 293 remplace pour laisser la fusion repointer `eleve_id` :
+    // rejouées une à une, une fusion ou une défusion voisine était refusée (« identifiant : ... immuables », course entre
+    // `defusion_refusee_si_une_ligne_deplacee_a_change` et `m4_le_rejeu_de_la_migration_...`). Toute la plage, pour garder
+    // l'ordre des reprises.
+    &[
+        "281_eleve_identifiants",
+        "282_eleve_numero",
+        "283_eleve_scolarisation",
+        "284_eleve_inscription",
+        "285_eleve_capacite_majorite",
+        "286_eleve_options",
+        "287_eleve_param_champ",
+        "288_eleve_proposition",
+        "289_eleve_proposition_garde",
+        "290_eleve_recherche",
+        "291_eleve_doublon",
+        "292_eleve_fusion",
+        "293_eleve_fusion_gardes",
     ],
 ];
 

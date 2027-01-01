@@ -78,6 +78,7 @@ pub fn routes() -> Router<AppState> {
         .route("/materiel/interventions/{id}/traitement", post(traiter))
         .route("/materiel/salles", get(salles))
         .route("/materiel/fiches", get(fiches))
+        .route("/materiel/durees-pret", get(durees_pret).post(regler_duree_pret))
         .route("/materiel/stocks", get(stocks).post(creer_stock))
         .route("/materiel/stocks/{id}/mouvement", post(mouvement_stock))
         .route("/materiel/etats-lieux", get(etats_lieux).post(creer_etat_lieux))
@@ -302,6 +303,15 @@ async fn creer_etat_lieux(State(s): State<AppState>, session: EntSession, Json(d
 
 async fn contresigner_etat_lieux(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
     s.ent.materiel_etat_lieux_contresigner(&acteur(&session), id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn durees_pret(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<DureePretDto>>> {
+    Ok(Json(s.ent.materiel_durees_pret(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn regler_duree_pret(State(s): State<AppState>, session: EntSession, Json(d): Json<DureePretDto>) -> Res<StatusCode> {
+    s.ent.materiel_duree_pret_regler(&acteur(&session), d).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

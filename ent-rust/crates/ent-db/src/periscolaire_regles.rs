@@ -278,6 +278,10 @@ async fn regles_dto_tx(
         "SELECT nature, reference_id, valeur FROM ent_per_critere WHERE etablissement_id = $1 AND activite_id = $2 ORDER BY nature, valeur, reference_id",
     )
     .bind(etab).bind(activite).fetch_all(&mut *conn).await.map_err(db)?;
+    let (eleves_par_encadrant, accueil_mineurs): (Option<i16>, Option<String>) = sqlx::query_as(
+        "SELECT eleves_par_encadrant, accueil_mineurs FROM ent_per_activite WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab).bind(activite).fetch_one(&mut *conn).await.map_err(db)?;
     let (attribution_effective, attribuee) = attribution_effective_tx(conn, etab, activite).await?;
     Ok(ReglesActiviteDto {
         activite_id: activite,
@@ -295,6 +299,8 @@ async fn regles_dto_tx(
                     valeur,
                 })
                 .collect(),
+            eleves_par_encadrant,
+            accueil_mineurs,
         },
         attribution_effective,
         attribuee,
@@ -406,6 +412,11 @@ impl PgEnt {
                 .is_some_and(|a| !ATTRIBUTIONS.contains(&a))
             || b.accord_objet_code.is_some() != b.accord_usage_code.is_some()
             || b.criteres.len() > 100
+            || b.eleves_par_encadrant
+                .is_some_and(|n| !(1..=200).contains(&n))
+            || b.accueil_mineurs
+                .as_deref()
+                .is_some_and(|m| !["acm", "acm_pedt"].contains(&m))
         {
             return Err(invalide(
                 "Règles invalides (payeur, attribution, accord ou critères).",
@@ -440,10 +451,11 @@ impl PgEnt {
             valider_critere_tx(&mut tx, etab, c).await?;
         }
         sqlx::query(
-            "UPDATE ent_per_activite SET organisateur_id = $3, payeur = $4, accord_objet_code = $5, accord_usage_code = $6, attribution = $7
+            "UPDATE ent_per_activite SET organisateur_id = $3, payeur = $4, accord_objet_code = $5, accord_usage_code = $6, attribution = $7, eleves_par_encadrant = $8, accueil_mineurs = $9
               WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab).bind(activite).bind(b.organisateur_id).bind(&b.payeur).bind(&b.accord_objet_code).bind(&b.accord_usage_code).bind(&b.attribution)
+        .bind(b.eleves_par_encadrant).bind(&b.accueil_mineurs)
         .execute(&mut *tx).await.map_err(ecriture)?;
         sqlx::query("DELETE FROM ent_per_critere WHERE etablissement_id = $1 AND activite_id = $2")
             .bind(etab)

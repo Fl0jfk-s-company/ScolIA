@@ -197,6 +197,195 @@ impl ApiClient {
         .await
     }
 
+    pub async fn inscription_contacts(
+        &self,
+    ) -> Result<Vec<crate::ContactInscriptionDto>, ApiError> {
+        self.appel(Methode::Get, "/inscriptions/contacts", None)
+            .await
+    }
+
+    pub async fn inscription_avis_externes(
+        &self,
+        dossier: uuid::Uuid,
+    ) -> Result<Vec<crate::AvisExterneDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/inscriptions/dossiers/{dossier}/avis-externes"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn inscription_demander_avis_externe(
+        &self,
+        dossier: uuid::Uuid,
+        b: &crate::DemandeAvisExterneBody,
+    ) -> Result<Vec<crate::AvisExterneDto>, ApiError> {
+        let corps = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/dossiers/{dossier}/avis-externes"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn inscription_sessions_tests(
+        &self,
+        campagne: uuid::Uuid,
+    ) -> Result<Vec<crate::SessionTestDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/inscriptions/campagnes/{campagne}/sessions-tests"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn inscription_creer_session_test(
+        &self,
+        campagne: uuid::Uuid,
+        b: &crate::SessionTestBody,
+    ) -> Result<Vec<crate::SessionTestDto>, ApiError> {
+        let corps = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/campagnes/{campagne}/sessions-tests"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn inscription_ajouter_candidats_test(
+        &self,
+        session: uuid::Uuid,
+        dossiers: Vec<uuid::Uuid>,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "dossiers": dossiers });
+        self.appel::<Option<serde_json::Value>>(
+            Methode::Post,
+            &format!("/inscriptions/sessions-tests/{session}/candidats"),
+            Some(corps),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn inscription_convoquer_session_test(
+        &self,
+        session: uuid::Uuid,
+    ) -> Result<u32, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/sessions-tests/{session}/convocations"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn inscription_presence_test(
+        &self,
+        session: uuid::Uuid,
+        dossier: uuid::Uuid,
+        presence: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "dossier_id": dossier, "presence": presence });
+        self.appel::<Option<serde_json::Value>>(
+            Methode::Post,
+            &format!("/inscriptions/sessions-tests/{session}/presence"),
+            Some(corps),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn depart_documents(
+        &self,
+        depart: uuid::Uuid,
+    ) -> Result<Vec<crate::DocumentTransmissibleDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/departs/{depart}/documents"), None)
+            .await
+    }
+
+    pub async fn depart_transmissions(
+        &self,
+        depart: uuid::Uuid,
+    ) -> Result<Vec<crate::TransmissionDepartDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/departs/{depart}/transmissions"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn depart_fermer_lien(
+        &self,
+        depart: Uuid,
+        transmission: Uuid,
+    ) -> Result<Vec<crate::TransmissionDepartDto>, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/departs/{depart}/transmissions/{transmission}/fermer"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn depart_transmettre(
+        &self,
+        depart: uuid::Uuid,
+        b: &crate::TransmissionBody,
+    ) -> Result<Vec<crate::TransmissionDepartDto>, ApiError> {
+        let corps = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/departs/{depart}/transmissions"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn inscription_publier_sur_le_site(
+        &self,
+        campagne: uuid::Uuid,
+        visible: bool,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "visible": visible });
+        self.appel::<Option<serde_json::Value>>(
+            Methode::Post,
+            &format!("/inscriptions/campagnes/{campagne}/page-publique"),
+            Some(corps),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// `id` absent : nouveau contact.
+    pub async fn inscription_enregistrer_contact(
+        &self,
+        id: Option<Uuid>,
+        b: &crate::ContactInscriptionBody,
+    ) -> Result<Vec<crate::ContactInscriptionDto>, ApiError> {
+        let chemin = match id {
+            Some(id) => format!("/inscriptions/contacts/{id}"),
+            None => "/inscriptions/contacts".to_string(),
+        };
+        self.appel(Methode::Post, &chemin, corps(b)?).await
+    }
+
+    pub async fn inscription_supprimer_contact(
+        &self,
+        id: Uuid,
+    ) -> Result<Vec<crate::ContactInscriptionDto>, ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/inscriptions/contacts/{id}"),
+            None,
+        )
+        .await
+    }
+
     /// `GET /inscriptions/dossiers/{id}/frais` : frais et acompte déjà facturés au titre du dossier.
     pub async fn inscription_frais(
         &self,

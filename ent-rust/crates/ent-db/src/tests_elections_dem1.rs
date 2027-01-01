@@ -92,6 +92,31 @@ async fn parcours_deux_tours_double_saisie_tirage_proclamation_et_delegues() {
     let s1 = ent.scrutin_ouvrir_for_actor(etab, cpe, "cpe", ouvrir()).await.unwrap();
     assert!(ent.scrutin_ouvrir_for_actor(etab, cpe, "cpe", ouvrir()).await.is_err(), "un seul scrutin par classe et par tour");
 
+    // IVD-271 et IVD-166 : l'élève se porte candidat depuis son compte, le professeur principal mène l'élection.
+    let prof = cast.prof.user_id;
+    assert!(matches!(ent.scrutin_me_porter_candidat(etab, cpe, s1.id).await, Err(EntDbError::Forbidden)), "pas un compte d'élève");
+    assert!(ent.mes_scrutins_for_actor(etab, prof).await.unwrap().is_empty());
+    assert!(matches!(ent.scrutin_clore_for_actor(etab, prof, "prof", s1.id).await, Err(EntDbError::Forbidden)));
+    sqlx::query("INSERT INTO ent_service_enseignement (id, etablissement_id, annee_id, prof_user_id, classe_id, professeur_principal) VALUES (gen_random_uuid(), $1, $2, $3, $4, true)")
+        .bind(etab)
+        .bind(d.annee)
+        .bind(prof)
+        .bind(d.classe)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(ent.mes_scrutins_for_actor(etab, prof).await.unwrap().iter().any(|x| x.id == s1.id && x.professeur_principal));
+    let par_le_pp = ent.scrutin_candidat_deposer_for_actor(etab, prof, "prof", s1.id, d.eleves[5]).await.unwrap().id;
+    ent.scrutin_candidat_retirer_for_actor(etab, prof, "prof", s1.id, par_le_pp).await.unwrap();
+    assert!(matches!(ent.scrutin_proclamer_for_actor(etab, prof, "prof", s1.id).await, Err(EntDbError::Forbidden)));
+    sqlx::query("UPDATE ent_service_enseignement SET professeur_principal = false WHERE etablissement_id = $1 AND prof_user_id = $2 AND classe_id = $3")
+        .bind(etab)
+        .bind(prof)
+        .bind(d.classe)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+
     // Candidatures : élève de la classe seulement, jamais deux fois ; retrait puis nouveau dépôt.
     let etranger = Uuid::new_v4();
     sqlx::query("INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, created_at, updated_at) VALUES ($1, $2, 'Autre', 'Classe', 'actif', now(), now())")

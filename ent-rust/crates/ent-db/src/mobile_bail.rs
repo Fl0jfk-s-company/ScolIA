@@ -689,6 +689,19 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::MobileParcGerer)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Une personne ni rattachée ni équipée dans cet établissement est « introuvable ».
+        let connue: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2)
+                 OR EXISTS (SELECT 1 FROM ent_mob_appareil WHERE etablissement_id = $1 AND user_id = $2)",
+        )
+        .bind(etab)
+        .bind(user)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !connue {
+            return Err(domain_eleve::DomainError::NotFound.into());
+        }
         let n = ordonner(
             &mut tx,
             etab,

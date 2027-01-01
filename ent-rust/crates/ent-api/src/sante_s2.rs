@@ -14,6 +14,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use ent_db::sante_s2::{
+    InfoFamille,
     Arrivee, Correction, DeclarationInfirmerie, EnvoiSuivi, Envoyer, EtatInfirmerie, Fermer, FermetureVue, FileInfirmerie, FiltreRegistre,
     Issue, MouvementVue, PremiersSecours, VueVieScolaire,
 };
@@ -33,6 +34,8 @@ pub fn routes() -> Router<AppState> {
         // Infirmerie ouverte ou fermée (CS-14, CS-63)
         .route("/sante/infirmerie/etat", get(etat))
         .route("/sante/infirmerie/declaration", get(declaration).put(declarer))
+        // Avis aux familles par issue (SAN-110)
+        .route("/sante/infirmerie/info-famille", get(info_famille).put(regler_info_famille))
         .route("/sante/infirmerie/fermetures", post(fermer))
         .route("/sante/infirmerie/fermetures/{id}/reouverture", post(rouvrir))
         // Urgence en classe (SAN-308)
@@ -55,6 +58,14 @@ pub fn routes() -> Router<AppState> {
 
 async fn declaration(State(st): State<AppState>, s: EntSession) -> Res<Json<DeclarationInfirmerie>> {
     json(st.ent.sante_infirmerie_declaration_for_actor(s.etablissement_id, &s.role).await)
+}
+
+async fn info_famille(State(st): State<AppState>, s: EntSession) -> Res<Json<InfoFamille>> {
+    json(st.ent.sante_info_famille_for_actor(s.etablissement_id, s.user_id, &s.role, None).await)
+}
+
+async fn regler_info_famille(State(st): State<AppState>, s: EntSession, Json(n): Json<InfoFamille>) -> Res<Json<InfoFamille>> {
+    json(st.ent.sante_info_famille_for_actor(s.etablissement_id, s.user_id, &s.role, Some(n)).await)
 }
 
 async fn declarer(State(st): State<AppState>, s: EntSession, Json(d): Json<DeclarationInfirmerie>)

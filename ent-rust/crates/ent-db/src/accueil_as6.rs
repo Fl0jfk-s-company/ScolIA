@@ -49,8 +49,8 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<Option<String>, EntDbError> {
         let jour = self.jour_acces(tx, etab, maintenant).await?;
-        let l: Vec<(String, String, String)> = sqlx::query_as(
-            "SELECT nom, prenom, consigne FROM ent_accueil_acces_refuse
+        let l: Vec<(String, String, String, Uuid)> = sqlx::query_as(
+            "SELECT nom, prenom, consigne, id FROM ent_accueil_acces_refuse
               WHERE etablissement_id = $1 AND leve_le IS NULL AND (fin IS NULL OR fin >= $2)",
         )
         .bind(etab)
@@ -60,12 +60,24 @@ impl PgEnt {
         .map_err(db)?;
         let vu = cle_nom(nom, prenom);
         let inverse = cle_nom(prenom, nom);
-        let Some((_, _, consigne)) = l.into_iter().find(|(n, p, _)| {
+        let Some((_, _, consigne, refus_id)) = l.into_iter().find(|(n, p, _, _)| {
             let k = cle_nom(n, p);
             k == vu || k == inverse
         }) else {
             return Ok(None);
         };
+        sqlx::query(
+            "INSERT INTO ent_accueil_rapprochement (id, etablissement_id, visite_id, refus_id, cree_le)
+             VALUES ($1,$2,$3,$4,$5) ON CONFLICT (etablissement_id, visite_id) DO NOTHING",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(visite)
+        .bind(refus_id)
+        .bind(maintenant)
+        .execute(&mut **tx)
+        .await
+        .map_err(db)?;
         let comptes = self.porteurs_du_droit_conn(tx, etab, Action::AccueilSecuriteValider).await?;
         crate::accueil_as10::remettre(
             tx,

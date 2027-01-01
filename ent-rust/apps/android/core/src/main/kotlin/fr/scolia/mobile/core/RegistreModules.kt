@@ -119,6 +119,8 @@ object RegistreModules {
         Specialites.DECLARATION,
         DECLARATION_REGIE_AVANCES,
         Reinscription.DECLARATION,
+        Demarches.DECLARATION,
+        AccueilPortesOuvertes.DECLARATION,
         RemiseCopie.DECLARATION,
         DemandesEdt.DECLARATION,
         LiensEnAttente.DECLARATION,

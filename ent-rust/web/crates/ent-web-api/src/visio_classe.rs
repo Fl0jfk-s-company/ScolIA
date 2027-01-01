@@ -2,7 +2,7 @@
 //! sous-groupes, charte, préférences) et ce qui se lit après (présence, historique). Les droits et les règles sont
 //! ceux du serveur.
 
-use chrono::{DateTime, Datelike, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -75,6 +75,16 @@ pub struct SousGroupeSalleVisio {
     pub rang: i16,
     pub fin_prevue: DateTime<Utc>,
     pub membres: Vec<Uuid>,
+}
+
+/// Dispositif « suit à distance » en vigueur (VIS-246), sans motif.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DistanceVisio {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
 }
 
 /// Présence proposée d'un élève à un cours à distance.
@@ -281,6 +291,45 @@ impl ApiClient {
     pub async fn visio_accuser_charte(&self) -> Result<(), ApiError> {
         self.visio_salle_geste("/visio/charte".to_string(), json!({}))
             .await
+    }
+
+    pub async fn visio_distances(
+        &self,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<Vec<DistanceVisio>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/visio/distances?du={du}&au={au}"),
+            None,
+        )
+        .await
+    }
+
+    /// Vie scolaire et direction : tous les cours de la période.
+    pub async fn visio_distance_poser(
+        &self,
+        eleve: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<(), ApiError> {
+        self.appel::<Value>(
+            Methode::Post,
+            "/visio/distances",
+            Some(json!({ "eleve_id": eleve, "du": du, "au": au })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn visio_distance_lever(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<Value>(
+            Methode::Patch,
+            &format!("/visio/distances/{id}"),
+            Some(json!({ "au": null })),
+        )
+        .await
+        .map(|_| ())
     }
 
     pub async fn visio_preferences(&self) -> Result<PreferencesSalleVisio, ApiError> {

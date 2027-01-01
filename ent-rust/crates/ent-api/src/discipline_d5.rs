@@ -40,6 +40,7 @@ pub fn routes() -> Router<AppState> {
         .route("/discipline/procedures/{id}/saisine-conseil", post(saisir))
         // Composition de l'instance (DIS-181, DIS-182)
         .route("/discipline/conseil/membres", get(membres).post(ajouter_membre))
+        .route("/discipline/conseil/membres/reprise", post(reprendre_elus))
         .route("/discipline/conseil/membres/{id}/fin", post(terminer_membre))
         // Séances (DIS-183 à DIS-196)
         .route("/discipline/conseil/seances", post(planifier))
@@ -108,6 +109,15 @@ async fn membres(
     state
         .ent
         .discipline_membres_conseil_for_actor(session.etablissement_id, session.user_id, &session.role, q.le)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn reprendre_elus(State(state): State<AppState>, session: EntSession) -> Res<Json<(u32, u32)>> {
+    state
+        .ent
+        .discipline_reprendre_elus_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
         .map(Json)
         .map_err(map_db)

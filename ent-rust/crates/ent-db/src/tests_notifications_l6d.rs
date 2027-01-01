@@ -380,7 +380,7 @@ async fn l6d_garde_fous_sans_angle_mort() {
         .ntf_a_prevenir_for_actor(etab, cpe, cpe_role)
         .await
         .unwrap();
-    assert!(liste.iter().any(|t| t.eleve.is_some()), "{liste:?}");
+    assert!(liste.iter().any(|t| t.eleve.is_some() && t.eleve_id == Some(cast.eleve_lea_id)), "{liste:?}");
 
     crate::tests_eleve_revue_securite::proteger(&ent, &cast, cast.eleve_lea_id, &["hors_annuaire"])
         .await;
@@ -391,6 +391,7 @@ async fn l6d_garde_fous_sans_angle_mort() {
     assert!(!liste.is_empty());
     assert!(
         liste.iter().all(|t| t.eleve.is_none()
+            && t.eleve_id.is_none()
             && t.personne_id.is_none()
             && t.destinataire.starts_with("Dossier protégé")),
         "{liste:?}"

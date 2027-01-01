@@ -190,10 +190,16 @@ impl ApiClient {
     }
 
     /// `GET /pilotage/export` : fichier CSV (droit `pilotage.exporter`), tracé par le serveur.
-    pub async fn pil_export(&self, code: &str, periode: Uuid) -> Result<Vec<u8>, ApiError> {
+    pub async fn pil_export(
+        &self,
+        code: &str,
+        periode: Uuid,
+        destinataire: Option<Uuid>,
+    ) -> Result<Vec<u8>, ApiError> {
+        let pour = destinataire.map_or_else(String::new, |d| format!("&destinataire_id={d}"));
         let (statut, octets) = crate::transport::envoyer_octets(
             &self.url(&format!(
-                "/pilotage/export?code={code}&periode_id={periode}"
+                "/pilotage/export?code={code}&periode_id={periode}{pour}"
             )),
             self.auth(),
         )
@@ -212,6 +218,47 @@ impl ApiClient {
     pub async fn pil_exports(&self) -> Result<Vec<ExportTraceDto>, ApiError> {
         self.appel(Methode::Get, "/pilotage/exports", None).await
     }
+    pub async fn pil_destinataires(&self) -> Result<Vec<DestinataireDto>, ApiError> {
+        self.appel(Methode::Get, "/pilotage/destinataires", None)
+            .await
+    }
+    pub async fn pil_destinataire_ajouter(&self, b: &DestinataireSaisie) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/pilotage/destinataires", Some(corps(b)?))
+            .await
+    }
+    pub async fn pil_destinataire_retirer(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/pilotage/destinataires/{id}"),
+            None,
+        )
+        .await
+    }
+    pub async fn pil_signalements(&self) -> Result<Vec<SignalementDto>, ApiError> {
+        self.appel(Methode::Get, "/pilotage/signalements", None)
+            .await
+    }
+    pub async fn pil_signaler(&self, b: &SignalementSaisie) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/pilotage/signalements", Some(corps(b)?))
+            .await
+    }
+    pub async fn pil_signalement_traiter(
+        &self,
+        id: Uuid,
+        b: &ReponseSignalement,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/pilotage/signalements/{id}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+    pub async fn pil_consultations(&self) -> Result<Vec<ConsultationDto>, ApiError> {
+        self.appel(Methode::Get, "/pilotage/consultations", None)
+            .await
+    }
+
     /// `GET /pilotage/vigies` (droit `pilotage.vigies.lire`).
     pub async fn pil_vigies(&self) -> Result<Vec<VigieDto>, ApiError> {
         self.appel(Methode::Get, "/pilotage/vigies", None).await

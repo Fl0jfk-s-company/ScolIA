@@ -134,6 +134,10 @@ const FICHIERS_CROUS: Famille = Famille {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct BilanPassagesQuotidiens {
     pub etablissements: usize,
+    /// Conseils de classe dont le rappel de préparation (J-3) a été passé (rejoué sans doublon d'avis).
+    pub conseils_rappels: usize,
+    /// Bilans de fin de cycle dont les responsables ont été relancés (J+15, J+30).
+    pub bilans_relances: usize,
     /// Alertes d'échéance d'acomptes fournisseurs émises.
     pub acomptes_alertes: usize,
     /// Fichiers d'export de l'argent des voyages détruits (30 jours).
@@ -196,6 +200,8 @@ pub struct BilanPassagesQuotidiens {
 
 impl BilanPassagesQuotidiens {
     fn ajouter(&mut self, autre: &Self) {
+        self.conseils_rappels += autre.conseils_rappels;
+        self.bilans_relances += autre.bilans_relances;
         self.acomptes_alertes += autre.acomptes_alertes;
         self.exports_purges += autre.exports_purges;
         self.journaux_voyage_purges += autre.journaux_voyage_purges;
@@ -415,6 +421,22 @@ impl PgEnt {
                 }
             },
         };
+        if let Ok(j) = jour_eval.as_ref().copied() {
+            match self.c4_relances_automatiques(etab, j).await {
+                Ok(n) => b.bilans_relances += n,
+                Err(e) => {
+                    b.erreurs += 1;
+                    tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : relances des bilans en échec");
+                }
+            }
+        }
+        match self.conseils_rappels_preparation(etab, maintenant).await {
+            Ok(n) => b.conseils_rappels += n,
+            Err(e) => {
+                b.erreurs += 1;
+                tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : rappels des conseils en échec");
+            }
+        }
         // V8 : réouvertures échues, publication et instantané des classes arrêtées, clôture des appréciations la veille
         // du conseil, rappels J-7 / J-2 (après l'arrêt automatique, pour finaliser les classes qu'il vient d'arrêter).
         match self.eva_v8_passage_au(etab, jour, maintenant).await {
@@ -489,6 +511,18 @@ impl PgEnt {
                         b.erreurs += 1;
                         tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : file de recalcul de pilotage en échec");
                     }
+                }
+                // Socle 46, DEM7 : avis des mandats qui finissent dans trente jours.
+                if let Err(e) = self.mandats_avis_fin_systeme(etab, j).await {
+                    tracing::warn!(etablissement = %etab, erreur = %e, "avis de fin de mandat non envoyés");
+                }
+                // Socle 46, IVD-259 : le journal des accès aux listes électorales se garde douze mois.
+                if let Err(e) = self.election_acces_purger_systeme(etab, j).await {
+                    tracing::warn!(etablissement = %etab, erreur = %e, "journal des listes électorales non purgé");
+                }
+                // Socle 47, lot PI6 : rappel des réponses d'enquête à 15 et 3 jours de l'échéance.
+                if let Err(e) = self.pilotage_enquetes_rappels_systeme(etab, j).await {
+                    tracing::warn!(etablissement = %etab, erreur = %e, "rappels d'enquêtes non envoyés");
                 }
                 // Socle 47, lot PI8 : les vigies sont confrontées au mois en cours chaque jour, sans attendre qu'on ouvre l'écran.
                 match self.pilotage_vigies_passage_systeme(etab, j).await {

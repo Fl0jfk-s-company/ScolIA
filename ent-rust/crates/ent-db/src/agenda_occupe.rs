@@ -105,6 +105,16 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
             .await
             .map_err(db)?;
+        // Un identifiant inconnu de l'établissement est « introuvable » ; celui d'un collègue reste sans effet.
+        let connu: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_agenda_occupe WHERE etablissement_id = $1 AND id = $2)")
+            .bind(a.etablissement_id)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if !connu {
+            return Err(domain_eleve::DomainError::NotFound.into());
+        }
         sqlx::query("DELETE FROM ent_agenda_occupe WHERE etablissement_id = $1 AND user_id = $2 AND id = $3")
             .bind(a.etablissement_id)
             .bind(a.user_id)

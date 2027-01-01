@@ -1418,6 +1418,9 @@ Plage de migrations (registre `MIGRATIONS.md`) : 330 correctifs d'état et garde
 - *STR-99* : tableau des combinaisons de choix, élèves bloqués nommés, simulation d'une barrette sans écriture.
 - *STR-98* : scénarios (classes par niveau, classes ou groupes et heures dédoublées par offre), besoins calculés comme la maquette, un seul retenu par année, date de présentation ; droit `structure.scenarios` (direction).
 
-**Non fait** : STR-37 (nomenclature nationale absente) ; la trame de présentation aux instances de STR-98 (socle 46).
+**Troisième tranche** (aucune migration) :
+- *STR-37* : import de matières depuis le fichier de l'établissement (export STS-web ou liste « code;libellé ») avec aperçu, choix et aucun doublon. Aucune nomenclature n'est embarquée : la table globale `ref_nomenclature` reste à faire au socle 9 si une source sous licence claire est retenue.
+- *STR-98* : trame de présentation en PDF (classes par niveau, enseignements modifiés, heures, place pour l'avis) et inscription du scénario à l'ordre du jour d'une séance d'instance.
+- *STR-58* : le calcul d'emploi du temps place au même moment les séances de même durée des cours alignés, avec une salle par cours ; le diagnostic signale un professeur commun à deux cours alignés et des séances qui ne se correspondent pas. Dans l'atelier, un déplacement à la main emmène par défaut les autres cours de la barrette (case à décocher) ; le déplacement daté d'une seule séance ne les emmène pas.
 
-**Limites** : les barrettes ne sont pas encore lues par le calcul d'emploi du temps ; les informations de rentrée sont sur le web seulement ; les listes ne s'enregistrent pas en favoris. Les combinaisons lisent les enseignements choisis ou acceptés, pas un brouillon de vœux d'orientation. La fusion, les combinaisons et les scénarios sont sur le web seulement.
+**Limites** : les informations de rentrée sont sur le web seulement ; les listes ne s'enregistrent pas en favoris. Les combinaisons lisent les enseignements choisis ou acceptés, pas un brouillon de vœux d'orientation. La fusion, les combinaisons, les scénarios et l'import de matières sont sur le web seulement (tâches de direction et d'administration).

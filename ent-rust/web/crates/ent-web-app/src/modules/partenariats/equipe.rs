@@ -407,6 +407,7 @@ fn Ligne(
             )}</summary>
             {reponses.into_iter().map(|(q, r)| view! { <p><strong>{q}</strong>" "{r}</p> }).collect_view()}
             {(!i.signature.is_empty()).then(|| view! { <p>{format!("Signé : {}", i.signature)}</p> })}
+            {(!i.engagement_texte.is_empty()).then(|| view! { <p>{format!("Engagement accepté : {}", i.engagement_texte)}</p> })}
             {(!i.contact_email.is_empty()).then(|| view! { <p>{format!("Suivi envoyé à {}", i.contact_email)}</p> })}
             {soumise.then(|| view! { <Bouton taille=Taille::Compacte on_click=valider>"Valider"</Bouton> })}
             <Selection id=format!("pa-st-{id}") libelle="Décision" valeur=statut

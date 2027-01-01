@@ -412,6 +412,7 @@ impl PgEnt {
         let (personne, cat) = Self::porteur(&mut tx, etab, jeton, personne).await?;
         let ident = sqlx::query("SELECT nom, prenom FROM ent_personne WHERE id = $1 AND etablissement_id = $2").bind(personne).bind(etab).fetch_one(&mut *tx).await.map_err(db)?;
         let (en_cours, en_retard) = Self::comptes(&mut tx, etab, personne, domain_eleve::horloge::jour_paris()).await?;
+        self.cdi_consultation_noter(&mut tx, etab, acteur, personne, Utc::now()).await?;
         tx.commit().await.map_err(db)?;
         Ok(EmprunteurVue { personne_id: personne, nom: ident.get("nom"), prenom: ident.get("prenom"), categorie: cat.code, max_documents: cat.max_documents, en_cours, en_retard })
     }

@@ -40,7 +40,7 @@ struct EcranReinscription: View {
                         if let e = Reinscription.echeance(d) { Text(e) }
                         if let f = d.fermeture?.motifPublic, !f.isEmpty { Text(f).font(Academie.police(.footnote)) }
                         if let m = d.decisionMotif, !m.isEmpty { Text("Motif : \(m)").font(Academie.police(.footnote)) }
-                        PiecesDossier(modele: modele, dossierId: d.id)
+                        PiecesDeReinscription(modele: modele, dossierId: d.id)
                         if Reinscription.peutConfirmer(d) {
                             Button("Confirmer la réinscription") { geste = .confirmer(d) }
                                 .accessibilityIdentifier("reinscription-confirmer-\(d.id)")
