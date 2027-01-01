@@ -387,6 +387,8 @@ public extension ApiClient {
         var motif: String?
         let lecture = ISO8601DateFormatter()
         for g in journal.enAttente() {
+            // Retiré entre-temps (session finie, autre geste) : il ne part pas.
+            guard journal.enAttente().contains(g) else { continue }
             let rejeu: String? = lecture.date(from: g.le).map { maintenant.timeIntervalSince($0) > 60 } == true ? g.le : nil
             do {
                 try await cles.executer("exa-geste:\(g.candidat):\(g.statut ?? "sortie"):\(g.abandon):\(g.le)") { (k: String) async throws -> Void in

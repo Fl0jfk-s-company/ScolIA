@@ -64,7 +64,7 @@ fun EcranInternatAppel(modele: AppModele, peutValider: Boolean) {
     var choisi by remember { mutableStateOf<String?>(null) }
     var version by remember { mutableIntStateOf(0) }
     val nuit = remember { InternatAppel.nuitEnCours(LocalDateTime.now()) }
-    LaunchedEffect(Unit) { modele.relireJournalNuit(); version++ }
+    LaunchedEffect(Unit) { version++ }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Internat : nuit du ${Internat.date(nuit)}")
         PointagesEnAttente(modele, version) { version++ }

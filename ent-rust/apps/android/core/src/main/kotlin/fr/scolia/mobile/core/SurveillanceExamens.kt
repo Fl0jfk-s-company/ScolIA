@@ -172,6 +172,8 @@ suspend fun ApiClient.envoyerGestesExamen(journal: JournalExamen, cles: ClesInte
     var refuses = 0
     var motif: String? = null
     for (g in journal.enAttente()) {
+        // Retiré entre-temps (session finie, autre geste) : il ne part pas.
+        if (g !in journal.enAttente()) continue
         val rejeu = g.le.takeIf { runCatching { java.time.Duration.between(java.time.Instant.parse(it), maintenant()).seconds > DIRECT_S }.getOrDefault(false) }
         try {
             cles.executer("exa-geste:${g.candidat}:${g.statut ?: "sortie"}:${g.abandon}:${g.le}") { k ->

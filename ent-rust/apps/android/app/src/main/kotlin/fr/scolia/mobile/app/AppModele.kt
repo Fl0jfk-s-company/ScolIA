@@ -109,14 +109,23 @@ data class InvitationEnCours(
 class AppModele(app: Application) : AndroidViewModel(app) {
     private val prefs = Preferences(app)
     private val cache = CacheChiffre(app)
+
+    /** Saisies hors ligne pas encore parties : magasin à part, que l'expiration de la session ne vide pas. */
+    private val saisies = fr.scolia.mobile.core.SaisiesEnAttente(CacheChiffre(app, "saisies_en_attente"))
     val lecteurLiens = LecteurRattachement(BuildConfig.DOMAINE_SCOLIA, BuildConfig.MODE_LABO)
 
     var rattachements by mutableStateOf(prefs.rattachements())
         private set
     var actif by mutableStateOf(rattachements.firstOrNull { it.baseUrl == prefs.actif } ?: rattachements.firstOrNull())
         private set
-    var etat by mutableStateOf<EtatConnexion>(EtatConnexion.Deconnecte)
-        private set
+    private var etatInterne by mutableStateOf<EtatConnexion>(EtatConnexion.Deconnecte)
+    var etat: EtatConnexion
+        get() = etatInterne
+        private set(v) {
+            etatInterne = v
+            // Les saisies suivent la personne connectée : chargées pour elle seule, retirées de la mémoire sinon.
+            if (v is EtatConnexion.Connecte) saisies.ouvrir("${actif?.baseUrl}|${v.me.userId}") else saisies.fermer()
+        }
     var verrouille by mutableStateOf(true)
     var occupe by mutableStateOf(false)
         private set
@@ -179,30 +188,18 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * AS10 : gestes d'appel pris sans réseau, gardés chiffrés sur le téléphone jusqu'à minuit, effacés à la fin de la session
-     * (R-AS32). Lu au démarrage, réécrit après chaque geste ou envoi.
+     * AS10 : gestes d'appel pris sans réseau, gardés chiffrés sur le téléphone jusqu'à minuit, pour la personne qui les a saisis.
+     * Rechargés à chaque connexion, réécrits après chaque geste ou envoi.
      */
-    val journalAppel = JournalAppelHorsLigne()
+    val journalAppel get() = saisies.appel
 
     /** Exclusions de cours dont l'envoi a échoué (élève → nom) : en mémoire seulement, rappelées sur l'écran d'appel. */
     val exclusionsNonTransmises = androidx.compose.runtime.mutableStateMapOf<String, String>()
 
-    /** Pointages de retenue pris sans réseau : mêmes règles que le journal d'appel (chiffré, minuit, fin de session). */
-    val journalRetenue = fr.scolia.mobile.core.JournalRetenue()
+    /** Pointages de retenue pris sans réseau : mêmes règles que le journal d'appel. */
+    val journalRetenue get() = saisies.retenue
 
-    fun enregistrerJournalRetenue() {
-        if (journalRetenue.nbEnAttente() == 0) {
-            cache.effacer(CLE_JOURNAL_RETENUE)
-            return
-        }
-        val minuit = java.time.LocalDate.now().plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        cache.ecrire(CLE_JOURNAL_RETENUE, EntreeCache(journalRetenue.exporter(), System.currentTimeMillis(), minuit))
-    }
-
-    private fun relireJournalRetenue() {
-        val e = cache.lire(CLE_JOURNAL_RETENUE) ?: return
-        if (e.echue(System.currentTimeMillis()) || runCatching { journalRetenue.importer(e.json) }.isFailure) cache.effacer(CLE_JOURNAL_RETENUE)
-    }
+    fun enregistrerJournalRetenue() = saisies.enregistrerRetenue()
 
     /** Garde les listes d'appel du jour (chiffrées, jusqu'à minuit) ; sans réseau ou sans droit, rien ne change. */
     suspend fun preparerAppels() {
@@ -216,89 +213,25 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun enregistrerJournalAppel() {
-        if (journalAppel.nbEnAttente() == 0) {
-            cache.effacer(CLE_JOURNAL_APPEL)
-            return
-        }
-        val maintenant = System.currentTimeMillis()
-        val minuit = java.time.LocalDate.now().plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        cache.ecrire(CLE_JOURNAL_APPEL, EntreeCache(journalAppel.exporter(), maintenant, minuit))
-    }
+    fun enregistrerJournalAppel() = saisies.enregistrerAppel()
 
-    private fun relireJournalAppel() {
-        val e = cache.lire(CLE_JOURNAL_APPEL) ?: return
-        if (e.echue(System.currentTimeMillis())) {
-            cache.effacer(CLE_JOURNAL_APPEL)
-            return
-        }
-        try {
-            journalAppel.importer(e.json)
-        } catch (x: Exception) {
-            cache.effacer(CLE_JOURNAL_APPEL)
-        }
-    }
-
-    /** `garderExamen` : session expirée, les pointages d'examen non partis restent sur le téléphone pour la même personne. */
-    private fun effacerJournalAppel(garderExamen: Boolean = false) {
-        journalAppel.toutEffacer()
-        journalRetenue.toutEffacer()
-        cache.effacer(CLE_JOURNAL_RETENUE)
+    /** Fin de session : les saisies non parties restent pour la même personne ; `abandon` : déconnexion voulue, elles partent. */
+    private fun effacerEnFinDeSession(abandon: Boolean) {
         exclusionsNonTransmises.clear()
-        cache.effacer(CLE_JOURNAL_APPEL)
-        journalNuit.importer("[]")
-        cache.effacer("journal-appel-nuit")
-        journalExamen.vider()
-        if (!garderExamen) cleJournalExamen()?.let { cache.effacer(it) }
+        if (abandon) saisies.abandonner() else saisies.fermer()
         effacerSelf()
         effacerVoyages()
     }
 
     /** Appel de nuit à l'internat (I10) : pointages pris sans réseau, chiffrés sur le téléphone, 24 h au plus. */
-    val journalNuit = fr.scolia.mobile.core.JournalAppelNuit()
+    val journalNuit get() = saisies.nuit
 
-    fun enregistrerJournalNuit() {
-        if (journalNuit.enAttente().isEmpty()) {
-            cache.effacer("journal-appel-nuit")
-            return
-        }
-        val maintenant = System.currentTimeMillis()
-        cache.ecrire("journal-appel-nuit", EntreeCache(journalNuit.exporter(), maintenant, maintenant + DureeCache.MAX_MS))
-    }
-
-    fun relireJournalNuit() {
-        if (journalNuit.enAttente().isNotEmpty()) return
-        val e = cache.lire("journal-appel-nuit") ?: return
-        if (e.echue(System.currentTimeMillis()) || runCatching { journalNuit.importer(e.json) }.isFailure) {
-            cache.effacer("journal-appel-nuit")
-        }
-    }
+    fun enregistrerJournalNuit() = saisies.enregistrerNuit()
 
     /** Émargement d'examen (EXA-421) : gestes pris sans réseau, chiffrés sur le téléphone, 48 h au plus (délai du serveur). */
-    val journalExamen = fr.scolia.mobile.core.JournalExamen()
+    val journalExamen get() = saisies.examen
 
-    /** Une copie par personne et par établissement : nul hors session. */
-    private fun cleJournalExamen(): String? = proprietaireFiches()?.let { "$CLE_JOURNAL_EXAMEN|$it" }
-
-    fun enregistrerJournalExamen() {
-        val cle = cleJournalExamen() ?: return
-        if (journalExamen.enAttente().isEmpty()) {
-            cache.effacer(cle)
-            return
-        }
-        val maintenant = System.currentTimeMillis()
-        val duree = 2 * DureeCache.MAX_MS
-        cache.ecrire(cle, EntreeCache(journalExamen.exporter(), maintenant, maintenant + duree, duree))
-    }
-
-    fun relireJournalExamen() {
-        if (journalExamen.enAttente().isNotEmpty()) return
-        val cle = cleJournalExamen() ?: return
-        val e = cache.lire(cle) ?: return
-        if (e.echue(System.currentTimeMillis()) || runCatching { journalExamen.importer(e.json) }.isFailure) {
-            cache.effacer(cle)
-        }
-    }
+    fun enregistrerJournalExamen() = saisies.enregistrerExamen()
 
     /** Self sans réseau (socle 40, R10) : passages gardés (48 h) et liste du jour, chiffrés sur le téléphone. */
     val journalSelf = fr.scolia.mobile.core.JournalSelf()
@@ -355,35 +288,12 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     fun qrRepasGardes(): String? = cache.lire(CLE_QR_REPAS)?.takeUnless { it.echue(System.currentTimeMillis()) }?.json
 
     /**
-     * Voyages (VOY-203, CV-41) : appels d'étape pris sans réseau et fiches d'appel, gardés chiffrés jusqu'à 14 jours (un séjour
-     * sans réseau), effacés à la fin de la session.
+     * Voyages (VOY-203, CV-41) : appels d'étape pris sans réseau, gardés chiffrés jusqu'à 14 jours (un séjour sans réseau) pour
+     * la personne qui les a saisis. Les fiches d'appel, elles, sont effacées à la fin de la session.
      */
-    val journalAppelsVoyage = JournalAppelsVoyage()
+    val journalAppelsVoyage get() = saisies.voyage
 
-    fun enregistrerJournalAppelsVoyage() {
-        if (journalAppelsVoyage.estVide()) {
-            cache.effacer(AppelsVoyage.CLE_JOURNAL)
-            return
-        }
-        val maintenant = System.currentTimeMillis()
-        cache.ecrire(
-            AppelsVoyage.CLE_JOURNAL,
-            EntreeCache(journalAppelsVoyage.exporter(), maintenant, maintenant + DureeCache.PLAFOND_VOYAGE_MS, DureeCache.PLAFOND_VOYAGE_MS),
-        )
-    }
-
-    private fun relireJournalAppelsVoyage() {
-        val e = cache.lire(AppelsVoyage.CLE_JOURNAL) ?: return
-        if (e.echue(System.currentTimeMillis())) {
-            cache.effacer(AppelsVoyage.CLE_JOURNAL)
-            return
-        }
-        try {
-            journalAppelsVoyage.importer(e.json)
-        } catch (x: Exception) {
-            cache.effacer(AppelsVoyage.CLE_JOURNAL)
-        }
-    }
+    fun enregistrerJournalAppelsVoyage() = saisies.enregistrerVoyage()
 
     /**
      * Envoie les appels en attente de **toutes** les sorties, même terminées. Appelé à l'ouverture, au retour au premier plan
@@ -513,8 +423,6 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         coffreFiches.toutEffacer()
         fichesHorsSession = false
         versionFiches++
-        journalAppelsVoyage.toutEffacer()
-        cache.effacer(AppelsVoyage.CLE_JOURNAL)
         cache.effacer(AppelsVoyage.CLE_INDEX)
     }
     var lecteur: LecteurHorsLigne? = null
@@ -533,9 +441,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     init {
         // DA1 : aucune lecture échue ne survit au démarrage.
         cache.purgerEchues(System.currentTimeMillis())
-        relireJournalAppel()
-        relireJournalRetenue()
-        relireJournalAppelsVoyage()
+        saisies.purger()
         // Session mobile existante (jeton au coffre) : reprise directe, verrou biométrique ensuite.
         actif?.let {
             configurer(it)
@@ -642,7 +548,8 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             s?.deconnexion() // révocation côté serveur au mieux (le jeton est lu avant effacement)
             coffre.effacer()
-            effacerJournalAppel()
+            effacerEnFinDeSession(abandon = true)
+            saisies.toutEffacer()
             cache.toutEffacer()
             MemoirePushPrefs(getApplication(), r.baseUrl).effacer()
         }
@@ -660,19 +567,15 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     private var reprise: kotlinx.coroutines.Job? = null
 
     /** Gestes et lectures gardés sur le téléphone et non envoyés (écran « Sur ce téléphone »). */
-    fun gestesNonEnvoyes(): Int {
-        relireJournalNuit()
-        relireJournalExamen()
-        return journalAppel.nbEnAttente() + journalRetenue.nbEnAttente() + journalAppelsVoyage.nbEnAttente() +
-            journalNuit.enAttente().size + journalExamen.enAttente().size
-    }
+    fun gestesNonEnvoyes(): Int = saisies.nbEnAttente()
 
     /** Non nul : une déconnexion demandée attend confirmation, avec ce nombre de gestes pas encore envoyés. */
     var deconnexionAConfirmer by mutableStateOf<Int?>(null)
 
     /** MB7 : tout effacer (ordre à distance, ou geste de la personne) : lectures, journaux et fiches de secours. */
     fun effacerHorsLigne() {
-        effacerJournalAppel()
+        effacerEnFinDeSession(abandon = true)
+        saisies.toutEffacer()
         cache.toutEffacer()
     }
 
@@ -717,6 +620,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     /** Retour au premier plan : purge des lectures échues (DA1 : minuit passé pendant l'arrière-plan). */
     fun auPremierPlan() {
         cache.purgerEchues(System.currentTimeMillis())
+        saisies.purger()
         envoyerAppelsVoyageEnFond()
         verifierFichesEnFond()
         // Notifications : réinscrit l'appareil (jeton renouvelé, appareil « vu » récemment côté serveur). Au mieux.
@@ -809,7 +713,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     }
 
     private fun deconnecter() = action {
-        effacerJournalAppel()
+        effacerEnFinDeSession(abandon = true)
         oublierPortail()
         service?.deconnexion()
         etat = EtatConnexion.Deconnecte
@@ -818,7 +722,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
 
     /** Session refusée par le serveur (révocation à distance, expiration). */
     fun sessionPerdue() {
-        effacerJournalAppel(garderExamen = true)
+        effacerEnFinDeSession(abandon = false)
         oublierPortail()
         service?.oublier()
         etat = EtatConnexion.Deconnecte
@@ -846,10 +750,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     }
 }
 
-private const val CLE_JOURNAL_APPEL = "appel.hors_ligne.journal"
 
-private const val CLE_JOURNAL_RETENUE = "retenue.hors_ligne.journal"
 private const val CLE_JOURNAL_SELF = "repas.self.journal"
-private const val CLE_JOURNAL_EXAMEN = "journal-emargement-examen"
 private const val CLE_LISTE_SELF = "repas.self.liste"
 private const val CLE_QR_REPAS = "repas.qr"

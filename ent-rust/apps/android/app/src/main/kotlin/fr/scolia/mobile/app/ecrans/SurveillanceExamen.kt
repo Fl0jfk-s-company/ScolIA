@@ -238,7 +238,6 @@ private fun SalleExamen(modele: AppModele, s: MaSurveillance) {
         }
     }
     LaunchedEffect(s.salleEpreuveId) {
-        modele.relireJournalExamen()
         attente = modele.journalExamen.enAttente().size
         if (attente > 0) try { erreur = envoyer(); version++ } catch (x: CancellationException) { throw x } catch (x: Exception) { gerer(x) }
     }

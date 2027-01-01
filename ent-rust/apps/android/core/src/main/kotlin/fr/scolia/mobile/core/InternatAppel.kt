@@ -231,6 +231,7 @@ suspend fun ApiClient.envoyerPointagesNuit(journal: JournalAppelNuit, cles: Cles
     var refuses = 0
     var motif: String? = null
     for (p in journal.enAttente()) {
+        if (p !in journal.enAttente()) continue
         try {
             cles.executer("internat-pointage:${p.appel}:${p.eleve}:${p.marque}:${p.a}") { k ->
                 pointerNuit(p.appel, PointageNuit(p.eleve, p.marque, p.a), k)

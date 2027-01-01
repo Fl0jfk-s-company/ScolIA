@@ -310,7 +310,6 @@ private struct SalleSurveillance: View {
         }
         .navigationTitle(SurveillanceExamens.titre(surveillance))
         .task {
-            modele.relireJournalExamen()
             attente = modele.journalExamen.enAttente().count
             if attente > 0 { envoyerGestes() }
         }

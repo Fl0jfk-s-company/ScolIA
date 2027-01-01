@@ -54,9 +54,9 @@ public final class CoffreKeychain: CoffreJeton, @unchecked Sendable {
 public final class CacheFichiers: Cache, @unchecked Sendable {
     private let dossier: URL
 
-    public init() {
+    public init(nom: String = "cache_lecture") {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        var d = base.appendingPathComponent("cache_lecture", isDirectory: true)
+        var d = base.appendingPathComponent(nom, isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true,
                                                  attributes: [.protectionKey: FileProtectionType.complete])
         var v = URLResourceValues()
