@@ -247,7 +247,7 @@ fn ListeCampagnes(
                         <div>
                             <strong>{c.titre.clone()}</strong>
                             <span class="texte-attenue">{format!(" — {detail}")}</span>
-                            {lancee.then(|| view! { <BilanCampagne id=id/> })}
+                            {lancee.then(|| view! { <BilanCampagne id=id/> <RetirerCampagne id=id titre=c.titre.clone() ecriture=ecriture/> })}
                         </div>
                         <Badge libelle=libelle_statut(&c.statut) ton=ton_statut(&c.statut)/>
                         {reprendre.then(|| view! {
@@ -292,5 +292,35 @@ fn BilanCampagne(id: Uuid) -> impl IntoView {
             .into_any(),
             _ => ().into_any(),
         }}
+    }
+}
+
+/// Retirer une campagne lancée par erreur : les envois en attente (SMS compris) ne partent pas. Motif obligatoire.
+#[component]
+fn RetirerCampagne(id: Uuid, titre: String, ecriture: Ecriture) -> impl IntoView {
+    let motif = RwSignal::new(String::new());
+    let retirer = Callback::new(move |_| {
+        let m = motif.get_untracked().trim().to_string();
+        ecriture.lancer(async move {
+            session::client().retirer_campagne(id, &m).await?;
+            Ok("Campagne retirée : les envois pas encore partis sont annulés.".to_string())
+        });
+    });
+    view! {
+        <details>
+            <summary>"Retirer cette campagne"</summary>
+            <p class="texte-attenue">"Les messages déjà partis restent reçus. Ceux qui attendent ne partiront pas."</p>
+            <ChampTexte id=format!("camp-retrait-{id}") libelle="Motif du retrait" valeur=motif requis=true/>
+            <Bouton
+                variante=Variante::Danger
+                taille=Taille::Compacte
+                en_cours=ecriture.en_cours
+                desactive=Signal::derive(move || motif.with(|m| m.trim().is_empty()))
+                libelle_accessible=format!("Retirer la campagne {titre}")
+                on_click=retirer
+            >
+                "Retirer"
+            </Bouton>
+        </details>
     }
 }

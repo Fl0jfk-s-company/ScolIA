@@ -442,3 +442,36 @@ async fn n6_desabonnement_d_une_personne_avec_compte() {
     assert!(absences.personnalise && !absences.email);
     assert!(ent.mes_preferences_notification(etab, compte).await.unwrap().email, "le reste de l'e-mail continue");
 }
+
+/// L'élève majeur reçoit les avis qui le déclarent destinataire ; mineur, il n'est pas ajouté.
+#[tokio::test]
+async fn n2_eleve_majeur_destinataire_de_ses_avis() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, eleve) = (cast.etablissement_id, cast.eleve_lea_id);
+    basculer(&ent, etab, PASSAGE_INFIRMERIE.code).await;
+    for (naissance, attendu) in [("2016-01-01", 0_i64), ("2000-01-01", 1)] {
+        sqlx::query("UPDATE ent_eleve SET date_naissance = $3::date WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(eleve)
+            .bind(naissance)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        let evt = publier(&ent, infirmerie(etab, eleve)).await;
+        distribuer(&ent, etab).await;
+        let a = &avis_de(&ent, etab, evt.id).await[0];
+        let retenus: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ent_ntf_destinataire
+              WHERE etablissement_id = $1 AND avis_id = $2 AND personne_id = $3 AND raison_code = 'eleve_majeur' AND retenu",
+        )
+        .bind(etab)
+        .bind(a.id)
+        .bind(eleve)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+        assert_eq!(retenus, attendu, "né le {naissance}");
+    }
+}

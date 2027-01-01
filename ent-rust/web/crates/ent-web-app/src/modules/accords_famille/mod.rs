@@ -33,6 +33,7 @@ pub fn PageAutorisationsFamille() -> impl IntoView {
         <EnTetePage titre="Autorisations à signer".to_string()
             sous_titre="Votre réponse reste la vôtre : l'autre responsable ne la voit pas.".to_string()/>
         <RetourEcriture ecriture=ecriture/>
+        <p><a href=format!("{}/renouvellement", crate::noyau::navigation::FORMULAIRES_FRM)>"Reprendre mes choix de l'an dernier"</a></p>
         <UsagesDeMesAccords/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des autorisations…"/> }.into_any(),

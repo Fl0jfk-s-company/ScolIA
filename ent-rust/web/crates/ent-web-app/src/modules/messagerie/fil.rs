@@ -597,7 +597,7 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
         <section aria-labelledby="msg-reponse-titre" class="msg-section">
             <form class="msg-reponse carte" on:submit=envoyer novalidate>
                 <h2 id="msg-reponse-titre" class="msg-reponse__titre">"Répondre"</h2>
-                {move || fil_id().map(|f| view! {
+                {move || fil_id().filter(|_| droits.get().messagerie_personnel && moteur.with(|m| m.a("ia.utiliser"))).map(|f| view! {
                     <LienBouton href=format!("/web/assistant/message?fil={f}") variante=Variante::Secondaire>
                         "Rédiger avec l'assistant"
                     </LienBouton>
@@ -767,6 +767,10 @@ fn LigneMessage(
                                 let nom = p.nom.clone();
                                 let mime = p.mime_type.clone();
                                 let libelle = format!("Télécharger la pièce jointe {}", p.nom);
+                                // Pièce en analyse ou refusée : on le dit, sans proposer un téléchargement qui échouerait.
+                                if let Some(etat) = p.libelle_etat.clone() {
+                                    return view! { <li class="texte-attenue">{format!("{} : {etat}", p.nom)}</li> }.into_any();
+                                }
                                 view! {
                                     <li>
                                         <Bouton
@@ -780,6 +784,7 @@ fn LigneMessage(
                                         </Bouton>
                                     </li>
                                 }
+                                .into_any()
                             })
                             .collect_view()}
                     </ul>

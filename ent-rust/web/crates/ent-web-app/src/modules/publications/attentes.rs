@@ -11,7 +11,7 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use uuid::Uuid;
 
-use crate::noyau::ecriture::Ecriture;
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
@@ -216,8 +216,11 @@ fn Suivi(id: Uuid, ecriture: Ecriture) -> impl IntoView {
         LocalResource::new(move || async move { session::client().suivi_attentes(id).await });
     let filtre = RwSignal::new(String::new());
     let coupons = RwSignal::new(None::<Vec<CouponDto>>);
+    // Écriture à part : préparer les coupons ne modifie rien, la page ne se relit pas (sinon le panneau se referme
+    // et les coupons disparaissent avant l'impression).
+    let impression = Ecriture::nouveau(Callback::new(|_| {}));
     let imprimer = Callback::new(move |_| {
-        ecriture.lancer(async move {
+        impression.lancer(async move {
             let c = session::client().coupons_attentes(id).await?;
             let n = c.len();
             coupons.set(Some(c));
@@ -233,9 +236,10 @@ fn Suivi(id: Uuid, ecriture: Ecriture) -> impl IntoView {
             Some(Ok(s)) => view! { <Tableau id=id s=s ecriture=ecriture filtre=filtre recharger=Callback::new(move |_| suivi.refetch())/> }.into_any(),
         }}
         <p><a href=ent_web_api::lien_export_attentes(id) download="">"Exporter « à jour / pas à jour » par classe"</a></p>
-        <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours on_click=imprimer>
+        <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=impression.en_cours on_click=imprimer>
             "Préparer les coupons papier"
         </Bouton>
+        <RetourEcriture ecriture=impression/>
         {move || coupons.get().map(|l| view! { <Coupons liste=l/> })}
     }
 }

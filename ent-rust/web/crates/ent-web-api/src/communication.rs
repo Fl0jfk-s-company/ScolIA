@@ -87,6 +87,9 @@ pub struct PieceMessage {
     pub mime_type: String,
     #[serde(default)]
     pub taille_octets: i64,
+    /// Texte affiché à la place du lien quand la pièce n'est pas servie (analyse en cours, refusée).
+    #[serde(default)]
+    pub libelle_etat: Option<String>,
 }
 
 /// Message d'un fil (`MessageDto`).
@@ -208,6 +211,21 @@ impl ApiClient {
             "/messages/fils"
         };
         self.appel(Methode::Get, chemin, None).await
+    }
+
+    /// `GET /messages/fils` page par page (le personnel est servi par 50) : les fils et le curseur de la suite.
+    pub async fn boite_messages_page(
+        &self,
+        archives: bool,
+        apres: Option<&str>,
+    ) -> Result<(Vec<FilBoite>, Option<String>), ApiError> {
+        let mut chemin = format!("/messages/fils?archives={archives}");
+        if let Some(c) = apres {
+            // Curseur `rang|horodatage|id` : seuls `|` , `:` et `+` sont à protéger dans une adresse.
+            let c = c.replace('%', "%25").replace('|', "%7C").replace(':', "%3A").replace('+', "%2B");
+            chemin.push_str(&format!("&apres={c}"));
+        }
+        self.appel_page(&chemin).await
     }
 
     /// `GET /messages/fils/{id}` : messages du fil ; le serveur enregistre les accusés de lecture.

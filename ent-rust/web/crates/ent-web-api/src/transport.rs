@@ -364,3 +364,68 @@ pub(crate) async fn envoyer_fichier(
 ) -> Result<(u16, Vec<u8>), ApiError> {
     Err(ApiError::Indisponible)
 }
+
+/// En-tête de pagination d'ent-api (`GET /messages/fils`).
+#[cfg_attr(not(any(target_arch = "wasm32", feature = "natif")), allow(dead_code))]
+const EN_TETE_CURSEUR: &str = "x-curseur-suivant";
+
+/// `GET` d'une liste paginée : `(statut, corps, curseur de la page suivante)`.
+#[cfg(target_arch = "wasm32")]
+pub(crate) async fn envoyer_page(
+    url: &str,
+    auth: Auth<'_>,
+) -> Result<(u16, String, Option<String>), ApiError> {
+    use gloo_net::http::Request;
+
+    let mut req = Request::get(url).header("Accept", "application/json");
+    match auth {
+        Auth::Bearer(j) => req = req.header("Authorization", &format!("Bearer {j}")),
+        Auth::Cookie => req = req.header(EN_TETE_CSRF, "1"),
+        Auth::Preinscription(j) => req = req.header(EN_TETE_PREINSCRIPTION, j),
+        Auth::Aucun => {}
+    }
+    let reponse = req
+        .send()
+        .await
+        .map_err(|e| ApiError::Reseau(e.to_string()))?;
+    let statut = reponse.status();
+    let curseur = reponse.headers().get(EN_TETE_CURSEUR);
+    let texte = reponse.text().await.unwrap_or_default();
+    Ok((statut, texte, curseur))
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "natif"))]
+pub(crate) async fn envoyer_page(
+    url: &str,
+    auth: Auth<'_>,
+) -> Result<(u16, String, Option<String>), ApiError> {
+    let mut req = reqwest::Client::new()
+        .get(url)
+        .header("Accept", "application/json");
+    match auth {
+        Auth::Bearer(j) => req = req.bearer_auth(j),
+        Auth::Cookie => req = req.header(EN_TETE_CSRF, "1"),
+        Auth::Preinscription(j) => req = req.header(EN_TETE_PREINSCRIPTION, j),
+        Auth::Aucun => {}
+    }
+    let reponse = req
+        .send()
+        .await
+        .map_err(|e| ApiError::Reseau(e.to_string()))?;
+    let statut = reponse.status().as_u16();
+    let curseur = reponse
+        .headers()
+        .get(EN_TETE_CURSEUR)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let texte = reponse.text().await.unwrap_or_default();
+    Ok((statut, texte, curseur))
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(feature = "natif")))]
+pub(crate) async fn envoyer_page(
+    _url: &str,
+    _auth: Auth<'_>,
+) -> Result<(u16, String, Option<String>), ApiError> {
+    Err(ApiError::Indisponible)
+}

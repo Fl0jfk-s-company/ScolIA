@@ -8,7 +8,9 @@
 
 use super::catalogue::NATURES;
 use super::contrat::*;
-use super::destinataires::{personnes_de_l_eleve, planifier_canaux, sujet_gele, Destinations};
+use super::destinataires::{
+    classer, eleve_lui_meme, personnes_de_l_eleve, planifier_canaux, sujet_gele, Destinations, Resolu,
+};
 use super::reglages::{lire_parametre, lire_pref_categorie, lire_reglage, local_de, vers_utc};
 use super::temps::{decider, ContexteTemps, Moment};
 use chrono::{DateTime, Duration, Utc};
@@ -263,8 +265,19 @@ pub async fn aviser(conn: &mut PgConnection, d: DemandeAvis) -> Result<AvisCree,
     }
     let personnes = match (n.sujet, d.eleve_id) {
         (TypeSujet::Eleve, Some(eleve)) => {
-            personnes_de_l_eleve(conn, d.etablissement_id, eleve, n.droit_requis, d.effet_le)
-                .await?
+            let mut liees =
+                personnes_de_l_eleve(conn, d.etablissement_id, eleve, n.droit_requis, d.effet_le)
+                    .await?;
+            if n.eleve_destinataire != EleveDest::Jamais {
+                let majeur = n.eleve_destinataire == EleveDest::SiMajeur;
+                if let Some(ligne) =
+                    eleve_lui_meme(conn, d.etablissement_id, eleve, majeur, d.effet_le).await?
+                {
+                    let exclusion = classer(&ligne, n.droit_requis);
+                    liees.push(Resolu { ligne, exclusion });
+                }
+            }
+            liees
         }
         _ => Vec::new(),
     };
@@ -302,7 +315,11 @@ pub async fn aviser(conn: &mut PgConnection, d: DemandeAvis) -> Result<AvisCree,
         .bind(l.compte_id)
         .bind(l.personne_id)
         .bind(l.foyer_id)
-        .bind(raison(l.compte_id.is_some()))
+        .bind(if Some(l.personne_id) == d.eleve_id {
+            "eleve_majeur"
+        } else {
+            raison(l.compte_id.is_some())
+        })
         .bind(p.exclusion.is_none())
         .bind(p.exclusion)
         .execute(&mut *conn)
