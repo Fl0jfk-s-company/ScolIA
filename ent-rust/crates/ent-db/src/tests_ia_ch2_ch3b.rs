@@ -793,3 +793,40 @@ async fn la_liste_des_classes_compte_les_presents_et_suit_le_perimetre() {
         .await
         .is_err());
 }
+
+/// P12 : les trois lectures de paiement sont ouvertes à qui a le droit, sans IBAN ; les brouillons restent à venir.
+#[tokio::test]
+async fn p12_les_lectures_de_paiement_repondent_dans_les_droits() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let compta = c.compta.user_id;
+    let (admin, parent) = (c.admin.user_id, c.parent_lea.user_id);
+    // Tâches « avec modèle » : fermées tant que l'établissement ne les ouvre pas, et la formation est demandée avant.
+    for user in [compta, parent] {
+        sqlx::query("INSERT INTO ent_ia_formation (etablissement_id, user_id, version_support) VALUES ($1, $2, 1000) ON CONFLICT DO NOTHING")
+            .bind(etab)
+            .bind(user)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+    }
+    ent.ia_parametrer(etab, admin, "admin", &IaReglageModif { actif: Some(true), ..Default::default() }).await.unwrap();
+    assert!(ent.ia_tache_executer(etab, compta, ent_auth::Role::Compta.as_str(), "paiements.resume_file").await.is_err(), "fermée par défaut");
+    for (code, profil) in [
+        ("paiements.resume_file", Profil::Personnel),
+        ("paiements.suggerer_identification", Profil::Personnel),
+        ("paiements.expliquer_rejet", Profil::Personnel),
+    ] {
+        ent.ia_tache_ouvrir(etab, admin, "admin", code, profil, true, None).await.unwrap_or_else(|e| panic!("{code} : {e}"));
+    }
+    for code in ["paiements.resume_file", "paiements.suggerer_identification", "paiements.expliquer_rejet"] {
+        let r = ent.ia_tache_executer(etab, compta, ent_auth::Role::Compta.as_str(), code).await.unwrap_or_else(|e| panic!("{code} : {e}"));
+        assert!(!r.texte.is_empty() && !r.avec_modele, "{code}");
+        assert!(!r.texte.contains("FR7"), "{code} : jamais d'IBAN");
+    }
+    // L'ouverture aux familles n'existe pas encore (lots CH12 et CH13) : le payeur reste refusé.
+    assert!(ent.ia_tache_ouvrir(etab, admin, "admin", "paiements.expliquer_rejet", Profil::Responsable, true, None).await.is_err());
+    assert!(ent.ia_tache_executer(etab, parent, "parent", "paiements.expliquer_rejet").await.is_err());
+    assert!(ent.ia_tache_executer(etab, parent, "parent", "paiements.resume_file").await.is_err());
+    assert!(ent.ia_tache_executer(etab, compta, ent_auth::Role::Compta.as_str(), "paiements.preparer_relance").await.is_err());
+}

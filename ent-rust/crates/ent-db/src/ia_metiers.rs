@@ -69,11 +69,11 @@ fn vue(titre: String, lignes: Vec<String>, vide: &str) -> VueMetier {
     }
 }
 
-fn euros(centimes: i64) -> String {
+pub(crate) fn euros(centimes: i64) -> String {
     format!("{},{:02} €", centimes / 100, (centimes % 100).abs())
 }
 
-fn jj(d: NaiveDate) -> String {
+pub(crate) fn jj(d: NaiveDate) -> String {
     d.format("%d/%m/%Y").to_string()
 }
 
