@@ -697,7 +697,7 @@ async fn nominatif_ouvert_par_la_direction_au_seul_responsable_journalise() {
     assert!(est_forbidden(&x.c.ent.voyage_nominatif_ouvrir(&x.porteur(), x.s.id, "x").await.unwrap_err()));
     assert!(x.c.ent.voyage_nominatif_ouvrir(&x.dir(), x.s.id, " ").await.is_err());
     x.c.ent.voyage_nominatif_ouvrir(&x.dir(), x.s.id, "Relances des familles par le responsable").await.unwrap();
-    assert!(matches!(x.c.ent.voyage_nominatif_ouvrir(&x.dir(), x.s.id, "bis").await.unwrap_err(), EntDbError::Domain(domain_eleve::DomainError::Conflit)));
+    assert!(matches!(x.c.ent.voyage_nominatif_ouvrir(&x.dir(), x.s.id, "bis").await.unwrap_err(), EntDbError::Refus(crate::service::RefusMetier::Conflit, _)), "déjà ouvert : conflit expliqué");
     // E1 : un plan long est accordé AVANT l'ouverture ; le responsable ne doit jamais le voir.
     x.c.ent.voyage_plan_accorder(&x.compta(), x.s.id, x.p1, x.compte_c, 6, Some("Étalement demandé")).await.unwrap();
     // Le responsable (porteur) lit ; un autre professeur et l'accueil non ; chaque lecture est journalisée.
