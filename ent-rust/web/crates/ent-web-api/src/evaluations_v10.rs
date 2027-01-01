@@ -33,6 +33,16 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /eva/v10/communes/{id}/candidates` : les évaluations qu'on peut encore rattacher (direction).
+    pub async fn eva10_candidates(&self, id: Uuid) -> Result<Vec<CommuneEvaluationDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eva/v10/communes/{id}/candidates"),
+            None,
+        )
+        .await
+    }
+
     /// `POST /eva/v10/communes/{id}/rattacher` (tout ou rien).
     pub async fn eva10_rattacher(
         &self,

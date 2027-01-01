@@ -47,14 +47,12 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation::CONSEILS_CLASSE;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
-use modele::{libelle_statut_periode, periode_par_defaut, services_hors_enseignements};
+use modele::{
+    libelle_statut_periode, periode_par_defaut, phrase_journal, services_hors_enseignements,
+};
 
 /// Racine des écrans d'évaluation.
 pub const RACINE: &str = "/web/evaluations";
-
-pub fn lien_grille(service: Uuid, periode: Uuid) -> String {
-    format!("{RACINE}/grille-historique?service={service}&periode={periode}")
-}
 
 pub fn lien_classe(classe: Uuid, periode: Uuid) -> String {
     format!("{RACINE}/classes/{classe}?periode={periode}")
@@ -305,6 +303,7 @@ fn PanneauPeriode(
                         aide="Inscrit dans le journal de la période : qui, quand, pourquoi."
                     />
                 })}
+                {peut.then(|| view! { <JournalPeriode periode=p.id/> })}
                 {peut.then(|| view! {
                     <div class="eva-actions" role="group" aria-label="Verrou de la période">
                         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=changer("ouverte")>"Ouvrir"</Bouton>
@@ -314,6 +313,43 @@ fn PanneauPeriode(
                 })}
             }
         })}
+    }
+}
+
+/// Direction : qui a changé le verrou de la période, quand et pourquoi (lu à la demande).
+#[component]
+fn JournalPeriode(periode: Uuid) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let journal = LocalResource::new(move || {
+        let lire = ouvert.get();
+        async move {
+            if lire {
+                session::client().journal_periode(periode).await.map(Some)
+            } else {
+                Ok(None)
+            }
+        }
+    });
+    view! {
+        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>
+            "Journal de la période"
+        </Bouton>
+        {move || match journal.get() {
+            Some(Err(e)) => view! {
+                <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| journal.refetch())/>
+            }.into_any(),
+            Some(Ok(Some(l))) if l.is_empty() => view! {
+                <p class="texte-attenue">"Aucun changement de verrou pour cette période."</p>
+            }.into_any(),
+            Some(Ok(Some(l))) => view! {
+                <ul class="jvs-liste">
+                    {l.into_iter().map(|j| view! {
+                        <li class="jvs-ligne">{phrase_journal(&j)}</li>
+                    }).collect_view()}
+                </ul>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
     }
 }
 
@@ -352,7 +388,6 @@ fn ListesPersonnel(
                                 " · "{match e.effectif { 1 => "1 élève".to_string(), n => format!("{n} élèves") }}
                                 {e.professeur_principal.then(|| view! { " " <Badge libelle="Professeur principal" ton=TonEtat::Info/> })}
                             </span>
-                            <a href=lien_grille(e.service_id, periode)>"Ouvrir la grille (historique)"</a>
                         </li>
                     }).collect_view()}
                 </ul>
@@ -374,7 +409,6 @@ fn ListesPersonnel(
                                     <strong>{s.cible_code.clone()}</strong>" · "{s.matiere_libelle.clone()}
                                     {s.professeur_principal.then(|| view! { " " <Badge libelle="Professeur principal" ton=TonEtat::Info/> })}
                                 </span>
-                                <a href=lien_grille(s.service_id, periode)>"Ouvrir la grille (historique)"</a>
                             </li>
                         }).collect_view()}
                     </ul>

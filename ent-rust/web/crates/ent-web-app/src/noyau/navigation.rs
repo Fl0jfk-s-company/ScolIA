@@ -11,6 +11,8 @@ pub const ACCUEIL: &str = "/web";
 pub const EMPLOI_DU_TEMPS: &str = "/web/emploi-du-temps";
 /// EDT de la semaine (personnel, classe, salle, élève) : S2-5.
 pub const EDT_SEMAINE: &str = "/web/edt/semaine";
+/// Tableau « demain » (socle 10, T4) : `edt.demain_lire` (vie scolaire comprise).
+pub const EDT_DEMAIN: &str = "/web/edt/demain";
 /// Création, modification et import des cours de l'emploi du temps (`edt.gerer`).
 pub const EDT_COURS: &str = "/web/edt/cours";
 /// Absences de personnel et remplacements (`edt.gerer`) : S2-5.
@@ -869,6 +871,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel && moteur.a("edt.maintenant_lire") {
         v.push(entree("Où est… ?", OU_EST, NomIcone::Personne));
+    }
+    if droits.personnel && moteur.a("edt.demain_lire") {
+        v.push(entree("Demain", EDT_DEMAIN, NomIcone::Agenda));
     }
     // Socle 10 : demandes des professeurs, file de l'adjoint, abonnement à un agenda (le serveur revérifie chaque route).
     if moteur.a("edt.demande_faire") {

@@ -57,6 +57,9 @@ pub struct JournalPeriodeDto {
     pub statut_apres: String,
     pub motif: Option<String>,
     pub acteur_user_id: Uuid,
+    /// Nom de la personne (vide si son compte n'existe plus).
+    #[serde(default)]
+    pub acteur_nom: String,
     pub cree_le: DateTime<Utc>,
 }
 
