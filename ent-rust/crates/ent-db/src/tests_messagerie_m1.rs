@@ -20,6 +20,12 @@ pub(crate) async fn labo() -> Option<(PgEnt, LaboCast)> {
     ent.migrate().await.expect("migrate");
     ent.install_mail_dry_run();
     let cast = ent.seed_labo_cast().await.expect("seed cast");
+    // Les avis de facture du jeu d'essai attendent leur envoi : ces essais comptent ce que le distributeur réclame.
+    sqlx::query("DELETE FROM ent_notification_envoi WHERE etablissement_id = $1 AND statut = 'en_attente'")
+        .bind(cast.etablissement_id)
+        .execute(ent.pool_verif())
+        .await
+        .expect("avis du jeu d'essai retirés");
     Some((ent, cast))
 }
 
