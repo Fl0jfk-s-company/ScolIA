@@ -4079,6 +4079,17 @@ pub(crate) async fn payeurs_interdits(
     Ok(rows.into_iter().map(|r| r.0).collect())
 }
 
+/// Les payeurs à qui un avis peut être remis : sans eux, pas de prélèvement (aucun débit sans pré-notification).
+pub(crate) async fn payeurs_joignables_conn(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+) -> Result<Vec<Uuid>, EntDbError> {
+    let interdits = payeurs_interdits(conn, etab, foyer).await?;
+    let comptes = comptes_payeurs(conn, etab, foyer).await?;
+    Ok(comptes.into_iter().filter(|c| !interdits.contains(c)).collect())
+}
+
 /// Un payeur écarté ne disparaît pas en silence : la comptabilité est prévenue, sans le motif. `cle` dédoublonne.
 pub(crate) async fn signaler_avis_non_envoye(
     conn: &mut PgConnection,

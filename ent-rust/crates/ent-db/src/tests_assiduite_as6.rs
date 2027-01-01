@@ -656,8 +656,6 @@ async fn as6_prevenir_maintenant_passe_par_le_moteur_en_u3_sans_delai() {
         .await
     ));
     // Léa est absente à 8 h : l'avis ordinaire est planifié (délai de 20 minutes).
-    // Les avis déjà reçus par ce parent (factures du jeu d'essai) ne comptent pas.
-    let deja = compte(&ent, "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2", etab, parent).await;
     appel(&ent, &cast, jour, (8, 0), (9, 0), &[(lea, "absent")]).await;
     distribuer(&ent, etab).await;
     let ordinaires: Vec<(Uuid, String)> = sqlx::query_as(
@@ -671,7 +669,7 @@ async fn as6_prevenir_maintenant_passe_par_le_moteur_en_u3_sans_delai() {
     assert_eq!(ordinaires.len(), 1);
     assert_eq!(ordinaires[0].1, "planifie");
     // Rien n'est parti : aucun envoi direct.
-    assert_eq!(compte(&ent, "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2", etab, parent).await, deja);
+    assert_eq!(compte(&ent, "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind <> 'facture'", etab, parent).await, 0);
     // La CPE prévient maintenant.
     let r = ent.prevenir_maintenant_for_actor(etab, cast.cpe.user_id, "cpe", req()).await.unwrap();
     assert!(!r.deja_fait && r.avis_retire && !r.sans_destinataire && r.destinataires >= 1, "{r:?}");

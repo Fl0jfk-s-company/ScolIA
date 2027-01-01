@@ -127,6 +127,12 @@ async fn payeur_interdit_de_communication_rien_ne_part_et_la_compta_le_sait() {
         }
     };
 
+    let lot = || async {
+        let b = ent_types::finances::PreparationBody { date_execution: jour };
+        ent.apercu_prelevements_for_actor(etab, cast.compta.user_id, "compta", &b).await.unwrap()
+    };
+    assert!(lot().await.lignes.iter().any(|l| l.foyer_id == foyer), "payeur normal : prélevable");
+
     // Payeur normal : les deux moteurs le préviennent.
     let normal = Uuid::new_v4();
     envoyer("facture", normal, false).await;
@@ -154,6 +160,10 @@ async fn payeur_interdit_de_communication_rien_ne_part_et_la_compta_le_sait() {
         assert_eq!(pour_le_parent(source).await, 0, "{kind}");
     }
     assert_eq!(nouveau_moteur(Uuid::new_v4()).await, 0);
+    // Personne à qui remettre la pré-notification : le foyer est écarté du lot, pas prélevé.
+    let apres = lot().await;
+    assert!(!apres.lignes.iter().any(|l| l.foyer_id == foyer), "prélevé sans pré-notification");
+    assert!(apres.ecartes.iter().any(|e| e.foyer_id == foyer));
     let (signales, motif): (i64, i64) = sqlx::query_as(
         "SELECT count(*), count(*) FILTER (WHERE corps ILIKE '%ordonnance%' OR corps ILIKE '%interdi%')
            FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'fin.avis_non_envoye'

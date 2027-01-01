@@ -2907,21 +2907,19 @@ async fn facture_et_bourse_notifient_les_responsables() {
         .list_mails_recents_for_actor(etab, Role::Direction.as_str(), 200)
         .await
         .expect("lecture outbox mail");
-    // N11 : l'avis de facture passe par la brique pour qui a un compte ; seul un payeur sans compte reçoit un courriel direct.
-    let avises: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'facture' AND source_event_id = $2",
+    // N11 : l'avis de facture passe par la brique de notification (envoi planifié), sans second courriel direct.
+    let avis_facture: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_notification_envoi WHERE etablissement_id = $1 AND source_id = $2 AND canal = 'email'",
     )
     .bind(etab)
-    .bind(crate::notif_modules::uuid_stable(&format!("facture:{}", facture.id)))
+    .bind(facture.id)
     .fetch_one(ent.pool_verif())
     .await
-    .expect("lecture des notifications");
+    .expect("lecture des envois planifiés");
+    assert!(avis_facture >= 1, "la facture émise doit être notifiée aux responsables");
     assert!(
-        avises > 0
-            || mails
-                .iter()
-                .any(|m| m.kind == "facture" && m.source_id == Some(facture.id)),
-        "la facture émise doit être notifiée aux responsables"
+        !mails.iter().any(|m| m.kind == "facture" && m.source_id == Some(facture.id)),
+        "pas de second courriel direct"
     );
     assert!(
         mails
