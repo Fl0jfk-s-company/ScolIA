@@ -12,9 +12,6 @@ use crate::sante_s1::{introuvable, refus};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 
-/// Jusqu'où l'on réserve à l'avance, en jours.
-const HORIZON_JOURS: u64 = 14;
-
 fn conflit(m: &'static str) -> EntDbError {
     refus(RefusMetier::Conflit, m)
 }
@@ -25,6 +22,10 @@ async fn places_tx(
     etab: Uuid,
     eleve: Uuid,
 ) -> Result<Vec<PlaceCdiDto>, EntDbError> {
+    let horizon = crate::structure_etab::structure::parametre(c, etab, "cdi.reservation_horizon_jours")
+        .await?
+        .as_i64()
+        .unwrap_or(14) as i32;
     let l = sqlx::query(
         "WITH maintenant AS (SELECT (now() AT TIME ZONE 'Europe/Paris') AS t),
          jours AS (SELECT ((SELECT t FROM maintenant)::date + i) AS jour FROM generate_series(0, $3::int) i)
@@ -51,7 +52,7 @@ async fn places_tx(
     )
     .bind(etab)
     .bind(eleve)
-    .bind(HORIZON_JOURS as i32)
+    .bind(horizon)
     .fetch_all(c)
     .await
     .map_err(db)?;

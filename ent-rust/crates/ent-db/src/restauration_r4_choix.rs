@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, Timelike, Utc, Weekday};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, Timelike, Utc};
 use domain_eleve::{DomainError, StatutDroit};
 use serde::Serialize;
 use sqlx::{PgConnection, Row};
@@ -353,7 +353,7 @@ impl PgEnt {
             .collect())
     }
 
-    /// RES-148 : le jeudi, les familles (ou l'élève majeur) des habitués de la réservation qui n'ont rien réservé pour
+    /// RES-148 : au jour choisi par l'établissement (jeudi par défaut), les familles (ou l'élève majeur) des habitués de la réservation qui n'ont rien réservé pour
     /// la semaine suivante reçoivent un rappel (une fois ; désactivable par l'établissement et par les préférences).
     pub async fn repas_rappels_reservation_a(
         &self,
@@ -362,10 +362,9 @@ impl PgEnt {
     ) -> Result<usize, EntDbError> {
         let paris = domain_eleve::heure_paris(maintenant);
         let jour = paris.date();
-        if jour.weekday() != Weekday::Thu || paris.hour() < 8 {
+        if paris.hour() < 8 {
             return Ok(0);
         }
-        let lundi = jour + Duration::days(4);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if !crate::structure_etab::structure::booleen(
             &mut tx,
@@ -376,6 +375,13 @@ impl PgEnt {
         {
             return Ok(0);
         }
+        let choisi = crate::structure_etab::structure::parametre(&mut tx, etab, "restauration.rappel_reservation_jour")
+            .await?
+            .as_i64()
+            .unwrap_or(4);
+        let Some(lundi) = lundi_du_rappel(jour, choisi) else {
+            return Ok(0);
+        };
         // Habitués : une réservation dans les six dernières semaines ; rien (ni réservation, ni forfait) la semaine
         // suivante.
         let eleves: Vec<Uuid> = sqlx::query_scalar(
@@ -440,6 +446,27 @@ impl PgEnt {
             }
         }
         Ok(total)
+    }
+}
+
+/// Lundi de la semaine suivante, si `jour` est le jour de rappel choisi (1 lundi … 7 dimanche).
+fn lundi_du_rappel(jour: NaiveDate, choisi: i64) -> Option<NaiveDate> {
+    let n = i64::from(jour.weekday().number_from_monday());
+    (n == choisi).then(|| jour + Duration::days(8 - n))
+}
+
+#[cfg(test)]
+mod tests_rappel {
+    use super::*;
+
+    #[test]
+    fn le_rappel_part_au_jour_choisi_et_vise_le_lundi_suivant() {
+        let j = |d| NaiveDate::from_ymd_opt(2027, 3, d).unwrap();
+        // 4 mars 2027 : un jeudi ; 3 mars : un mercredi.
+        assert_eq!(lundi_du_rappel(j(4), 4), Some(j(8)));
+        assert_eq!(lundi_du_rappel(j(3), 4), None);
+        assert_eq!(lundi_du_rappel(j(3), 3), Some(j(8)));
+        assert_eq!(lundi_du_rappel(j(5), 5), Some(j(8)));
     }
 }
 

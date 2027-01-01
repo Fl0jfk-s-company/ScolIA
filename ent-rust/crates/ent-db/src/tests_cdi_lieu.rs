@@ -267,6 +267,18 @@ async fn un_eleve_reserve_et_annule_sa_place() {
         reservable: true,
     };
     ent.cdi_creneau_ajouter_for_actor(etab, dir, "direction", n.clone()).await.unwrap();
+    // L'horizon de réservation est réglable : à un jour, la place d'après-demain n'est plus proposée.
+    let direction = crate::ref_commun::Acteur { etablissement_id: etab, user_id: dir, role: "direction" };
+    let regler = |jours: i64| {
+        let (ent, direction) = (&ent, &direction);
+        async move {
+            let p = ent.structure_parametres(direction).await.unwrap().into_iter().find(|p| p.definition.cle == "cdi.reservation_horizon_jours").unwrap();
+            ent.structure_parametre_definir(direction, "cdi.reservation_horizon_jours", serde_json::json!(jours), p.personnalise.then_some(p.version)).await.unwrap();
+        }
+    };
+    regler(1).await;
+    assert!(!ent.cdi_places_for_actor(&eleve).await.unwrap().iter().any(|x| x.jour == demain));
+    regler(14).await;
     let d = ent_types::cdi_lieu::ReserverPlaceDto { jour: demain, debut: n.debut, fin: n.fin };
     let prof = crate::ref_commun::Acteur { etablissement_id: etab, user_id: cast.prof.user_id, role: "prof" };
     assert!(ent.cdi_place_reserver_for_actor(&prof, d.clone()).await.is_err());
