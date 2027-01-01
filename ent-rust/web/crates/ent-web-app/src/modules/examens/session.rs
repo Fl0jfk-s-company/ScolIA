@@ -9,8 +9,8 @@ use ent_types::examens::{
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, Dialogue, EtatVide, LienBouton, Niveau, Selection,
-    Squelette, TonEtat, Variante, ZoneTexte,
+    Alerte, Badge, Bouton, ChampTexte, Confirmation, Dialogue, EtatVide, LienBouton, Niveau,
+    Selection, Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -98,7 +98,9 @@ fn Detail(d: SessionDetailDto, version: RwSignal<u32>) -> impl IntoView {
     let version_session = s.version;
     let publie = s.calendrier_publie;
     let planifiee = etat == "planifiee";
+    let confirmer_publication = RwSignal::new(false);
     let publier = Callback::new(move |_| {
+        confirmer_publication.set(false);
         ecriture.lancer(async move {
             let n = session_web::client().examens_calendrier_publier(id).await?;
             Ok(format!(
@@ -175,7 +177,8 @@ fn Detail(d: SessionDetailDto, version: RwSignal<u32>) -> impl IntoView {
                         <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=planifier>"Planifier la session"</Bouton>
                     })}
                     {(planifiee && !publie).then(|| view! {
-                        <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=publier>"Publier le calendrier"</Bouton>
+                        <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours
+                            on_click=Callback::new(move |_| confirmer_publication.set(true))>"Publier le calendrier"</Bouton>
                     })}
                     <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert_dup.set(true))>"Dupliquer pour l'an prochain"</Bouton>
                     {m.a("examens.parametrer").then(|| view! {
@@ -184,6 +187,9 @@ fn Detail(d: SessionDetailDto, version: RwSignal<u32>) -> impl IntoView {
                 </div>
             })
         }}
+        <Confirmation ouvert=confirmer_publication id="exa-publier" titre="Publier le calendrier ?"
+            message="Les élèves de la session et leurs responsables seront prévenus. Un avis envoyé ne se reprend pas."
+            libelle_confirmer="Publier et prévenir" on_confirmer=publier/>
         <Dialogue ouvert=ouvert_dup titre="Dupliquer la session" id="exa-dup">
             <form on:submit=dupliquer novalidate=true>
                 <p>"La copie est un brouillon : mêmes épreuves, sans public ni candidat. Les dates décalées sont à valider."</p>

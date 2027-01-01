@@ -99,6 +99,24 @@ impl PgEnt {
                 return Err(refus("une valeur est négative, ou un effectif est sous le seuil de diffusion de l'indicateur : il ne se reprend pas"));
             }
         }
+        // Une cellule mal écrite (« 6e » pour « Sixième ») ne serait jamais rapprochée : on la refuse au lieu de l'avaler.
+        let mut connues: HashMap<&str, Vec<String>> = HashMap::new();
+        for (code, cellule, _) in &lignes {
+            if !connues.contains_key(code.as_str()) {
+                let valeurs = self.pilotage_valeur(etab, acteur, role, code, periode).await?;
+                let ids: Vec<Uuid> = valeurs.iter().filter_map(|v| v.modalite_1).collect();
+                let mut noms: Vec<String> = self.pilotage_modalites_libelles(etab, acteur, role, &ids).await?.into_iter().map(|(_, n)| n.to_lowercase()).collect();
+                if !valeurs.is_empty() {
+                    noms.push("établissement".into());
+                }
+                connues.insert(code, noms);
+            }
+            // Rien n'est encore calculé pour la période : on ne peut pas juger, la reprise est acceptée.
+            let noms = &connues[code.as_str()];
+            if !noms.is_empty() && !noms.contains(&cellule.to_lowercase()) {
+                return Err(refus("une cellule n'est pas reconnue : écrivez « Établissement » ou un libellé tel qu'il est affiché (par exemple « Sixième »)"));
+            }
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pil_periode WHERE etablissement_id = $1 AND id = $2)")
             .bind(etab).bind(periode).fetch_one(&mut *tx).await.map_err(db)?;

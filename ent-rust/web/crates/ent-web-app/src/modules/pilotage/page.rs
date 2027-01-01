@@ -369,7 +369,7 @@ fn Evolution(code: String, periode: Uuid, unite: String, discret: RwSignal<bool>
                                         <th scope="row">{periode}</th>
                                         <td class="pil-nombre">{move || if discret.get() { "•••".to_string() } else { texte.clone() }}</td>
                                         <td>{move || (!discret.get()).then(|| view! {
-                                            <span aria-hidden="true" style=format!("display:block;height:0.75rem;width:{b}%;background:currentColor")></span>
+                                            <svg aria-hidden="true" width="100%" height="12"><rect width=format!("{b}%") height="12" fill="currentColor"></rect></svg>
                                         })}</td>
                                     </tr> }
                                 }).collect_view()}
