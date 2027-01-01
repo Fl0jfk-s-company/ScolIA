@@ -486,3 +486,57 @@ fn catalogue_du_cdi_lots_d_import_et_articles() {
         assert!(r.json["prets_n1"].is_i64(), "{}", r.texte);
     });
 }
+
+#[test]
+fn badge_rappele_au_depart_d_un_agent() {
+    let Some(m) = monde() else { return };
+    rt().block_on(async {
+        let dir = m.jeton(Acteur::Direction);
+        let admin = m.jeton(Acteur::Admin);
+        let prof_user = m.a.user_ids[&Acteur::Prof];
+
+        let agent = json!({ "personne": { "nom": "Badge", "prenom": "Agent" }, "confirmer_nouvelle": true });
+        let r = m.appel("POST", "/personnels/agents", Some(&dir), Some(&agent)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let agent_id = r.json["agent_id"].as_str().unwrap().to_string();
+        let personne: uuid::Uuid = r.json["personne_id"].as_str().unwrap().parse().unwrap();
+        let engagement = json!({ "du": "2025-09-01", "nature": "titulaire", "employeur_type": "organisme_gestion" });
+        let r = m.appel("POST", &format!("/personnels/agents/{agent_id}/engagements"), Some(&dir), Some(&engagement)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+
+        // Le compte du professeur devient celui de cet agent : c'est à lui qu'on remet le badge.
+        let url = std::env::var("ENT_DATABASE_URL").unwrap();
+        let pool = sqlx::PgPool::connect(&url).await.unwrap();
+        let mut t = pool.begin().await.unwrap();
+        for cle in ["app.etablissement_id", "app.tenant_id"] {
+            sqlx::query("SELECT set_config($1, $2, true)").bind(cle).bind(m.a.objets.etab.to_string()).execute(&mut *t).await.unwrap();
+        }
+        sqlx::query("UPDATE ent_personne SET user_id = NULL WHERE user_id = $1").bind(prof_user).execute(&mut *t).await.unwrap();
+        sqlx::query("UPDATE ent_personne SET user_id = $1 WHERE id = $2").bind(prof_user).bind(personne).execute(&mut *t).await.unwrap();
+        t.commit().await.unwrap();
+
+        let bien = json!({ "categorie": "cle", "etiquette": "BADGE-DEPART", "libelle": "Badge portail" });
+        let r = m.appel("POST", "/materiel/biens", Some(&admin), Some(&bien)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let bien_id = r.json["id"].as_str().unwrap().to_string();
+        let classement = json!({ "etiquette": "BADGE-DEPART", "sous_categorie_id": null, "badge": true });
+        let r = m.appel("POST", "/materiel/classement", Some(&admin), Some(&classement)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let pret = json!({ "bien_id": bien_id, "user_id": prof_user, "retour_prevu": "2027-07-01" });
+        let r = m.appel("POST", "/materiel/prets", Some(&admin), Some(&pret)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+
+        let depart = json!({ "date_depart": chrono::Utc::now().date_naive(), "motif_fin": "demission" });
+        let r = m.appel("POST", &format!("/personnels/agents/{agent_id}/departs"), Some(&dir), Some(&depart)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        assert_eq!(r.json["recap"]["badges_a_desactiver"], json!(1), "{}", r.texte);
+        let id = r.json["id"].as_str().unwrap().to_string();
+        let liste = m.appel("GET", "/materiel/classement", Some(&admin), None).await;
+        assert_eq!(liste.json[0]["a_desactiver"], json!(true), "{}", liste.texte);
+
+        let r = m.appel("POST", &format!("/materiel/badges/{bien_id}/desactivation"), Some(&admin), Some(&json!({ "faite": true }))).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let r = m.appel("GET", &format!("/personnels/departs/{id}"), Some(&dir), None).await;
+        assert_eq!(r.json["recap"]["badges_a_desactiver"], json!(0), "{}", r.texte);
+    });
+}
