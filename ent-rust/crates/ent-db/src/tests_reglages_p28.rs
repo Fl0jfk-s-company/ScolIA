@@ -35,7 +35,7 @@ pub(crate) async fn forcer<'q>(ent: &PgEnt, requete: sqlx::query::Query<'q, sqlx
 
 /// L'adulte lié à l'enfant exerce l'autorité parentale, et l'enfant est mineur.
 async fn titulaire(ent: &PgEnt, etab: Uuid, eleve: Uuid, parent: Uuid) {
-    forcer(ent, sqlx::query("UPDATE ent_eleve SET date_naissance = current_date - 4000 WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(eleve)).await;
+    forcer(ent, sqlx::query("UPDATE ent_eleve SET date_naissance = ent_aujourdhui_etab($1) - 4000 WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(eleve)).await;
     forcer(ent, sqlx::query("UPDATE ent_eleve_lien SET autorite_parentale = true WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3").bind(etab).bind(eleve).bind(parent)).await;
 }
 
