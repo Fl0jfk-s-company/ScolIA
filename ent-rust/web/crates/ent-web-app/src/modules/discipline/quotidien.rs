@@ -256,10 +256,10 @@ fn LigneExclusion(x: ExclusionVueDto, ecriture: Ecriture) -> impl IntoView {
     view! {
         <li class="dis-personne" aria-label=titre.clone()>
             <h2 class="dis-titre-section">{titre.clone()}</h2>
-            <p>{format!("Exclu à {}", date_heure_paris(x.exclu_le))}</p>
+            <p>{format!("Exclu le {}", date_heure_paris(x.exclu_le))}</p>
             {x.travail.clone().map(|t| view! { <p>{format!("Travail à faire : {t}")}</p> })}
             {match arrive {
-                Some(a) => view! { <Badge libelle=format!("Arrivé à {}", date_heure_paris(a)) ton=TonEtat::Ok/> }.into_any(),
+                Some(a) => view! { <Badge libelle=format!("Arrivé le {}", date_heure_paris(a)) ton=TonEtat::Ok/> }.into_any(),
                 None => view! {
                     <Badge libelle="Arrivée non confirmée" ton=TonEtat::Avertissement/>
                     {move || accueille().then(|| view! {
