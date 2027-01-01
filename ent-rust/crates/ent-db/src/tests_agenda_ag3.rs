@@ -859,3 +859,48 @@ async fn deplacer_une_reservation_ou_sa_serie() {
         .unwrap();
     assert!(b12.cours[0].matiere.is_some() && b12.cours[0].professeur.is_some());
 }
+
+/// AGD-241 : la salle prise par un cours se demande à qui gère l'emploi du temps, sans rien y écrire.
+#[tokio::test]
+async fn echange_de_salle_demande_sans_ecrire_l_emploi_du_temps() {
+    let Some((ent, cast, d)) = labo().await else {
+        return;
+    };
+    let p0 = prof(&cast, 0);
+    let j = lundi_futur();
+    let _ = creneau(&ent, &cast, Some(d.cours), 1, h(8, 0), h(9, 0), Some("B12")).await;
+    ent.ref_generer_seances(&adm(&cast), d.annee_id, Some(j), Some(j + Duration::days(6)))
+        .await
+        .unwrap();
+    let echange = |a: u32, b: u32| DemandeEchangeSalle {
+        salle_id: d.salle,
+        jour: j,
+        heure_debut: h(a, 0),
+        heure_fin: h(b, 0),
+        motif: Some("Vidéoprojecteur".into()),
+    };
+    // Salle libre à cette heure : on la réserve, on ne demande pas d'échange.
+    assert!(matches!(
+        ent.agenda_demander_echange_salle(&p0, echange(14, 15)).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+    let parent = Acteur {
+        etablissement_id: cast.etablissement_id,
+        user_id: cast.parent_lea.user_id,
+        role: Role::Parent.as_str(),
+    };
+    assert!(matches!(ent.agenda_demander_echange_salle(&parent, echange(8, 9)).await, Err(EntDbError::Forbidden)));
+    let seances = "SELECT count(*) FROM ent_edt_seance WHERE etablissement_id = $1 AND salle = 'B12'";
+    let avant: i64 = sqlx::query_scalar(seances).bind(cast.etablissement_id).fetch_one(ent.pool_verif()).await.unwrap();
+    let dir_id = cast.direction.user_id;
+    let deja = corps_notifications(&ent, cast.etablissement_id, dir_id, "agenda_lieu_demande").await;
+    ent.agenda_demander_echange_salle(&p0, echange(8, 9)).await.unwrap();
+    ent.agenda_demander_echange_salle(&p0, echange(8, 9)).await.unwrap();
+    let recus = corps_notifications(&ent, cast.etablissement_id, dir_id, "agenda_lieu_demande").await;
+    let nouveaux: Vec<&String> = recus.iter().filter(|c| !deja.contains(c)).collect();
+    assert!(deja.len() + 1 >= recus.len(), "une seule notification : {recus:?}");
+    assert!(nouveaux.iter().all(|c| c.contains("4B") && c.contains("Vidéoprojecteur")), "{recus:?}");
+    assert!(recus.iter().any(|c| c.contains("Vidéoprojecteur")), "{recus:?}");
+    let apres: i64 = sqlx::query_scalar(seances).bind(cast.etablissement_id).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(avant, apres, "l'emploi du temps ne change pas");
+}

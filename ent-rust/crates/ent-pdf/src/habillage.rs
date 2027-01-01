@@ -628,7 +628,8 @@ impl Document {
             Couleur::gris(0.6)
         };
         self.trait_libre(MARGE_G, 50.0, MARGE_D, 50.0, 0.6, couleur_filet, false);
-        let t = self.moteur.preparer(&self.pied.clone());
+        let pied = self.pied_de_page(i);
+        let t = self.moteur.preparer(&pied);
         let lignes = self.couper_txt(Police::Helvetica, 7.0, &t, MARGE_D - MARGE_G - 70.0);
         for (k, l) in lignes.into_iter().take(3).enumerate() {
             let s: String = l.into_iter().collect();

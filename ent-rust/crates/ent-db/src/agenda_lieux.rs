@@ -1064,8 +1064,7 @@ impl PgEnt {
             .ok_or(EntDbError::ConflitDossier("aucun cours n'occupe cette salle à cette heure : réservez-la"))?;
         let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
         let info = self.info_salle(&mut tx, e, n.salle_id, Some(n.jour)).await?;
-        let (nom,): (String,) = sqlx::query_as("SELECT display_name FROM ent_user WHERE etablissement_id = $1 AND id = $2")
-            .bind(e)
+        let (nom,): (String,) = sqlx::query_as("SELECT display_name FROM ent_user WHERE id = $1")
             .bind(a.user_id)
             .fetch_one(&mut *tx)
             .await
@@ -1099,6 +1098,20 @@ impl PgEnt {
             .await?;
         let maintenant = Utc::now();
         for user_id in destinataires {
+            // Un second envoi de la même demande ne prévient pas deux fois.
+            let (deja,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM ent_notification
+                  WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'agenda_lieu_demande' AND corps = $3)",
+            )
+            .bind(e)
+            .bind(user_id)
+            .bind(&corps)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if deja {
+                continue;
+            }
             notifier_personne(
                 &mut tx,
                 EnvoiAPlanifier {

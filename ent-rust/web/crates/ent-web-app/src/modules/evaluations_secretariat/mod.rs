@@ -613,10 +613,20 @@ fn ResultatLot(l: LotImpressionDto) -> impl IntoView {
             Ok("Bordereau enregistré.".to_string())
         });
     };
+    let a_imprimer = move |_| {
+        ecriture.lancer(async move {
+            let octets = session::client().eva15_impression_lot(id).await?;
+            sauver_pdf(&nom_fichier("bulletins-a-imprimer", id), &octets)?;
+            Ok("Fichier à imprimer enregistré.".to_string())
+        });
+    };
     view! {
         <p>{phrase}</p>
         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(bordereau)>
             "Enregistrer le bordereau (PDF)"
+        </Bouton>
+        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(a_imprimer)>
+            "Enregistrer tous les bulletins à imprimer (PDF)"
         </Bouton>
         <RetourEcriture ecriture=ecriture/>
         {if l.enveloppes.is_empty() {

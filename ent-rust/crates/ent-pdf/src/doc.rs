@@ -116,6 +116,8 @@ pub struct Document {
     pub(crate) pose: Option<Pose>,
     /// Première page de chaque document d'un fichier groupé : en-tête complet et pagination propre.
     pub(crate) sections: Vec<usize>,
+    /// Pied propre à une section (clé : sa première page) ; sinon celui du document.
+    pub(crate) pieds_sections: std::collections::BTreeMap<usize, String>,
     /// Document à l'échelle (gabarit à découper) : ni en-tête, ni pied, et le lecteur PDF ne doit pas ajuster à la page.
     pub(crate) taille_reelle: bool,
 }
@@ -189,6 +191,7 @@ impl Document {
             y: HAUT_SANS_EN_TETE,
             pose: None,
             sections: vec![0],
+            pieds_sections: std::collections::BTreeMap::new(),
             taille_reelle: false,
         }
     }
@@ -254,6 +257,17 @@ impl Document {
         if self.y - h < BAS && self.y < self.haut() {
             self.nouvelle_page();
         }
+    }
+
+    /// Nouveau document dans le même fichier, avec son propre pied (bulletins imprimés en un seul fichier).
+    pub fn nouvelle_section_avec_pied(&mut self, pied: &str) {
+        self.pieds_sections.insert(self.pages.len(), pied.to_string());
+        self.nouvelle_section();
+    }
+
+    /// Pied de la page `i` : celui de sa section.
+    pub(crate) fn pied_de_page(&self, i: usize) -> String {
+        self.pieds_sections.range(..=i).next_back().map_or_else(|| self.pied.clone(), |(_, p)| p.clone())
     }
 
     /// Ouvre un nouveau document dans le même fichier (impression groupée).
@@ -750,7 +764,6 @@ impl Document {
     pub fn octets_avec_avertissements(mut self) -> (Vec<u8>, Vec<String>) {
         let n = self.pages.len();
         let en_tete = self.en_tete.clone().map(|t| self.moteur.preparer(&t));
-        let pied = self.moteur.preparer(&self.pied.clone());
         // Habillage de chaque page : en-tête, filets, pied, numérotation.
         for i in 0..n {
             if self.taille_reelle {
@@ -793,9 +806,13 @@ impl Document {
                 nb(MARGE_D)
             );
             c.extend_from_slice(f.as_bytes());
+            let pied = self.pied_de_page(i);
+            let pied = self.moteur.preparer(&pied);
             self.moteur
                 .emettre(&mut c, MARGE_G, 36.0, Police::Helvetica, 8.0, &pied);
-            let num = self.moteur.preparer(&format!("Page {} sur {n}", i + 1));
+            let debut = self.sections.iter().rev().find(|&&d| d <= i).copied().unwrap_or(0);
+            let fin = self.sections.iter().find(|&&d| d > i).copied().unwrap_or(n);
+            let num = self.moteur.preparer(&format!("Page {} sur {}", i - debut + 1, fin - debut));
             let x = MARGE_D - self.moteur.largeur(Police::Helvetica, &num, 8.0);
             self.moteur
                 .emettre(&mut c, x, 36.0, Police::Helvetica, 8.0, &num);

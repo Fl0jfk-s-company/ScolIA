@@ -1360,7 +1360,7 @@ impl PgEnt {
         Ok(rows.into_iter().map(|t| BulletinDto { explication_possible: ouvertes, ..bulletin_de(t) }).collect())
     }
 
-    async fn eva_bulletin_accessible(
+    pub(crate) async fn eva_bulletin_accessible(
         &self,
         etab: Uuid,
         acteur: Uuid,

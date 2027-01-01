@@ -26,7 +26,7 @@ impl PgEnt {
                FROM ent_agenda_positionnement p
                JOIN ent_agenda_seance_type s
                  ON s.etablissement_id = p.etablissement_id AND s.id = p.seance_type_id
-               LEFT JOIN ent_user u ON u.id = p.intervenant_user_id AND u.etablissement_id = p.etablissement_id
+               LEFT JOIN ent_user u ON u.id = p.intervenant_user_id
               WHERE p.etablissement_id = $1 AND p.id = $2",
         )
         .bind(etab)
@@ -47,7 +47,7 @@ impl PgEnt {
         Ok((classe, jour, ligne))
     }
 
-    /// Séances de la classe le jour de l'intervention.
+    /// Mes séances avec la classe le jour de l'intervention (celles que je peux renseigner).
     pub async fn programme_cahier_seances(
         &self,
         etab: Uuid,
@@ -57,8 +57,8 @@ impl PgEnt {
     ) -> Result<Vec<SeanceCahierDto>, EntDbError> {
         let (classe, jour, _) = self.intervention_a_inscrire(etab, user, role, id).await?;
         let a = Acteur { etablissement_id: etab, user_id: user, role };
-        let mut l = self.cahier_seances(&a, Some(classe), jour, jour).await?;
-        l.retain(|s| s.statut != "annulee");
+        let mut l = self.cahier_seances(&a, None, jour, jour).await?;
+        l.retain(|s| s.classe_id == Some(classe) && s.statut != "annulee");
         Ok(l)
     }
 
@@ -75,10 +75,10 @@ impl PgEnt {
         let (classe, jour, ligne) = self.intervention_a_inscrire(etab, user, role, id).await?;
         let a = Acteur { etablissement_id: etab, user_id: user, role };
         let s = self
-            .cahier_seances(&a, Some(classe), jour, jour)
+            .cahier_seances(&a, None, jour, jour)
             .await?
             .into_iter()
-            .find(|s| s.seance_id == seance_id)
+            .find(|s| s.seance_id == seance_id && s.classe_id == Some(classe))
             .ok_or_else(introuvable)?;
         let (contenu, ressources) = s.contenu.map(|c| (c.contenu, c.ressources)).unwrap_or_default();
         if contenu.lines().any(|l| l == ligne) {

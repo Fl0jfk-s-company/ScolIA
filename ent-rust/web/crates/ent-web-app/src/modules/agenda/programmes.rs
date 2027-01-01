@@ -212,7 +212,7 @@ fn AuCahier(id: Uuid, ecriture: Ecriture) -> impl IntoView {
             move || match seances.get() {
                 None => view! { <p>"Chargement des séances…"</p> }.into_any(),
                 Some(Err(e)) => view! { <p role="alert">{e.to_string()}</p> }.into_any(),
-                Some(Ok(l)) if l.is_empty() => view! { <p>"Aucune séance de la classe ce jour-là."</p> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p>"Vous n'avez pas de séance avec cette classe ce jour-là."</p> }.into_any(),
                 Some(Ok(l)) => l
                     .into_iter()
                     .map(|s| {
