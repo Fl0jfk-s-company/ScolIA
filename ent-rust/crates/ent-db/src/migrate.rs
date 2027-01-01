@@ -411,6 +411,8 @@ const CONTRAINTES_REMPLACEES: &[(&str, &str)] = &[
     ("338_structure_offre", "ent_structure_journal_objet_check"),
     ("339_structure_groupes", "ent_structure_journal_objet_check"),
     ("341_cours", "ent_structure_journal_objet_check"),
+    // 8694 ajoute « demande_structure » à la liste : 8133 ne repose plus la sienne, plus courte.
+    ("8133_structure_scenarios", "ent_structure_journal_objet_check"),
     ("481_msg_m0b_securite_fiabilite", "ent_notif_envoi_statut_chk"),
     ("2242_assiduite_as2_appel_v2", "ent_appel_ligne_lieu_chk"),
     ("2264_dis_d2_punitions_retenues", "ent_dis_journal_objet_type_chk"),
