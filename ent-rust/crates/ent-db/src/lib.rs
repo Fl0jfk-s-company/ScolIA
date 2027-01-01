@@ -1337,6 +1337,7 @@ pub mod personnels_prevision_service;
 pub mod personnels_temporaires;
 pub mod personnels_equipes;
 pub mod personnels_missions;
+mod pp_mission;
 pub mod personnels_export;
 pub mod personnels_repartition;
 pub mod personnels_services;

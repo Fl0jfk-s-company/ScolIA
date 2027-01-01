@@ -328,6 +328,7 @@ fn DialoguePourvoir(
     noms: LocalResource<Vec<ent_types::referentiel_admin::PersonnelDto>>,
     ecriture: Ecriture,
 ) -> impl IntoView {
+    let droits = crate::noyau::coquille::use_droits_moteur();
     let prof = RwSignal::new(String::new());
     let principal = RwSignal::new(false);
     let erreurs = RwSignal::new(Vec::<ErreurChamp>::new());
@@ -361,9 +362,11 @@ fn DialoguePourvoir(
             professeur_principal: principal.get_untracked(),
         };
         envoye.set(true);
+        let a_valider = corps.professeur_principal && !droits.get_untracked().a_etablissement("missions.gerer");
         ecriture.lancer(async move {
             session::client().pourvoir_cours(c.id, &corps).await?;
-            Ok("Professeur posé sur le cours.".to_string())
+            let suite = if a_valider { " La nomination de professeur principal, qui ouvre les dossiers de la classe, reste à valider par une personne habilitée (Personnels, missions)." } else { "" };
+            Ok(format!("Professeur posé sur le cours.{suite}"))
         });
     };
     view! {
