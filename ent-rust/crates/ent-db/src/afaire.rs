@@ -333,7 +333,7 @@ pub const NATURES: &[NatureDeclaree] = &[
         echeance_jours: None,
         priorite: PrioriteAfaire::AFaire,
         montee_due_heures: Some(72),
-        action: Some(ActionDeclaree::Lien { libelle: "Déposer", lien: "/web/documents/pieces" }),
+        action: Some(ActionDeclaree::Lien { libelle: "Déposer", lien: "/web/mes-documents" }),
         file_repli: FILE_JUSTIFICATIFS,
         public_famille: true,
         ..BASE
