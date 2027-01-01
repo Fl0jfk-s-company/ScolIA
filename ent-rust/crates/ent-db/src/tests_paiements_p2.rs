@@ -267,6 +267,7 @@ async fn mandat_papier_scan_obligatoire_et_second_controle() {
     assert!(ent.controler_mandat_papier_for_actor(etab, cpt, r, m.id).await.is_err());
     // Une autre personne habilitée contrôle.
     let a = ent.controler_mandat_papier_for_actor(etab, c.direction.user_id, Role::Direction.as_str(), m.id).await.expect("contrôle");
+    assert_eq!(a.origine, "papier", "l'activation ne change pas l'origine");
     assert_eq!(a.statut, "actif");
     let p = ent.preuve_mandat_for_actor(etab, cpt, r, m.id).await.unwrap();
     assert!(p.mode == "papier" && p.texte_verifie);
