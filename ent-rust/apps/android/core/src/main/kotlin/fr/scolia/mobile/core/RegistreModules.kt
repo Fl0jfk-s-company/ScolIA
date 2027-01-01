@@ -36,6 +36,7 @@ object RegistreModules {
         AssistantIa.DECLARATION,
         Cdi.DECLARATION,
         ChangementScolarite.DECLARATION,
+        EspaceDelegues.DECLARATION,
         Collegues.DECLARATION,
         FilsClasse.DECLARATION,
         ConseilClasse.DECLARATION,

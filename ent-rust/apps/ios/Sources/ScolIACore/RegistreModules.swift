@@ -36,6 +36,7 @@ public enum RegistreModules {
             AssistantIa.declaration,
             Cdi.declaration,
             ChangementScolarite.declaration,
+            EspaceDelegues.declaration,
             ConseilClasse.declaration,
             ComptoirCdi.declaration,
             RecolementCdiRegles.declaration,
