@@ -61,10 +61,14 @@ fn Accueil(accueil: AccueilConseilsDto, ecriture: Ecriture) -> impl IntoView {
         view! {
             <Planification accueil=accueil.clone() ecriture=ecriture/>
             <Serie accueil=accueil.clone() ecriture=ecriture/>
+            {(!accueil.series_passees.is_empty()).then(|| view! { <CopieSerie accueil=accueil.clone() ecriture=ecriture/> })}
         }
     });
     let mentions = accueil.peut_parametrer.then(|| {
-        view! { <Mentions mentions=accueil.mentions.clone() ecriture=ecriture/> }
+        view! {
+            <Mentions mentions=accueil.mentions.clone() ecriture=ecriture/>
+            <Signaux ecriture=ecriture/>
+        }
     });
     view! {
         {planifier}
@@ -235,8 +239,127 @@ fn Serie(accueil: AccueilConseilsDto, ecriture: Ecriture) -> impl IntoView {
     }
 }
 
+/// BUL-114 : mêmes classes, même jour de la semaine et même heure qu'une année passée.
+#[component]
+fn CopieSerie(accueil: AccueilConseilsDto, ecriture: Ecriture) -> impl IntoView {
+    let source = RwSignal::new(String::new());
+    let periode = RwSignal::new(String::new());
+    let president = RwSignal::new(String::new());
+    let libelle = RwSignal::new(String::new());
+    let envoyer = Callback::new(move |_| {
+        let id = |s: RwSignal<String>| Uuid::parse_str(&s.get_untracked()).ok();
+        let (Some(source_serie_id), Some(periode_id), Some(president_user_id)) =
+            (id(source), id(periode), id(president))
+        else {
+            ecriture.erreur.set(Some(
+                "Choisissez la série à reprendre, la période et le président.".into(),
+            ));
+            return;
+        };
+        let libelle = libelle.get_untracked().trim().to_string();
+        if libelle.is_empty() {
+            ecriture.erreur.set(Some("Nommez la série.".into()));
+            return;
+        }
+        let body = CopieSerieDto {
+            source_serie_id,
+            periode_id,
+            libelle,
+            president_user_id,
+        };
+        ecriture.lancer(async move {
+            let r = session::client().conseil_serie_copier(&body).await?;
+            let absentes = if r.classes_absentes.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " Sans classe équivalente cette année : {}.",
+                    r.classes_absentes.join(", ")
+                )
+            };
+            Ok(format!(
+                "{} conseils planifiés. Vérifiez les dates qui tombent en vacances.{absentes}",
+                r.planifies
+            ))
+        });
+    });
+    view! {
+        <details class="eva-details">
+            <summary>"Reprendre une série d'une année passée"</summary>
+            <div class="eva-formulaire">
+                <Selection id="cc-source" libelle="Série à reprendre" valeur=source options=options(&accueil.series_passees, "Choisir…")/>
+                <Selection id="cc-periode" libelle="Période" valeur=periode options=options(&accueil.periodes, "Choisir…")/>
+                <Selection id="cc-president" libelle="Président" valeur=president options=options(&accueil.personnel, "Choisir…")/>
+                <ChampTexte id="cc-libelle" libelle="Nom de la série" valeur=libelle/>
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=envoyer>"Reprendre la série"</Bouton>
+            </div>
+        </details>
+    }
+}
+
 fn nombre(s: RwSignal<String>) -> Option<f64> {
     s.get_untracked().trim().replace(',', ".").parse().ok()
+}
+
+/// Les seuils des signaux du dossier, propres à l'établissement.
+#[component]
+fn Signaux(ecriture: Ecriture) -> impl IntoView {
+    let donnees = LocalResource::new(|| async { session::client().conseil_alertes().await });
+    view! {
+        <details class="eva-details">
+            <summary>"Signaux du dossier de conseil"</summary>
+            {move || match donnees.get() {
+                Some(Ok(r)) => view! { <FormulaireSignaux r=r ecriture=ecriture/> }.into_any(),
+                Some(Err(e)) => view! { <p class="ui-erreur">{e.to_string()}</p> }.into_any(),
+                None => view! { <Squelette libelle="Chargement des seuils"/> }.into_any(),
+            }}
+        </details>
+    }
+}
+
+#[component]
+fn FormulaireSignaux(
+    r: ent_types::conseils::ReglageAlertesDto,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let moyenne = RwSignal::new(r.moyenne_sous.to_string());
+    let baisse = RwSignal::new(r.baisse.to_string());
+    let matiere = RwSignal::new(r.matiere_sous.to_string());
+    let nb = RwSignal::new(r.nb_matieres.to_string());
+    let absences = RwSignal::new(r.absences_nj.to_string());
+    let enregistrer = Callback::new(move |_| {
+        let (Some(moyenne_sous), Some(b), Some(matiere_sous), Some(n), Some(a)) = (
+            nombre(moyenne),
+            nombre(baisse),
+            nombre(matiere),
+            nombre(nb),
+            nombre(absences),
+        ) else {
+            ecriture.erreur.set(Some("Saisissez des nombres.".into()));
+            return;
+        };
+        let r = ent_types::conseils::ReglageAlertesDto {
+            moyenne_sous,
+            baisse: b,
+            matiere_sous,
+            nb_matieres: n as i16,
+            absences_nj: a as i16,
+        };
+        ecriture.lancer(async move {
+            session::client().conseil_regler_alertes(&r).await?;
+            Ok("Seuils enregistrés.".into())
+        });
+    });
+    view! {
+        <div class="eva-formulaire">
+            <ChampTexte id="cc-sig-moy" libelle="Signaler une moyenne générale sous" valeur=moyenne/>
+            <ChampTexte id="cc-sig-baisse" libelle="Signaler une baisse d'au moins (points)" valeur=baisse/>
+            <ChampTexte id="cc-sig-mat" libelle="Matière faible sous" valeur=matiere/>
+            <ChampTexte id="cc-sig-nb" libelle="Nombre de matières faibles (0 : jamais)" valeur=nb/>
+            <ChampTexte id="cc-sig-abs" libelle="Demi-journées non justifiées (0 : jamais)" valeur=absences/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=enregistrer>"Enregistrer les seuils"</Bouton>
+        </div>
+    }
 }
 
 #[component]

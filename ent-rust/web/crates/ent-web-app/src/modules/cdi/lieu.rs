@@ -4,7 +4,8 @@
 use chrono::Datelike;
 use ent_types::cdi_lieu::*;
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, Confirmation, EtatVide, Selection, Squelette, TonEtat, Variante,
+    Badge, Bouton, Case, ChampTexte, Confirmation, EtatVide, Selection, Squelette, TonEtat,
+    Variante,
 };
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -322,6 +323,7 @@ fn Creneaux(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
     let debut = RwSignal::new(String::new());
     let fin = RwSignal::new(String::new());
     let jauge = RwSignal::new("30".to_string());
+    let reservable = RwSignal::new(true);
     let ajouter = move |_| {
         let (Ok(js), Some(d), Some(f), Ok(places)) = (
             jour.get_untracked().parse::<i16>(),
@@ -339,6 +341,7 @@ fn Creneaux(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
             debut: d,
             fin: f,
             jauge: places,
+            reservable: reservable.get_untracked(),
         };
         ecriture.lancer(async move {
             session::client()
@@ -360,7 +363,7 @@ fn Creneaux(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
                             let nom = JOURS_SEMAINE.iter().find(|(n, _)| *n == c.jour_semaine.to_string()).map_or("", |(_, l)| *l);
                             view! {
                                 <li class="voy-ligne">
-                                    <span>{format!("{nom} {}–{} · {} places", c.debut.format("%H:%M"), c.fin.format("%H:%M"), c.jauge)}</span>
+                                    <span>{format!("{nom} {}–{} · {} places", c.debut.format("%H:%M"), c.fin.format("%H:%M"), c.jauge) + if c.reservable { " · réservable" } else { "" }}</span>
                                     <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
                                         ecriture.lancer(async move {
                                             session::client().cdi_retirer_creneau(id).await.map(|()| "Créneau retiré.".to_string())
@@ -379,6 +382,7 @@ fn Creneaux(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
                 <ChampTexte id="cdi-creneau-fin" libelle="Ferme à" valeur=fin genre="time"/>
                 <ChampTexte id="cdi-creneau-jauge" libelle="Places" valeur=jauge genre="number"/>
             </div>
+            <Case id="cdi-creneau-reservable" libelle="Les élèves peuvent réserver leur place" coche=reservable/>
             <Bouton variante=Variante::Primaire on_click=Callback::new(ajouter)>"Ajouter le créneau"</Bouton>
         </section>
     }

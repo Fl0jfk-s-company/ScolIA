@@ -3,10 +3,10 @@
 
 use ent_types::periscolaire::ReglageFinDto;
 use ent_types::periscolaire::{
-    AbonnementDto, ActiviteDto, ActiviteFamilleDto, AvisTransportDto, EtatTransportDto,
-    InscriptionDto, LigneAFacturerDto, LigneDto, MonteeDto, PersonneHabiliteeDto, PerturbationDto,
-    RemiseDto, ResultatFacturationDto, ResultatImportDto, SeanceAppelDto, SeanceDto,
-    SeanceFamilleDto,
+    AbonnementDto, ActiviteDto, ActiviteFamilleDto, AvisTransportDto, EncadrementDto,
+    EtatTransportDto, InscriptionDto, LigneAFacturerDto, LigneDto, MonteeDto, PersonneHabiliteeDto,
+    PerturbationDto, RemiseDto, ResultatFacturationDto, ResultatImportDto, SeanceAppelDto,
+    SeanceDto, SeanceFamilleDto,
 };
 use ent_types::periscolaire::{AttenduDto, GrilleLigneDto, HorsCoursDto, OuvertureAppelDto};
 use serde_json::{json, Value};
@@ -438,6 +438,23 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /famille/periscolaire/seances/{id}/depart` : départ anticipé annoncé (ou retiré).
+    pub async fn famille_depart_annonce(
+        &self,
+        seance: Uuid,
+        eleve_id: Uuid,
+        heure: Option<chrono::NaiveTime>,
+        avec: &str,
+        retirer: bool,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/famille/periscolaire/seances/{seance}/depart"),
+            Some(json!({ "eleve_id": eleve_id, "heure": heure, "avec": avec, "retirer": retirer })),
+        )
+        .await
+    }
+
     /// `POST /famille/periscolaire/seances/{id}/absence` : « ne viendra pas » (ou retrait de l'annonce).
     pub async fn famille_absence_periscolaire(
         &self,
@@ -496,6 +513,45 @@ impl ApiClient {
             Methode::Post,
             &format!("/periscolaire/seances/{seance}/remise"),
             Some(json!({ "eleve_id": eleve, "personne_id": personne })),
+        )
+        .await
+    }
+
+    /// `GET /periscolaire/seances/{id}/encadrement`.
+    pub async fn periscolaire_encadrement(&self, seance: Uuid) -> Result<EncadrementDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/periscolaire/seances/{seance}/encadrement"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /periscolaire/seances/{id}/renfort` : second encadrant de la séance.
+    pub async fn periscolaire_renfort(
+        &self,
+        seance: Uuid,
+        agent_id: Uuid,
+        retirer: bool,
+    ) -> Result<EncadrementDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/periscolaire/seances/{seance}/renfort"),
+            Some(json!({ "agent_id": agent_id, "retirer": retirer })),
+        )
+        .await
+    }
+
+    /// `POST /periscolaire/seances/{id}/derogation-capacite` : décision motivée de la direction.
+    pub async fn periscolaire_derogation_capacite(
+        &self,
+        seance: Uuid,
+        motif: &str,
+    ) -> Result<EncadrementDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/periscolaire/seances/{seance}/derogation-capacite"),
+            Some(json!({ "motif": motif })),
         )
         .await
     }

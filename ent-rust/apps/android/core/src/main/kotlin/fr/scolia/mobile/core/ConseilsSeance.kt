@@ -30,6 +30,7 @@ data class ParticipantConseil(
     val nom: String,
     val role: String,
     val presence: String,
+    @SerialName("confidentialite_acceptee") val confidentialiteAcceptee: Boolean = false,
 )
 
 @Serializable
@@ -71,7 +72,7 @@ data class ExamenConseil(
 data class AvisConseilBody(@SerialName("eleve_id") val eleveId: String, val nature: String, val texte: String)
 
 @Serializable
-data class EmargementConseilBody(@SerialName("user_id") val userId: String, val presence: String)
+data class EmargementConseilBody(@SerialName("user_id") val userId: String, val presence: String, val confidentialite: Boolean = false)
 
 /** Arrêt de l'examen d'un élève. L'avis d'examen et la proposition saisis sur le web sont renvoyés tels quels. */
 @Serializable

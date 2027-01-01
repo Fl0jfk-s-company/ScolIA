@@ -240,12 +240,12 @@ impl ApiClient {
     }
 
     /// `PUT /finances/regle-fratrie`.
-    pub async fn finances_regler_fratrie(&self, par_foyer_de_vie: bool) -> Result<(), ApiError> {
+    pub async fn finances_regler_fratrie(&self, regle: RegleFratrieDto) -> Result<(), ApiError> {
         let _: serde_json::Value = self
             .appel(
                 Methode::Put,
                 "/finances/regle-fratrie",
-                Some(serde_json::json!({ "par_foyer_de_vie": par_foyer_de_vie })),
+                Some(serde_json::json!(regle)),
             )
             .await?;
         Ok(())

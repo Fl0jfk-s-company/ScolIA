@@ -137,6 +137,12 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/{id}/documents", get(documents))
         .route("/voyages/{id}/documents/{doc}", get(document))
         .route("/voyages/{id}/rappels", get(rappels))
+        .route("/voyages/{id}/impact-cours", get(impact_cours))
+        .route(
+            "/voyages/{id}/chambres",
+            get(chambres).put(chambres_enregistrer),
+        )
+        .route("/voyages/{id}/chambres.csv", get(chambres_csv))
         .route("/voyages/rappels/traiter", post(rappels_traiter))
         .route("/voyages/apel", get(apel))
         .route("/voyages/apel.csv", get(apel_csv))
@@ -1038,6 +1044,18 @@ async fn rappels(
     ))
 }
 
+async fn impact_cours(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ent_types::voyages::ImpactCoursDto>> {
+    s.ent
+        .voyage_impact_cours(&acteur(&session), id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
 #[derive(Debug, serde::Serialize)]
 struct RappelsCrees {
     crees: usize,
@@ -1252,4 +1270,54 @@ async fn appels_etape_lister(
     Path(id): Path<Uuid>,
 ) -> Res<Json<Vec<ent_db::voyages_appel_etape::AppelEtapeVue>>> {
     Ok(Json(s.ent.voyage_appels_etape_lister(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+async fn chambres(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ent_types::voyages::PlanChambresDto>> {
+    let v = s
+        .ent
+        .voyage_chambres(&acteur(&session), id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+async fn chambres_enregistrer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(corps): Json<ent_types::voyages::ChambresBody>,
+) -> Res<Json<ent_types::voyages::PlanChambresDto>> {
+    let v = s
+        .ent
+        .voyage_chambres_enregistrer(&acteur(&session), id, corps.chambres)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+async fn chambres_csv(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<impl IntoResponse> {
+    let csv = s
+        .ent
+        .voyage_chambres_csv(&acteur(&session), id)
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"chambres.csv\"",
+            ),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        csv,
+    ))
 }

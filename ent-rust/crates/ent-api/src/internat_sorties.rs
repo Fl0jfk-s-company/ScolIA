@@ -110,6 +110,12 @@ async fn annoncer_absence(
 ) -> Res<(StatusCode, Json<AbsenceDto>)> {
     date_bornee(b.du_nuit)?;
     date_bornee(b.au_nuit)?;
+    if matches!(se.role.as_str(), "parent" | "eleve") {
+        s.ent
+            .exiger_appareil_reconnu(se.etablissement_id, se.user_id, se.session_id)
+            .await
+            .map_err(map_db)?;
+    }
     let r = s
         .ent
         .annoncer_absence_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now())

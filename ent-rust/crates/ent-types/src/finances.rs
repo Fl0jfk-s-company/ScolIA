@@ -742,6 +742,23 @@ pub struct EspaceFamilleFinancesDto {
     pub releve_informatif: Vec<TotalEnfantDto>,
     pub comptes: Vec<CompteFoyerDto>,
     pub paiement_en_ligne: Option<EtatPaiementEnLigneDto>,
+    /// FAC-252 : pour chaque compte payé, ce qu'il faut payer, quand, comment et qui appeler.
+    #[serde(default)]
+    pub releves: Vec<ReleveSimplifieDto>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleveSimplifieDto {
+    pub foyer_id: Uuid,
+    pub en_retard_centimes: i64,
+    /// Tout ce qui reste à payer, retard compris.
+    pub du_centimes: i64,
+    pub prochaine_date: Option<NaiveDate>,
+    pub prochaine_centimes: i64,
+    /// Phrase prête à afficher : prélèvement, chèque ou virement avec sa référence.
+    pub comment_payer: String,
+    /// Coordonnées de l'établissement ; vide s'il n'en a pas réglé.
+    pub contact: String,
 }
 
 /// Un mois comptable (socle 24, lot F9).
@@ -1071,4 +1088,84 @@ pub struct CreancePerteDto {
     pub montant_centimes: i64,
     pub motif: String,
     pub decide_le: DateTime<Utc>,
+}
+
+/// FAC-237 : ce que doit un compte débiteur à la date du jour, par ancienneté.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BalanceCompteDto {
+    pub foyer_id: Uuid,
+    pub foyer: String,
+    /// Pas encore à échéance.
+    pub a_echoir_centimes: i64,
+    /// Retard jusqu'à 30 jours, 31 à 90, 91 à 180, plus de 180.
+    pub retards_centimes: [i64; 4],
+    /// Échéances gelées (surendettement) : dues mais non réclamables.
+    pub gele_centimes: i64,
+    /// Créances passées en perte : la dette reste, hors du total.
+    pub perte_centimes: i64,
+    /// Part attendue d'un organisme (incluse dans les colonnes ci-dessus).
+    pub attendu_organisme_centimes: i64,
+    /// Ce qui retient ou explique la dette : « échéancier », « question en attente », « report ».
+    pub situations: Vec<String>,
+}
+
+impl BalanceCompteDto {
+    pub fn total_centimes(&self) -> i64 {
+        self.a_echoir_centimes + self.retards_centimes.iter().sum::<i64>() + self.gele_centimes
+    }
+
+    pub fn retard_centimes(&self) -> i64 {
+        self.retards_centimes.iter().sum()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BalanceAgeeDto {
+    pub date: NaiveDate,
+    /// Les plus gros retards d'abord.
+    pub comptes: Vec<BalanceCompteDto>,
+    /// Plus de pièces ouvertes que la balance n'en lit : les totaux sont partiels.
+    pub tronquee: bool,
+}
+
+/// FAC-240 : ce qui a été encaissé pour le compte d'un tiers, par article, et ce qui lui a été reversé.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TiersArticleDto {
+    pub article_id: Uuid,
+    pub libelle: String,
+    pub encaisse_centimes: i64,
+    pub reverse_centimes: i64,
+}
+
+impl TiersArticleDto {
+    pub fn reste_centimes(&self) -> i64 {
+        (self.encaisse_centimes - self.reverse_centimes).max(0)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReversementFaitDto {
+    pub libelle: String,
+    pub montant_centimes: i64,
+    pub verse_le: NaiveDate,
+    pub reference: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReversementTiersDto {
+    pub articles: Vec<TiersArticleDto>,
+    pub historique: Vec<ReversementFaitDto>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ReversementTiersBody {
+    pub article_id: Uuid,
+    pub montant_centimes: i64,
+    pub verse_le: NaiveDate,
+    pub reference: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CorrectionFactureBody {
+    pub motif: String,
 }

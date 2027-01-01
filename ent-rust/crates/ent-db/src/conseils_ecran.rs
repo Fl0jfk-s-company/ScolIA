@@ -247,6 +247,7 @@ impl PgEnt {
             .map_err(db)?;
         }
         drop(tx);
+        let series_passees = if peut_planifier { self.cns_series_passees(etab).await? } else { Vec::new() };
         let personnel = if peut_planifier { self.cns_personnel(etab).await? } else { Vec::new() };
         let mentions = if peut_parametrer { self.cns_mentions(etab).await? } else { Vec::new() };
         Ok(AccueilConseilsDto {
@@ -258,6 +259,7 @@ impl PgEnt {
             salles: choix(salles),
             personnel,
             mentions,
+            series_passees: choix(series_passees),
         })
     }
 
@@ -331,8 +333,8 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-        let participants: Vec<(Uuid, String, String, String)> = sqlx::query_as(
-            "SELECT p.user_id, u.display_name, p.role, p.presence FROM cns_participant p \
+        let participants: Vec<(Uuid, String, String, String, bool)> = sqlx::query_as(
+            "SELECT p.user_id, u.display_name, p.role, p.presence, p.confidentialite_le IS NOT NULL FROM cns_participant p \
                JOIN ent_user u ON u.id = p.user_id \
               WHERE p.etablissement_id = $1 AND p.conseil_id = $2 ORDER BY u.display_name, p.role",
         )
@@ -371,6 +373,22 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
+        // BUL-463 : élèves délégués, ou dont un parent est délégué à ce conseil.
+        let concernes: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT c.eleve_id FROM cns_participant p \
+               JOIN ent_eleve_compte c ON c.etablissement_id = p.etablissement_id AND c.user_id = p.user_id \
+              WHERE p.etablissement_id = $1 AND p.conseil_id = $2 AND p.role = 'delegue_eleves' \
+             UNION SELECT l.eleve_id FROM cns_participant p \
+               JOIN ent_eleve_lien_famille l ON l.etablissement_id = p.etablissement_id \
+               LEFT JOIN ent_personne pe ON pe.etablissement_id = l.etablissement_id AND pe.id = l.personne_id \
+              WHERE p.etablissement_id = $1 AND p.conseil_id = $2 AND p.role = 'delegue_parents' \
+                AND (l.user_id = p.user_id OR pe.user_id = p.user_id)",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         drop(tx);
         let mut lignes = Vec::new();
         let mut plus_basses: std::collections::HashMap<Uuid, f64> = Default::default();
@@ -393,6 +411,7 @@ impl PgEnt {
                 }
                 lignes.push(EleveConseilDto {
                     mentions_proposees: Vec::new(),
+                    delegue_concerne: false,
                     eleve_id,
                     nom,
                     moyenne_generale: calc.generales.get(&eleve_id).map(|x| x.valeur()),
@@ -404,6 +423,7 @@ impl PgEnt {
         }
         lignes.extend(eleves.into_iter().map(|(eleve_id, nom)| EleveConseilDto {
             mentions_proposees: Vec::new(),
+            delegue_concerne: false,
             eleve_id,
             nom,
             moyenne_generale: None,
@@ -414,6 +434,7 @@ impl PgEnt {
         self.cns_assurer_mentions(etab, maintenant).await?;
         let mentions = self.cns_mentions(etab).await?;
         for l in &mut lignes {
+            l.delegue_concerne = concernes.contains(&l.eleve_id);
             l.mentions_proposees = mentions_proposees(
                 &mentions,
                 l.moyenne_generale,
@@ -437,7 +458,13 @@ impl PgEnt {
             secretaire,
             participants: participants
                 .into_iter()
-                .map(|(user_id, nom, role, presence)| ParticipantNommeDto { user_id, nom, role, presence })
+                .map(|(user_id, nom, role, presence, confidentialite_acceptee)| ParticipantNommeDto {
+                    user_id,
+                    nom,
+                    role,
+                    presence,
+                    confidentialite_acceptee,
+                })
                 .collect(),
             eleves: lignes,
             mentions,
@@ -480,31 +507,90 @@ pub(crate) fn mentions_proposees(
 
 /// EVA-209 : les signaux d'un élève « à regarder ». Des faits chiffrés, pas un jugement.
 pub(crate) fn alertes_du_dossier(
+    r: &ReglageAlertesDto,
     generale: Option<f64>,
     precedente: Option<f64>,
     moyennes_matieres: &[f64],
     absences_non_justifiees: i64,
 ) -> Vec<String> {
     let mut a = Vec::new();
-    if generale.is_some_and(|m| m < 10.0) {
-        a.push("Moyenne générale sous 10".to_string());
+    if generale.is_some_and(|m| m < r.moyenne_sous) {
+        a.push(format!("Moyenne générale sous {}", r.moyenne_sous));
     }
     if let (Some(m), Some(p)) = (generale, precedente) {
-        if p - m >= 2.0 {
-            a.push("Moyenne générale en baisse de 2 points ou plus".to_string());
+        if r.baisse > 0.0 && p - m >= r.baisse {
+            a.push(format!("Moyenne générale en baisse de {} points ou plus", r.baisse));
         }
     }
-    let faibles = moyennes_matieres.iter().filter(|m| **m < 8.0).count();
-    if faibles >= 2 {
-        a.push(format!("{faibles} matières sous 8"));
+    let faibles = moyennes_matieres.iter().filter(|m| **m < r.matiere_sous).count();
+    if r.nb_matieres > 0 && faibles >= r.nb_matieres as usize {
+        a.push(format!("{faibles} matières sous {}", r.matiere_sous));
     }
-    if absences_non_justifiees >= 4 {
+    if r.absences_nj > 0 && absences_non_justifiees >= i64::from(r.absences_nj) {
         a.push(format!("{absences_non_justifiees} demi-journées d'absence non justifiées"));
     }
     a
 }
 
+async fn reglage_alertes_tx(conn: &mut sqlx::PgConnection, etab: Uuid) -> Result<ReglageAlertesDto, EntDbError> {
+    let l: Option<(f64, f64, f64, i16, i16)> = sqlx::query_as(
+        "SELECT moyenne_sous::float8, baisse::float8, matiere_sous::float8, nb_matieres, absences_nj \
+           FROM cns_reglage_alertes WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    Ok(l.map_or_else(ReglageAlertesDto::default, |(moyenne_sous, baisse, matiere_sous, nb_matieres, absences_nj)| {
+        ReglageAlertesDto { moyenne_sous, baisse, matiere_sous, nb_matieres, absences_nj }
+    }))
+}
+
 impl PgEnt {
+    pub async fn cns_reglage_alertes_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<ReglageAlertesDto, EntDbError> {
+        if !self.cns_peut(etab, actor, role, Action::ConseilsParametrer).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        reglage_alertes_tx(&mut tx, etab).await
+    }
+
+    pub async fn cns_regler_alertes_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        r: &ReglageAlertesDto,
+    ) -> Result<ReglageAlertesDto, EntDbError> {
+        if !self.cns_peut(etab, actor, role, Action::ConseilsParametrer).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let notes = [r.moyenne_sous, r.baisse, r.matiere_sous];
+        if notes.iter().any(|x| !(0.0..=20.0).contains(x)) || !(0..=30).contains(&r.nb_matieres) || !(0..=200).contains(&r.absences_nj) {
+            return Err(crate::internat_nuit::refus("seuils hors limites (notes de 0 à 20, 30 matières, 200 demi-journées au plus)"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        sqlx::query(
+            "INSERT INTO cns_reglage_alertes (etablissement_id, moyenne_sous, baisse, matiere_sous, nb_matieres, absences_nj, modifie_par) \
+             VALUES ($1, $2::numeric, $3::numeric, $4::numeric, $5, $6, $7) \
+             ON CONFLICT (etablissement_id) DO UPDATE SET moyenne_sous = EXCLUDED.moyenne_sous, baisse = EXCLUDED.baisse, \
+                 matiere_sous = EXCLUDED.matiere_sous, nb_matieres = EXCLUDED.nb_matieres, absences_nj = EXCLUDED.absences_nj, \
+                 modifie_par = EXCLUDED.modifie_par, modifie_le = now()",
+        )
+        .bind(etab)
+        .bind(r.moyenne_sous)
+        .bind(r.baisse)
+        .bind(r.matiere_sous)
+        .bind(r.nb_matieres)
+        .bind(r.absences_nj)
+        .bind(actor)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(*r)
+    }
+
     /// BUL-120 : le dossier d'un élève de la classe, pour les acteurs du conseil seulement.
     pub async fn conseil_dossier_eleve_a(
         &self,
@@ -581,8 +667,23 @@ impl PgEnt {
             ),
             None => Default::default(),
         };
+        let voeux: Vec<String> = sqlx::query_scalar(
+            "SELECT fi.libelle FROM ent_voeu_inscription v \
+               JOIN ent_filiere fi ON fi.etablissement_id = v.etablissement_id AND fi.id = v.filiere_id \
+              WHERE v.etablissement_id = $1 AND v.eleve_id = $2 \
+                AND v.annee_scolaire = (SELECT max(annee_scolaire) FROM ent_voeu_inscription \
+                                         WHERE etablissement_id = $1 AND eleve_id = $2) \
+              ORDER BY v.rang",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let reglage = reglage_alertes_tx(&mut tx, etab).await?;
         drop(tx);
         let mut dossier = DossierEleveDto {
+            voeux,
             eleve_id: eleve,
             moyenne_generale: None,
             moyenne_precedente: None,
@@ -632,6 +733,7 @@ impl PgEnt {
         }
         let moyennes: Vec<f64> = dossier.matieres.iter().filter_map(|m| m.moyenne).collect();
         dossier.alertes = alertes_du_dossier(
+            &reglage,
             dossier.moyenne_generale,
             dossier.moyenne_precedente,
             &moyennes,
@@ -644,6 +746,14 @@ impl PgEnt {
 #[cfg(test)]
 mod tests_regles {
     use super::*;
+
+    #[test]
+    fn les_seuils_reglables_commandent_les_signaux() {
+        let defaut = ReglageAlertesDto::default();
+        assert_eq!(alertes_du_dossier(&defaut, Some(9.0), Some(12.0), &[7.0, 6.0], 4).len(), 4);
+        let large = ReglageAlertesDto { moyenne_sous: 0.0, baisse: 0.0, nb_matieres: 0, absences_nj: 0, ..defaut };
+        assert!(alertes_du_dossier(&large, Some(9.0), Some(12.0), &[7.0, 6.0], 40).is_empty());
+    }
 
     #[test]
     fn mentions_proposees_seulement_si_toutes_les_regles_passent() {

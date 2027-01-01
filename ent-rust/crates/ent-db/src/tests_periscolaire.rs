@@ -301,10 +301,45 @@ async fn la_famille_annonce_une_absence_avant_la_seance_seulement() {
     let demain = jour + Duration::days(1);
     let s = c.ent.generer_seances_for_actor(etab, dir, "direction", a.id, &GenererSeancesBody { du: demain, au: demain }).await.unwrap();
     let parent = cast.parent_lea.user_id;
-    let b = AbsenceFamilleBody { eleve_id: lea, absent: true };
-    c.ent.absence_famille_for_actor(etab, parent, s[0].id, &b).await.unwrap();
-    let cal = c.ent.calendrier_famille_for_actor(etab, parent).await.unwrap();
-    assert!(cal.iter().any(|x| x.seance_id == s[0].id && x.absent_annonce));
+    let b = AbsenceFamilleBody {
+        eleve_id: lea,
+        absent: true,
+    };
+    c.ent
+        .absence_famille_for_actor(etab, parent, s[0].id, &b)
+        .await
+        .unwrap();
+    let cal = c
+        .ent
+        .calendrier_famille_for_actor(etab, parent)
+        .await
+        .unwrap();
+    assert!(cal
+        .iter()
+        .any(|x| x.seance_id == s[0].id && x.absent_annonce));
+    // R-PS36 : l'annonce ne retire pas l'élève des attendus, elle s'affiche avec son auteur.
+    c.ent
+        .depart_annonce_for_actor(
+            etab,
+            parent,
+            s[0].id,
+            &DepartAnnonceBody {
+                eleve_id: lea,
+                heure: chrono::NaiveTime::from_hms_opt(16, 30, 0),
+                avec: Some("sa grand-mère".into()),
+                retirer: false,
+            },
+        )
+        .await
+        .unwrap();
+    let attendus = c
+        .ent
+        .attendus_seance_for_actor(etab, dir, "direction", s[0].id)
+        .await
+        .unwrap();
+    let ligne = attendus.iter().find(|x| x.eleve_id == lea).unwrap();
+    let annonce = ligne.annonce.as_deref().unwrap();
+    assert!(annonce.contains("Absence annoncée") && annonce.contains("16:30"));
     // Un autre parent n'a aucune autorité sur cet enfant.
     assert!(c.ent.absence_famille_for_actor(etab, cast.parent_tom.user_id, s[0].id, &b).await.is_err());
     c.ent.absence_famille_for_actor(etab, parent, s[0].id, &AbsenceFamilleBody { eleve_id: lea, absent: false }).await.unwrap();
@@ -399,8 +434,12 @@ async fn la_purge_demande_une_regle_validee_et_la_base_refuse_la_suppression_hor
     c.ent.attribuer_role_for_actor(c.etab, admin, "admin", role.id, dpo, None).await.unwrap();
     let plus_tard = chrono::Utc::now() + Duration::days(365 * 10);
     // Sans règle validée : rien à purger, et le geste est refusé.
-    let v = c.ent.periscolaire_purges_apercu_a(c.etab, dpo, "personnel", plus_tard).await.unwrap();
-    assert_eq!(v.len(), 3);
+    let v = c
+        .ent
+        .periscolaire_purges_apercu_a(c.etab, dpo, "personnel", plus_tard)
+        .await
+        .unwrap();
+    assert_eq!(v.len(), 5);
     assert!(v.iter().all(|x| x.jusqu_au.is_none() && x.lignes == 0));
     assert!(c.ent.periscolaire_purger_a(c.etab, dpo, "personnel", "transports", plus_tard).await.is_err());
     c.ent.charger_catalogue_conservation(c.etab, c.direction, "direction").await.unwrap();
@@ -413,4 +452,67 @@ async fn la_purge_demande_une_regle_validee_et_la_base_refuse_la_suppression_hor
     for categorie in ["presences", "covoiturage"] {
         assert_eq!(c.ent.periscolaire_purger_a(c.etab, dpo, "personnel", categorie, plus_tard).await.unwrap().lignes, 0);
     }
+}
+
+#[tokio::test]
+async fn capacite_de_securite_bloque_l_appel_sauf_derogation() {
+    let Some(c) = Cadre::nouveau().await else {
+        return;
+    };
+    let a = c.activite(Some(10), None, true).await;
+    let (e1, e2) = (eleve(&c.ent, c.etab).await, eleve(&c.ent, c.etab).await);
+    c.inscrire(a.id, e1, true).await.unwrap();
+    c.inscrire(a.id, e2, true).await.unwrap();
+    sqlx::query("UPDATE ent_per_activite SET eleves_par_encadrant = 1 WHERE id = $1")
+        .bind(a.id)
+        .execute(c.ent.pool_verif())
+        .await
+        .unwrap();
+    let s = c
+        .ent
+        .generer_seances_for_actor(
+            c.etab,
+            c.direction,
+            "direction",
+            a.id,
+            &GenererSeancesBody {
+                du: c.jour,
+                au: c.jour,
+            },
+        )
+        .await
+        .unwrap()[0]
+        .id;
+    let presents = |l: &[Uuid]| AppelBody {
+        presences: l
+            .iter()
+            .map(|e| LignePresenceBody {
+                eleve_id: *e,
+                statut: "present".into(),
+            })
+            .collect(),
+    };
+    assert!(c
+        .ent
+        .faire_appel_for_actor(c.etab, c.direction, "direction", s, &presents(&[e1, e2]))
+        .await
+        .is_err());
+    let d = c
+        .ent
+        .deroger_capacite_for_actor(
+            c.etab,
+            c.direction,
+            "direction",
+            s,
+            &DerogationCapaciteBody {
+                motif: "Collègue en route".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(d.suffisant && d.requis == 2 && d.encadrants == 1);
+    c.ent
+        .faire_appel_for_actor(c.etab, c.direction, "direction", s, &presents(&[e1, e2]))
+        .await
+        .unwrap();
 }

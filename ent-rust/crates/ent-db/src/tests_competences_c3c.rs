@@ -42,7 +42,21 @@ async fn les_projets_se_declarent_se_rattachent_et_ne_se_suppriment_pas() {
     let r2 = ent.competences_projet_rattacher_for_actor(etab, prof, "prof", RattacherEleve { projet_id: p.id, eleve_id: eleve, du, au: None }).await.unwrap();
     assert_eq!(r1.id, r2.id);
     assert!(ent.competences_projet_rattacher_for_actor(etab, prof, "prof", RattacherEleve { projet_id: p.id, eleve_id: eleve, du: du - chrono::Duration::days(5), au: None }).await.is_err());
-    assert_eq!(ent.competences_projets_eleve_for_actor(etab, prof, "prof", eleve).await.unwrap().len(), 1);
+    let lus = ent.competences_projets_eleve_for_actor(etab, prof, "prof", eleve).await.unwrap();
+    assert_eq!(lus.len(), 1);
+    // CMP-145 : appréciation saisie, relue, puis effacée ; le rattachement d'un autre élève n'est pas atteint.
+    let apprecier = |eleve_id, texte: &str| crate::competences_c3c::ApprecierProjet {
+        eleve_id,
+        rattachement_id: lus[0].rattachement_id,
+        appreciation: texte.into(),
+    };
+    ent.competences_projet_apprecier_for_actor(etab, prof, "prof", apprecier(eleve, "  Très impliquée. ")).await.unwrap();
+    let relu = ent.competences_projets_eleve_for_actor(etab, prof, "prof", eleve).await.unwrap();
+    assert_eq!(relu[0].appreciation.as_deref(), Some("Très impliquée."));
+    assert!(ent.competences_projet_apprecier_for_actor(etab, prof, "prof", apprecier(m.eleves[1], "x")).await.is_err());
+    assert!(ent.competences_projet_apprecier_for_actor(etab, prof, "prof", apprecier(eleve, &"a".repeat(1001))).await.is_err());
+    ent.competences_projet_apprecier_for_actor(etab, prof, "prof", apprecier(eleve, "")).await.unwrap();
+    assert_eq!(ent.competences_projets_eleve_for_actor(etab, prof, "prof", eleve).await.unwrap()[0].appreciation, None);
     assert_eq!(ent.competences_projets_annee_for_actor(etab, "prof", m.annee_eva).await.unwrap().len(), 1);
 
     // Clôture ; après clôture, un rattachement hors dates est refusé.

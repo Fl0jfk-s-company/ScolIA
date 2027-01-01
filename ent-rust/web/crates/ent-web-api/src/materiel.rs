@@ -195,6 +195,16 @@ impl ApiClient {
         .await
     }
 
+    pub async fn materiel_durees_pret(&self) -> Result<Vec<DureePretDto>, ApiError> {
+        self.appel(Methode::Get, "/materiel/durees-pret", None)
+            .await
+    }
+
+    pub async fn materiel_duree_pret_regler(&self, d: &DureePretDto) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/materiel/durees-pret", Some(corps(d)?))
+            .await
+    }
+
     pub async fn materiel_bien_fiche(&self, id: Uuid, f: &FicheBienDto) -> Result<(), ApiError> {
         self.appel(
             Methode::Post,

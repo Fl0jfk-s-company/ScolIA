@@ -96,6 +96,8 @@ pub fn App() -> impl IntoView {
                 // Socle 7, lot D3 : vérification publique d'un document (QR code), sans compte.
                 <Route path=path!("/web/verifier") view=modules::verification_documents::PageVerifierDocument/>
                 <Route path=path!("/web/verifier/:code") view=modules::verification_documents::PageVerifierDocument/>
+                <Route path=path!("/web/avis-externe") view=modules::inscriptions::PageAvisExterne/>
+                <Route path=path!("/web/inscription") view=modules::inscriptions::PageSiteInscription/>
                 <Route path=path!("/web/preinscription") view=modules::inscriptions::PagePreinscription/>
                 <Route path=path!("/web/invitation") view=modules::inscriptions::PageInvitation/>
                 <Route path=path!("/web/accord") view=modules::inscriptions::PageAccord/>
@@ -424,6 +426,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("comptabilite/suivi") view=modules::finances_suivi::PageSuiviFacturation/>
                     <Route path=path!("comptabilite/cohabitation") view=modules::finances_cohabitation::PageCohabitation/>
                     <Route path=path!("comptabilite/engagements") view=modules::finances_engagements::PageEngagements/>
+                    <Route path=path!("comptabilite/cabinet") view=modules::finances_cloture::PageCabinet/>
+                    <Route path=path!("comptabilite/balance") view=modules::finances_balance::PageBalance/>
                     <Route path=path!("comptabilite/pertes") view=modules::finances_pertes::PagePertes/>
                     <Route path=path!("comptabilite/organismes") view=modules::finances_depots::PageDepots/>
                     <Route path=path!("comptabilite/contestations") view=modules::finances_contestations::PageContestations/>
@@ -861,6 +865,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("inscriptions/propositions") view=modules::inscriptions::PagePropositions/>
                         <Route path=path!("inscriptions/commissions") view=modules::inscriptions::PageCommissions/>
                         <Route path=path!("inscriptions/reglages") view=modules::inscriptions::PageReglagesInscriptions/>
+                        <Route path=path!("inscriptions/contacts") view=modules::inscriptions::PageContacts/>
                         <Route path=path!("inscriptions/effectifs") view=modules::inscriptions::PageEffectifsPrevisionnels/>
                         <Route path=path!("personnel/rattrapages") view=modules::absences_personnels::PageRattrapages/>
                         <Route path=path!("personnel/greves") view=modules::absences_personnels::PageGreves/>

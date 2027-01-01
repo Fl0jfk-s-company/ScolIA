@@ -576,7 +576,7 @@ impl PgEnt {
             if let Some(agent) = agent_du_compte_tx(&mut tx, etab, actor, jour).await?.map(|x| x.agent_id) {
                 let sien: bool = sqlx::query_scalar(
                     "SELECT EXISTS (SELECT 1 FROM ent_per_activite WHERE etablissement_id = $1 AND id = $2 AND responsable_agent_id = $3)
-                         OR EXISTS (SELECT 1 FROM ent_per_seance WHERE etablissement_id = $1 AND activite_id = $2 AND suppleant_agent_id = $3 AND jour >= $4)",
+                         OR EXISTS (SELECT 1 FROM ent_per_seance WHERE etablissement_id = $1 AND activite_id = $2 AND (suppleant_agent_id = $3 OR $3 = ANY(renfort_agent_ids)) AND jour >= $4)",
                 )
                 .bind(etab).bind(activite_id).bind(agent).bind(jour).fetch_one(&mut *tx).await.map_err(db)?;
                 if sien {
@@ -601,7 +601,15 @@ impl PgEnt {
                 return Ok(());
             }
         }
-        self.exiger_personnels(etab, actor, role, Action::PeriscolaireGerer).await
+        if let (Some(p), Some(s)) = (propre, seance) {
+            let renfort: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_per_seance WHERE etablissement_id = $1 AND id = $2 AND $3 = ANY(renfort_agent_ids))")
+                .bind(etab).bind(s).bind(p).fetch_one(&mut **tx).await.map_err(db)?;
+            if renfort {
+                return Ok(());
+            }
+        }
+        self.exiger_personnels(etab, actor, role, Action::PeriscolaireGerer)
+            .await
     }
 
     pub async fn annuler_seance_activite_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, seance_id: Uuid, b: &AnnulerSeanceBody) -> Result<SeanceDto, EntDbError> {
@@ -672,7 +680,18 @@ impl PgEnt {
                 return Err(invalide("Un élève ne figure qu'une fois dans l'appel."));
             }
         }
-        for e in attendus.iter().chain(statuts.keys().filter(|e| !attendus.contains(*e))) {
+        // R-PS34 : l'effectif présent ne dépasse pas l'encadrement, sauf dérogation motivée.
+        let presents: Vec<Uuid> = statuts
+            .iter()
+            .filter(|(_, s)| **s == "present")
+            .map(|(e, _)| *e)
+            .collect();
+        crate::periscolaire_encadrement::exiger_encadrement_tx(&mut tx, etab, seance_id, &presents)
+            .await?;
+        for e in attendus
+            .iter()
+            .chain(statuts.keys().filter(|e| !attendus.contains(*e)))
+        {
             let st = statuts.get(e).copied().unwrap_or("absent");
             sqlx::query(
                 "INSERT INTO ent_per_presence (id, etablissement_id, seance_id, eleve_id, statut, saisi_par) VALUES ($1, $2, $3, $4, $5, $6)

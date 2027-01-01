@@ -5,8 +5,9 @@
 
 use chrono::NaiveDate;
 use ent_types::internat_nuit::{
-    AppelDto, AppelOuvertureDto, AppelVueDto, CasDto, ClotureResultatDto, PointageResultatDto,
-    PointageSaisieDto, ToutPresentSaisieDto, ValidationResultatDto,
+    AppelDto, AppelOuvertureDto, AppelVueDto, CasDto, ClotureResultatDto, PermissionDto,
+    PermissionSaisieDto, PointageResultatDto, PointageSaisieDto, ToutPresentSaisieDto,
+    ValidationResultatDto,
 };
 use ent_types::internat_rentree::{CapaciteDto, TableauRentreeDto};
 use ent_types::internat_securite::PresentsNuitDto;
@@ -18,6 +19,38 @@ use uuid::Uuid;
 use crate::{ApiClient, ApiError, Methode};
 
 impl ApiClient {
+    /// `GET /internat/nuits/{nuit}/permissions` (INT-258).
+    pub async fn internat_permissions(
+        &self,
+        nuit: NaiveDate,
+    ) -> Result<Vec<PermissionDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/internat/nuits/{nuit}/permissions"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /internat/permissions` : accorder une permission particulière.
+    pub async fn internat_accorder_permission(
+        &self,
+        corps: &PermissionSaisieDto,
+    ) -> Result<PermissionDto, ApiError> {
+        let v = serde_json::to_value(corps).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, "/internat/permissions", Some(v))
+            .await
+    }
+
+    pub async fn internat_annuler_permission(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/internat/permissions/{id}/annulation"),
+            None,
+        )
+        .await
+    }
+
     /// `GET /internat/appels?nuit=` : les appels d'une nuit.
     pub async fn internat_appels(&self, nuit: NaiveDate) -> Result<Vec<AppelDto>, ApiError> {
         self.appel(Methode::Get, &format!("/internat/appels?nuit={nuit}"), None)

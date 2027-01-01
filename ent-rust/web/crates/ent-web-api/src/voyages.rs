@@ -12,10 +12,10 @@ use ent_types::voyages::{
     VoyageFamilleDto,
 };
 use ent_types::voyages::{
-    ArianeDto, ArianeSaisieDto, ConservationEcheanceDto, ConservationPurgeDto,
+    ArianeDto, ArianeSaisieDto, ChambreDto, ConservationEcheanceDto, ConservationPurgeDto,
     ConservationPurgeResultatDto, ConservationRegleDto, DeliberationDto, DeliberationSaisieDto,
-    IndicateursDto, ProgrammationDecisionDto, ProgrammationDto, ProgrammationListeDto,
-    ProgrammationSaisieDto,
+    ImpactCoursDto, IndicateursDto, PlanChambresDto, ProgrammationDecisionDto, ProgrammationDto,
+    ProgrammationListeDto, ProgrammationSaisieDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -424,6 +424,46 @@ impl ApiClient {
     pub async fn voyage_documents(&self, id: Uuid) -> Result<Vec<DocumentDto>, ApiError> {
         self.appel(Methode::Get, &format!("/voyages/{id}/documents"), None)
             .await
+    }
+
+    /// `GET /voyages/{id}/impact-cours` : séances vidées, professeurs et conflits (VOY-285).
+    pub async fn voyage_impact_cours(&self, id: Uuid) -> Result<ImpactCoursDto, ApiError> {
+        self.appel(Methode::Get, &format!("/voyages/{id}/impact-cours"), None)
+            .await
+    }
+
+    /// `GET /voyages/{id}/chambres` : répartition des chambres du séjour (VOY-272).
+    pub async fn voyage_chambres(&self, id: Uuid) -> Result<PlanChambresDto, ApiError> {
+        self.appel(Methode::Get, &format!("/voyages/{id}/chambres"), None)
+            .await
+    }
+
+    /// `PUT /voyages/{id}/chambres` : remplace la répartition.
+    pub async fn voyage_chambres_enregistrer(
+        &self,
+        id: Uuid,
+        chambres: Vec<ChambreDto>,
+    ) -> Result<PlanChambresDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/voyages/{id}/chambres"),
+            Some(json!({ "chambres": chambres })),
+        )
+        .await
+    }
+
+    /// `GET /voyages/{id}/chambres.csv` : liste pour l'hébergeur.
+    pub async fn voyage_chambres_csv(&self, id: Uuid) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) = crate::transport::envoyer_octets(
+            &self.url(&format!("/voyages/{id}/chambres.csv")),
+            self.auth(),
+        )
+        .await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(statut, String::new()))
+        }
     }
 
     /// `GET /voyages/{id}/rappels` : rappels déjà constatés pour l'organisateur.
