@@ -85,8 +85,11 @@ pub fn PagePlanningService() -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
         mien.refetch();
         echanges.refetch();
+        version.update(|v| *v += 1);
     }));
     let cede = RwSignal::new(None::<ServiceJourDto>);
+    // Chaque écriture du planning fait avancer ce compteur : la vue du jour et les compteurs se relisent.
+    let version = RwSignal::new(0u32);
     let gere = move || moteur.get().peut_gerer_planning();
     view! {
         <Title text="Planning de service"/>
@@ -153,8 +156,8 @@ pub fn PagePlanningService() -> impl IntoView {
                 }
             }}
         </section>
-        {move || moteur.get().peut_lire_planning().then(|| view! { <Couverture/> })}
-        {move || gere().then(|| view! { <Gestion collegues=collegues/> })}
+        {move || moteur.get().peut_lire_planning().then(|| view! { <Couverture version=version/> })}
+        {move || gere().then(|| view! { <Gestion collegues=collegues version=version/> })}
     }
 }
 
@@ -229,9 +232,10 @@ fn Echange(e: EchangeDto, gestion: bool, ecriture: Ecriture) -> impl IntoView {
 
 /// Qui est de service un jour donné, et où il manque quelqu'un.
 #[component]
-fn Couverture() -> impl IntoView {
+fn Couverture(version: RwSignal<u32>) -> impl IntoView {
     let jour = RwSignal::new(aujourdhui().to_string());
     let lu = LocalResource::new(move || {
+        version.track();
         let d = jour
             .get()
             .parse::<NaiveDate>()
@@ -320,12 +324,14 @@ fn paires(l: &[(&str, &str)]) -> Vec<(String, String)> {
 #[component]
 fn Gestion(
     collegues: LocalResource<Result<Vec<AgentResumeDto>, ent_web_api::ApiError>>,
+    version: RwSignal<u32>,
 ) -> impl IntoView {
     let postes = LocalResource::new(|| async { session::client().planning_postes().await });
     let regles = LocalResource::new(|| async { session::client().planning_regles().await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
         postes.refetch();
         regles.refetch();
+        version.update(|v| *v += 1);
     }));
     view! {
         <section class="classe-section" aria-labelledby="pl-gestion">
@@ -349,7 +355,7 @@ fn Gestion(
                 Some(Ok(l)) => view! { <Affectations regles=l ecriture=ecriture/> }.into_any(),
             }}
         </section>
-        <Compteurs/>
+        <Compteurs version=version/>
     }
 }
 
@@ -533,7 +539,7 @@ fn Affectations(regles: Vec<RegleSuivieDto>, ecriture: Ecriture) -> impl IntoVie
 
 /// Heures planifiées et dues sur une période (l'année scolaire en cours par défaut).
 #[component]
-fn Compteurs() -> impl IntoView {
+fn Compteurs(version: RwSignal<u32>) -> impl IntoView {
     let auj = aujourdhui();
     let annee = if auj.month() >= 9 {
         auj.year()
@@ -543,6 +549,7 @@ fn Compteurs() -> impl IntoView {
     let du = RwSignal::new(format!("{annee}-09-01"));
     let au = RwSignal::new(auj.to_string());
     let lu = LocalResource::new(move || {
+        version.track();
         let (d, f) = (du.get(), au.get());
         async move {
             match (d.parse::<NaiveDate>(), f.parse::<NaiveDate>()) {

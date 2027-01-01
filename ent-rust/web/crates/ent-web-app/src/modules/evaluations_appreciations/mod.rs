@@ -75,7 +75,7 @@ pub fn PageAppreciations() -> impl IntoView {
     let donnees = LocalResource::new(|| async {
         let client = session::client();
         let enseignements = client.mes_enseignements(aujourdhui()).await?;
-        let periodes = client.periodes_notes().await?;
+        let periodes = client.periodes_notes_annee().await?;
         Ok::<_, ApiError>((enseignements, periodes))
     });
     view! {
@@ -392,7 +392,7 @@ pub fn PageRelecture() -> impl IntoView {
     let donnees = LocalResource::new(|| async {
         let client = session::client();
         let classes = client.classes(aujourdhui()).await?;
-        let periodes = client.periodes_notes().await?;
+        let periodes = client.periodes_notes_annee().await?;
         Ok::<_, ApiError>((classes, periodes))
     });
     view! {

@@ -74,6 +74,16 @@ pub fn libelle_motif_saisine(code: &str) -> String {
     .to_string()
 }
 
+/// Pourquoi une personne reçoit la procédure : les motifs posés par le serveur ont un texte, un motif saisi reste tel quel.
+pub fn libelle_raison(raison: &str) -> &str {
+    match raison {
+        "eleve_partie" => "Élève mis en cause",
+        "autorite_parentale" => "Titulaire de l'autorité parentale",
+        "choix_eleve_majeur" => "Informé à la demande de l'élève majeur",
+        autre => autre,
+    }
+}
+
 pub fn libelle_qualite(code: &str) -> String {
     match code {
         "eleve" => "Élève",
