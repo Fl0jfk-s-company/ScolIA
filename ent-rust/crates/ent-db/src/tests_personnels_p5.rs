@@ -1803,7 +1803,7 @@ async fn un_service_clos_ou_annule_emporte_la_mission() {
     let s1 = c.service(Some(c.classe), None, a1, None).await;
     c.ent.ref_designer_pp(&a, c.classe, u1).await.unwrap();
     c.ent
-        .clore_service_for_actor(c.etab, c.dir, "direction", s1.id, &CloreServiceBody { au: Some(c.jour), ..Default::default() })
+        .clore_service_for_actor(c.etab, c.dir, "direction", s1.id, &CloreServiceBody { au: Some(c.jour) })
         .await
         .unwrap();
     let m = missions_pp(&c).await;
