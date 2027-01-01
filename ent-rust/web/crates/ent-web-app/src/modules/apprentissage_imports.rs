@@ -49,12 +49,16 @@ fn cellule(t: &str) -> &str {
 /// Vrai si la ligne est un en-tête : sa première cellule commence par « ref » ou « réf » (insensible à la casse).
 fn est_entete(premiere: &str) -> bool {
     let p = premiere.to_lowercase();
-    p.starts_with("ref") || p.starts_with("réf")
+    // Le mot d'en-tête seul : une référence comme « REF-2026-1 » est une donnée, jamais écartée.
+    matches!(
+        p.trim().trim_end_matches('.'),
+        "ref" | "réf" | "reference" | "référence"
+    )
 }
 
 /// Lit le fichier collé : une ligne par contrat, champs séparés par `;`. Contrats : `référence;SIRET;diplôme;début;fin`.
-/// Assiduité : `référence;mois (AAAA-MM-JJ);jours d'absence`. Une première ligne dont la première cellule commence par
-/// « réf » est un en-tête et est ignorée ; toute autre ligne est lue strictement (aucune ligne n'est écartée en silence).
+/// Assiduité : `référence;mois (AAAA-MM-JJ);jours d'absence`. Une première ligne dont la première cellule est le mot
+/// « réf » ou « référence » est un en-tête et est ignorée ; toute autre ligne est lue strictement (aucune ligne n'est écartée en silence).
 /// Aucune règle métier : le serveur contrôle SIRET, dates, etc.
 pub fn lire_fichier(nature: &str, texte: &str) -> Result<Vec<LigneImportEnvoi>, String> {
     let mut lignes = Vec::new();
@@ -405,6 +409,12 @@ mod tests {
 
     #[test]
     fn erreurs_lisibles() {
+        assert_eq!(
+            lire_fichier("assiduite", "REF-1;2026-10-01;3")
+                .unwrap()
+                .len(),
+            1
+        );
         assert!(lire_fichier("contrats", "").is_err());
         assert!(lire_fichier("contrats", ";x;y;2026-09-01;2027-09-01")
             .unwrap_err()

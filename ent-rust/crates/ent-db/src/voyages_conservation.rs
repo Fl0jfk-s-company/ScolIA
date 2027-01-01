@@ -118,8 +118,14 @@ impl PgEnt {
     pub async fn voyage_conservation_regler(&self, a: &Acteur<'_>, categorie: &str, saisie: RegleSaisie) -> Result<(), EntDbError> {
         self.conservation_droit(a).await?;
         let Some((_, defaut, modifiable, _)) = categorie_connue(categorie) else { return Err(invalide()) };
-        if !*modifiable || saisie.duree_jours < 0 || saisie.duree_jours > *defaut {
+        if !*modifiable {
             return Err(invalide());
+        }
+        if saisie.duree_jours < 0 || saisie.duree_jours > *defaut {
+            return Err(EntDbError::Refus(
+                crate::RefusMetier::Invalide,
+                "La durée ne peut qu'être raccourcie : indiquez un nombre de jours entre 0 et la durée proposée.",
+            ));
         }
         let mut t = tx(self, a).await?;
         sqlx::query(

@@ -315,7 +315,7 @@ fn Detail(
                         .engagement_id
                         .map(|i| format!(" : {}", noms_controle.with_value(|n| nom_de(n, i))))
                         .unwrap_or_default();
-                    format!("{}{qui}", a.code.replace('_', " "))
+                    format!("{}{qui}", libelle(&ANOMALIES_ETAT, &a.code))
                 })
                 .collect();
             let message = if l.is_empty() {

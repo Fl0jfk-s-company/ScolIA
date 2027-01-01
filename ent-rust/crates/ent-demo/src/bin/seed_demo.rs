@@ -666,6 +666,13 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger_options::charger_professeurs_principaux(&ent, &jeu, etab, admin).await {
+                        Ok(n) => println!("professeurs principaux : {n} classe(s) pourvue(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     // « À faire » : les données écrites d'un bloc doivent être rapprochées, sinon l'accueil des familles dit « Rien à faire ».
                     match ent.rapprocher_afaire(etab, chrono::Utc::now()).await {
                         Ok(_) => println!("à faire : index rapproché"),
