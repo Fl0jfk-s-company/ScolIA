@@ -31,8 +31,13 @@ pub fn PageCommensauxRepas() -> impl IntoView {
         <EnTetePage surtitre="Restauration".to_string() titre="Commensaux et préférences".to_string()
             sous_titre="Les convives qui ne sont pas élèves, et les choix alimentaires non médicaux des familles.".to_string()/>
         {move || {
-            if !moteur.get().peut_gerer_repas() {
-                return view! { <EtatVide titre="Écran réservé" message="Réservé à la gestion de la restauration."/> }.into_any();
+            let droits = moteur.get();
+            if !droits.peut_scanner_repas() {
+                return view! { <EtatVide titre="Écran réservé" message="Réservé à la restauration."/> }.into_any();
+            }
+            // Au self sans la gestion : pointer les repas, sans les préférences des familles ni les fiches.
+            if !droits.peut_gerer_repas() {
+                return view! { <SectionRepas version=version/> }.into_any();
             }
             view! {
                 <SectionPreferences/>
@@ -82,6 +87,7 @@ fn SectionPreferences() -> impl IntoView {
 
 #[component]
 fn SectionRepas(version: RwSignal<u32>) -> impl IntoView {
+    let moteur = use_droits_moteur();
     let du = RwSignal::new(String::new());
     let au = RwSignal::new(String::new());
     Effect::new(move |_| {
@@ -128,7 +134,9 @@ fn SectionRepas(version: RwSignal<u32>) -> impl IntoView {
             <h2>"Repas des commensaux"</h2>
             <ChampTexte id="com-du" libelle="Du" genre="date" valeur=du/>
             <ChampTexte id="com-au" libelle="Au" genre="date" valeur=au/>
-            <Bouton variante=Variante::Secondaire on_click=exporter>"Exporter (comptabilité, paie)"</Bouton>
+            {move || moteur.get().peut_gerer_repas().then(|| view! {
+                <Bouton variante=Variante::Secondaire on_click=exporter>"Exporter (comptabilité, paie)"</Bouton>
+            })}
             <RetourEcriture ecriture=ecriture/>
             {move || match liste.get() {
                 None | Some(Ok(None)) => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),

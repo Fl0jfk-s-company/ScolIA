@@ -459,7 +459,7 @@ impl PgEnt {
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, String)> = sqlx::query_as(
-            "SELECT ac.agent_id, pe.prenom, pe.nom FROM ent_sui_adulte_confiance ac \
+            "SELECT ac.agent_id, COALESCE(pe.prenom, ''), pe.nom FROM ent_sui_adulte_confiance ac \
                JOIN ent_agent ag ON ag.etablissement_id = ac.etablissement_id AND ag.id = ac.agent_id \
                JOIN ent_personne pe ON pe.etablissement_id = ag.etablissement_id AND pe.id = ag.personne_id \
               WHERE ac.etablissement_id = $1 AND ac.au IS NULL ORDER BY pe.nom, pe.prenom, ac.agent_id",

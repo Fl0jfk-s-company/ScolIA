@@ -182,6 +182,18 @@ fn DetailCompte(id: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl In
             })>"Rapprocher automatiquement"</Bouton>
         })}
         {move || bilan.get().map(|b| view! { <p role="status">{b}</p> })}
+        {move || moteur.get().a("tresorerie.gerer").then(|| view! {
+            <details>
+                <summary>"Désactiver ce compte"</summary>
+                <p class="texte-attenue">"Un compte désactivé ne reçoit plus de relevé. Son historique reste consultable."</p>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    ecriture.lancer(async move {
+                        let c = session::client().tre_desactiver_compte(id).await?;
+                        Ok(format!("Compte {} désactivé.", c.iban_masque))
+                    })
+                })>"Confirmer la désactivation"</Bouton>
+            </details>
+        })}
         <h3>"Mouvements du relevé"</h3>
         <Selection id="tre-m-etat" libelle="État" valeur=etat options=etats/>
         {move || match mouvements.get() {

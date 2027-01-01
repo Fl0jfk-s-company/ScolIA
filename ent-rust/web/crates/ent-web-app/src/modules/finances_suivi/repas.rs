@@ -88,11 +88,13 @@ pub(super) fn RepasAuReel() -> impl IntoView {
                 if article.get_untracked().is_empty() {
                     article.set(premier);
                 }
+                let options_panier: Vec<(String, String)> = std::iter::once((String::new(), "Ne pas les facturer".to_string()))
+                    .chain(options.iter().cloned())
+                    .collect();
                 view! {
                     <ChampTexte id="repas-annee" libelle="Année (ex. 2026-2027)" valeur=annee/>
-                    <Selection id="repas-article" libelle="Article" valeur=article options=options.clone()/>
-                    <Selection id="repas-panier" libelle="Paniers apportés par la famille (PAI)" valeur=panier
-                        options=std::iter::once((String::new(), "Ne pas les facturer".to_string())).chain(options).collect::<Vec<_>>()/>
+                    <Selection id="repas-article" libelle="Article" valeur=article options=options/>
+                    <Selection id="repas-panier" libelle="Paniers apportés par la famille (PAI)" valeur=panier options=options_panier/>
                     <ChampTexte id="repas-du" libelle="Du" genre="date" valeur=du/>
                     <ChampTexte id="repas-au" libelle="Au" genre="date" valeur=au
                         erreur=Signal::derive(move || erreur.get())/>

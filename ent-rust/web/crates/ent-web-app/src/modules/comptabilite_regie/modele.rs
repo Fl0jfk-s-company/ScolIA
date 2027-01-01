@@ -164,6 +164,51 @@ pub fn libelle_action_depense(a: &str) -> &'static str {
     }
 }
 
+/// La modification d'une régie : un champ laissé vide n'est pas changé. Mêmes bornes qu'à la création.
+pub fn composer_modification(
+    libelle: &str,
+    regisseur: Option<Uuid>,
+    plafond_avance: &str,
+    plafond_depense: &str,
+    delai_heures: &str,
+) -> Result<ModifierRegieBody, String> {
+    let libelle = Some(libelle.trim()).filter(|l| !l.is_empty());
+    if libelle.is_some_and(|l| l.chars().count() > 120) {
+        return Err("Libellé : 120 caractères au plus.".into());
+    }
+    let montant = |s: &str| {
+        Some(s.trim())
+            .filter(|s| !s.is_empty())
+            .map(centimes_depuis_saisie)
+            .transpose()
+    };
+    let delai = match delai_heures.trim() {
+        "" => None,
+        d => Some(
+            d.parse::<i32>()
+                .ok()
+                .filter(|h| (1..=720).contains(h))
+                .ok_or("Délai : de 1 à 720 heures.")?,
+        ),
+    };
+    let b = ModifierRegieBody {
+        libelle: libelle.map(str::to_string),
+        regisseur_user_id: regisseur,
+        plafond_avance_centimes: montant(plafond_avance)?,
+        plafond_depense_centimes: montant(plafond_depense)?,
+        delai_justificatif_heures: delai,
+    };
+    if b.libelle.is_none()
+        && b.regisseur_user_id.is_none()
+        && b.plafond_avance_centimes.is_none()
+        && b.plafond_depense_centimes.is_none()
+        && delai.is_none()
+    {
+        return Err("Remplissez au moins un champ.".into());
+    }
+    Ok(b)
+}
+
 pub fn composer_regie(
     code: &str,
     libelle: &str,
@@ -386,6 +431,22 @@ mod tests {
         assert!(composer_regie("VS", "x", Some(r), "abc", "", "").is_err());
         assert!(composer_regie("VS", "x", Some(r), "500", "", "0").is_err());
         assert!(composer_regie("VS", "x", Some(r), "500", "", "721").is_err());
+    }
+
+    #[test]
+    fn composer_modification_ne_change_que_les_champs_remplis() {
+        let b = composer_modification("", None, "", "200", "").unwrap();
+        assert_eq!(
+            (
+                b.libelle,
+                b.plafond_avance_centimes,
+                b.plafond_depense_centimes,
+                b.delai_justificatif_heures
+            ),
+            (None, None, Some(20_000), None)
+        );
+        assert!(composer_modification("", None, "", "", "").is_err());
+        assert!(composer_modification("", None, "", "", "721").is_err());
     }
 
     #[test]
