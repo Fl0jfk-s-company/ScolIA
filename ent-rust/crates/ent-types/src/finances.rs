@@ -368,6 +368,24 @@ pub struct ResultatAvoirsLotDto {
     pub total_centimes: i64,
 }
 
+/// Avoir encore en brouillon. `lot` réunit ceux nés d'un même clic.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AvoirBrouillonDto {
+    pub piece_id: Uuid,
+    pub lot: Uuid,
+    pub libelle: String,
+    pub facture: String,
+    pub compte: String,
+    pub cree_le: String,
+    pub montant_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SupprimerAvoirsBrouillonsBody {
+    pub pieces: Vec<Uuid>,
+}
+
 /// Ligne d'un brouillon (FAC-153) : pas encore émise, avec son origine.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LigneEnAttenteDto {
