@@ -17,7 +17,7 @@ use uuid::Uuid;
 use super::modele::{
     aide_portee, candidats, etiquette_membre, libelle_cible, libelle_court_portee, lire_date_fin,
     message_erreur_attribution, message_erreur_role, modele_par_id, trier_cibles, Cible,
-    EditionRole, MODELES, PORTEE_DESIGNES,
+    EditionRole, MODELES, PORTEE_DESIGNES, PORTEE_SITES,
 };
 use super::{adresse_role, retour_connexion, GardeRoles};
 use crate::noyau::erreurs::ErreurChargement;
@@ -58,6 +58,22 @@ async fn charger(id: Option<Uuid>) -> Result<Donnees, ApiError> {
         role,
         personnel,
     })
+}
+
+/// Sites en service que l'on peut désigner.
+async fn charger_sites() -> Result<Vec<Cible>, ApiError> {
+    let sites = session::client().sites().await?;
+    Ok(trier_cibles(
+        sites
+            .into_iter()
+            .filter(|s| s.actif)
+            .map(|s| Cible {
+                id: s.id,
+                libelle: s.libelle,
+                groupe: false,
+            })
+            .collect(),
+    ))
 }
 
 /// Classes (et groupes rattachés à une classe) que l'on peut désigner.
@@ -189,6 +205,24 @@ fn Editeur(donnees: Donnees) -> impl IntoView {
         async move {
             if besoin {
                 charger_cibles().await
+            } else {
+                Ok(Vec::new())
+            }
+        }
+    });
+
+    // Sites : chargés seulement quand un droit « sites désignés » est coché.
+    let besoin_sites = RwSignal::new(
+        depart
+            .droits_a_envoyer()
+            .iter()
+            .any(|d| d.portee == PORTEE_SITES),
+    );
+    let sites = LocalResource::new(move || {
+        let besoin = besoin_sites.get();
+        async move {
+            if besoin {
+                charger_sites().await
             } else {
                 Ok(Vec::new())
             }
@@ -379,7 +413,7 @@ fn Editeur(donnees: Donnees) -> impl IntoView {
                 <ZoneTexte id="role-description" libelle="Description (facultative)" valeur=description
                     erreur=erreur_champ("description")/>
             </section>
-            <TableauDroits catalogue=catalogue edition=edition besoin_cibles=besoin_cibles cibles=cibles/>
+            <TableauDroits catalogue=catalogue edition=edition besoin_cibles=besoin_cibles cibles=cibles besoin_sites=besoin_sites sites=sites/>
             {move || {
                 erreur_champ("droits")
                     .get()
@@ -440,6 +474,8 @@ fn TableauDroits(
     edition: RwSignal<EditionRole>,
     besoin_cibles: RwSignal<bool>,
     cibles: LocalResource<Result<Vec<Cible>, ApiError>>,
+    besoin_sites: RwSignal<bool>,
+    sites: LocalResource<Result<Vec<Cible>, ApiError>>,
 ) -> impl IntoView {
     let portees: Vec<(String, &'static str, &'static str)> = catalogue.with_value(|c| {
         c.portees
@@ -482,6 +518,7 @@ fn TableauDroits(
                     let id = format!("droit-{code}-{portee}");
                     let pour = id.clone();
                     let est_designes = portee == PORTEE_DESIGNES;
+                    let est_sites = portee == PORTEE_SITES;
                     view! {
                         <td class="roles__cellule">
                             <label class="roles__case" for=pour>
@@ -493,6 +530,9 @@ fn TableauDroits(
                                         let coche = event_target_checked(&ev);
                                         if coche && est_designes {
                                             besoin_cibles.set(true);
+                                        }
+                                        if coche && est_sites {
+                                            besoin_sites.set(true);
                                         }
                                         catalogue.with_value(|cat| {
                                             edition.update(|e| {
@@ -511,6 +551,8 @@ fn TableauDroits(
                 .collect_view();
             let code_cibles = code.clone();
             let libelle_cibles = libelle.clone();
+            let code_sites = code.clone();
+            let libelle_sites = libelle.clone();
             view! {
                 <tr>
                     <th scope="row" class="roles__action">{libelle.clone()}</th>
@@ -521,7 +563,14 @@ fn TableauDroits(
                     let libelle = libelle_cibles.clone();
                     edition
                         .with(|e| e.coche(&code, PORTEE_DESIGNES))
-                        .then(|| view! { <LigneCibles action=code libelle=libelle edition=edition cibles=cibles colonnes=colonnes/> })
+                        .then(|| view! { <LigneCibles action=code libelle=libelle portee=PORTEE_DESIGNES edition=edition cibles=cibles colonnes=colonnes/> })
+                }}
+                {move || {
+                    let code = code_sites.clone();
+                    let libelle = libelle_sites.clone();
+                    edition
+                        .with(|e| e.coche(&code, PORTEE_SITES))
+                        .then(|| view! { <LigneCibles action=code libelle=libelle portee=PORTEE_SITES edition=edition cibles=sites colonnes=colonnes/> })
                 }}
             }
         })
@@ -557,26 +606,36 @@ fn TableauDroits(
     }
 }
 
-/// Choix des classes et groupes d'un droit « désignés ».
+/// Choix des cibles d'un droit « désignés » (classes et groupes) ou « sites désignés » (sites).
 #[component]
 fn LigneCibles(
     action: String,
     libelle: String,
+    portee: &'static str,
     edition: RwSignal<EditionRole>,
     cibles: LocalResource<Result<Vec<Cible>, ApiError>>,
     colonnes: usize,
 ) -> impl IntoView {
-    let legende = format!("Classes et groupes désignés pour « {libelle} »");
+    let (quoi, attente, vide) = if portee == PORTEE_SITES {
+        ("Sites désignés", "Chargement des sites…", "Aucun site en service dans le référentiel.")
+    } else {
+        (
+            "Classes et groupes désignés",
+            "Chargement des classes et groupes…",
+            "Aucune classe ni aucun groupe dans le référentiel de l'année courante.",
+        )
+    };
+    let legende = format!("{quoi} pour « {libelle} »");
     view! {
         <tr class="roles__cibles">
             <td colspan=colonnes.to_string()>
                 <fieldset class="roles__cibles-champ">
                     <legend>{legende}</legend>
                     {move || match cibles.get() {
-                        None => view! { <p class="securite__aide">"Chargement des classes et groupes…"</p> }.into_any(),
+                        None => view! { <p class="securite__aide">{attente}</p> }.into_any(),
                         Some(Err(e)) => view! { <Alerte niveau=Niveau::Erreur titre=e.message_utilisateur()/> }.into_any(),
                         Some(Ok(liste)) if liste.is_empty() => view! {
-                            <p class="securite__aide">"Aucune classe ni aucun groupe dans le référentiel de l'année courante."</p>
+                            <p class="securite__aide">{vide}</p>
                         }
                         .into_any(),
                         Some(Ok(liste)) => {
@@ -587,7 +646,7 @@ fn LigneCibles(
                                         .into_iter()
                                         .map(|c| {
                                             let (a1, a2) = (action.clone(), action.clone());
-                                            let id = format!("cible-{action}-{}", c.id);
+                                            let id = format!("cible-{portee}-{action}-{}", c.id);
                                             let pour = id.clone();
                                             let cid = c.id;
                                             view! {
@@ -595,10 +654,10 @@ fn LigneCibles(
                                                     <input
                                                         id=id
                                                         type="checkbox"
-                                                        prop:checked=move || edition.with(|e| e.cibles(&a1).contains(&cid))
+                                                        prop:checked=move || edition.with(|e| e.cibles_de(&a1, portee).contains(&cid))
                                                         on:change=move |ev| {
                                                             let coche = event_target_checked(&ev);
-                                                            edition.update(|e| e.definir_cible(&a2, cid, coche));
+                                                            edition.update(|e| e.definir_cible_de(&a2, portee, cid, coche));
                                                         }
                                                     />
                                                     <span>{libelle_cible(&c)}</span>
