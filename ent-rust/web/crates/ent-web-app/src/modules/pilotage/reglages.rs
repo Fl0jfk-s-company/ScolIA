@@ -2,7 +2,8 @@
 //! chaque profil. Le serveur décide de ce qui est permis ; l'écran ne fait que proposer.
 
 use ent_types::pilotage::{
-    DefinirModeleBody, ModeleDto, ParametrerIndicateurBody, ReglageIndicateurDto,
+    DefinirModeleBody, DestinataireSaisie, ModeleDto, ParametrerIndicateurBody,
+    ReglageIndicateurDto, ReponseSignalement, SignalementDto,
 };
 use ent_web_ui::{Badge, Bouton, Case, ChampTexte, Confirmation, Selection, Squelette, Variante};
 use leptos::prelude::*;
@@ -40,6 +41,9 @@ pub fn Reglages(
                     <Modeles indicateurs=l ecriture=ecriture version=version profil=profil/>
                 }.into_any(),
             }}
+            <Destinataires ecriture=ecriture version=version/>
+            <Signalements ecriture=ecriture version=version/>
+            <Consultations/>
         </details>
     }
 }
@@ -194,5 +198,122 @@ fn Composition(
                 message="La composition choisie pour ce profil sera effacée." libelle_confirmer="Revenir au défaut"
                 on_confirmer=Callback::new(move |_| reinitialiser.with_value(|f| f()))/>
         })}
+    }
+}
+
+#[component]
+fn Destinataires(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().pil_destinataires().await }
+    });
+    let libelle = RwSignal::new(String::new());
+    let base = RwSignal::new(String::new());
+    let ajouter = Callback::new(move |_| {
+        let b = DestinataireSaisie {
+            libelle: libelle.get_untracked(),
+            base_legale: base.get_untracked(),
+        };
+        ecriture.lancer(async move {
+            session::client().pil_destinataire_ajouter(&b).await?;
+            libelle.set(String::new());
+            base.set(String::new());
+            Ok("Destinataire ajouté.".to_string())
+        });
+    });
+    view! {
+        <h3>"Destinataires externes des exports"</h3>
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement des destinataires…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <p>"Aucun destinataire : les exports restent d'usage interne."</p> }.into_any(),
+            Some(Ok(l)) => view! { <ul class="voy-liste voy-liste--simple">
+                {l.into_iter().map(|d| {
+                    let id = d.id;
+                    view! { <li class="pil-indicateur">
+                        <span>{format!("{} : {}", d.libelle, d.base_legale)}</span>
+                        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| {
+                            ecriture.lancer(async move {
+                                session::client().pil_destinataire_retirer(id).await?;
+                                Ok("Destinataire retiré.".to_string())
+                            });
+                        })>"Retirer"</Bouton>
+                    </li> }
+                }).collect_view()}
+            </ul> }.into_any(),
+        }}
+        <ChampTexte id="pil-dest-libelle" libelle="Destinataire (OGEC, tutelle, collectivité, rectorat…)" valeur=libelle/>
+        <ChampTexte id="pil-dest-base" libelle="Base légale de la transmission" valeur=base/>
+        <Bouton en_cours=ecriture.en_cours on_click=ajouter>"Ajouter"</Bouton>
+    }
+}
+
+#[component]
+fn Signalements(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().pil_signalements().await }
+    });
+    view! {
+        <h3>"Chiffres signalés"</h3>
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement des signalements…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <p>"Aucun signalement."</p> }.into_any(),
+            Some(Ok(l)) => view! {
+                <p class="champ-aide">"Pour protéger une petite case, relevez le seuil de l'indicateur ci-dessus, puis notez votre décision."</p>
+                <ul class="voy-liste voy-liste--simple">
+                    {l.into_iter().map(|s| view! { <Signale signalement=s ecriture=ecriture/> }).collect_view()}
+                </ul>
+            }.into_any(),
+        }}
+    }
+}
+
+#[component]
+fn Signale(signalement: SignalementDto, ecriture: Ecriture) -> impl IntoView {
+    let id = signalement.id;
+    let reponse = RwSignal::new(String::new());
+    let repondre = Callback::new(move |_| {
+        let b = ReponseSignalement {
+            reponse: reponse.get_untracked(),
+        };
+        ecriture.lancer(async move {
+            session::client().pil_signalement_traiter(id, &b).await?;
+            Ok("Décision enregistrée.".to_string())
+        });
+    });
+    view! {
+        <li>
+            <p>{format!("{} ({}) : {}", signalement.date, signalement.indicateur_code, signalement.motif)}</p>
+            {match signalement.reponse {
+                Some(r) => view! { <p class="champ-aide">{format!("Décision : {r}")}</p> }.into_any(),
+                None => view! {
+                    <ChampTexte id=format!("pil-signalement-{id}") libelle="Décision prise" valeur=reponse/>
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=repondre>"Clore"</Bouton>
+                }.into_any(),
+            }}
+        </li>
+    }
+}
+
+#[component]
+fn Consultations() -> impl IntoView {
+    let liste = LocalResource::new(|| async { session::client().pil_consultations().await });
+    view! {
+        <details>
+            <summary>"Journal des consultations"</summary>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement du journal…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p>"Aucune consultation enregistrée."</p> }.into_any(),
+                Some(Ok(l)) => view! { <ul>
+                    {l.into_iter().map(|c| {
+                        let refus = if c.refusee { " (refusée)" } else { "" };
+                        view! { <li>{format!("{} : {}, {}{refus}", c.date, c.auteur, c.intention)}</li> }
+                    }).collect_view()}
+                </ul> }.into_any(),
+            }}
+        </details>
     }
 }

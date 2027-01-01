@@ -53,6 +53,7 @@ pub fn routes() -> Router<AppState> {
         .route("/internat/cas/{id}", get(cas_vue))
         .route("/internat/cas/{id}/etapes", post(cas_etape))
         .route("/internat/cas/{id}/issue", post(cas_issue))
+        .route("/internat/cas/{id}/compte-rendu", get(cas_compte_rendu).post(cas_compte_rendu_transmettre))
         .route("/internat/procedure", get(procedure).put(publier_procedure))
         .route("/internat/lectures-sensibles", get(lectures))
 }
@@ -325,6 +326,25 @@ async fn cas_vue(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>
             .await
             .map_err(map_db)?,
     ))
+}
+
+async fn cas_compte_rendu(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<String> {
+    s.ent
+        .cas_compte_rendu_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+        .await
+        .map_err(map_db)
+}
+
+async fn cas_compte_rendu_transmettre(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .cas_compte_rendu_transmettre_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn cas_etape(

@@ -949,6 +949,19 @@ async fn d2_exclusion_de_cours_depuis_l_appel() {
         ent.discipline_exclure_du_cours_for_actor(cast.prof.user_id, "prof", cmd("  ", lea))
             .await
     ));
+    // Appel à la vie scolaire (DIS-325) : le professeur de la séance oui, un autre non, le lieu est obligatoire.
+    assert!(ent
+        .discipline_appel_vie_scolaire_for_actor(etab, cast.prof.user_id, "prof", appel, Some(lea), "Salle 12")
+        .await
+        .is_ok());
+    assert!(ent
+        .discipline_appel_vie_scolaire_for_actor(etab, cast.profs[1].user_id, "prof", appel, None, "Salle 12")
+        .await
+        .is_err());
+    assert!(ent
+        .discipline_appel_vie_scolaire_for_actor(etab, cast.prof.user_id, "prof", appel, None, " ")
+        .await
+        .is_err());
     // Un professeur étranger à l'appel n'exclut personne.
     assert!(ent
         .discipline_exclure_du_cours_for_actor(

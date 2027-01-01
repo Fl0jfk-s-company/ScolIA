@@ -1,7 +1,9 @@
 //! Parcoursup (OR7) : avancement des fiches Avenir et figeage, puis dossier d'un élève (vœux, fiche, avis du chef d'établissement).
 //! Le serveur contrôle les droits et les termes interdits de la fiche ; l'écran affiche les alertes qu'il renvoie.
 
-use ent_web_api::{AvisOri, FicheOri, ValeurAvisOri, ValeurFicheOri, VoeuPsupOri};
+use ent_web_api::{
+    AvisOri, AvisSuggereOri, FicheOri, SourceFicheOri, ValeurAvisOri, ValeurFicheOri, VoeuPsupOri,
+};
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, EtatVide, Niveau, Selection, Squelette, TonEtat, Variante,
     ZoneTexte,
@@ -169,28 +171,58 @@ fn Fiche(eleve: Uuid) -> impl IntoView {
     }
 }
 
-/// Appréciations validées de l'année, à reprendre par le rédacteur ; chacune dit d'où elle vient.
+/// Appréciations validées de l'année, à reprendre par le rédacteur ; chacune dit d'où elle vient. Ce qu'il en a fait
+/// est retenu, et un texte modifié depuis est signalé.
 #[component]
 fn Sources(eleve: Uuid) -> impl IntoView {
     let sources =
         LocalResource::new(
             move || async move { session::client().psup_fiche_sources(eleve).await },
         );
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| sources.refetch()));
     view! {
         <details>
             <summary>"Appréciations de l'année à reprendre"</summary>
+            <RetourEcriture ecriture=ecriture/>
             {move || match sources.get() {
                 Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucune appréciation validée."</p> }.into_any(),
-                Some(Ok(l)) => view! { <ul>{l.into_iter().map(|a| view! {
-                    <li>
-                        <strong>{a.periode}</strong> " — " {a.matiere.unwrap_or_else(|| "appréciation générale".to_string())}
-                        <p>{a.texte}</p>
-                        {(!a.alertes.is_empty()).then(|| view! { <Alerte niveau=Niveau::Avertissement titre=format!("À ne pas recopier tel quel : {}", a.alertes.join(", "))/> })}
-                    </li>
-                }).collect_view()}</ul> }.into_any(),
+                Some(Ok(l)) => view! { <ul>{l.into_iter().map(|a| view! { <Source a=a eleve=eleve ecriture=ecriture/> }).collect_view()}</ul> }.into_any(),
                 _ => ().into_any(),
             }}
         </details>
+    }
+}
+
+#[component]
+fn Source(a: SourceFicheOri, eleve: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let id = a.id;
+    let choisir = move |choix: Option<&'static str>| {
+        Callback::new(move |_| {
+            ecriture.lancer(async move {
+                session::client()
+                    .psup_fiche_source_choisir(eleve, id, choix)
+                    .await?;
+                Ok("Choix retenu.".to_string())
+            });
+        })
+    };
+    let ecartee = a.choix.as_deref() == Some("ecartee");
+    view! {
+        <li>
+            <strong>{a.periode}</strong> " — " {a.matiere.unwrap_or_else(|| "appréciation générale".to_string())} " "
+            {a.choix.as_deref().map(|c| view! { <Badge libelle=if c == "reprise" { "Reprise" } else { "Écartée" } ton=if c == "reprise" { TonEtat::Ok } else { TonEtat::Neutre }/> })}
+            {a.texte_vu.map(|avant| view! {
+                <Alerte niveau=Niveau::Avertissement titre="Ce texte a changé depuis votre choix."/>
+                <p class="texte-attenue">"Avant : " {avant}</p>
+            })}
+            {(!ecartee).then(|| view! { <p>{a.texte.clone()}</p> })}
+            {(!a.alertes.is_empty() && !ecartee).then(|| view! { <Alerte niveau=Niveau::Avertissement titre=format!("À ne pas recopier tel quel : {}", a.alertes.join(", "))/> })}
+            <div class="fgc-actions">
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=choisir(Some("reprise"))>"Marquer reprise"</Bouton>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=choisir(Some("ecartee"))>"Écarter"</Bouton>
+                {a.choix.is_some().then(|| view! { <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=choisir(None)>"Annuler le choix"</Bouton> })}
+            </div>
+        </li>
     }
 }
 
@@ -368,6 +400,10 @@ fn Avis(eleve: Uuid) -> impl IntoView {
     let voeux =
         LocalResource::new(move || async move { session::client().psup_voeux(eleve).await });
     let valeurs = LocalResource::new(|| async { session::client().psup_avis_valeurs().await });
+    let suggestion =
+        LocalResource::new(
+            move || async move { session::client().psup_avis_suggestion(eleve).await },
+        );
     let ecriture = Ecriture::nouveau(Callback::new(move |_| avis.refetch()));
     view! {
         <RetourEcriture ecriture=ecriture/>
@@ -378,8 +414,8 @@ fn Avis(eleve: Uuid) -> impl IntoView {
             Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun avis" message="Aucun avis n'a été proposé pour les vœux de cet élève."/> }.into_any(),
             Some(Ok(l)) => l.into_iter().map(|a| view! { <LigneAvis a=a ecriture=ecriture/> }).collect_view().into_any(),
         }}
-        {move || match (voeux.get(), valeurs.get()) {
-            (Some(Ok(v)), Some(Ok(a))) if !v.is_empty() && !a.is_empty() => view! { <Proposition voeux=v valeurs=a ecriture=ecriture/> }.into_any(),
+        {move || match (voeux.get(), valeurs.get(), suggestion.get()) {
+            (Some(Ok(v)), Some(Ok(a)), Some(s)) if !v.is_empty() && !a.is_empty() => view! { <Proposition voeux=v valeurs=a suggestion=s.ok().flatten() ecriture=ecriture/> }.into_any(),
             _ => ().into_any(),
         }}
         <div class="fgc-actions">
@@ -424,10 +460,18 @@ fn LigneAvis(a: AvisOri, ecriture: Ecriture) -> impl IntoView {
 fn Proposition(
     voeux: Vec<VoeuPsupOri>,
     valeurs: Vec<ValeurAvisOri>,
+    suggestion: Option<AvisSuggereOri>,
     ecriture: Ecriture,
 ) -> impl IntoView {
     let voeu = RwSignal::new(String::new());
-    let valeur = RwSignal::new(String::new());
+    // Pré-rempli depuis le conseil de classe ; reste modifiable, et rien ne part sans « Proposer ».
+    let valeur = RwSignal::new(
+        suggestion
+            .as_ref()
+            .and_then(|s| s.valeur_id)
+            .map(|v| v.to_string())
+            .unwrap_or_default(),
+    );
     let o_voeux: Vec<(String, String)> = voeux
         .iter()
         .map(|v| (v.id.to_string(), v.formation_libelle.clone()))
@@ -439,6 +483,7 @@ fn Proposition(
     view! {
         <details>
             <summary>"Proposer un avis"</summary>
+            {suggestion.map(|s| view! { <p class="texte-attenue">"Conseil de classe du " {s.conseil_du} " : " {s.texte_conseil}</p> })}
             <form class="fgc-formulaire" novalidate=true on:submit=move |ev: leptos::ev::SubmitEvent| {
                 ev.prevent_default();
                 let (Ok(v), Ok(a)) = (voeu.get_untracked().parse::<Uuid>(), valeur.get_untracked().parse::<Uuid>()) else { return };

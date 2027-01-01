@@ -73,6 +73,7 @@ pub fn routes() -> Router<AppState> {
         )
         // Exclusion ponctuelle de cours (depuis l'appel uniquement)
         .route("/appels/{id}/discipline/exclusion", post(exclure_du_cours))
+        .route("/appels/{id}/discipline/appel-vie-scolaire", post(appeler_vie_scolaire))
         .route("/discipline/exclusions", get(exclusions_du_jour))
         .route(
             "/discipline/exclusions/{id}/arrivee",
@@ -713,6 +714,33 @@ async fn exclure_du_cours(
         .discipline_exclure_du_cours_for_actor(session.user_id, &session.role, cmd)
         .await
         .map(|p| (StatusCode::CREATED, Json(p)))
+        .map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct AppelVieScolaireEntree {
+    eleve_id: Option<Uuid>,
+    lieu: String,
+}
+
+async fn appeler_vie_scolaire(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(appel_id): Path<Uuid>,
+    Json(e): Json<AppelVieScolaireEntree>,
+) -> Res<Json<serde_json::Value>> {
+    state
+        .ent
+        .discipline_appel_vie_scolaire_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            appel_id,
+            e.eleve_id,
+            &e.lieu,
+        )
+        .await
+        .map(|n| Json(serde_json::json!({ "prevenus": n })))
         .map_err(map_db)
 }
 

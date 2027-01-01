@@ -125,6 +125,8 @@ object RegistreEcrans {
         ecranLiensEnAttente,
         ecranAppreciations,
         ecranReinscription,
+        ecranDemarches,
+        ecranPortesOuvertes,
         ecranRemiseCopie,
         ecranRencontres,
         ecranDossierAssiduite,

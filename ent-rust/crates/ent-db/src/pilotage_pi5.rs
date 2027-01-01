@@ -35,10 +35,11 @@ pub struct ExportTrace {
     pub fin: NaiveDate,
     pub auteur: String,
     pub cree_le: DateTime<Utc>,
+    pub destinataire: Option<String>,
 }
 
 /// Nom affiché d'un auteur, à joindre sur `x.user_id`.
-const NOM_AUTEUR: &str = "COALESCE((SELECT NULLIF(trim(concat_ws(' ', p.prenom, p.nom)), '') FROM ent_personne p \
+pub(crate) const NOM_AUTEUR: &str = "COALESCE((SELECT NULLIF(trim(concat_ws(' ', p.prenom, p.nom)), '') FROM ent_personne p \
     WHERE p.etablissement_id = x.etablissement_id AND p.user_id = x.user_id LIMIT 1), 'Agent')";
 
 impl PgEnt {
@@ -134,7 +135,7 @@ impl PgEnt {
     }
 
     /// Fichier CSV d'un indicateur sur une période, et trace de l'export. Droit `pilotage.exporter`, en plus de ceux de lecture.
-    pub async fn pilotage_exporter(&self, etab: Uuid, acteur: Uuid, role: &str, code: &str, periode: Uuid) -> Result<String, EntDbError> {
+    pub async fn pilotage_exporter(&self, etab: Uuid, acteur: Uuid, role: &str, code: &str, periode: Uuid, destinataire: Option<Uuid>) -> Result<String, EntDbError> {
         self.pi5_exiger(etab, acteur, role, Action::PilotageExporter).await?;
         let valeurs = self.pilotage_valeur(etab, acteur, role, code, periode).await?;
         let libelle = self
@@ -176,12 +177,24 @@ impl PgEnt {
             csv.push_str(&ligne.join(";"));
             csv.push('\n');
         }
-        sqlx::query("INSERT INTO pil_export (id, etablissement_id, user_id, indicateur_code, periode_id) VALUES ($1,$2,$3,$4,$5)")
+        if let Some(d) = destinataire {
+            let actif: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pil_destinataire WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL)")
+                .bind(etab)
+                .bind(d)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            if !actif {
+                return Err(refus("ce destinataire n'est pas dans la liste"));
+            }
+        }
+        sqlx::query("INSERT INTO pil_export (id, etablissement_id, user_id, indicateur_code, periode_id, destinataire_id) VALUES ($1,$2,$3,$4,$5,$6)")
             .bind(Uuid::new_v4())
             .bind(etab)
             .bind(acteur)
             .bind(code)
             .bind(periode)
+            .bind(destinataire)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
@@ -197,7 +210,8 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as(&format!(
-            "SELECT x.indicateur_code, p.debut, p.fin, {NOM_AUTEUR} AS auteur, x.cree_le \
+            "SELECT x.indicateur_code, p.debut, p.fin, {NOM_AUTEUR} AS auteur, x.cree_le, \
+                    (SELECT d.libelle FROM pil_destinataire d WHERE d.etablissement_id = x.etablissement_id AND d.id = x.destinataire_id) AS destinataire \
                FROM pil_export x JOIN pil_periode p ON p.etablissement_id = x.etablissement_id AND p.id = x.periode_id \
               WHERE x.etablissement_id = $1 AND ($2 OR x.user_id = $3) ORDER BY x.cree_le DESC LIMIT 200"
         ))

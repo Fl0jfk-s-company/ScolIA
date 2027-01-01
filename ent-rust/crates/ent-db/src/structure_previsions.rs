@@ -6,6 +6,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::NaiveDate;
 use ent_auth::Action;
+use ent_pdf::{
+    rendre_document, Align, Bloc, Colonne, Contenu, Gabarit, Habillage, Ligne, Meta, Tableau,
+};
 use ent_types::structure_previsions::{
     CombinaisonDto, CombinaisonsDemandeDto, CombinaisonsDto, ContenuScenarioDto, NiveauScenarioDto,
     OffreChoixDto, OffreScenarioDto, ScenarioDto, ScenarioSaisieDto, ScenariosDto,
@@ -15,6 +18,7 @@ use uuid::Uuid;
 
 use crate::maquette::LigneMaquette;
 use crate::ref_commun::{db, introuvable, Acteur};
+use crate::seances_instances::AjouterPoint;
 use crate::service::{EntDbError, PgEnt};
 use crate::structure_etab::{journaliser, publier, requis};
 use crate::tenant_tx::TenantTx;
@@ -471,6 +475,200 @@ impl PgEnt {
     }
 }
 
+/// La trame d'un scénario : ce qui est proposé, ce que cela coûte en heures, ce qui change.
+struct Trame {
+    titre: String,
+    classes: Vec<(String, u16, u16)>,
+    offres: Vec<(String, String)>,
+    besoin_actuel: f64,
+    besoin: f64,
+    dotation: f64,
+}
+
+fn heures(h: f64) -> String {
+    format!("{h:.2}")
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .replace('.', ",")
+}
+
+impl Trame {
+    fn de(d: &ScenariosDto, s: &ScenarioDto) -> Self {
+        let classes = d
+            .niveaux
+            .iter()
+            .map(|n| {
+                (
+                    n.libelle.clone(),
+                    n.classes,
+                    *s.contenu.classes.get(&n.id).unwrap_or(&n.classes),
+                )
+            })
+            .filter(|(_, avant, apres)| *avant > 0 || *apres > 0)
+            .collect();
+        let offres = d
+            .offres
+            .iter()
+            .filter_map(|o| {
+                let mut l = Vec::new();
+                if let Some(n) = s.contenu.structures.get(&o.id) {
+                    let quoi = if o.en_classe {
+                        "classe(s)"
+                    } else {
+                        "groupe(s)"
+                    };
+                    l.push(if *n == 0 {
+                        "non proposé".to_string()
+                    } else {
+                        format!("{n} {quoi}")
+                    });
+                }
+                if let Some(h) = s.contenu.dedoublements.get(&o.id) {
+                    l.push(format!("{} h dédoublées", heures(*h)));
+                }
+                (!l.is_empty()).then(|| (o.libelle.clone(), l.join(", ")))
+            })
+            .collect();
+        Self {
+            titre: s.libelle.clone(),
+            classes,
+            offres,
+            besoin_actuel: d.besoin_actuel,
+            besoin: s.besoin,
+            dotation: d.dotation,
+        }
+    }
+
+    fn resume_heures(&self) -> String {
+        format!(
+            "Besoins : {} h par semaine (aujourd'hui {} h). Dotation : {} h, soit un écart de {} h.",
+            heures(self.besoin),
+            heures(self.besoin_actuel),
+            heures(self.dotation),
+            heures(self.dotation - self.besoin)
+        )
+    }
+
+    /// Texte proposé pour le point de l'ordre du jour.
+    fn projet(&self) -> String {
+        let mut t = format!(
+            "Structure prévisionnelle « {} ».\n{}",
+            self.titre,
+            self.resume_heures()
+        );
+        for (n, avant, apres) in &self.classes {
+            t.push_str(&format!("\n{n} : {apres} classe(s) (aujourd'hui {avant})."));
+        }
+        for (o, c) in &self.offres {
+            t.push_str(&format!("\n{o} : {c}."));
+        }
+        t
+    }
+
+    fn pdf(&self, etablissement: &str) -> Vec<u8> {
+        let mut niveaux = Tableau::new(vec![
+            Colonne::new("Niveau", 3.0, Align::Gauche),
+            Colonne::new("Classes aujourd'hui", 1.0, Align::Droite),
+            Colonne::new("Classes proposées", 1.0, Align::Droite),
+        ]);
+        niveaux.lignes = self
+            .classes
+            .iter()
+            .map(|(n, a, b)| Ligne::new(vec![n.clone(), a.to_string(), b.to_string()]))
+            .collect();
+        let mut blocs = vec![
+            Bloc::SousTitre("Classes par niveau".into()),
+            Bloc::Tableau(niveaux),
+        ];
+        if !self.offres.is_empty() {
+            blocs.push(Bloc::SousTitre("Enseignements modifiés".into()));
+            blocs.push(Bloc::Champs(self.offres.clone()));
+        }
+        blocs.push(Bloc::SousTitre("Heures".into()));
+        blocs.push(Bloc::Paragraphe(self.resume_heures()));
+        blocs.push(Bloc::SousTitre("Avis et observations de l'instance".into()));
+        blocs.push(Bloc::LignesVides(8));
+        let mut habillage = Habillage::simple(etablissement);
+        habillage.etablissement = etablissement.to_string();
+        rendre_document(
+            Meta {
+                titre: "Structure prévisionnelle".into(),
+                auteur: etablissement.to_string(),
+                creation: None,
+            },
+            &habillage,
+            &Contenu {
+                gabarit: Gabarit::Attestation,
+                titre: "Structure prévisionnelle".into(),
+                concerne: vec![("Scénario".into(), self.titre.clone())],
+                blocs,
+                ..Contenu::default()
+            },
+        )
+    }
+}
+
+impl PgEnt {
+    async fn trame(&self, a: &Acteur<'_>, id: Uuid) -> Result<Trame, EntDbError> {
+        self.exiger_referentiel(a, Action::ScenariosStructureGerer)
+            .await?;
+        let mut t = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
+        let annee: Uuid = sqlx::query_scalar(
+            "SELECT annee_id FROM ent_structure_scenario WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        t.commit().await.map_err(db)?;
+        let d = self.structure_scenarios(a, annee).await?;
+        let s = d
+            .scenarios
+            .iter()
+            .find(|s| s.id == id)
+            .ok_or_else(introuvable)?;
+        Ok(Trame::de(&d, s))
+    }
+
+    /// STR-98 : la trame à présenter aux instances, en PDF.
+    pub async fn structure_scenario_presentation(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<Vec<u8>, EntDbError> {
+        let trame = self.trame(a, id).await?;
+        let etablissement = self.eva_nom_etablissement(a.etablissement_id).await?;
+        Ok(trame.pdf(&etablissement))
+    }
+
+    /// Inscrit le scénario à l'ordre du jour d'une séance (droits du socle 46 en plus).
+    pub async fn structure_scenario_inscrire(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        seance_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        let trame = self.trame(a, id).await?;
+        let intitule: String = format!("Structure prévisionnelle : {}", trame.titre)
+            .chars()
+            .take(300)
+            .collect();
+        let point = AjouterPoint {
+            intitule,
+            nature: "information".into(),
+            objet_type: None,
+            objet_id: None,
+            projet_texte: Some(trame.projet()),
+        };
+        self.seance_point_ajouter_for_actor(a.etablissement_id, a.user_id, a.role, seance_id, point)
+            .await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -488,6 +686,22 @@ mod tests {
         assert!(compatible(&[&a, &d], &mut HashSet::new()));
         let sans_cours = Vec::new();
         assert!(compatible(&[&a, &sans_cours], &mut HashSet::new()));
+    }
+
+    #[test]
+    fn la_trame_nomme_les_changements_et_l_ecart() {
+        let t = Trame {
+            titre: "Rentrée".into(),
+            classes: vec![("Sixième".into(), 2, 3)],
+            offres: vec![("Latin".into(), "non proposé".into())],
+            besoin_actuel: 10.0,
+            besoin: 12.5,
+            dotation: 12.0,
+        };
+        let p = t.projet();
+        assert!(p.contains("Sixième : 3 classe(s) (aujourd'hui 2)."));
+        assert!(p.contains("écart de -0,5 h"));
+        assert!(t.pdf("Collège").starts_with(b"%PDF"));
     }
 
     fn ligne(id: u128, offre: Uuid, niveau: Option<Uuid>, structures: i64) -> LigneMaquette {

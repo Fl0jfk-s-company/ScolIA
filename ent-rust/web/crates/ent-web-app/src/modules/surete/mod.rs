@@ -2,6 +2,7 @@
 
 mod acces;
 mod alerte;
+mod courrier;
 mod eleve;
 mod main_courante;
 pub mod modele;

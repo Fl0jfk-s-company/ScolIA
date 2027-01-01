@@ -374,6 +374,16 @@ impl ApiClient {
         self.appel(Methode::Get, &chemin, None).await
     }
 
+    /// Reprend les élus tenus par les instances. Renvoie (ajoutés, laissés de côté).
+    pub async fn discipline_conseil_reprendre_elus(&self) -> Result<(u32, u32), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("{BASE}/membres/reprise"),
+            Some(json!({})),
+        )
+        .await
+    }
+
     pub async fn discipline_conseil_ajouter_membre(
         &self,
         b: &MembreBody,

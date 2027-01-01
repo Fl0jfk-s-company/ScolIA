@@ -204,6 +204,7 @@ struct Ligne {
     note: String,
     cree_le: DateTime<Utc>,
     cree_par_user_id: Uuid,
+    engagement_texte: String,
 }
 
 impl Ligne {
@@ -223,13 +224,15 @@ impl Ligne {
             contact_email: self.contact_email,
             note: self.note,
             cree_le: self.cree_le,
+            engagement_texte: self.engagement_texte,
         }
     }
 }
 
 const INSCRIPTIONS: &str = "SELECT i.id, i.offre_id, o.titre AS offre, i.eleve_id,
         btrim(e.nom || ' ' || e.prenom) AS eleve, coalesce(e.classe, '') AS classe, i.creneau_id, i.statut,
-        i.paiement, i.reponses, i.signature, i.contact_email, i.note, i.cree_le, i.cree_par_user_id
+        i.paiement, i.reponses, i.signature, i.contact_email, i.note, i.cree_le, i.cree_par_user_id,
+        i.engagement_texte
    FROM ent_part_inscription i
    JOIN ent_part_offre o ON o.etablissement_id = i.etablissement_id AND o.id = i.offre_id
    JOIN ent_eleve e ON e.etablissement_id = i.etablissement_id AND e.id = i.eleve_id
@@ -720,8 +723,8 @@ impl PgEnt {
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_part_inscription (id, etablissement_id, offre_id, eleve_id, creneau_id, reponses,
-                    engagement_le, signature, contact_email, cree_par_user_id)
-             VALUES ($1,$2,$3,$4,$5,$6, CASE WHEN $7 THEN now() END, $8,$9,$10)",
+                    engagement_le, signature, contact_email, cree_par_user_id, engagement_texte)
+             VALUES ($1,$2,$3,$4,$5,$6, CASE WHEN $7 THEN now() END, $8,$9,$10,$11)",
         )
         .bind(id)
         .bind(etab)
@@ -733,6 +736,7 @@ impl PgEnt {
         .bind(&signature)
         .bind(&email)
         .bind(actor)
+        .bind(&o.engagement)
         .execute(&mut *tx)
         .await
         .map_err(|e| {

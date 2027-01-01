@@ -893,6 +893,16 @@ impl ApiClient {
         self.appel(Methode::Get, &chemin, None).await
     }
 
+    /// Jours et lieux de stage de l'élève d'une demande (aide aux frais).
+    pub async fn bourses_demande_stages(&self, id: Uuid) -> Result<Vec<StageAideDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/bourses/fonds/demandes/{id}/stages"),
+            None,
+        )
+        .await
+    }
+
     /// `POST /bourses/fonds/demandes` : dépose la demande d'un élève.
     pub async fn bourses_deposer_demande_fonds(
         &self,
@@ -1123,4 +1133,13 @@ impl ApiClient {
         )
         .await
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct StageAideDto {
+    pub du: chrono::NaiveDate,
+    pub au: chrono::NaiveDate,
+    pub commune: Option<String>,
+    pub code_postal: Option<String>,
+    pub jours: i64,
 }

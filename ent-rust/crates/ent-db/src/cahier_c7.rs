@@ -7,14 +7,15 @@
 //!   Le libellé interne n'est lu que du professeur en saisie.
 //! * **Aménagements** : le port du socle 35 est **simulé** (`cahier_amenagements.rs`) ; le cahier ne connaît que des faits utiles
 //!   d'un catalogue fermé. « Appliquer les aménagements » majore l'échéance effective (motif codé interne `amenagement`, jamais
-//!   servi) sur demande du professeur, avec aperçu d'abord.
+//!   servi) : par défaut à chaque travail publié (réglage de l'établissement, passe de fond), ou sur demande du professeur avec
+//!   aperçu. Le professeur lève l'application pour un élève sur un travail (CDT-266) ; aucun motif n'est demandé.
 //! * **AESH** : voit l'agenda, le cahier et les variantes des **seuls élèves accompagnés à la date** ; ajoute une note
 //!   d'accompagnement lue des professeurs du cours et du PP ; ne lit ni copies, ni retours, ni notes.
 //! * **Réglages d'affichage** : l'outil de l'élève (taille de police, interligne, lecture audio, animations), sans intervention du
 //!   professeur ; jamais lu d'un adulte.
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
-use ent_auth::Role;
+use ent_auth::{Action, Role};
 use ent_events::types;
 use ent_types::cahier_c3::AgendaDto;
 use ent_types::cahier_c6::EntreeRemplacementDto;
@@ -30,6 +31,7 @@ use crate::cahier_c3::lignes_agenda;
 use crate::cahier_c5::{charger_travail, echeances_de, eleve_dans_public, instant_local, jour_heure_locaux, TravailC5};
 use crate::cahier_c8::db;
 use crate::ref_commun::{introuvable, Acteur};
+use crate::tenant_tx::{etablissements_systeme, ContexteSysteme};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
@@ -358,10 +360,14 @@ impl PgEnt {
     /// moins aussi bien servi n'est pas touché. Le motif codé `amenagement` reste interne.
     pub async fn cdt_amenagements_appliquer(&self, a: &Acteur<'_>, travail_id: Uuid, confirmer: bool) -> Result<ApplicationAmenagementsDto, EntDbError> {
         let t = self.travail_saisie_c7(a, travail_id).await?;
-        let etab = a.etablissement_id;
         if t.etat != "publie" {
             return Err(conflit("les aménagements s'appliquent à un travail publié"));
         }
+        self.amenagements_sur(a.etablissement_id, &t, Some(a), confirmer).await
+    }
+
+    /// Cœur de CDT-266 / CDT-267. Sans acteur : passe de fond, qui respecte les échéances posées à la main et les levées.
+    async fn amenagements_sur(&self, etab: Uuid, t: &TravailC5, a: Option<&Acteur<'_>>, confirmer: bool) -> Result<ApplicationAmenagementsDto, EntDbError> {
         let jour = self.jour_etab(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let debut: DateTime<Utc> = t.visible_a.unwrap_or(t.echeance_le - Duration::days(1));
@@ -394,7 +400,22 @@ impl PgEnt {
             let extra_min = (extra_min + 14) / 15 * 15;
             let extra = Duration::minutes(extra_min).min(Duration::days(MAJORATION_MAX_JOURS));
             let nouvelle = t.echeance_le + extra;
-            let (actuelle, _, _) = echeances_de(&mut tx, etab, &t, eleve_id).await?;
+            // Levé par le professeur, ou échéance posée à la main : la passe de fond n'y touche pas.
+            let ecarte: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_cdt_amenagement_leve WHERE etablissement_id = $1 AND travail_id = $2 AND eleve_id = $3)
+                     OR ($4 AND EXISTS (SELECT 1 FROM ent_cdt_echeance_eleve WHERE etablissement_id = $1 AND travail_id = $2 AND eleve_id = $3 AND motif_code <> 'amenagement'))",
+            )
+            .bind(etab)
+            .bind(t.id)
+            .bind(eleve_id)
+            .bind(a.is_none())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if ecarte {
+                continue;
+            }
+            let (actuelle, _, _) = echeances_de(&mut tx, etab, t, eleve_id).await?;
             if actuelle >= nouvelle {
                 continue;
             }
@@ -408,20 +429,159 @@ impl PgEnt {
                 .bind(t.id)
                 .bind(eleve_id)
                 .bind(nouvelle)
+                .bind(a.map(|a| a.user_id))
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+                Self::recalculer_retard(&mut tx, etab, t, eleve_id).await?;
+            }
+            let (j, h) = jour_heure_locaux(&mut tx, etab, nouvelle).await?;
+            sortie.push(EcheanceMajoreeDto { eleve_id, nom, prenom, echeance_le: nouvelle, echeance_jour: j, echeance_heure: h.format("%H:%M").to_string() });
+        }
+        if let Some(a) = a.filter(|_| confirmer && !sortie.is_empty()) {
+            publier_cdt(&mut tx, a, types::CAHIER_DELAI_ACCORDE, t.id, None, json!({ "travail_id": t.id, "nb": sortie.len() })).await?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(ApplicationAmenagementsDto { appliques: if confirmer { sortie.len() as i32 } else { 0 }, eleves: sortie, applique: confirmer })
+    }
+
+    /// Passe de fond : travaux publiés à échéance future des établissements qui appliquent par défaut.
+    pub async fn cdt_amenagements_auto_etab(&self, etab: Uuid) -> Result<usize, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let travaux: Vec<(Uuid,)> = sqlx::query_as(
+            "SELECT t.id FROM ent_cdt_travail t
+              WHERE t.etablissement_id = $1 AND t.etat = 'publie' AND t.echeance_le > now()
+                AND COALESCE((SELECT r.amenagements_auto FROM ent_cdt_reglage r
+                               WHERE r.etablissement_id = $1 AND r.annee_id = t.annee_id), true)",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        drop(tx);
+        let mut total = 0;
+        for (id,) in travaux {
+            let t = charger_travail(&mut *TenantTx::begin(self.pool(), etab).await?, etab, id).await?;
+            total += self.amenagements_sur(etab, &t, None, true).await?.appliques as usize;
+        }
+        Ok(total)
+    }
+
+    pub async fn cdt_amenagements_auto_tous_etablissements(&self) -> Result<usize, EntDbError> {
+        let etabs = etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("cdt_amenagements")).await.map_err(db)?;
+        let mut total = 0;
+        for etab in etabs {
+            match self.cdt_amenagements_auto_etab(etab).await {
+                Ok(n) => total += n,
+                Err(e) => tracing::warn!(%etab, erreur = %e, "cahier : aménagements par défaut en échec"),
+            }
+        }
+        Ok(total)
+    }
+
+    /// Élèves pour qui le professeur a levé l'application sur ce travail.
+    pub async fn cdt_amenagements_leves(&self, a: &Acteur<'_>, travail_id: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+        self.travail_saisie_c7(a, travail_id).await?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let ids: Vec<(Uuid,)> = sqlx::query_as("SELECT eleve_id FROM ent_cdt_amenagement_leve WHERE etablissement_id = $1 AND travail_id = $2 ORDER BY eleve_id")
+            .bind(a.etablissement_id)
+            .bind(travail_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        Ok(ids.into_iter().map(|(i,)| i).collect())
+    }
+
+    /// CDT-266 : lever (ou rétablir), pour un travail, l'application des aménagements d'un élève. Aucun motif demandé.
+    pub async fn cdt_amenagements_lever(&self, a: &Acteur<'_>, travail_id: Uuid, eleve_id: Uuid, leve: bool) -> Result<(), EntDbError> {
+        let t = self.travail_saisie_c7(a, travail_id).await?;
+        let etab = a.etablissement_id;
+        let jour = self.jour_etab(etab).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if !eleve_dans_public(&mut tx, etab, &t, eleve_id, jour).await? {
+            return Err(introuvable());
+        }
+        if !leve {
+            sqlx::query("DELETE FROM ent_cdt_amenagement_leve WHERE etablissement_id = $1 AND travail_id = $2 AND eleve_id = $3")
+                .bind(etab)
+                .bind(t.id)
+                .bind(eleve_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+        } else {
+            sqlx::query("INSERT INTO ent_cdt_amenagement_leve (etablissement_id, travail_id, eleve_id, par_user_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING")
+                .bind(etab)
+                .bind(t.id)
+                .bind(eleve_id)
+                .bind(a.user_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            // Le délai déjà accordé par aménagement revient à l'échéance commune (historique conservé).
+            let dernier: Option<(String,)> = sqlx::query_as(
+                "SELECT motif_code FROM ent_cdt_echeance_eleve WHERE etablissement_id = $1 AND travail_id = $2 AND eleve_id = $3 ORDER BY cree_le DESC, id DESC LIMIT 1",
+            )
+            .bind(etab)
+            .bind(t.id)
+            .bind(eleve_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+            if dernier.is_some_and(|d| d.0 == "amenagement") {
+                sqlx::query(
+                    "INSERT INTO ent_cdt_echeance_eleve (id, etablissement_id, travail_id, eleve_id, echeance_le, motif_code, par_user_id)
+                     VALUES ($1, $2, $3, $4, $5, 'amenagement', $6)",
+                )
+                .bind(Uuid::new_v4())
+                .bind(etab)
+                .bind(t.id)
+                .bind(eleve_id)
+                .bind(t.echeance_le)
                 .bind(a.user_id)
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
                 Self::recalculer_retard(&mut tx, etab, &t, eleve_id).await?;
             }
-            let (j, h) = jour_heure_locaux(&mut tx, etab, nouvelle).await?;
-            sortie.push(EcheanceMajoreeDto { eleve_id, nom, prenom, echeance_le: nouvelle, echeance_jour: j, echeance_heure: h.format("%H:%M").to_string() });
         }
-        if confirmer && !sortie.is_empty() {
-            publier_cdt(&mut tx, a, types::CAHIER_DELAI_ACCORDE, t.id, None, json!({ "travail_id": t.id, "nb": sortie.len() })).await?;
-        }
+        tx.commit().await.map_err(db)
+    }
+
+    /// Réglage de l'année courante : appliquer les aménagements par défaut (vrai sans réglage).
+    pub async fn cdt_amenagements_auto(&self, a: &Acteur<'_>) -> Result<bool, EntDbError> {
+        self.exiger_action_etab(a.etablissement_id, a.user_id, a.role, Action::CahierParametrer).await?;
+        let annee = self.referentiel_annee_courante_assuree(a.etablissement_id).await?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        sqlx::query_scalar("SELECT COALESCE((SELECT amenagements_auto FROM ent_cdt_reglage WHERE etablissement_id = $1 AND annee_id = $2), true)")
+            .bind(a.etablissement_id)
+            .bind(annee.id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)
+    }
+
+    pub async fn cdt_amenagements_auto_regler(&self, a: &Acteur<'_>, actif: bool) -> Result<bool, EntDbError> {
+        self.exiger_action_etab(a.etablissement_id, a.user_id, a.role, Action::CahierParametrer).await?;
+        let annee = self.referentiel_annee_courante_assuree(a.etablissement_id).await?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        sqlx::query(
+            "INSERT INTO ent_cdt_reglage (id, etablissement_id, annee_id, amenagements_auto, modifie_par_user_id)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (etablissement_id, annee_id) DO UPDATE
+                SET amenagements_auto = EXCLUDED.amenagements_auto, modifie_par_user_id = EXCLUDED.modifie_par_user_id,
+                    modifie_le = now(), version = ent_cdt_reglage.version + 1",
+        )
+        .bind(Uuid::new_v4())
+        .bind(a.etablissement_id)
+        .bind(annee.id)
+        .bind(actif)
+        .bind(a.user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(ApplicationAmenagementsDto { appliques: if confirmer { sortie.len() as i32 } else { 0 }, eleves: sortie, applique: confirmer })
+        Ok(actif)
     }
 
     // ───────────────────────────── AESH ─────────────────────────────

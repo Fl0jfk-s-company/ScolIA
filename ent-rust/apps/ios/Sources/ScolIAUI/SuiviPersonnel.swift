@@ -163,6 +163,87 @@ private struct OngletSignaler: View {
     }
 }
 
+/// Raccourci depuis une ligne d'appel (SO3) : l'élève et l'origine suivent, le texte part aux seuls destinataires
+/// choisis et ne reste ni dans l'appel ni sur le téléphone.
+struct BoutonPreoccupation: View {
+    let modele: AppModele
+    let eleveId: String
+    let nom: String
+    @State private var ouvert = false
+
+    var body: some View {
+        Button("Signaler une inquiétude") { ouvert = true }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("preoccupation-\(eleveId)")
+            .sheet(isPresented: $ouvert) { FormulairePreoccupation(modele: modele, eleveId: eleveId, nom: nom) { ouvert = false } }
+    }
+}
+
+private struct FormulairePreoccupation: View {
+    let modele: AppModele
+    let eleveId: String
+    let nom: String
+    let fermer: () -> Void
+    @State private var cercle = "protection"
+    @State private var danger = false
+    @State private var texte = ""
+    @State private var envoi = false
+    @State private var tente = false
+    @State private var parti = false
+    @State private var erreur: String?
+
+    private var manque: String? { SuiviPersonnel.erreurSignalement(eleveChoisi: true, texte: texte) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if parti {
+                    Section { Text("C'est transmis. Seuls les destinataires choisis le liront.") }
+                } else {
+                    Section {
+                        Text(SuiviPersonnel.rappel).font(Academie.police(.footnote))
+                        Picker("Destinataire", selection: $cercle) { ForEach(SuiviPersonnel.destinataires) { Text($0.libelle).tag($0.code) } }
+                        Toggle("Danger immédiat (j'ai aussi appelé le 15 ou le 17)", isOn: $danger)
+                    }
+                    Section("Ce que j'ai vu ou entendu") {
+                        TextField("Décris les faits", text: $texte, axis: .vertical).lineLimit(4...12)
+                            .accessibilityIdentifier("preoccupation-texte")
+                        if tente, let manque { Text(manque).foregroundStyle(.red) }
+                        if let erreur { MessageErreur(texte: erreur) }
+                    }
+                }
+            }
+            .navigationTitle(nom)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(parti ? "Fermer" : "Annuler") { fermer() }.disabled(envoi) }
+                if !parti {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Transmettre") {
+                            tente = true
+                            if manque == nil { Task { await envoyer() } }
+                        }
+                        .disabled(envoi)
+                    }
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func envoyer() async {
+        let corps = SuiviPersonnel.corpsSignalement(eleveId: eleveId, origine: "appel", cercle: cercle, danger: danger, texte: texte)
+        envoi = true
+        erreur = nil
+        defer { envoi = false }
+        do {
+            _ = try await modele.cles.executer(SuiviPersonnel.intention(corps)) { (k: String) async throws -> CreeSuivi in
+                try await modele.client!.signalerPreoccupation(corps, cle: k)
+            }
+            parti = true
+        } catch { gerer(modele, error, &erreur) }
+    }
+}
+
 private struct OngletTraiter: View {
     let modele: AppModele
     @State private var version = 0

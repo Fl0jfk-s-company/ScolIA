@@ -109,6 +109,10 @@ pub fn routes() -> Router<AppState> {
             post(transmettre_evenement),
         )
         .route(
+            "/internat/evenements/{id}/famille",
+            post(prevenir_famille),
+        )
+        .route(
             "/internat/evenements/{id}/intervention",
             post(demander_intervention),
         )
@@ -551,6 +555,19 @@ async fn transmettre_evenement(
     Ok(Json(
         s.ent
             .transmettre_evenement_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn prevenir_famille(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<EvenementDto>> {
+    Ok(Json(
+        s.ent
+            .prevenir_famille_evenement_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
             .await
             .map_err(map_db)?,
     ))

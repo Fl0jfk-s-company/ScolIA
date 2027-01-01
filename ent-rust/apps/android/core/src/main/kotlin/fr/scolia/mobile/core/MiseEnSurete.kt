@@ -1,6 +1,7 @@
 package fr.scolia.mobile.core
 
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.nullable
@@ -176,3 +177,14 @@ data class ConsignePpms(val id: String, val rubrique: String, val titre: String,
 
 /** Le serveur filtre ce que chacun a le droit de lire. */
 suspend fun ApiClient.consignesPpms(): List<ConsignePpms> = get("/accueil/ppms", ListSerializer(ConsignePpms.serializer()))
+
+/** Consignes gardées sur l'appareil pour les lire sans réseau. Jamais « évacuation » : elle peut désigner des élèves. */
+object ConsignesHorsLigne {
+    fun aGarder(l: List<ConsignePpms>): String = Json.encodeToString(ListSerializer(ConsignePpms.serializer()), l.filter { it.rubrique != "evacuation" })
+
+    fun relire(texte: String?): List<ConsignePpms> = try {
+        if (texte == null) emptyList() else Json { ignoreUnknownKeys = true }.decodeFromString(ListSerializer(ConsignePpms.serializer()), texte)
+    } catch (e: Exception) {
+        emptyList()
+    }
+}

@@ -1,19 +1,22 @@
 //! Routes du lot EX15 du socle 38 (examens) : cérémonie de remise, accord, opposition, liste imprimable (EXA-440 à 447).
 //!
 //! L'autorité est `ent-db` (`examens_ex15.rs`). **Aucun contrôle de rôle codé en dur ici.** Aucune réponse n'est mise en cache.
-//! **Aucun lien public** (R-EX30) : toutes les routes exigent une session.
+//! Aucun lien public de liste (R-EX30) : les seules routes sans session sont celles du **lien nominatif** d'un invité sans compte,
+//! muet avant le code.
 
 use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use ent_db::examens_ex15::{CeremonieVue, ListeImprimable, MonInvitation, NouvelleCeremonie, ReponsesCeremonie};
+use ent_db::examens_ex15_liens::{CodeCeremonie, InvitationParLien, JetonCeremonie, LienCeremoniePublic, ReponseCeremonieLien};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::auth::EntSession;
 use crate::routes::map_db;
+use crate::tenant::{mode_tenant, ModeTenant, TenantHote};
 use crate::AppState;
 
 type Res<T> = Result<T, (StatusCode, String)>;
@@ -30,6 +33,11 @@ pub fn routes() -> Router<AppState> {
         .route("/examens/ceremonies/{id}/eleves/{eleve}/presence", post(presence))
         .route("/examens/ceremonies/{id}/eleves/{eleve}/opposition", post(opposition))
         .route("/examens/eleves/{id}/invitations", get(mes_invitations))
+        .route("/examens/ceremonies/{id}/liens", post(liens_envoyer))
+        .route("/examens/lien-ceremonie/{id}/consulter", post(lien_consulter))
+        .route("/examens/lien-ceremonie/{id}/code", post(lien_code))
+        .route("/examens/lien-ceremonie/{id}/invitation", post(lien_invitation))
+        .route("/examens/lien-ceremonie/{id}/reponse", post(lien_repondre))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -130,4 +138,45 @@ struct Laureats {
 async fn inviter_laureats(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(l): Json<Laureats>) -> Res<Json<Ajoutes>> {
     st.ent.examens_ceremonie_inviter_laureats_for_actor(s.etablissement_id, s.user_id, &s.role, id, &l.examen_code, &l.session_libelle).await
         .map(|ajoutes| Json(Ajoutes { ajoutes })).map_err(map_db)
+}
+
+#[derive(Debug, Serialize)]
+struct Partis {
+    n: usize,
+}
+
+async fn liens_envoyer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Partis>> {
+    json(st.ent.examens_ceremonie_liens_envoyer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|n| Partis { n }))
+}
+
+/// Établissement du lien : celui de l'adresse ; à défaut (mode souple), celui du lien.
+async fn etab_lien(st: &AppState, tenant: &TenantHote, id: Uuid) -> Res<Uuid> {
+    let invalide = || (StatusCode::BAD_REQUEST, "lien invalide ou expiré".to_string());
+    if let Some(e) = tenant.etablissement_id {
+        return Ok(e);
+    }
+    if mode_tenant() == ModeTenant::Strict {
+        return Err(invalide());
+    }
+    st.ent.etablissement_du_lien_ceremonie(id).await.map_err(map_db)?.ok_or_else(invalide)
+}
+
+async fn lien_consulter(State(st): State<AppState>, tenant: TenantHote, Path(id): Path<Uuid>, Json(j): Json<JetonCeremonie>) -> Res<Json<LienCeremoniePublic>> {
+    let e = etab_lien(&st, &tenant, id).await?;
+    json(st.ent.examens_lien_ceremonie_consulter(e, id, &j.jeton).await)
+}
+
+async fn lien_code(State(st): State<AppState>, tenant: TenantHote, Path(id): Path<Uuid>, Json(j): Json<JetonCeremonie>) -> Res<StatusCode> {
+    let e = etab_lien(&st, &tenant, id).await?;
+    vide(st.ent.examens_lien_ceremonie_code(e, id, &j.jeton).await)
+}
+
+async fn lien_invitation(State(st): State<AppState>, tenant: TenantHote, Path(id): Path<Uuid>, Json(c): Json<CodeCeremonie>) -> Res<Json<InvitationParLien>> {
+    let e = etab_lien(&st, &tenant, id).await?;
+    json(st.ent.examens_lien_ceremonie_invitation(e, id, &c.jeton, &c.code).await)
+}
+
+async fn lien_repondre(State(st): State<AppState>, tenant: TenantHote, Path(id): Path<Uuid>, Json(r): Json<ReponseCeremonieLien>) -> Res<StatusCode> {
+    let e = etab_lien(&st, &tenant, id).await?;
+    vide(st.ent.examens_lien_ceremonie_repondre(e, id, r).await)
 }

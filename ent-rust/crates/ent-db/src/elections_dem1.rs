@@ -303,6 +303,16 @@ pub struct SaisieResultats {
     pub voix: Vec<VoixCandidat>,
 }
 
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct MonScrutin {
+    pub id: Uuid,
+    pub classe: String,
+    pub date_scrutin: NaiveDate,
+    pub etat: String,
+    pub professeur_principal: bool,
+    pub candidat: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct DelegueVue {
     pub mandat_id: Uuid,
@@ -330,6 +340,60 @@ impl PgEnt {
         } else {
             Err(EntDbError::Forbidden)
         }
+    }
+
+    /// Le droit d'établissement, ou être professeur principal de la classe du scrutin (il mène l'élection en classe ;
+    /// la proclamation, qui crée les mandats, reste au droit d'établissement).
+    async fn dem1_exiger_scrutin(&self, etab: Uuid, acteur: Uuid, role: &str, scrutin_id: Uuid, action: Action) -> Result<(), EntDbError> {
+        if self.a_action_etablissement(etab, acteur, role, action).await? {
+            return Ok(());
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (pp,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_scrutin s
+                JOIN ent_classe c ON c.etablissement_id = s.etablissement_id AND c.id = s.classe_id
+                JOIN ent_service_enseignement v ON v.etablissement_id = s.etablissement_id AND v.classe_id = s.classe_id AND v.annee_id = c.annee_id
+               WHERE s.etablissement_id = $1 AND s.id = $2 AND v.prof_user_id = $3 AND v.professeur_principal)",
+        )
+        .bind(etab)
+        .bind(scrutin_id)
+        .bind(acteur)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if pp {
+            Ok(())
+        } else {
+            Err(EntDbError::Forbidden)
+        }
+    }
+
+    /// Les scrutins qui me concernent : ceux de la classe dont je suis professeur principal, ou de ma classe d'élève.
+    pub async fn mes_scrutins_for_actor(&self, etab: Uuid, acteur: Uuid) -> Result<Vec<MonScrutin>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<MonScrutin> = sqlx::query_as(
+            "SELECT s.id, c.libelle AS classe, s.date_scrutin, s.etat,
+                    EXISTS (SELECT 1 FROM ent_service_enseignement v WHERE v.etablissement_id = s.etablissement_id AND v.classe_id = s.classe_id
+                             AND v.annee_id = c.annee_id AND v.prof_user_id = $2 AND v.professeur_principal) AS professeur_principal,
+                    EXISTS (SELECT 1 FROM ent_scrutin_candidat k
+                             JOIN ent_personne p ON p.etablissement_id = k.etablissement_id AND p.id = k.personne_id
+                             JOIN ent_eleve_compte ec ON ec.etablissement_id = p.etablissement_id AND ec.eleve_id = p.eleve_id
+                            WHERE k.etablissement_id = s.etablissement_id AND k.scrutin_id = s.id AND k.retire_le IS NULL AND ec.user_id = $2) AS candidat
+               FROM ent_scrutin s JOIN ent_classe c ON c.etablissement_id = s.etablissement_id AND c.id = s.classe_id
+              WHERE s.etablissement_id = $1
+                AND (EXISTS (SELECT 1 FROM ent_service_enseignement v WHERE v.etablissement_id = s.etablissement_id AND v.classe_id = s.classe_id
+                              AND v.annee_id = c.annee_id AND v.prof_user_id = $2 AND v.professeur_principal)
+                  OR EXISTS (SELECT 1 FROM ent_eleve_compte ec JOIN ent_affectation a ON a.etablissement_id = ec.etablissement_id AND a.eleve_id = ec.eleve_id
+                              WHERE ec.etablissement_id = $1 AND ec.user_id = $2 AND a.classe_id = s.classe_id
+                                AND a.date_debut <= s.date_scrutin AND (a.date_fin IS NULL OR a.date_fin >= s.date_scrutin)))
+              ORDER BY s.date_scrutin DESC LIMIT 20",
+        )
+        .bind(etab)
+        .bind(acteur)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(l)
     }
 
     /// Ouvre le scrutin d'une classe (premier tour) pour l'assemblée des délégués de l'année.
@@ -417,9 +481,27 @@ impl PgEnt {
         Ok(n)
     }
 
-    /// Dépose la candidature d'un élève de la classe (au nom de l'élève : la candidature personnelle vient plus tard).
+    /// Dépose la candidature d'un élève de la classe, au nom de l'élève (bureau ou professeur principal).
     pub async fn scrutin_candidat_deposer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, scrutin_id: Uuid, eleve_id: Uuid) -> Result<CandidatVue, EntDbError> {
-        self.dem1_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
+        self.dem1_exiger_scrutin(etab, acteur, role, scrutin_id, Action::ElectionsOrganiser).await?;
+        self.dem1_deposer(etab, acteur, scrutin_id, eleve_id).await
+    }
+
+    /// IVD-271 : l'élève se porte candidat lui-même, depuis son compte.
+    pub async fn scrutin_me_porter_candidat(&self, etab: Uuid, acteur: Uuid, scrutin_id: Uuid) -> Result<CandidatVue, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let eleve: Option<(Uuid,)> = sqlx::query_as("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2 LIMIT 1")
+            .bind(etab)
+            .bind(acteur)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        drop(tx);
+        let (eleve,) = eleve.ok_or(EntDbError::Forbidden)?;
+        self.dem1_deposer(etab, acteur, scrutin_id, eleve).await
+    }
+
+    async fn dem1_deposer(&self, etab: Uuid, acteur: Uuid, scrutin_id: Uuid, eleve_id: Uuid) -> Result<CandidatVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l = charger(&mut tx, etab, scrutin_id).await?;
         exiger_etat(&l, &["ouvert"], "les candidatures sont closes")?;
@@ -494,7 +576,7 @@ impl PgEnt {
     }
 
     pub async fn scrutin_candidat_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, scrutin_id: Uuid, candidat_id: Uuid) -> Result<CandidatVue, EntDbError> {
-        self.dem1_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
+        self.dem1_exiger_scrutin(etab, acteur, role, scrutin_id, Action::ElectionsOrganiser).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l = charger(&mut tx, etab, scrutin_id).await?;
         exiger_etat(&l, &["ouvert"], "les candidatures sont closes")?;
@@ -515,7 +597,7 @@ impl PgEnt {
 
     /// IVD-147 : clôt le scrutin (plus de candidature ; les résultats peuvent être saisis).
     pub async fn scrutin_clore_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, scrutin_id: Uuid) -> Result<ScrutinVue, EntDbError> {
-        self.dem1_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
+        self.dem1_exiger_scrutin(etab, acteur, role, scrutin_id, Action::ElectionsOrganiser).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l = charger(&mut tx, etab, scrutin_id).await?;
         exiger_etat(&l, &["ouvert"], "ce scrutin est déjà clos")?;
@@ -528,7 +610,7 @@ impl PgEnt {
 
     /// IVD-148, IVD-149 : une saisie des résultats du bureau (n° 1 ou 2). Deux personnes différentes ; un écart bloque (R-IVD10).
     pub async fn scrutin_saisir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, scrutin_id: Uuid, saisie_no: i16, cmd: SaisieResultats) -> Result<ScrutinVue, EntDbError> {
-        self.dem1_exiger(etab, acteur, role, Action::ElectionsBureau).await?;
+        self.dem1_exiger_scrutin(etab, acteur, role, scrutin_id, Action::ElectionsBureau).await?;
         if ![1, 2].contains(&saisie_no) {
             return Err(refus(RefusMetier::Invalide, "la saisie est la première ou la seconde"));
         }
@@ -620,7 +702,7 @@ impl PgEnt {
 
     /// IVD-150, IVD-152 : calcule les sièges, pas à pas ; seulement sur deux saisies identiques.
     pub async fn scrutin_calculer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, scrutin_id: Uuid) -> Result<ScrutinVue, EntDbError> {
-        self.dem1_exiger(etab, acteur, role, Action::ElectionsBureau).await?;
+        self.dem1_exiger_scrutin(etab, acteur, role, scrutin_id, Action::ElectionsBureau).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l = charger(&mut tx, etab, scrutin_id).await?;
         exiger_etat(&l, &["saisi"], "le calcul exige deux saisies identiques (R-IVD10)")?;

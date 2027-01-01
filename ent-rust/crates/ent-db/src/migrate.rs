@@ -404,10 +404,13 @@ const CONTRAINTES_REMPLACEES: &[(&str, &str)] = &[
     ("7496_materiel_sortie", "ent_materiel_journal_action_check"),
     ("3031_postbac_pba9_suivi_livret", "ent_apprentissage_lien_acces_objet_consulte_check"),
     ("7410_voyages_conservation_purge_auto", "ent_sortie_purge_categorie_check"),
+    // 7416 remplace la liste de codes des rappels de sortie (v9) : 748 ne repose plus la v3, plus courte
+    // (instruction indentée dans un bloc DO).
+    ("748_sortie_cloture_liste", "ent_sortie_rappel_code_v3_chk"),
     ("7651_echanges_exports_sds", "ent_ech_export_type_export_check"),
+    // 8572 ajoute « effectifs », « registre_eleves » et « transfert » aux listes de 7656 et 8570.
     ("7656_echanges_exports_apple", "ent_ech_export_type_export_check"),
     ("8570_echanges_traces_personne", "ent_ech_export_type_export_check"),
-    // 8502 puis 8503 ajoutent des motifs d'écart : rejouer la liste plus courte échoue sur les lignes qui les portent déjà.
     ("6811_lot_prelevement_automatique", "ent_pay_lot_ecarte_code_check"),
     ("8502_pay_lot_retrait_manuel", "ent_pay_lot_ecarte_code_check"),
     ("333_structure_calendrier", "ent_structure_journal_objet_check"),
@@ -454,7 +457,7 @@ fn sans_contraintes_remplacees<'a>(nom: &str, sql: &'a str) -> std::borrow::Cow<
     let mut garde = String::with_capacity(sql.len());
     let mut saute = false;
     for ligne in sql.lines() {
-        saute = saute || (ligne.starts_with("ALTER TABLE") && contraintes.iter().any(|c| ligne.contains(c)));
+        saute = saute || (ligne.trim_start().starts_with("ALTER TABLE") && contraintes.iter().any(|c| ligne.contains(c)));
         if saute {
             saute = !ligne.trim_end().ends_with(';');
             continue;
@@ -727,6 +730,25 @@ const REJEUX_GROUPES: &[&[&str]] = &[
         "2546_rgpd_g4_traces_acces",
         "6871_acc_trace_duree_par_etablissement",
         "6872_acc_trace_purge_horloge_base",
+    ],
+    // 281, 283, 285 et 286 posent les gardes élève strictes que 293 remplace pour laisser la fusion repointer `eleve_id` :
+    // rejouées une à une, une fusion ou une défusion voisine était refusée (« identifiant : ... immuables », course entre
+    // `defusion_refusee_si_une_ligne_deplacee_a_change` et `m4_le_rejeu_de_la_migration_...`). Toute la plage, pour garder
+    // l'ordre des reprises.
+    &[
+        "281_eleve_identifiants",
+        "282_eleve_numero",
+        "283_eleve_scolarisation",
+        "284_eleve_inscription",
+        "285_eleve_capacite_majorite",
+        "286_eleve_options",
+        "287_eleve_param_champ",
+        "288_eleve_proposition",
+        "289_eleve_proposition_garde",
+        "290_eleve_recherche",
+        "291_eleve_doublon",
+        "292_eleve_fusion",
+        "293_eleve_fusion_gardes",
     ],
 ];
 

@@ -190,6 +190,7 @@ pub fn PagePilotage() -> impl IntoView {
             Some((p, _)) if moteur.get().a_etablissement("pilotage.concordance") => Some(view! { <Concordance periode=p/> }),
             _ => None,
         }}
+        {move || moteur.get().a_etablissement("suivi.statistiques.lire").then(|| view! { <crate::modules::suivi_protection::StatistiquesSuivi/> })}
         {move || moteur.get().a_etablissement("pilotage.parametrer").then(|| view! { <Reglages apres=apres_reglage/> })}
     }
 }
@@ -409,6 +410,7 @@ fn Fiche(code: String) -> impl IntoView {
             Err(e) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| fiche.refetch())/> }.into_any(),
             Ok(f) => {
                 let v = f.versions.first().cloned();
+                let anciennes: Vec<_> = f.versions.iter().skip(1).cloned().collect();
                 view! {
                     <dl class="pil-fiche">
                         {v.map(|v| view! {
@@ -420,6 +422,13 @@ fn Fiche(code: String) -> impl IntoView {
                         <dt>"Source"</dt><dd>{f.source}</dd>
                         <dt>"Secret statistique"</dt><dd>{format!("Masqué sous {} personnes.", f.seuil_k)}</dd>
                     </dl>
+                    {(!anciennes.is_empty()).then(|| view! {
+                        <details>
+                            <summary>"Comparer avec les versions précédentes"</summary>
+                            <ul>{anciennes.into_iter().map(|v| view! { <li>{format!("Version {} (depuis le {}) : {}", v.version, v.valide_du, v.definition)}</li> }).collect_view()}</ul>
+                            <p class="champ-aide">"Un chiffre calculé avec une autre version ne se compare pas directement."</p>
+                        </details>
+                    })}
                 }.into_any()
             }
         })}

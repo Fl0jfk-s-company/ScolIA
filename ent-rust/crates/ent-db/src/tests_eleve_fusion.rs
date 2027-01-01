@@ -18,6 +18,13 @@ use uuid::Uuid;
 
 use crate::scolarite::InscriptionAnnuelle;
 
+/// Ces essais comparent l'image des deux fiches avant et après : aucun rejeu des migrations (autre test, même base) ne
+/// doit passer entre les deux, car les fichiers de reprise complètent les lignes de tous les établissements
+/// (`ent_absence_seance`, 130). À prendre après le semis, qui tient le même verrou.
+async fn sans_rejeu(ent: &PgEnt) -> crate::migrate::GardeRejeu {
+    crate::migrate::garde_rejeu_partagee(ent.pool_verif()).await
+}
+
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = std::env::var("ENT_DATABASE_URL").ok()?;
     let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| { }).await;
@@ -236,6 +243,7 @@ async fn deux_fiches(ent: &PgEnt, cast: &LaboCast, etab: Uuid) -> (domain_eleve:
 #[tokio::test]
 async fn fusion_puis_defusion_a_l_identique() {
     let Some((ent, cast)) = labo().await else { return };
+    let _sans_rejeu = sans_rejeu(&ent).await;
     let (etab, dir) = (Uuid::new_v4(), cast.direction.user_id);
     let (a, b) = deux_fiches(&ent, &cast, etab).await;
     let avant = image(&ent, etab, &[a.id, b.id]).await;
@@ -327,6 +335,7 @@ async fn fusion_puis_defusion_a_l_identique() {
 #[tokio::test]
 async fn conflits_a_acquitter_puis_defusion_a_l_identique() {
     let Some((ent, cast)) = labo().await else { return };
+    let _sans_rejeu = sans_rejeu(&ent).await;
     let (etab, dir) = (Uuid::new_v4(), cast.direction.user_id);
     let ine = format!("CONF{}", alea(7));
     let ine_b = format!("CONG{}", alea(7));
@@ -382,6 +391,7 @@ async fn conflits_a_acquitter_puis_defusion_a_l_identique() {
 #[tokio::test]
 async fn defusion_refusee_si_une_ligne_deplacee_a_change() {
     let Some((ent, cast)) = labo().await else { return };
+    let _sans_rejeu = sans_rejeu(&ent).await;
     let (etab, dir) = (Uuid::new_v4(), cast.direction.user_id);
     let (a, b) = deux_fiches(&ent, &cast, etab).await;
     let avant = image(&ent, etab, &[a.id, b.id]).await;

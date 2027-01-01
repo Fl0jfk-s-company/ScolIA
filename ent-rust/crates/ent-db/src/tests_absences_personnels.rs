@@ -6023,3 +6023,49 @@ async fn a1_la_decision_previent_l_agent_sans_le_motif() {
     assert_eq!(avis.len(), 1, "{avis:?}");
     assert!(!format!("{avis:?}").to_lowercase().contains("convenance"), "{avis:?}");
 }
+
+#[tokio::test]
+async fn a7_plafond_annuel_par_nature_signale_le_depassement_sans_bloquer() {
+    let x = cadre!();
+    x.agent(x.prof).await;
+    let regle = |p: Option<f64>| DefinirCompteurBody {
+        plafond_jours: p,
+        periode: "annee_scolaire".into(),
+    };
+    assert!(matches!(
+        x.ent
+            .definir_compteur_for_actor(x.etab, x.prof, "prof", "enfant_malade", &regle(Some(2.0)))
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(x
+        .ent
+        .definir_compteur_for_actor(x.etab, x.dir, "direction", "enfant_malade", &regle(Some(0.0)))
+        .await
+        .is_err());
+    let premiere = x.declarer(x.prof, "prof", Some("enfant_malade"), 1, 2).await.absences[0].id;
+    let lire = |id| x.ent.compteur_absence_for_actor(x.etab, x.dir, "direction", id);
+    assert!(lire(premiere).await.unwrap().is_none(), "aucun plafond réglé");
+    x.ent
+        .definir_compteur_for_actor(x.etab, x.dir, "direction", "enfant_malade", &regle(Some(2.0)))
+        .await
+        .unwrap();
+    let c = lire(premiere).await.unwrap().unwrap();
+    assert_eq!((c.jours_decomptes, c.depasse), (2.0, false));
+    let seconde = x.declarer(x.prof, "prof", Some("enfant_malade"), 4, 4).await.absences[0].id;
+    let c = lire(seconde).await.unwrap().unwrap();
+    assert_eq!((c.jours_decomptes, c.depasse), (3.0, true));
+    assert_eq!(
+        x.ent
+            .compteurs_regles_for_actor(x.etab, x.dir, "direction")
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    x.ent
+        .definir_compteur_for_actor(x.etab, x.dir, "direction", "enfant_malade", &regle(None))
+        .await
+        .unwrap();
+    assert!(lire(seconde).await.unwrap().is_none());
+}

@@ -52,7 +52,9 @@ import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MiseEnSurete
 import fr.scolia.mobile.core.PointageAlerteBody
 import fr.scolia.mobile.core.PresentsAlerte
+import androidx.compose.ui.platform.LocalContext
 import fr.scolia.mobile.core.ConsignePpms
+import fr.scolia.mobile.core.ConsignesHorsLigne
 import fr.scolia.mobile.core.consignesPpms
 import fr.scolia.mobile.core.SignalerDanger
 import fr.scolia.mobile.core.SignalerDangerBody
@@ -83,14 +85,17 @@ fun EcranSignalerDanger(modele: AppModele) {
     var info by remember { mutableStateOf<String?>(null) }
     var consignes by remember { mutableStateOf<List<ConsignePpms>>(emptyList()) }
     val portee = rememberCoroutineScope()
+    var horsLigne by remember { mutableStateOf(false) }
+    val memoire = LocalContext.current.getSharedPreferences("scolia_ppms", android.content.Context.MODE_PRIVATE)
     LaunchedEffect(Unit) {
-        // Lecture de confort : son échec ne doit jamais gêner le signalement.
+        // Lecture de confort : son échec ne doit jamais gêner le signalement ; sans réseau, la dernière copie s'affiche.
         consignes = try {
-            client.consignesPpms()
+            client.consignesPpms().also { memoire.edit().putString("consignes", ConsignesHorsLigne.aGarder(it)).apply() }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            emptyList()
+            horsLigne = true
+            ConsignesHorsLigne.relire(memoire.getString("consignes", null))
         }
     }
 
@@ -124,7 +129,7 @@ fun EcranSignalerDanger(modele: AppModele) {
             onClick = { erreur = null; info = null; aConfirmer = SignalerDangerBody(kind, lieu.trim()) },
             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("danger-signaler"),
         ) { Text("Signaler") }
-        if (consignes.isNotEmpty()) Titre("Consignes PPMS")
+        if (consignes.isNotEmpty()) Titre(if (horsLigne) "Consignes PPMS (copie enregistrée)" else "Consignes PPMS")
         consignes.forEach { c ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {

@@ -93,6 +93,34 @@ async fn election_des_parents_puis_seance_et_deliberation() {
         .await
         .unwrap()
         .id;
+    // Délégations à la commission permanente (R-IVD40) : un objet non délégué ne s'y vote pas, le budget jamais.
+    let cp = ent
+        .instance_creer_for_actor(etab, dir, "direction", CreerInstance { type_code: Some("commission_permanente".into()), libelle: None, annee_id: annee, du: debut, au: None })
+        .await
+        .unwrap()
+        .id;
+    let hier = domain_eleve::horloge::jour_paris() - Duration::days(1);
+    assert!(ent.instance_delegations_poser_for_actor(etab, dir, "direction", ca, &["budget".into()], hier, false).await.is_err());
+    assert!(ent.instance_delegations_poser_for_actor(etab, dir, "direction", cp, &["sortie".into()], hier, false).await.is_err(), "seul le CA délègue");
+    let seance_cp = ent
+        .seance_creer_for_actor(etab, dir, "direction", CreerSeance { instance_id: cp, date_seance: jour + Duration::days(30), heure: chrono::NaiveTime::from_hms_opt(18, 0, 0).unwrap(), lieu: None, urgence: false, motif_urgence: None, sans_quorum_de: None })
+        .await
+        .unwrap()
+        .id;
+    let point = || AjouterPoint { intitule: "Sortie au musée".into(), nature: "vote".into(), objet_type: Some("sortie".into()), objet_id: None, projet_texte: None };
+    assert!(ent.seance_point_ajouter_for_actor(etab, dir, "direction", seance_cp, point()).await.is_err(), "non délégué");
+    ent.instance_delegations_poser_for_actor(etab, dir, "direction", ca, &["sortie".into()], hier, false).await.unwrap();
+    assert_eq!(ent.instance_delegations_for_actor(etab, dir, "direction", ca).await.unwrap().objets, vec!["sortie".to_string()]);
+    ent.seance_point_ajouter_for_actor(etab, dir, "direction", seance_cp, point()).await.unwrap();
+    let tarif = || AjouterPoint { objet_type: Some("tarif".into()), ..point() };
+    assert!(ent.seance_point_ajouter_for_actor(etab, dir, "direction", seance_cp, tarif()).await.is_err(), "les tarifs ne se délèguent pas");
+    ent.instance_delegations_poser_for_actor(etab, dir, "direction", ca, &[], hier, true).await.unwrap();
+    ent.seance_point_ajouter_for_actor(etab, dir, "direction", seance_cp, tarif()).await.unwrap();
+    ent.seance_agenda_for_actor(etab, dir, "direction", seance_cp).await.unwrap();
+    assert!(ent.seance_agenda_for_actor(etab, dir, "direction", seance_cp).await.is_err(), "déjà à l'agenda");
+    let tableau = ent.instances_tableau_for_actor(etab, dir, "direction", annee).await.unwrap();
+    assert!(tableau.iter().any(|l| l.instance_id == ca && l.reunions_minimum == Some(3)));
+
     let ouvrir = || OuvrirElection {
         instance_id: ca,
         categorie: "parents".into(),
@@ -264,6 +292,55 @@ async fn election_des_parents_puis_seance_et_deliberation() {
     assert_eq!(acte.executoire_le, Some(jour), "{acte:?}");
     assert_eq!(ent.deliberation_executoire(etab, "tarif", Uuid::from_u128(47)).await.unwrap(), Some(jour));
     assert!(ent.deliberation_transmettre_for_actor(etab, dir, "direction", acte.id, jour, None).await.is_err(), "rien à transmettre");
+    let lues = ent.deliberations_organisme_for_actor(etab, dir, "direction").await.unwrap();
+    assert!(lues.iter().any(|d| d.id == acte.id), "décision de l'organisme lue par la facturation et la comptabilité");
+    assert!(lues.iter().all(|d| d.id != delib.id), "le conseil d'administration n'est pas l'organisme");
+    assert!(matches!(ent.deliberations_organisme_for_actor(etab, cast.parent_lea.user_id, "parent").await, Err(EntDbError::Forbidden)));
+
+    // DEM2 : consulter la liste est tracé, la feuille à afficher ne porte que des noms.
+    let election = ent.elections_liste_for_actor(etab, dir, "direction", None).await.unwrap()[0].clone();
+    let feuille = ent.election_affichage_for_actor(etab, dir, "direction", election.id).await.unwrap();
+    assert!(feuille.starts_with("LISTE ÉLECTORALE") && !feuille.contains('@'), "{feuille}");
+    assert!(!ent.election_acces_for_actor(etab, dir, "direction", election.id).await.unwrap().is_empty());
+    assert!(matches!(ent.election_acces_for_actor(etab, cast.parent_lea.user_id, "parent", election.id).await, Err(EntDbError::Forbidden)));
+    // DEM7, DEM8, DEM13 : agenda en brouillon une seule fois, alertes, engagements, mes données.
+    assert_eq!(ent.election_agenda_for_actor(etab, dir, "direction", election.id).await.unwrap(), 3);
+    assert!(ent.election_agenda_for_actor(etab, dir, "direction", election.id).await.is_err());
+    ent.instances_alertes_for_actor(etab, dir, "direction").await.unwrap();
+    ent.engagements_a_proposer_for_actor(etab, dir, "direction").await.unwrap();
+    ent.mandats_avis_fin_systeme(etab, jour).await.unwrap();
+    assert!(matches!(ent.instances_alertes_for_actor(etab, cast.parent_lea.user_id, "parent").await, Err(EntDbError::Forbidden)));
+    let miennes = ent.mes_donnees_electorales(etab, cast.parent_lea.user_id).await.unwrap();
+    assert!(miennes.starts_with("MES DONNÉES"), "{miennes}");
+    // DEM4 : un éco-délégué désigné retire sa classe de la liste des manquantes ; les étapes s'enchaînent.
+    let avant = ent.referents_for_actor(etab, dir, "direction").await.unwrap();
+    ent.referent_designer_for_actor(etab, dir, "direction", "eco_delegue", cast.eleve_lea_id).await.unwrap();
+    assert!(ent.referent_designer_for_actor(etab, dir, "direction", "eco_delegue", cast.eleve_lea_id).await.is_err(), "pas deux fois");
+    let apres = ent.referents_for_actor(etab, dir, "direction").await.unwrap();
+    assert_eq!(apres.liste.len(), avant.liste.len() + 1);
+    assert!(apres.classes_sans_eco_delegue.len() < avant.classes_sans_eco_delegue.len().max(1));
+    ent.referent_retirer_for_actor(etab, dir, "direction", apres.liste[0].id).await.unwrap();
+    assert!(!ent.elections_enchainement_for_actor(etab, dir, "direction").await.unwrap().is_empty());
+    ent.discipline_reprendre_elus_for_actor(etab, dir, "direction").await.unwrap();
+
+    // DEM7 et DEM8 : réglages par défaut, canal réservé, espace modéré.
+    let r = ent.instance_reglage_for_actor(etab, dir, "direction").await.unwrap();
+    assert_eq!((r.messages_par_liste, r.espace_modere), (1, true));
+    ent.instance_reglage_regler_for_actor(etab, dir, "direction", crate::campagne_espace::ReglageInstances { messages_par_liste: 2, espace_modere: false }).await.unwrap();
+    assert!(ent.instance_reglage_regler_for_actor(etab, dir, "direction", crate::campagne_espace::ReglageInstances { messages_par_liste: 9, espace_modere: true }).await.is_err());
+    let canal = ent.election_canal_for_actor(etab, dir, "direction", election.id).await.unwrap();
+    assert!(canal.diffuse_le.is_none() && canal.a_deposer.is_empty(), "scrutin proclamé : plus de dépôt");
+    assert!(ent.election_canal_diffuser_for_actor(etab, dir, "direction", election.id).await.is_err(), "rien à diffuser");
+    ent.espaces_delegues_for_actor(etab, dir, "direction").await.unwrap();
+    assert!(matches!(
+        ent.espace_delegues_ecrire_for_actor(etab, cast.parent_lea.user_id, "parent", Uuid::new_v4(), "bonjour").await,
+        Err(EntDbError::Forbidden)
+    ));
+
+    // Aucune instance de l'année d'après : la reprise le dit plutôt que d'en inventer une.
+    assert!(ent.election_reprendre_for_actor(etab, dir, "direction", election.id).await.is_err());
+    ent.election_acces_purger_systeme(etab, jour + Duration::days(400)).await.unwrap();
+    assert!(ent.election_acces_for_actor(etab, dir, "direction", election.id).await.unwrap().is_empty());
 
     // DEM10 : urne électronique. L'interrupteur est fermé ; le mécanisme est essayé par la porte d'essai.
     let u = ent.election_ouvrir_for_actor(etab, dir, "direction", ouvrir()).await.unwrap();

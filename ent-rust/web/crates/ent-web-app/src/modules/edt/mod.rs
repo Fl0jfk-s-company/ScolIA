@@ -1,6 +1,7 @@
 //! Emploi du temps : semaine de la personne connectée (route existante
 //! `/edt/mes-creneaux`, un appel par jour ouvré ; remplacements gérés par le serveur).
 
+mod annonces;
 pub mod modele;
 
 use chrono::NaiveDate;
@@ -16,6 +17,7 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::session;
 use crate::noyau::temps::{aujourdhui, date_longue, heure_courte};
+use annonces::AnnoncesEdt;
 use modele::{jours_ouvres, libelle_semaine, semaine_demandee, semaine_voisine};
 
 type Semaine = Vec<(NaiveDate, Vec<Creneau>)>;
@@ -70,6 +72,7 @@ pub fn PageEmploiDuTemps() -> impl IntoView {
                 </a>
             </nav>
         </EnTetePage>
+        <AnnoncesEdt/>
         {move || stage.get().filter(|j| !j.is_empty()).map(|j| view! {
             <ul class="edt-stage" aria-label="Jours de stage de la semaine">
                 {j.into_iter().map(|j| view! { <li>{format!("{} : {}", date_longue(j.jour), j.libelle)}</li> }).collect_view()}

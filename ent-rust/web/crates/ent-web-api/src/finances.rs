@@ -296,6 +296,16 @@ impl ApiClient {
         .await
     }
 
+    /// Propose à la famille de se faire aider (avis sans montant).
+    pub async fn orienter_vers_aide(&self, foyer: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/finances/foyers/{foyer}/orientation-sociale"),
+            None,
+        )
+        .await
+    }
+
     pub async fn periodes_comptables(&self) -> Result<PeriodesComptablesDto, ApiError> {
         self.appel(Methode::Get, "/finances/periodes", None).await
     }
@@ -654,6 +664,31 @@ impl ApiClient {
             None,
         )
         .await
+    }
+
+    pub async fn apercu_avoirs_lot(
+        &self,
+        c: &CriteresAvoirsLot,
+    ) -> Result<ApercuAvoirsLotDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/avoirs-lot/apercu",
+            Some(corps(c)?),
+        )
+        .await
+    }
+
+    pub async fn appliquer_avoirs_lot(
+        &self,
+        b: &AppliquerAvoirsLotBody,
+    ) -> Result<ResultatAvoirsLotDto, ApiError> {
+        self.appel(Methode::Post, "/finances/avoirs-lot", Some(corps(b)?))
+            .await
+    }
+
+    pub async fn lignes_en_attente(&self) -> Result<Vec<LigneEnAttenteDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/lignes-en-attente", None)
+            .await
     }
 
     pub async fn factures_organismes(&self) -> Result<Vec<FactureOrganismeDto>, ApiError> {

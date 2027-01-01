@@ -64,6 +64,9 @@ pub struct ManquantVue {
     pub eleve_id: Option<Uuid>,
     pub eleve_nom: Option<String>,
     pub eleve_prenom: Option<String>,
+    /// L'élève attributaire n'est plus dans le cours du professeur (CDI-280).
+    #[serde(default)]
+    pub hors_cours: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -452,6 +455,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
+        let attribues: Vec<Uuid> = rows.iter().filter_map(|r| r.get::<Option<Uuid>, _>("eleve_id")).collect();
+        let (sortis, _) = self.cdi_sortis_du_cours(etab, serie, &attribues).await?;
         let manquants = rows
             .iter()
             .map(|r| ManquantVue {
@@ -460,6 +465,7 @@ impl PgEnt {
                 eleve_id: r.get("eleve_id"),
                 eleve_nom: r.get("nom"),
                 eleve_prenom: r.get("prenom"),
+                hors_cours: r.get::<Option<Uuid>, _>("eleve_id").is_some_and(|e| sortis.contains(&e)),
             })
             .collect();
         Ok(SerieBilan { serie: vue, manquants })

@@ -9,6 +9,7 @@
 //!   (même origine) avec le jeton remis après vérification, **gardé en mémoire seulement**.
 
 use ent_types::inscriptions::*;
+use ent_types::inscriptions_contrat::{ContratDto, PropositionContratBody, SignatureContratBody};
 use ent_types::inscriptions_pieces::{
     AccordPublicDto, CodeEnvoyeDto, JetonAccordBody, ReponseAccordBody, ReponseEnregistreeDto,
 };
@@ -376,6 +377,30 @@ impl std::fmt::Debug for ClientPreinscription {
     }
 }
 
+impl ApiClient {
+    pub async fn contrat_dossier(&self, id: Uuid) -> Result<Option<ContratDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/inscriptions/dossiers/{id}/contrat"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn proposer_contrat(
+        &self,
+        id: Uuid,
+        b: &PropositionContratBody,
+    ) -> Result<ContratDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/dossiers/{id}/contrat"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+}
+
 impl ClientPreinscription {
     /// `base` vide = même origine (navigateur).
     pub fn new(base: impl Into<String>) -> Self {
@@ -512,6 +537,29 @@ impl ClientPreinscription {
             Methode::Post,
             &format!("/preinscription/dossiers/{id}/mandat/signer"),
             None,
+        )
+        .await
+    }
+
+    /// Le contrat de scolarisation proposé, s'il y en a un.
+    pub async fn contrat_famille(&self, id: Uuid) -> Result<Option<ContratDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/preinscription/dossiers/{id}/contrat"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn signer_contrat(
+        &self,
+        id: Uuid,
+        b: &SignatureContratBody,
+    ) -> Result<ContratDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/preinscription/dossiers/{id}/contrat/signer"),
+            Some(corps(b)?),
         )
         .await
     }

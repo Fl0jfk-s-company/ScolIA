@@ -95,6 +95,29 @@ private struct MesElectionsEtSeances: View {
                 }
             }
         }
+        Section("Délégués de classe") {
+            Chargeur(modele: modele, cle: "instances-mes-scrutins-\(version)", charger: {
+                do { return direct(try await modele.client!.mesScrutins()) }
+                catch ErreurApi.interdit { return direct([MonScrutinMobile]()) }
+                catch ErreurApi.introuvable { return direct([MonScrutinMobile]()) }
+            }) { liste, _ in
+                if liste.isEmpty { Text("Aucune élection dans votre classe.") }
+                ForEach(liste) { s in
+                    Ligne(titre: s.classe, detail: "Scrutin du \(dateFr(s.dateScrutin))", droite: s.candidat ? "Candidat" : "")
+                    if s.candidatureOuverte {
+                        Button("Je me porte candidat") {
+                            Task {
+                                do {
+                                    try await modele.client!.mePorterCandidat(s.id)
+                                    erreur = nil
+                                    version += 1
+                                } catch { erreur = "Enregistrement impossible." }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Section("Mes séances") {
             Chargeur(modele: modele, cle: "instances-mes-seances", charger: {
                 do { return direct(try await modele.client!.mesSeances()) }

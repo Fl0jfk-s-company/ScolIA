@@ -5,8 +5,8 @@ use crate::internat_nuit::{db, refus};
 use crate::notif_modules::{notifier_comptes, Avis};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
-use chrono::{DateTime, Duration, NaiveDate, Utc};
-use domain_eleve::{DomainError, SortieCreneau};
+use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
+use domain_eleve::{ControleSortie, DomainError, SortieCreneau};
 use ent_auth::{Action, Role};
 use ent_types::sorties_portail::*;
 use sqlx::PgConnection;
@@ -720,5 +720,57 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         Ok(sans.len())
+    }
+}
+
+/// Au-delà, la saisie différée n'est plus fiable.
+const APRES_COUP_JOURS: i64 = 7;
+
+impl PgEnt {
+    /// Contrôle saisi après coup : mêmes règles que le portail, au jour et à l'heure réels ; la mention de la
+    /// saisie différée reste lisible dans le motif du contrôle.
+    pub async fn controle_apres_coup_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &ControleApresCoupDto,
+    ) -> Result<ControleSortie, EntDbError> {
+        if !Self::role_can_controle_sortie(role) {
+            return Err(EntDbError::Forbidden);
+        }
+        let motif = b.motif.trim();
+        if motif.is_empty() || motif.chars().count() > 300 {
+            return Err(refus("indiquez pourquoi la saisie est faite après coup (300 caractères au plus)"));
+        }
+        let creneau = SortieCreneau::parse(&b.creneau).ok_or_else(|| refus("créneau inconnu"))?;
+        let heure = NaiveTime::parse_from_str(&b.heure, "%H:%M").map_err(|_| refus("heure au format HH:MM"))?;
+        let (aujourdhui, maintenant) = self.horloge_sortie(etab).await?;
+        if (b.jour, heure) > (aujourdhui, maintenant) {
+            return Err(refus("un passage ne se saisit pas à l'avance"));
+        }
+        if (aujourdhui - b.jour).num_days() > APRES_COUP_JOURS {
+            return Err(refus("la saisie après coup est limitée aux sept derniers jours"));
+        }
+        let mut c = self
+            .controle_sortie_for_actor(etab, role, actor, b.eleve_id, b.jour, creneau, None, Some(heure))
+            .await?;
+        let mention = format!("saisi après coup, passage à {} : {motif}", heure.format("%H:%M"));
+        c.motif = if c.motif.is_empty() { mention } else { format!("{} ({mention})", c.motif) };
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_sortie_controle SET motif = $3, heure_passage = $4, motif_saisie = $5
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(c.id)
+        .bind(&c.motif)
+        .bind(heure)
+        .bind(motif)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(c)
     }
 }

@@ -24,6 +24,7 @@ pub struct Vigie {
     pub sens: String,
     pub seuil: f64,
     pub active: bool,
+    pub regle: String,
 }
 
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
@@ -95,6 +96,44 @@ impl PgEnt {
             .and_then(|v| v.taux.as_ref().map(|t| t.dixiemes as f64 / 10.0).or(v.numerateur)))
     }
 
+    /// La borne franchie par la valeur selon la règle de la vigie ; `None` si elle ne se déclenche pas, ou si le passé
+    /// nécessaire n'est pas calculé ou pas diffusable.
+    async fn pi8_borne(&self, etab: Uuid, acteur: Uuid, role: &str, v: &Vigie, periode: Uuid, valeur: f64) -> Result<Option<f64>, EntDbError> {
+        let au_dessus = v.sens == "au_dessus";
+        let franchit = |x: f64, borne: f64| if au_dessus { x > borne } else { x < borne };
+        if v.regle == "seuil" {
+            return Ok(franchit(valeur, v.seuil).then_some(v.seuil));
+        }
+        // Mêmes dates les trois années précédentes, ou les deux périodes précédentes de même nature.
+        let requete = if v.regle == "ecart_3_ans" {
+            "SELECT p.id FROM pil_periode c JOIN pil_periode p ON p.etablissement_id = c.etablissement_id AND p.nature = c.nature \
+              WHERE c.etablissement_id = $1 AND c.id = $2 AND p.debut IN ((c.debut - interval '1 year')::date, (c.debut - interval '2 years')::date, (c.debut - interval '3 years')::date)"
+        } else {
+            "SELECT p.id FROM pil_periode c JOIN pil_periode p ON p.etablissement_id = c.etablissement_id AND p.nature = c.nature AND p.fin < c.debut \
+              WHERE c.etablissement_id = $1 AND c.id = $2 ORDER BY p.debut DESC LIMIT 2"
+        };
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let passees: Vec<(Uuid,)> = sqlx::query_as(requete).bind(etab).bind(periode).fetch_all(&mut *tx).await.map_err(db)?;
+        drop(tx);
+        let mut mesures = Vec::new();
+        for (p,) in passees {
+            if let Some(x) = self.pilotage_mesure(etab, acteur, role, &v.indicateur_code, p).await? {
+                mesures.push(x);
+            }
+        }
+        if v.regle == "ecart_3_ans" {
+            if mesures.is_empty() {
+                return Ok(None);
+            }
+            let moyenne = mesures.iter().sum::<f64>() / mesures.len() as f64;
+            let borne = if au_dessus { moyenne + v.seuil } else { moyenne - v.seuil };
+            Ok(franchit(valeur, borne).then_some(borne))
+        } else {
+            let tient = mesures.len() == 2 && franchit(valeur, v.seuil) && mesures.iter().all(|x| franchit(*x, v.seuil));
+            Ok(tient.then_some(v.seuil))
+        }
+    }
+
     // ── Vigies ──
 
     pub async fn pilotage_vigies(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<Vigie>, EntDbError> {
@@ -102,7 +141,7 @@ impl PgEnt {
         let visibles = self.pilotage_catalogue(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<Vigie> = sqlx::query_as(
-            "SELECT id, indicateur_code, sens, seuil, active FROM pil_vigie WHERE etablissement_id = $1 ORDER BY indicateur_code, sens",
+            "SELECT id, indicateur_code, sens, seuil, active, regle FROM pil_vigie WHERE etablissement_id = $1 ORDER BY indicateur_code, sens",
         )
         .bind(etab)
         .fetch_all(&mut *tx)
@@ -122,16 +161,17 @@ impl PgEnt {
         sens: &str,
         seuil: f64,
         active: bool,
+        regle: &str,
     ) -> Result<(), EntDbError> {
         self.pi8_exiger(etab, acteur, role, Action::PilotageVigiesGerer).await?;
-        if !matches!(sens, "au_dessus" | "en_dessous") || !seuil.is_finite() || seuil < 0.0 {
+        if !matches!(sens, "au_dessus" | "en_dessous") || !matches!(regle, "seuil" | "ecart_3_ans" | "trois_periodes") || !seuil.is_finite() || seuil < 0.0 {
             return Err(refus("seuil ou sens invalide"));
         }
         self.pi8_indicateur_visible(etab, acteur, role, code).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
-            "INSERT INTO pil_vigie (id, etablissement_id, indicateur_code, sens, seuil, active) VALUES ($1,$2,$3,$4,$5,$6) \
-             ON CONFLICT (etablissement_id, indicateur_code, sens) DO UPDATE SET seuil = $5, active = $6, modifie_le = now()",
+            "INSERT INTO pil_vigie (id, etablissement_id, indicateur_code, sens, seuil, active, regle) VALUES ($1,$2,$3,$4,$5,$6,$7) \
+             ON CONFLICT (etablissement_id, indicateur_code, sens) DO UPDATE SET seuil = $5, active = $6, regle = $7, modifie_le = now()",
         )
         .bind(Uuid::new_v4())
         .bind(etab)
@@ -139,6 +179,7 @@ impl PgEnt {
         .bind(sens)
         .bind(seuil)
         .bind(active)
+        .bind(regle)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -153,10 +194,9 @@ impl PgEnt {
             let Some(valeur) = self.pilotage_mesure(etab, acteur, role, &v.indicateur_code, periode).await? else {
                 continue;
             };
-            let franchi = if v.sens == "au_dessus" { valeur > v.seuil } else { valeur < v.seuil };
-            if !franchi {
+            let Some(borne) = self.pi8_borne(etab, acteur, role, v, periode, valeur).await? else {
                 continue;
-            }
+            };
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             sqlx::query(
                 "INSERT INTO pil_vigie_declenchement (id, etablissement_id, vigie_id, periode_id, valeur, seuil) VALUES ($1,$2,$3,$4,$5,$6) \
@@ -167,7 +207,7 @@ impl PgEnt {
             .bind(v.id)
             .bind(periode)
             .bind(valeur)
-            .bind(v.seuil)
+            .bind(borne)
             .execute(&mut *tx)
             .await
             .map_err(db)?;

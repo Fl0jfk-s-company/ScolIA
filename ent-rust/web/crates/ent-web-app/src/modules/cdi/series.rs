@@ -201,7 +201,8 @@ fn Bilan(id: Uuid, fermer: Callback<()>) -> impl IntoView {
                                             (None, Some(n)) => n,
                                             _ => "reste chez le professeur".to_string(),
                                         };
-                                        view! { <li>{format!("Code {} · {qui}", m.code_barres)}</li> }
+                                        let note = if m.hors_cours { " (n'est plus dans le cours)" } else { "" };
+                                        view! { <li>{format!("Code {} · {qui}{note}", m.code_barres)}</li> }
                                     }).collect_view()}
                                 </ul>
                             }.into_any()

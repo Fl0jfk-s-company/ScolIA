@@ -87,6 +87,9 @@ pub struct EcranDto {
     pub heure_debut: String,
     pub heure_fin: String,
     pub revoque: bool,
+    /// Horaires d'ouverture de l'établissement montrés sur l'écran (vide : rien).
+    #[serde(default)]
+    pub horaires: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +99,11 @@ pub struct EcranBody {
     /// `HH:MM`.
     pub heure_debut: String,
     pub heure_fin: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HorairesEcranBody {
+    pub horaires: String,
 }
 
 /// Le jeton n'est rendu qu'à la déclaration.
@@ -137,6 +145,8 @@ pub struct FluxEcranDto {
     pub alerte: Option<String>,
     #[serde(default)]
     pub menus: Vec<String>,
+    #[serde(default)]
+    pub horaires: String,
     #[serde(default)]
     pub cours_annules: Vec<String>,
 }

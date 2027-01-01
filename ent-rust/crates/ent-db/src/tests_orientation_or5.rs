@@ -22,10 +22,10 @@ async fn or5_affelnet_voeux_saisie_resultats() {
     let _ = ent.orientation_parametres_maj_for_actor(etab, dir, "direction", MajParametres { annee_id: None, demi_journees_prevues_defaut: 4, date_controle_sans_solution: None, date_cloture_suivi: None, version: None }).await;
 
     // Campagne : gestionnaires ; une par année ; nombre de vœux paramétré.
-    assert!(interdit(ent.orientation_aff_campagne_ouvrir_for_actor(etab, par, "parent", OuvertureCampagne { annee_id: None, nb_voeux_max: None }).await));
-    assert!(refus(ent.orientation_aff_campagne_ouvrir_for_actor(etab, adm, "administratif", OuvertureCampagne { annee_id: None, nb_voeux_max: Some(0) }).await));
-    let _ = ent.orientation_aff_campagne_ouvrir_for_actor(etab, adm, "administratif", OuvertureCampagne { annee_id: None, nb_voeux_max: Some(3) }).await;
-    assert!(conflit(ent.orientation_aff_campagne_ouvrir_for_actor(etab, adm, "administratif", OuvertureCampagne { annee_id: None, nb_voeux_max: None }).await));
+    assert!(interdit(ent.orientation_aff_campagne_ouvrir_for_actor(etab, par, "parent", OuvertureCampagne { annee_id: None, nb_voeux_max: None, prevenir: None }).await));
+    assert!(refus(ent.orientation_aff_campagne_ouvrir_for_actor(etab, adm, "administratif", OuvertureCampagne { annee_id: None, nb_voeux_max: Some(0), prevenir: None }).await));
+    let _ = ent.orientation_aff_campagne_ouvrir_for_actor(etab, adm, "administratif", OuvertureCampagne { annee_id: None, nb_voeux_max: Some(3), prevenir: None }).await;
+    assert!(conflit(ent.orientation_aff_campagne_ouvrir_for_actor(etab, adm, "administratif", OuvertureCampagne { annee_id: None, nb_voeux_max: None, prevenir: None }).await));
     let c = ent.orientation_aff_campagne_for_actor(etab, dir, "direction", None).await.unwrap();
     let nb = c.nb_voeux_max;
     assert!(interdit(ent.orientation_aff_campagne_for_actor(etab, cpe, "cpe", None).await));

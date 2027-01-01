@@ -421,6 +421,19 @@ pub const CATALOGUE: &[PieceTypeDecl] = &[
         D::Scolarite,
         "Le motif est affiché à la famille et apparaît dans la revue du DPO.",
     ),
+    // Versée par l'établissement lui-même (socle 38, EX14) : jamais demandée à une famille.
+    PieceTypeDecl {
+        demandable: false,
+        ..t(
+            "attestation_certification",
+            "Attestation de certification (Pix, ASSR, PSC1…)",
+            P::Eleve,
+            V::Permanente,
+            C2,
+            D::Scolarite,
+            "",
+        )
+    },
     // Type technique de la reprise des demandes (N1-5) : pièces jointes d'une demande de l'ancienne application.
     PieceTypeDecl {
         demandable: false,
@@ -2597,7 +2610,8 @@ mod tests {
                 "{interdit} ne doit pas exister"
             );
         }
-        // L'identité n'est jamais conservée ; seul le type technique de reprise n'est pas demandable.
+        // L'identité n'est jamais conservée. Ne se demandent pas à une famille : l'attestation de certification, versée au
+        // dossier par l'établissement (EX14), et le type technique de reprise.
         let non_gardees: HashSet<_> = CATALOGUE.iter().filter(|t| !t.copie_gardee).map(|t| t.code).collect();
         assert_eq!(non_gardees, HashSet::from(["piece_identite", "agent_identite"]));
         assert_eq!(
@@ -2606,7 +2620,7 @@ mod tests {
                 .filter(|t| !t.demandable)
                 .map(|t| t.code)
                 .collect::<Vec<_>>(),
-            ["piece_de_demande"]
+            ["attestation_certification", "piece_de_demande"]
         );
         // Seule l'identité se contrôle à l'accueil.
         assert_eq!(

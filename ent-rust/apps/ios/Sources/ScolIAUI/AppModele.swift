@@ -61,6 +61,7 @@ public final class AppModele {
     }
 
     private func oublierPortail() {
+        UserDefaults.standard.removeObject(forKey: "ppms_consignes")
         dictionnaire = nil
         ouverture = nil
         publierWidget(nil)

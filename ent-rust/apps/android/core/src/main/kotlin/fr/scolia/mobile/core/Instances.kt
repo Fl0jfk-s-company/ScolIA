@@ -138,6 +138,20 @@ data class MonElectionMobile(
     @SerialName("accord_attendu") val accordAttendu: Boolean = false,
 )
 
+/** `GET /mes-instances/scrutins` : l'élection des délégués de ma classe. */
+@Serializable
+data class MonScrutinMobile(
+    val id: String,
+    val classe: String,
+    @SerialName("date_scrutin") val dateScrutin: String,
+    val etat: String,
+    @SerialName("professeur_principal") val professeurPrincipal: Boolean = false,
+    val candidat: Boolean = false,
+) {
+    /** Un élève peut se porter candidat tant que les candidatures sont ouvertes. */
+    val candidatureOuverte: Boolean get() = etat == "ouvert" && !candidat && !professeurPrincipal
+}
+
 @Serializable
 data class SeanceMobile(
     val id: String,
@@ -196,6 +210,13 @@ suspend fun ApiClient.mesElections(): List<MonElectionMobile> =
 
 suspend fun ApiClient.accepterCandidature(election: String) {
     postSansReponse("/elections-ca/${ApiClient.seg(election)}/accord")
+}
+
+suspend fun ApiClient.mesScrutins(): List<MonScrutinMobile> =
+    get("/mes-instances/scrutins", ListSerializer(MonScrutinMobile.serializer()))
+
+suspend fun ApiClient.meporterCandidat(scrutin: String) {
+    postSansReponse("/mes-instances/scrutins/${ApiClient.seg(scrutin)}/candidature")
 }
 
 suspend fun ApiClient.mesSeances(): List<MaSeanceMobile> =

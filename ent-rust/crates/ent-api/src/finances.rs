@@ -56,6 +56,9 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/produits-d-avance", get(produits_d_avance))
         .route("/finances/factures", get(factures))
         .route("/finances/factures/emettre", post(emettre))
+        .route("/finances/lignes-en-attente", get(lignes_en_attente))
+        .route("/finances/avoirs-lot/apercu", post(apercu_avoirs_lot))
+        .route("/finances/avoirs-lot", post(appliquer_avoirs_lot))
         .route("/finances/factures/echantillon", post(echantillon))
         .route("/finances/remises", get(remises).post(remise_periode))
         .route("/finances/remises/refus", post(refuser_remise))
@@ -123,6 +126,8 @@ pub fn routes() -> Router<AppState> {
         )
         // Relances (FIN-13) et export comptable (FIN-16).
         .route("/finances/relances", get(relances))
+        .route("/finances/relances/courriers.pdf", get(courriers_relance))
+        .route("/finances/foyers/{id}/orientation-sociale", post(orientation_sociale))
         .route("/finances/relances/proposer", post(proposer_relances))
         .route("/finances/relances/{id}/confirmer", post(confirmer_relance))
         .route("/finances/relances/{id}/annuler", post(annuler_relance))
@@ -491,6 +496,44 @@ async fn emettre(
     ))
 }
 
+async fn lignes_en_attente(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<LigneEnAttenteDto>>> {
+    Ok(Json(
+        st.ent
+            .lignes_en_attente_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn apercu_avoirs_lot(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(c): Json<CriteresAvoirsLot>,
+) -> Res<Json<ApercuAvoirsLotDto>> {
+    Ok(Json(
+        st.ent
+            .apercu_avoirs_lot_for_actor(s.etablissement_id, s.user_id, &s.role, &c)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn appliquer_avoirs_lot(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<AppliquerAvoirsLotBody>,
+) -> Res<(StatusCode, Json<ResultatAvoirsLotDto>)> {
+    let d = st
+        .ent
+        .appliquer_avoirs_lot_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(d)))
+}
+
 async fn avoir(
     State(st): State<AppState>,
     s: EntSession,
@@ -784,6 +827,37 @@ async fn refuser_remise(
 ) -> Res<StatusCode> {
     st.ent
         .refuser_remise_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(serde::Deserialize)]
+struct CourriersQuery {
+    palier: Option<i16>,
+    depuis: Option<chrono::NaiveDate>,
+}
+
+async fn courriers_relance(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(q): Query<CourriersQuery>,
+) -> Res<Response> {
+    let octets = st
+        .ent
+        .courriers_relance_pdf_for_actor(s.etablissement_id, s.user_id, &s.role, q.palier.unwrap_or(2).clamp(1, 4), q.depuis)
+        .await
+        .map_err(map_db)?;
+    attachment_response(octets, "courriers-relance.pdf", "application/pdf")
+}
+
+async fn orientation_sociale(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(foyer): Path<Uuid>,
+) -> Res<StatusCode> {
+    st.ent
+        .orienter_vers_aide_for_actor(s.etablissement_id, s.user_id, &s.role, foyer)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)

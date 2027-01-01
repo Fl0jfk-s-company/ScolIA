@@ -695,6 +695,19 @@ fn entree(libelle: &str, href: &str, icone: NomIcone) -> EntreeNav {
     }
 }
 
+/// FAC-253 : « Factures » n'est proposé à un élève que s'il a un compte à payer, ce que le serveur n'accorde qu'à un
+/// élève majeur dont la désignation a pris effet.
+pub fn avec_factures_majeur(mut entrees: Vec<EntreeNav>, a_un_compte: bool) -> Vec<EntreeNav> {
+    if a_un_compte && !entrees.iter().any(|e| e.href == MES_FACTURES) {
+        entrees.push(entree(
+            "Factures (élève majeur)",
+            MES_FACTURES,
+            NomIcone::Annonce,
+        ));
+    }
+    entrees
+}
+
 /// « Mon BTS » : proposé à l'étudiant (et aux titulaires d'un étudiant mineur) qui a un dossier de BTS. Le serveur dit s'il
 /// y en a un ; la page reste contrôlée par lui.
 pub fn avec_mon_bts(mut entrees: Vec<EntreeNav>, a_un_dossier: bool) -> Vec<EntreeNav> {
@@ -4459,6 +4472,16 @@ mod tests_inclusion {
         // Chemins disjoints : l'inclusion ne s'allume pas sur l'accompagnement ni l'inverse.
         assert!(!ent_web_ui::lien_actif(ACCOMPAGNEMENT, INCLUSION));
         assert!(!ent_web_ui::lien_actif(INCLUSION, ACCOMPAGNEMENT));
+    }
+
+    #[test]
+    fn les_factures_d_un_eleve_seulement_s_il_a_un_compte() {
+        use crate::noyau::droits::droits_du_role;
+        let a = |v: &[EntreeNav]| v.iter().any(|e| e.href == MES_FACTURES);
+        let eleve = entrees(droits_du_role("eleve"));
+        assert!(!a(&eleve));
+        assert!(!a(&avec_factures_majeur(eleve.clone(), false)));
+        assert!(a(&avec_factures_majeur(eleve, true)));
     }
 
     #[test]

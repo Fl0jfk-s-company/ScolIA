@@ -1357,6 +1357,41 @@ fn credential_en_texte(c: &PublicKeyCredential) -> Result<(String, String, Strin
     }
 }
 
+/// PAY-221 : à la séparation d'un foyer, chaque mandat actif du foyer d'origine peut porter sur un compte joint : son
+/// payeur est invité à en signer un sur un compte à son nom. Le mandat reste valable jusqu'à révocation. Rend le nombre
+/// de mandats concernés.
+pub(crate) async fn inviter_apres_separation_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    role: &str,
+    foyer: Uuid,
+) -> Result<usize, EntDbError> {
+    let mandats: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "UPDATE ent_fac_sepa_mandat SET invitation_resigner_le = $3
+          WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'actif' RETURNING id, payeur_user_id",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .bind(aujourd_hui())
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    for (id, payeur) in &mandats {
+        let e = evt(conn, etab, EVT_MANDAT_INVITATION, *id, foyer, Some(actor), &[]).await?;
+        let destinataires = match payeur {
+            Some(p) => vec![*p],
+            None => comptes_payeurs(conn, etab, foyer).await?,
+        };
+        for u in destinataires {
+            notifier(conn, etab, u, e, "paiements.mandat_invitation", "Vérifiez votre mandat de prélèvement",
+                "Votre mandat de prélèvement reste valable. S'il porte sur un compte joint, signez-en un nouveau sur un compte à votre nom depuis votre espace famille.").await?;
+        }
+        journaliser_tx(conn, &acte(etab, Some(actor), role, Chemin::Finances, "mandat.inviter", *id, foyer)).await?;
+    }
+    Ok(mandats.len())
+}
+
 impl PgEnt {
     /// PAY-121 — passe quotidienne du planificateur, établissement par établissement (avis, puis caducité 30 jours après).
     pub async fn mandats_caducs_tache(&self, jour: NaiveDate) -> Result<i64, EntDbError> {

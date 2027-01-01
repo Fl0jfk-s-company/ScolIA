@@ -123,6 +123,8 @@ enum RegistreEcrans {
             ecranStages,
             ecranRencontres,
             ecranReinscription,
+            ecranDemarches,
+            ecranPortesOuvertes,
             ecranRemiseCopie,
             ecranDossierAssiduite,
             ecranDispensesPresence,

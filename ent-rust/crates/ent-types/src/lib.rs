@@ -74,6 +74,7 @@ pub mod conseils;
 /// Socle 27 : gels, lots d'élimination, réquisitions, fin de contrat, versement aux archives.
 pub mod conservation;
 pub mod demandes;
+pub mod departs_transmission;
 pub mod discipline;
 pub mod discipline_d1;
 pub mod discipline_d10;
@@ -149,6 +150,7 @@ pub mod individu;
 pub mod inscriptions;
 pub mod inscriptions_avis_externe;
 pub mod inscriptions_contacts;
+pub mod inscriptions_contrat;
 pub mod inscriptions_decisions;
 pub mod inscriptions_effectifs;
 pub mod inscriptions_frais;

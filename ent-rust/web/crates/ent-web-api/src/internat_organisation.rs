@@ -51,6 +51,30 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /internat/cas/{id}/compte-rendu` : chronologie du cas clos, en texte.
+    pub async fn internat_cas_compte_rendu(&self, id: Uuid) -> Result<String, ApiError> {
+        let (statut, octets) = crate::transport::envoyer_octets(
+            &self.url(&format!("/internat/cas/{id}/compte-rendu")),
+            self.auth(),
+        )
+        .await?;
+        if (200..300).contains(&statut) {
+            Ok(String::from_utf8_lossy(&octets).into_owned())
+        } else {
+            Err(ApiError::depuis_statut(statut, String::new()))
+        }
+    }
+
+    /// `POST /internat/cas/{id}/compte-rendu` : transmet le compte rendu à la direction.
+    pub async fn internat_cas_compte_rendu_transmettre(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/internat/cas/{id}/compte-rendu"),
+            None,
+        )
+        .await
+    }
+
     /// `GET /internat/procedure`.
     pub async fn internat_procedure(&self) -> Result<ProcedureDto, ApiError> {
         self.appel(Methode::Get, "/internat/procedure", None).await

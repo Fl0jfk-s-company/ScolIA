@@ -341,6 +341,17 @@ pub fn AppCoquille() -> impl IntoView {
                     .is_ok_and(|m| !m.colles.is_empty() || !m.camarades.is_empty())
         }
     });
+    // Élève : « Factures » seulement s'il a un compte à payer (le serveur n'en donne qu'à un élève majeur désigné).
+    let compte_eleve = LocalResource::new(move || {
+        let concerne = droits.get().mes_absences;
+        async move {
+            concerne
+                && session::client()
+                    .finances_famille()
+                    .await
+                    .is_ok_and(|e| !e.comptes.is_empty())
+        }
+    });
     let classe_atsem = LocalResource::new(move || {
         let personnel = droits.get().profil_de_base;
         async move {
@@ -362,6 +373,7 @@ pub fn AppCoquille() -> impl IntoView {
         base = navigation::avec_classe_atsem(base, classe_atsem.get() == Some(true));
         let base = navigation::avec_livret(base, livret.get() == Some(true));
         let base = navigation::avec_mes_instances(base, mes_instances.get() == Some(true));
+        let base = navigation::avec_factures_majeur(base, compte_eleve.get() == Some(true));
         let mut v = navigation::avec_compteur_messages(
             navigation::avec_mon_colloscope(
                 navigation::avec_mon_bts(
