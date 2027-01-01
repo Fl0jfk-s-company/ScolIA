@@ -294,6 +294,9 @@ pub struct RepasPeriodeBody {
     pub article_id: Uuid,
     pub du: chrono::NaiveDate,
     pub au: chrono::NaiveDate,
+    /// Article « repas » auquel facturer les paniers apportés par la famille ; absent : ils ne sont pas facturés.
+    #[serde(default)]
+    pub article_panier_id: Option<Uuid>,
     /// Élèves laissés de côté à la main.
     #[serde(default)]
     pub exclus: Vec<Uuid>,
@@ -306,6 +309,12 @@ pub struct RepasLigneDto {
     pub eleve_id: Uuid,
     pub eleve: String,
     pub repas: i64,
+    /// Paniers famille remis sur la période (comptés seulement si un article panier est choisi).
+    #[serde(default)]
+    pub paniers: i64,
+    /// Jours de remise accordée des mois validés, déjà retirés des repas.
+    #[serde(default)]
+    pub remises: i64,
     pub prix_centimes: Option<i64>,
     pub total_centimes: i64,
     /// Pourquoi rien n'est facturé à cet élève ; absent : il l'est.
