@@ -91,6 +91,7 @@ pub fn routes() -> Router<AppState> {
         .route("/materiel/stocks/{id}/mouvement", post(mouvement_stock))
         .route("/materiel/etats-lieux", get(etats_lieux).post(creer_etat_lieux))
         .route("/materiel/etats-lieux/{id}/contresignature", post(contresigner_etat_lieux))
+        .route("/materiel/etats-lieux/chambres", get(chambres_etats))
         .route("/materiel/biens/{id}/fiche", post(fiche_bien))
         .route(
             "/materiel/interventions/{id}/suivi",
@@ -358,6 +359,10 @@ async fn mouvement_stock(State(s): State<AppState>, session: EntSession, Path(id
 
 async fn etats_lieux(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<EtatLieuxDto>>> {
     Ok(Json(s.ent.materiel_etats_lieux(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn chambres_etats(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<ChambreEtatDto>>> {
+    Ok(Json(s.ent.materiel_chambres_etats(&acteur(&session)).await.map_err(map_db)?))
 }
 
 async fn creer_etat_lieux(State(s): State<AppState>, session: EntSession, Json(d): Json<EtatLieuxSaisieDto>) -> Res<StatusCode> {

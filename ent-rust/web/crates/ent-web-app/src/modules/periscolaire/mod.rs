@@ -4,6 +4,7 @@
 pub mod covoiturage;
 pub mod facturation;
 pub mod famille;
+mod historique;
 pub mod modele;
 mod places;
 pub mod purges;

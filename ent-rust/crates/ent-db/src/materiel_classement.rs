@@ -69,7 +69,14 @@ impl PgEnt {
         let l = sqlx::query(
             "SELECT b.id, b.etiquette, b.libelle, s.libelle AS sous_categorie, b.badge,
                     (b.badge AND b.desactivation_faite_le IS NULL
-                       AND (b.etat = 'perdu' OR b.desactivation_demandee_le IS NOT NULL)) AS a_desactiver,
+                       AND (b.etat = 'perdu' OR b.desactivation_demandee_le IS NOT NULL
+                            -- Détenteur dont le départ est enregistré : à reprendre avant la fin de ses accès.
+                            OR EXISTS (SELECT 1 FROM ent_materiel_pret m
+                                         JOIN ent_personne p ON p.etablissement_id = m.etablissement_id AND p.user_id = m.user_id
+                                         JOIN ent_agent ag ON ag.etablissement_id = p.etablissement_id AND ag.personne_id = p.id
+                                         JOIN ent_agent_depart dp ON dp.etablissement_id = ag.etablissement_id AND dp.agent_id = ag.id
+                                        WHERE m.etablissement_id = b.etablissement_id AND m.bien_id = b.id AND m.retour_le IS NULL
+                                          AND dp.statut <> 'annule' AND dp.date_depart <= current_date + 30))) AS a_desactiver,
                     b.desactivation_faite_le IS NOT NULL AS desactive
                FROM ent_materiel_bien b
                LEFT JOIN ent_materiel_sous_categorie s

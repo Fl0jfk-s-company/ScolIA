@@ -252,6 +252,11 @@ impl ApiClient {
             .await
     }
 
+    pub async fn materiel_chambres_etats(&self) -> Result<Vec<ChambreEtatDto>, ApiError> {
+        self.appel(Methode::Get, "/materiel/etats-lieux/chambres", None)
+            .await
+    }
+
     pub async fn materiel_etat_lieux_creer(&self, e: &EtatLieuxSaisieDto) -> Result<(), ApiError> {
         self.appel(Methode::Post, "/materiel/etats-lieux", Some(corps(e)?))
             .await

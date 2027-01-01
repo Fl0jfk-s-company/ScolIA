@@ -38,6 +38,11 @@ pub fn routes() -> Router<AppState> {
         .route("/transports/abonnements/{id}/cloture", post(clore))
         .route("/transports/import", post(importer))
         .route("/transports/lignes/{id}/avis", post(avis_transport))
+        .route("/transports/lignes/{id}/historique", get(historique_ligne))
+        .route("/transports/lignes/{id}/historique.csv", get(historique_ligne_csv))
+        .route("/transports/lignes/{id}/incidents", post(noter_incident_ligne))
+        .route("/transports/lignes/{id}/exercices", post(tracer_exercice_car))
+        .route("/transports/covoiturage-a-regarder", get(covoiturage_a_regarder))
         .route("/transports/perturbations", get(perturbations))
         .route("/periscolaire/seances/{id}/attendus", get(attendus))
         .route("/periscolaire/seances/{id}/ponctuel", post(poser_ponctuel))
@@ -550,6 +555,81 @@ async fn heures(
 ) -> Res<Json<Vec<ent_db::periscolaire_places::HeuresIntervenant>>> {
     s.ent
         .heures_intervenants_for_actor(se.etablissement_id, se.user_id, &se.role, q.du, q.au)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct Depuis {
+    du: Option<NaiveDate>,
+}
+
+async fn historique_ligne(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Query(q): Query<Depuis>,
+) -> Res<Json<Vec<ent_types::periscolaire_services::FaitLigneDto>>> {
+    s.ent
+        .historique_car_for_actor(se.etablissement_id, se.user_id, &se.role, id, q.du)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn historique_ligne_csv(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Query(q): Query<Depuis>,
+) -> Res<impl axum::response::IntoResponse> {
+    let csv = s
+        .ent
+        .historique_car_csv_for_actor(se.etablissement_id, se.user_id, &se.role, id, q.du)
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"ligne.csv\""),
+        ],
+        csv,
+    ))
+}
+
+async fn noter_incident_ligne(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::periscolaire_services::IncidentLigneBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .noter_incident_ligne_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn tracer_exercice_car(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::periscolaire_services::ExerciceCarBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .tracer_exercice_car_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn covoiturage_a_regarder(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Vec<ent_types::periscolaire_services::CompteCovoitARegarderDto>>> {
+    s.ent
+        .covoiturage_a_regarder_for_actor(se.etablissement_id, se.user_id, &se.role)
         .await
         .map(Json)
         .map_err(map_db)

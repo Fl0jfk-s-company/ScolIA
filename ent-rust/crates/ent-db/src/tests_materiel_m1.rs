@@ -616,7 +616,7 @@ async fn stock_et_etat_des_lieux() {
     assert!(ent.materiel_stock_mouvement(&dir, id, m(-4)).await.is_err());
     ent.materiel_stock_mouvement(&dir, id, m(-2)).await.unwrap();
     assert_eq!(ent.materiel_stocks(&dir).await.unwrap().into_iter().find(|s| s.id == id).unwrap().quantite, 1);
-    let e = ent_types::materiel_suivi::EtatLieuxSaisieDto { lieu: "Chambre 12".into(), moment: "entree".into(), observations: "Lit et bureau en bon état".into() };
+    let e = ent_types::materiel_suivi::EtatLieuxSaisieDto { chambre_id: None, lieu: "Chambre 12".into(), moment: "entree".into(), observations: "Lit et bureau en bon état".into() };
     let etat = ent.materiel_etat_lieux_creer(&prof, e).await.unwrap();
     assert!(ent.materiel_etat_lieux_contresigner(&prof, etat).await.is_err());
     ent.materiel_etat_lieux_contresigner(&dir, etat).await.unwrap();

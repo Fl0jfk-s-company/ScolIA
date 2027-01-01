@@ -39,6 +39,9 @@ pub struct ReglageBulletinDto {
     /// Éléments travaillés par matière, et bilan de fin de cycle quand il est validé.
     pub competences: bool,
     pub projets: bool,
+    /// Activités périscolaires de la période, avec les projets.
+    #[serde(default)]
+    pub activites: bool,
     pub stages: bool,
     pub attestations: bool,
     /// PAP et PPS, sur l'exemplaire de la famille seulement. Peut révéler une donnée de santé : décoché par défaut.
@@ -73,6 +76,7 @@ impl ReglageBulletinDto {
             mises_en_garde: false,
             competences: true,
             projets: true,
+            activites: false,
             stages: true,
             attestations: true,
             accompagnements: false,

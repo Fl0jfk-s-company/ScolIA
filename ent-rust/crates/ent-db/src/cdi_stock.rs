@@ -181,6 +181,8 @@ pub(crate) struct FicheImport {
 pub(crate) struct VusImport {
     documents: HashSet<String>,
     codes: HashSet<String>,
+    /// Lot qui réunit ce que cet import écrit (absent à l'aperçu).
+    pub(crate) lot: Option<Uuid>,
 }
 
 fn notice_importee(l: &LigneImport) -> NoticeSaisie {
@@ -500,8 +502,11 @@ impl PgEnt {
         if lignes.len() > LIGNES_IMPORT_MAX {
             return Err(conflit("plus de 2000 lignes : découpez le fichier"));
         }
-        let mut r = ResultatImportCdi { notices: 0, exemplaires: 0, erreurs: Vec::new() };
+        let mut r = ResultatImportCdi { notices: 0, exemplaires: 0, erreurs: Vec::new(), lot_id: None };
         let mut vus = VusImport::default();
+        if !i.apercu {
+            vus.lot = Some(self.cdi_lot_ouvrir(etab, acteur, "csv").await?);
+        }
         for (n, brute) in lignes.iter().enumerate() {
             let ou = format!("ligne {}", n + 2);
             let l = match lire_ligne(brute) {
@@ -519,6 +524,7 @@ impl PgEnt {
             };
             self.cdi_importer_fiche(etab, acteur, role, i.localisation_id, i.apercu, &ou, fiche, &mut vus, &mut r).await?;
         }
+        r.lot_id = vus.lot;
         Ok(r)
     }
 
@@ -595,7 +601,16 @@ impl PgEnt {
             Err(e) => return Err(e),
         };
         r.notices += 1;
+        self.cdi_lot_noter(etab, vus.lot, Some(notice.id), None).await?;
         for lot in lots {
+            // Un code-barres libéré par l'annulation d'un import est repris, pas refusé.
+            if let Some(code) = &lot.code_barres {
+                if let Some(ex) = self.cdi_lot_reintegrer(etab, acteur, code, notice.id, localisation_id).await? {
+                    self.cdi_lot_noter(etab, vus.lot, None, Some(ex)).await?;
+                    r.exemplaires += 1;
+                    continue;
+                }
+            }
             let ex = CreerExemplaires {
                 notice_id: notice.id,
                 nombre: lot.nombre,
@@ -608,7 +623,12 @@ impl PgEnt {
                 code_barres: lot.code_barres,
             };
             match self.cdi_exemplaires_creer_for_actor(etab, acteur, role, ex).await {
-                Ok(v) => r.exemplaires += v.len() as i64,
+                Ok(v) => {
+                    r.exemplaires += v.len() as i64;
+                    for e in &v {
+                        self.cdi_lot_noter(etab, vus.lot, None, Some(e.id)).await?;
+                    }
+                }
                 Err(e @ (EntDbError::Refus(..) | EntDbError::Domain(_))) => r.erreurs.push(format!("{ou} : exemplaires non créés ({e})")),
                 Err(e) => return Err(e),
             }
@@ -618,7 +638,10 @@ impl PgEnt {
 
     async fn cdi_import_code_pris(&self, etab: Uuid, code: &str) -> Result<bool, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let pris: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_exemplaire WHERE etablissement_id = $1 AND code_barres = $2)")
+        let pris: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_exemplaire WHERE etablissement_id = $1 AND code_barres = $2 \
+               AND NOT (statut = 'retire' AND retrait_motif = 'import annulé'))",
+        )
             .bind(etab)
             .bind(code)
             .fetch_one(&mut *tx)
