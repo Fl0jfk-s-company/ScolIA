@@ -2547,6 +2547,21 @@ async fn repas_au_reel_d_une_periode_par_foyer() {
         }
     };
     assert_eq!((total(fa).await, total(fb).await), (900, 450));
+    // Des frais datés d'un jour de garde (caution, dossier) gardent les pourcentages : moitié chacun.
+    let frais = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_fin_article (id, etablissement_id, code, libelle, categorie, compte_produit) VALUES ($1, $2, 'FRAIS_GARDE', 'Frais', 'frais', '706000')")
+        .bind(frais)
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.facturer_consommation_for_actor(etab, u, r, &ConsommationBody {
+        source: "garde-frais".into(), eleve_id: garde, article_id: frais, libelle: "Caution".into(), quantite: 1,
+        montant_unitaire_centimes: 1_000, periode_debut: Some(d(2026, 11, 2)), periode_fin: Some(d(2026, 11, 2)),
+    })
+    .await
+    .unwrap();
+    assert_eq!((total(fa).await, total(fb).await), (1_400, 950));
 }
 
 /// Un chèque arrivé après la préparation réduit puis retire la ligne : rien de déjà réglé ne part à la banque.
