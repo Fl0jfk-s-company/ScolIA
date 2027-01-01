@@ -77,7 +77,22 @@ public enum MessagerieComplements {
     }
 }
 
+/// Envoi limité par la direction : message neutre et demande de réexamen (MSG-335).
+public struct MaRestriction: Codable, Sendable {
+    public let information: String
+    public let demandeEnAttente: Bool
+    public let peutDemander: Bool
+    public let derniereReponse: String?
+}
+
 public extension ApiClient {
+    func maRestriction() async throws -> MaRestriction? { try await get("/messagerie/protection/ma-restriction") }
+
+    func demanderReexamen(_ message: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/messagerie/protection/ma-restriction/reexamen",
+                              corps: try JSONSerialization.data(withJSONObject: ["message": message]), cle: cle)
+    }
+
     func charteMessagerie() async throws -> CharteMessagerie { try await get("/messagerie/charte") }
 
     func accepterCharteMessagerie(_ version: Int, cle: String? = nil) async throws {

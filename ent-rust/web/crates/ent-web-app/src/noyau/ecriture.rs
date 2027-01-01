@@ -41,6 +41,11 @@ impl Ecriture {
         }
     }
 
+    /// Une saisie manque : le dire à l'endroit des erreurs, au lieu d'abandonner sans rien montrer.
+    pub fn manque(&self, message: &str) {
+        self.erreur.set(Some(message.to_string()));
+    }
+
     /// Lance l'écriture (ignorée si une autre est en cours). `Ok(message)` : confirmation annoncée.
     pub fn lancer<F>(&self, futur: F)
     where

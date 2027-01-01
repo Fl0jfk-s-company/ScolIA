@@ -190,6 +190,7 @@ fn Fiche(
     let rattacher = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let Ok(compte_id) = compte.get_untracked().parse::<Uuid>() else {
+            ecriture.manque("Choisissez un compte.");
             return;
         };
         ecriture.lancer(async move {

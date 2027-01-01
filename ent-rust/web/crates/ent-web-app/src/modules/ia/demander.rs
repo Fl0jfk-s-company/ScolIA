@@ -22,6 +22,7 @@ pub fn Demander() -> impl IntoView {
         ev.prevent_default();
         let d = demande.get_untracked().trim().to_string();
         if d.is_empty() {
+            ecriture.manque("Écrivez votre demande.");
             return;
         }
         reponse.set(None);

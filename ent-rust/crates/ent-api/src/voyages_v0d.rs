@@ -52,6 +52,7 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/{id}/journal/delegues", put(journal_delegues))
         .route("/voyages/{id}/journal/publications", post(journal_publier).layer(limite))
         .route("/voyages/{id}/journal/publications/{pid}/retirer", post(journal_retirer))
+        .route("/voyages/{id}/journal/publications/{pid}/prevenir", post(journal_prevenir))
         .route("/voyages/{id}/journal/publications/{pid}/bilan", put(journal_garder))
         .route("/voyages/{id}/journal/liens/revoquer", post(journal_liens_revoquer))
         .route("/voyages/journal/purger", post(journal_purger))
@@ -257,6 +258,24 @@ struct PublicationBody {
     aucun_eleve_identifiable: bool,
     #[serde(default)]
     photos: Vec<PhotoBody>,
+}
+
+#[derive(serde::Serialize)]
+struct Prevenus {
+    comptes: usize,
+}
+
+async fn journal_prevenir(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path((id, pid)): Path<(Uuid, Uuid)>,
+) -> Res<Json<Prevenus>> {
+    let comptes = s
+        .ent
+        .voyage_journal_publication_prevenir(&acteur(&session), id, pid)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(Prevenus { comptes }))
 }
 
 async fn journal_publier(

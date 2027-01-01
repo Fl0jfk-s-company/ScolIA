@@ -79,6 +79,7 @@ fn LigneAttendu(e: AttenduAccueil, ecriture: Ecriture) -> impl IntoView {
             <span class="agd-element__titre">{e.libelle}</span>
             {e.lieu.map(|l| view! { <span class="agd-element__lieu texte-attenue">{l}</span> })}
             {attendus.map(|a| view! { <span>{a}</span> })}
+            {e.alerte.map(|a| view! { <p role="alert">{a}</p> })}
             {match (e.rdv_id, e.arrivee) {
                 (_, Some(h)) => Some(view! { <Badge libelle=format!("Arrivé à {}", h.format("%H:%M")) ton=TonEtat::Ok/> }.into_any()),
                 (Some(id), None) if !e.annule => Some(view! {
@@ -121,6 +122,7 @@ mod tests {
             annule: false,
             rdv_id: None,
             arrivee: None,
+            alerte: None,
         };
         assert_eq!(plage(&e), "09:00–09:30");
         assert_eq!(qui(&e).as_deref(), Some("Attendu : Mme A, M. B"));

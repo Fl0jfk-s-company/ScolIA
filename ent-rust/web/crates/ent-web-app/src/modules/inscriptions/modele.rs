@@ -109,6 +109,11 @@ pub fn pieces_a_fournir(pieces: &[PieceDossierDto]) -> Vec<&PieceDossierDto> {
         .collect()
 }
 
+/// La famille a déjà confirmé : le geste restant ne change que le régime.
+pub fn deja_confirmee(statut: &str) -> bool {
+    statut == "deposee"
+}
+
 pub fn peut(d: &DossierDto, action: &str) -> bool {
     d.actions.iter().any(|a| a == action)
 }
@@ -691,6 +696,12 @@ pub fn preregle_campagne(profil: &str) -> Option<(&'static str, bool)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn confirmee_une_fois_le_bouton_ne_redemande_plus_de_confirmer() {
+        assert!(deja_confirmee("deposee"));
+        assert!(!deja_confirmee("brouillon"));
+    }
 
     #[test]
     fn places_et_capacite() {

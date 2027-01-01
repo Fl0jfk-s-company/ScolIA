@@ -156,9 +156,12 @@ fn ExporterFil(fil: Memo<Option<Uuid>>) -> impl IntoView {
         leptos::task::spawn_local(async move {
             match session::client().msgp_exporter(f, &m, &r).await {
                 Ok(octets) => {
-                    if let Err(e) =
-                        enregistrer_telechargement("conversation.pdf", "application/pdf", &octets)
-                    {
+                    let (nom, mime) = if octets.starts_with(b"PK") {
+                        ("conversation.zip", "application/zip")
+                    } else {
+                        ("conversation.pdf", "application/pdf")
+                    };
+                    if let Err(e) = enregistrer_telechargement(nom, mime, &octets) {
                         erreur.set(Some(e));
                     }
                 }

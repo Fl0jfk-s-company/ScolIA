@@ -107,6 +107,7 @@ pub(super) fn Listes(annee: RwSignal<String>) -> impl IntoView {
     });
     let afficher = move |_| {
         let Ok(annee_id) = annee.get_untracked().parse::<Uuid>() else {
+            erreur.set(Some("Choisissez l'année scolaire.".into()));
             return;
         };
         let v = valeur.get_untracked();

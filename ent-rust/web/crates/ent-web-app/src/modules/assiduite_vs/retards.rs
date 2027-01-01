@@ -150,6 +150,7 @@ fn LigneRetard(
         ev.prevent_default();
         let m = motif.get_untracked();
         if m.trim().is_empty() {
+            ecriture.manque("Indiquez le motif.");
             return;
         }
         ecriture.lancer(async move {

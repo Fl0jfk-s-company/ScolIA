@@ -40,12 +40,38 @@ pub fn PageReglagesAutorisations() -> impl IntoView {
         <EnTetePage titre="Autorisations demandées aux familles".to_string()
             sous_titre="Activez celles dont vous avez besoin, relisez le texte, puis publiez-le.".to_string()/>
         <RetourEcriture ecriture=ecriture/>
+        <ExigerRelecture ecriture=ecriture/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Cet écran est réservé à la direction."/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
             Some(Ok(l)) => l.into_iter().map(|(a, publiee, signature)| view! { <Carte autorisation=a deja_publiee=publiee signature=signature ecriture=ecriture/> }).collect_view().into_any(),
         }}
+    }
+}
+
+/// R-FC72 : réglage « un texte non relu n'autorise aucun usage ».
+#[component]
+fn ExigerRelecture(ecriture: Ecriture) -> impl IntoView {
+    let actuel =
+        LocalResource::new(|| async { session::client().accords_exiger_relecture().await });
+    view! {
+        {move || actuel.get().and_then(Result::ok).map(|v| {
+            let coche = RwSignal::new(v);
+            let enregistrer = Callback::new(move |_| {
+                let v = coche.get_untracked();
+                ecriture.lancer(async move {
+                    session::client().accords_regler_relecture(v).await?;
+                    Ok("Réglage enregistré.".to_string())
+                });
+            });
+            view! {
+                <section class="pile">
+                    <Case id="accords-relecture" libelle="Tant qu'un texte n'a pas été relu, il n'autorise aucun usage" coche=coche/>
+                    <Bouton variante=Variante::Secondaire on_click=enregistrer>"Enregistrer"</Bouton>
+                </section>
+            }
+        })}
     }
 }
 

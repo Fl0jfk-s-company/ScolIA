@@ -7,6 +7,7 @@
 //! Les droits (lien parent, drapeaux, majorité de l'élève) sont vérifiés par le serveur ; l'écran ne
 //! propose que ce qui sera accepté et traite les refus.
 
+mod dispenses;
 mod episodes;
 pub mod modele;
 
@@ -30,6 +31,7 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
+use dispenses::SectionDispenses;
 use episodes::{SectionCommunications, SectionEpisodes};
 use modele::{
     acces, declarations_en_cours, enfant_choisi, message_sans_droit_de_justifier, nom_enfant, Acces,
@@ -204,6 +206,7 @@ fn FicheEnfant(enfant: Enfant) -> impl IntoView {
             .then(|| view! { <SectionDeclarations eleve_id=id peut_agir=peut_agir version=version_declarations/> })}
 
         {peut_agir.then(|| view! { <SectionDemandesFamille eleve_id=id/> })}
+        {peut_agir.then(|| view! { <SectionDispenses eleve_id=id/> })}
 
         {(niveau != Acces::Aucun)
             .then(|| view! { <SectionEpisodes eleve_id=id peut_agir=peut_agir/> })}
@@ -392,6 +395,7 @@ fn VueEleve(moi: Moi) -> impl IntoView {
             })}
         {majeur.then(|| view! { <SectionDeclarations eleve_id=eleve_id peut_agir=true version=version_declarations/> })}
         {majeur.then(|| view! { <SectionDemandesFamille eleve_id=eleve_id/> })}
+        {majeur.then(|| view! { <SectionDispenses eleve_id=eleve_id/> })}
         <SectionEpisodes eleve_id=eleve_id peut_agir=majeur/>
         <SectionMissions eleve_id=eleve_id/>
         {(!majeur)

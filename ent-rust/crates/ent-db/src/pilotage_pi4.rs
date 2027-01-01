@@ -57,11 +57,23 @@ pub const INDICATEURS_PI4: &[(&str, &[&str])] = &[
     ("communication.lecture_informations", &["mois", "annee"]),
     ("personnels.effectifs", &["mois", "annee"]),
     ("democratie.participation", &["annee"]),
+    ("automatismes.effets", &["mois", "annee"]),
+    ("automatismes.non_pertinentes", &["mois", "annee"]),
+    ("services.repas_passages", &["mois", "annee"]),
+    ("services.repas_gaspillage", &["mois", "annee"]),
 ];
 
 /// L'indicateur est-il calculé par un port de ce lot ?
 pub fn port_pi4_connu(code: &str) -> bool {
     INDICATEURS_PI4.iter().any(|(c, _)| *c == code)
+}
+
+/// Cet indicateur se calcule-t-il sur une période de cette nature ? (« mois_prec » est un mois civil.) Un effectif moyen
+/// n'a pas de sens sur un jour : un tel couple ne doit ni entrer dans la file « à recalculer » ni y rester.
+pub fn nature_calculable(code: &str, nature: &str) -> bool {
+    INDICATEURS_PI4.iter().any(|(c, natures)| {
+        *c == code && natures.iter().any(|n| n.strip_suffix("_prec").unwrap_or(n) == nature)
+    })
 }
 
 /// Période de comparaison à date équivalente (R-PI11) : même nature, un an plus tôt. Le jour garde le même quantième (le 29 février
@@ -704,10 +716,16 @@ impl PgEnt {
         };
         let (mut faits, mut echecs) = (0, 0);
         for (code, periode) in file {
-            match self
-                .pilotage_calculer_interne(etab, &code, periode, "evenement")
-                .await
-            {
+            // Couple impossible (déposé par une version antérieure) : retiré comme « rien à compter », sans échec.
+            // Une période illisible ne compte que comme l'échec de sa ligne : la file continue.
+            let resultat = match self.pilotage_periode_lire(etab, periode).await {
+                Ok(p) if nature_calculable(&code, &p.nature) => {
+                    self.pilotage_calculer_interne(etab, &code, periode, "evenement").await
+                }
+                Ok(_) => Ok(None),
+                Err(e) => Err(e),
+            };
+            match resultat {
                 Ok(Some(_)) => faits += 1,
                 Ok(None) => {
                     let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -720,9 +738,9 @@ impl PgEnt {
                         .map_err(db)?;
                     tx.commit().await.map_err(db)?;
                 }
-                Err(_) => {
+                Err(e) => {
                     echecs += 1;
-                    tracing::warn!(%etab, code = %code, "pilotage : recalcul de la file en échec");
+                    tracing::warn!(%etab, code = %code, erreur = %e, "pilotage : recalcul de la file en échec");
                 }
             }
         }

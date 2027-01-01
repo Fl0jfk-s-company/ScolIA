@@ -867,6 +867,13 @@ fn Proces(d: Donnees, pv: PvApercuDto, ecriture: Ecriture) -> impl IntoView {
             Ok("Synthèse des délégués validée.".into())
         });
     });
+    let clore = Callback::new(move |_| {
+        ecriture.lancer(async move {
+            session::client().conseil_clore(id).await?;
+            Ok("Conseil clos.".into())
+        });
+    });
+    let a_clore = preside && valide && s_valide && d.fiche.conseil.etat == "tenu";
     view! {
         <h2>"Procès-verbal"</h2>
         <p class="texte-attenue">{format!("{} présent(s), {} excusé(s), {} absent(s), {} élève(s) examiné(s).", pv.presents.len(), pv.excuses.len(), pv.absents.len(), pv.decisions.len())}</p>
@@ -903,5 +910,9 @@ fn Proces(d: Donnees, pv: PvApercuDto, ecriture: Ecriture) -> impl IntoView {
                 </div>
             }.into_any()
         }}
+        {a_clore.then(|| view! {
+            <p class="texte-attenue">"Le procès-verbal et la synthèse sont validés. Clore le conseil le fige définitivement."</p>
+            <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=clore>"Clore le conseil"</Bouton>
+        })}
     }
 }

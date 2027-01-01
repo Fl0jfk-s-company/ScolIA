@@ -157,7 +157,45 @@ fn Bareme(ecriture: Ecriture) -> impl IntoView {
                     session::client().cdi_regler_bareme(&b).await.map(|()| "Barème enregistré.".to_string())
                 });
             })>"Enregistrer le barème"</Bouton>
+            <BaremeEnSeance ecriture=ecriture/>
         </details>
+    }
+}
+
+/// Proposé seulement s'il existe une séance dont l'ordre du jour est encore ouvert et que le compte peut la lire.
+#[component]
+fn BaremeEnSeance(ecriture: Ecriture) -> impl IntoView {
+    let seances = LocalResource::new(|| async { session::client().seances().await });
+    let choix = RwSignal::new(String::new());
+    move || {
+        let Some(Ok(liste)) = seances.get() else {
+            return ().into_any();
+        };
+        let options: Vec<(String, String)> = liste
+            .into_iter()
+            .filter(|s| s.etat == "preparation" || s.etat == "convoquee")
+            .map(|s| {
+                let libelle = format!("{}, {}", s.instance_libelle, date_longue(s.date_seance));
+                (s.id.to_string(), libelle)
+            })
+            .collect();
+        if options.is_empty() {
+            return ().into_any();
+        }
+        view! {
+            <Selection id="cdi-bareme-seance" libelle="Inscrire à l'ordre du jour de" valeur=choix
+                options=std::iter::once((String::new(), "Choisir une séance".to_string())).chain(options).collect()/>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                let Ok(seance) = choix.get_untracked().parse() else {
+                    ecriture.erreur.set(Some("Choisissez une séance.".into()));
+                    return;
+                };
+                ecriture.lancer(async move {
+                    session::client().cdi_inscrire_bareme(seance).await.map(|()| "Barème inscrit à l'ordre du jour.".to_string())
+                });
+            })>"Inscrire le barème"</Bouton>
+        }
+        .into_any()
     }
 }
 

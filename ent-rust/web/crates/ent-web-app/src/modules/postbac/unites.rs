@@ -339,6 +339,7 @@ fn SousPublics(unite: Uuid, refs: ReferencesPostbac, ecriture: Ecriture) -> impl
     let soumettre = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let Ok(g) = groupe.get_untracked().parse::<Uuid>() else {
+            ecriture.manque("Choisissez un groupe.");
             return;
         };
         let n = nature.get_untracked();

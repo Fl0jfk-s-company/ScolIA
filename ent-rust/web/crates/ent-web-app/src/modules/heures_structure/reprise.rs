@@ -55,6 +55,7 @@ pub(super) fn RepriseDatee(annee: RwSignal<String>) -> impl IntoView {
     let message = RwSignal::new(None::<String>);
     let lancer = move |apercu: bool| {
         let Ok(id) = annee.get_untracked().parse::<Uuid>() else {
+            message.set(Some("Choisissez l'année scolaire.".into()));
             return;
         };
         let (lignes, fautes) = lire_lignes(&texte.get_untracked());

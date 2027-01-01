@@ -11,6 +11,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use uuid::Uuid;
 
+use super::salle_libre;
 use crate::noyau::ecriture::{message_echec, Ecriture};
 use crate::noyau::session;
 use crate::noyau::temps::{date_heure_paris, date_longue};
@@ -107,6 +108,7 @@ pub fn ModificationFormulaire(d: EvenementDetail, ecriture: Ecriture) -> impl In
     let lieu = RwSignal::new(d.lieu.clone().unwrap_or_default());
     let portee = RwSignal::new("occurrence".to_string());
     let erreur = RwSignal::new(None::<String>);
+    let choix = salle_libre::ChoixSalle::nouveau();
     let detail = StoredValue::new(d);
     view! {
         <details class="agd-modification">
@@ -119,9 +121,15 @@ pub fn ModificationFormulaire(d: EvenementDetail, ecriture: Ecriture) -> impl In
                     &jour.get_untracked(),
                     &debut.get_untracked(),
                     &fin.get_untracked(),
-                    &lieu.get_untracked(),
+                    &choix.libelle().unwrap_or_else(|| lieu.get_untracked()),
                     &portee.get_untracked(),
                 ));
+                // La salle choisie se réserve pour la date affichée, après l'enregistrement.
+                let reservation = choix.reservation(
+                    salle_libre::creneau(&jour.get_untracked(), &debut.get_untracked(), &fin.get_untracked()),
+                    &titre.get_untracked(),
+                    "evenement",
+                );
                 match m {
                     Err(e) => erreur.set(Some(e)),
                     Ok(None) => erreur.set(Some("Rien n'a changé.".into())),
@@ -129,7 +137,10 @@ pub fn ModificationFormulaire(d: EvenementDetail, ecriture: Ecriture) -> impl In
                         erreur.set(None);
                         ecriture.lancer(async move {
                             session::client().agenda_modifier_evenement(id, &m).await?;
-                            Ok("Événement modifié. Les invités d'un événement publié sont prévenus si la date, l'heure ou le lieu changent.".to_string())
+                            match reservation {
+                                Some(r) => Ok(salle_libre::reserver(r).await),
+                                None => Ok("Événement modifié. Les invités d'un événement publié sont prévenus si la date, l'heure ou le lieu changent.".to_string()),
+                            }
                         });
                     }
                 }
@@ -139,6 +150,12 @@ pub fn ModificationFormulaire(d: EvenementDetail, ecriture: Ecriture) -> impl In
                 <ChampTexte id="agd-mod-debut" libelle="Début (vide : journée entière)" genre="time" valeur=debut/>
                 <ChampTexte id="agd-mod-fin" libelle="Fin" genre="time" valeur=fin/>
                 <ChampTexte id="agd-mod-lieu" libelle="Lieu" valeur=lieu/>
+                <salle_libre::SallesLibres
+                    choix=choix
+                    creneau=Callback::new(move |()| salle_libre::creneau(&jour.get_untracked(), &debut.get_untracked(), &fin.get_untracked()))
+                    ecriture=ecriture
+                    id="agd-mod-salle"
+                />
                 {en_serie.then(|| view! {
                     <Selection
                         id="agd-mod-portee"

@@ -2092,6 +2092,10 @@ impl PgEnt {
                         (types::ELEVE_MAJORITE_PROCHE, &mut bilan.majorites_proches)
                     };
                     evenement(&mut tx, etab, eleve, type_name, json!({ "date_presumee": presumee }), None).await?;
+                    // ADM-36 : au jour des 18 ans, l'élève est invité à choisir ce que ses parents continuent de voir.
+                    if sorte == "atteinte" {
+                        demander_choix_parents(&mut tx, etab, eleve).await?;
+                    }
                     *compteur += 1;
                 } else if pose.rows_affected() == 1 {
                     bilan.marqueurs_silencieux += 1;
@@ -2146,4 +2150,28 @@ impl PgEnt {
         }
         Ok(etudiants.len())
     }
+}
+
+async fn demander_choix_parents(conn: &mut sqlx::PgConnection, etab: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+    let comptes: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND eleve_id = $2")
+        .bind(etab)
+        .bind(eleve)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(crate::ref_commun::db)?;
+    crate::notif_modules::notifier_comptes(
+        conn,
+        &crate::notif_modules::Avis {
+            etablissement_id: etab,
+            kind: "dossier.majorite_choix",
+            titre: "Vous êtes majeur : choisissez ce que vos parents voient",
+            corps: "Rien ne change tant que vous n'avez pas choisi. Le réglage est dans « Mes parents ».",
+            eleve_id: Some(eleve),
+            objet_id: eleve,
+            cle: format!("majorite-choix:{eleve}"),
+        },
+        &comptes,
+    )
+    .await?;
+    Ok(())
 }

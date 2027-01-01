@@ -15,8 +15,8 @@ pub mod modele;
 use ent_types::evaluations::PeriodeNotesDto;
 use ent_types::evaluations_v3::EvaluationColonneDto;
 use ent_types::evaluations_v3f::{
-    ApercuConversionDto, BaremeDetailleDto, ConversionBody, DetailsEvaluationDto, ExerciceDto,
-    VisibiliteDetailBody,
+    ApercuConversionDto, BaremeDetailleDto, ConversionBody, DetailsEvaluationDto, DupliquerBody,
+    DupliquerItemDto, ExerciceDto, VisibiliteDetailBody,
 };
 use ent_web_api::{ApiError, EnseignementApi};
 use ent_web_ui::{
@@ -111,6 +111,7 @@ fn ChoixEvaluation(
             }
         }
     });
+    let cibles: Vec<(String, String)> = options_cours.clone();
     view! {
         <div class="evb-ligne">
             <Selection id="evb-cours".to_string() libelle="Cours".to_string() valeur=cours options=options_cours/>
@@ -131,9 +132,52 @@ fn ChoixEvaluation(
             }}
         </div>
         {move || match Uuid::parse_str(&evaluation.get()).ok() {
-            Some(id) => view! { <ZoneEvaluation id=id/> }.into_any(),
+            Some(id) => view! { <Dupliquer source=id cibles=cibles.clone()/> <ZoneEvaluation id=id/> }.into_any(),
             None => view! { <EtatVide titre="Choisissez une évaluation" message="Le barème détaillé se règle évaluation par évaluation."/> }.into_any(),
         }}
+    }
+}
+
+/// EVA-125 : copier l'évaluation choisie, sans résultats, dans un de ses cours.
+#[component]
+fn Dupliquer(source: Uuid, cibles: Vec<(String, String)>) -> impl IntoView {
+    let cible = RwSignal::new(String::new());
+    let date = RwSignal::new(String::new());
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let envoyer = move |_| {
+        let (Ok(cours_cible_id), Ok(date_eval)) = (
+            Uuid::parse_str(&cible.get_untracked()),
+            chrono::NaiveDate::parse_from_str(&date.get_untracked(), "%Y-%m-%d"),
+        ) else {
+            ecriture
+                .erreur
+                .set(Some("Choisissez le cours et la date de la copie.".into()));
+            return;
+        };
+        let body = DupliquerBody {
+            cours_cible_id,
+            evaluations: vec![DupliquerItemDto {
+                evaluation_id: source,
+                date_eval,
+            }],
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .eva3f_dupliquer(&body)
+                .await
+                .map(|_| "Évaluation dupliquée, sans les résultats.".to_string())
+        });
+    };
+    view! {
+        <details>
+            <summary>"Dupliquer cette évaluation"</summary>
+            <div class="evb-ligne">
+                <Selection id="evb-dup-cours".to_string() libelle="Dans le cours".to_string() valeur=cible options=cibles/>
+                <ChampTexte id="evb-dup-date" libelle="Date de la copie" valeur=date genre="date"/>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(envoyer)>"Dupliquer"</Bouton>
+            </div>
+            <RetourEcriture ecriture=ecriture/>
+        </details>
     }
 }
 

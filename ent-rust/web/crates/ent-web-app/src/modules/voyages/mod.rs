@@ -930,6 +930,7 @@ fn Registre(id: Uuid, ecriture: Ecriture) -> impl IntoView {
     let inscrire = move |_| {
         let eleves = choix.get_untracked();
         if eleves.is_empty() {
+            ecriture.manque("Choisissez au moins un élève.");
             return;
         }
         ecriture.lancer(async move {

@@ -63,6 +63,8 @@ fn Grille(
     let enregistrer = Callback::new(move |_| {
         let saisies = g.with_value(|g| modele::modifications(g, &saisi.get_untracked()));
         if saisies.is_empty() {
+            ecriture
+                .manque("Aucune évaluation à enregistrer : saisissez au moins un positionnement.");
             return;
         }
         ecriture.lancer(async move {

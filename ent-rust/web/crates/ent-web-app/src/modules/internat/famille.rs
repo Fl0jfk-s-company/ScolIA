@@ -112,6 +112,7 @@ fn DossierEnfant(eleve: Uuid) -> impl IntoView {
                         <Alerte niveau=Niveau::Info titre="Votre enfant n'est pas interne : il n'y a pas d'absence ni de sortie d'internat à demander.".to_string()/>
                     })}
                     {interne.then(|| view! { <Planning eleve=eleve/> })}
+                    <BilansSemaine eleve=eleve/>
                     <Absences eleve=eleve interne=interne titulaires=titulaires/>
                     <Sorties eleve=eleve interne=interne/>
                     <SortiesGroupe eleve=eleve/>
@@ -457,6 +458,36 @@ fn Planning(eleve: Uuid) -> impl IntoView {
                                 <div class="ui-liste__principal">
                                     <span class="ui-liste__titre">{t.libelle.clone()}</span>
                                     <span class="ui-liste__detail">{format!("{} · {}", quand(t.debut), t.lieu.clone().unwrap_or_default())}</span>
+                                </div>
+                            </li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </section>
+    }
+}
+
+/// Les bilans de la semaine publiés par l'internat (nuits, retards, sorties prévues et faits relus).
+#[component]
+fn BilansSemaine(eleve: Uuid) -> impl IntoView {
+    let bilans = LocalResource::new(move || async move {
+        session::client().internat_bilans_famille(eleve).await
+    });
+    view! {
+        <section class="classe-section" aria-labelledby="fa-bilans">
+            <h2 id="fa-bilans">"Bilans de la semaine"</h2>
+            {move || match bilans.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| bilans.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucun bilan publié pour le moment."</p> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="ui-liste">
+                        {l.into_iter().map(|b| view! {
+                            <li class="ui-liste__element">
+                                <div class="ui-liste__principal">
+                                    <span class="ui-liste__titre">{format!("Semaine du {}", b.semaine_du.format("%d/%m/%Y"))}</span>
+                                    {b.lignes.into_iter().map(|x| view! { <span class="ui-liste__detail">{x.texte}</span> }).collect_view()}
                                 </div>
                             </li>
                         }).collect_view()}

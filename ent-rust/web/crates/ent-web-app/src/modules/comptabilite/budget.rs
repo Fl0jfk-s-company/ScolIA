@@ -3,8 +3,9 @@
 //! calcul du réalisé sont ceux du serveur.
 
 use ent_types::comptabilite::{
-    BudgetDetailDto, BudgetDto, CreerBudgetBody, LigneBudgetBody, SuiviBudgetDto,
-    SuiviBudgetLigneDto, VariationBudgetBody, VoterBudgetBody,
+    BudgetDetailDto, BudgetDto, CreerBudgetBody, LigneBudgetBody, LignesBudgetLotBody,
+    PropositionBudgetBody, PropositionBudgetDto, SuiviBudgetDto, SuiviBudgetLigneDto,
+    VariationBudgetBody, VoterBudgetBody,
 };
 use ent_web_ui::{Bouton, Case, ChampTexte, Selection, Squelette, Variante};
 use leptos::prelude::*;
@@ -159,6 +160,122 @@ pub fn composer_variation(charges: &str, produits: &str) -> Result<VariationBudg
     })
 }
 
+/// Simulation choisie, mois « AAAA-MM », mensualités et charges : au moins une source.
+pub fn composer_proposition(
+    simulation: &str,
+    mois: &str,
+    mensualites: &str,
+    charges: &str,
+) -> Result<PropositionBudgetBody, String> {
+    let simulation_id = Uuid::parse_str(simulation.trim()).ok();
+    let mois = mois.trim();
+    let masse_mois = if mois.is_empty() {
+        None
+    } else {
+        Some(
+            chrono::NaiveDate::parse_from_str(&format!("{mois}-01"), "%Y-%m-%d")
+                .map_err(|_| "Mois de paie attendu sous la forme AAAA-MM.".to_string())?,
+        )
+    };
+    if simulation_id.is_none() && masse_mois.is_none() {
+        return Err("Choisissez une simulation de tarifs, un mois de paie, ou les deux.".into());
+    }
+    let nombre = |t: &str, message: &str| -> Result<Option<i16>, String> {
+        let t = t.trim();
+        if t.is_empty() {
+            return Ok(None);
+        }
+        t.parse().map(Some).map_err(|_| message.to_string())
+    };
+    Ok(PropositionBudgetBody {
+        simulation_id,
+        masse_mois,
+        mensualites: nombre(mensualites, "Nombre de mensualités illisible.")?,
+        charges_patronales_pour_cent: nombre(charges, "Taux de charges illisible.")?,
+    })
+}
+
+#[component]
+fn PreRemplir(budget: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let simulations = LocalResource::new(|| async { session::client().simulations().await });
+    let simulation = RwSignal::new(String::new());
+    let mois = RwSignal::new(String::new());
+    let mensualites = RwSignal::new("12".to_string());
+    let charges = RwSignal::new("42".to_string());
+    let proposition = RwSignal::new(None::<(PropositionBudgetDto, Vec<RwSignal<bool>>)>);
+    let erreur = RwSignal::new(None::<String>);
+    view! {
+        <details>
+            <summary>"Pré-remplir depuis les tarifs et la paie"</summary>
+            <p class="texte-attenue">"Les montants sont d'abord proposés. Seules les lignes cochées sont écrites au brouillon."</p>
+            {move || match simulations.get() {
+                Some(Ok(l)) if !l.is_empty() => {
+                    let options: Vec<(String, String)> = std::iter::once((String::new(), "Aucune".to_string()))
+                        .chain(l.iter().map(|s| (s.id.to_string(), format!("{} · {}", s.annee_scolaire, s.libelle))))
+                        .collect();
+                    view! { <Selection id="cg-prop-simulation" libelle="Simulation de tarifs" valeur=simulation options=options/> }.into_any()
+                }
+                Some(_) => view! { <p class="texte-attenue">"Aucune simulation de tarifs disponible."</p> }.into_any(),
+                None => ().into_any(),
+            }}
+            <ChampTexte id="cg-prop-mois" libelle="Mois de paie de référence (AAAA-MM, facultatif)" valeur=mois/>
+            <ChampTexte id="cg-prop-mensualites" libelle="Nombre de mensualités" valeur=mensualites/>
+            <ChampTexte id="cg-prop-charges" libelle="Charges patronales en %" valeur=charges/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                match composer_proposition(&simulation.get_untracked(), &mois.get_untracked(), &mensualites.get_untracked(), &charges.get_untracked()) {
+                    Err(m) => erreur.set(Some(m)),
+                    Ok(b) => {
+                        erreur.set(None);
+                        ecriture.lancer(async move {
+                            let p = session::client().cg_budget_proposition(budget, &b).await?;
+                            let cases = p.lignes.iter().map(|_| RwSignal::new(true)).collect();
+                            proposition.set(Some((p, cases)));
+                            Ok("Montants proposés, rien n'est encore écrit.".to_string())
+                        })
+                    }
+                }
+            })>"Proposer les montants"</Bouton>
+            {move || proposition.get().map(|(p, cases)| {
+                let lignes = p.lignes.clone();
+                let choix = cases.clone();
+                view! {
+                    {p.avertissements.iter().map(|a| view! { <p class="texte-attenue">{a.clone()}</p> }).collect_view()}
+                    {p.lignes.iter().zip(cases).enumerate().map(|(i, (l, case))| {
+                        let texte = format!(
+                            "{} {} : {} (aujourd'hui {}) · {}",
+                            l.compte_numero, l.compte_libelle, euros(l.propose_centimes), euros(l.actuel_centimes), l.origine
+                        );
+                        view! { <Case id=format!("cg-prop-{i}") libelle=texte coche=case/> }
+                    }).collect_view()}
+                    {(!lignes.is_empty()).then(|| view! {
+                        <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            let gardees: Vec<LigneBudgetBody> = lignes.iter().zip(&choix)
+                                .filter(|(_, c)| c.get_untracked())
+                                .map(|(l, _)| LigneBudgetBody {
+                                    compte_numero: l.compte_numero.clone(),
+                                    montant_centimes: l.propose_centimes,
+                                    commentaire: Some(l.origine.clone()),
+                                })
+                                .collect();
+                            if gardees.is_empty() {
+                                erreur.set(Some("Cochez au moins une ligne.".into()));
+                                return;
+                            }
+                            erreur.set(None);
+                            let b = LignesBudgetLotBody { lignes: gardees };
+                            ecriture.lancer(async move {
+                                session::client().cg_budget_lignes_lot(budget, &b).await?;
+                                Ok("Lignes écrites au brouillon.".to_string())
+                            })
+                        })>"Écrire les lignes cochées"</Bouton>
+                    })}
+                }
+            })}
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+        </details>
+    }
+}
+
 #[component]
 pub fn Budget(exercice: RwSignal<String>, rev: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
     let moteur = use_droits_moteur();
@@ -258,6 +375,7 @@ pub fn Budget(exercice: RwSignal<String>, rev: RwSignal<u32>, ecriture: Ecriture
                                 })>"Préparer le document pour le conseil"</Bouton>
                                 {move || lien.get().map(|(href, nom)| view! { <p><a href=href download=nom.clone()>{format!("Télécharger {nom}")}</a></p> })}
                             })}
+                            {(brouillon && moteur.get().a("budget.preparer")).then(|| view! { <PreRemplir budget=id ecriture=ecriture/> })}
                             {(brouillon && moteur.get().a("budget.preparer")).then(|| view! {
                                 <ChampTexte id="cg-budget-compte" libelle="Compte (6… ou 7…)" valeur=compte/>
                                 <ChampTexte id="cg-budget-montant" libelle="Montant en euros (vide ou 0 : retire la ligne)" valeur=montant/>
@@ -437,6 +555,18 @@ mod tests {
         assert!(composer_ligne_budget("abc", "10", "").is_err());
         assert!(composer_ligne_budget("606100", "-5", "").is_err());
         assert!(composer_ligne_budget("606100", "12,345", "").is_err());
+    }
+
+    #[test]
+    fn composition_d_une_proposition() {
+        let p = composer_proposition("", "2026-09", "13", "").unwrap();
+        assert_eq!(p.masse_mois, NaiveDate::from_ymd_opt(2026, 9, 1));
+        assert_eq!(
+            (p.mensualites, p.charges_patronales_pour_cent),
+            (Some(13), None)
+        );
+        assert!(composer_proposition("", "", "12", "42").is_err());
+        assert!(composer_proposition("", "09/2026", "", "").is_err());
     }
 
     #[test]

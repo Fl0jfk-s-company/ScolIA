@@ -314,6 +314,7 @@ pub fn Enquetes(periode: Uuid) -> impl IntoView {
     };
     let saisir = move |ligne: Option<Uuid>| {
         let Some((id, _)) = choisie.get_untracked() else {
+            ecriture.manque("Choisissez un document.");
             return;
         };
         let b = SaisirLigneBody {

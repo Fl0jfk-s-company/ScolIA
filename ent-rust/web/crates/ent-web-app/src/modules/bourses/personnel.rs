@@ -271,6 +271,7 @@ fn OuvrirDossier(campagne: Uuid, ecriture: Ecriture) -> impl IntoView {
     let soumettre = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let Ok(e) = eleve.get_untracked().parse::<Uuid>() else {
+            ecriture.manque("Choisissez un élève.");
             return;
         };
         let r = reference.get_untracked();
@@ -371,6 +372,7 @@ fn Accord(
     let soumettre = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let Ok(e) = echelon.get_untracked().parse::<i16>() else {
+            ecriture.manque("Choisissez l'échelon.");
             return;
         };
         let c = cycle.get_untracked();

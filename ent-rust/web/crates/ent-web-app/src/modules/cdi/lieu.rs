@@ -159,6 +159,7 @@ fn Envoyer(jour: Callback<(), Option<chrono::NaiveDate>>, ecriture: Ecriture) ->
         ev.prevent_default();
         let q = texte.get_untracked();
         if q.trim().is_empty() {
+            ecriture.manque("Saisissez quelques lettres à chercher.");
             return;
         }
         leptos::task::spawn_local(async move {

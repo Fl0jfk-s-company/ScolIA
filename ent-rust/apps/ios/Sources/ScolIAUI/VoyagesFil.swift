@@ -92,6 +92,7 @@ private func photoPourLeFil(_ image: UIImage) -> Data? {
 private enum GesteFil: Equatable {
     case ouvrir, publier, fermer
     case retirer(String)
+    case prevenir(String)
 
     var question: String {
         switch self {
@@ -99,6 +100,7 @@ private enum GesteFil: Equatable {
         case .publier: return "Publier aux familles des participants ?"
         case .fermer: return "Fermer le fil ? Plus aucune publication ne sera possible."
         case .retirer: return "Retirer cette publication ?"
+        case .prevenir: return "Prévenir les familles des participants qu'il y a des nouvelles à lire ?"
         }
     }
 
@@ -108,6 +110,7 @@ private enum GesteFil: Equatable {
         case .publier: return "Publier"
         case .fermer: return "Fermer le fil"
         case .retirer: return "Retirer"
+        case .prevenir: return "Prévenir"
         }
     }
 }
@@ -186,6 +189,11 @@ struct EcranFilVoyage: View {
             ForEach(fil.publications) { p in
                 VStack(alignment: .leading) {
                     PublicationDuFil(modele: modele, sortieId: id, publication: p)
+                    if p.retiree != true && ouvert {
+                        Button("Prévenir les familles") { geste = .prevenir(p.id) }
+                            .buttonStyle(.borderless)
+                            .disabled(envoi)
+                    }
                     if p.retiree != true {
                         Button("Retirer la publication", role: .destructive) { geste = .retirer(p.id) }
                             .buttonStyle(.borderless)
@@ -274,6 +282,9 @@ struct EcranFilVoyage: View {
             case .retirer(let p):
                 try await modele.cles.executer("fil-retirer:\(p)") { k in try await client.retirerPublicationVoyage(sortie, publication: p, cle: k) }
                 message = "Publication retirée."
+            case .prevenir(let p):
+                try await modele.cles.executer("fil-prevenir:\(p)") { k in try await client.prevenirPublicationVoyage(sortie, publication: p, cle: k) }
+                message = "Familles prévenues."
             case .publier:
                 guard let corps = brouillon.corps else { return }
                 let intention = "fil-publier:\(sortie):\(corps.hashableIntention)"
