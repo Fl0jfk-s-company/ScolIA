@@ -988,7 +988,9 @@ pub fn registre() -> Vec<DefinitionParam> {
         booleen("evaluations.avis_note", "Prévenir les familles et les élèves à chaque évaluation publiée", true, 15),
         booleen("evaluations.demandes_revision", "Les familles et les élèves peuvent demander en ligne la révision d'une note", true, 15),
         booleen("evaluations.demandes_explication", "Les familles et les élèves peuvent demander en ligne une explication sur un bulletin", true, 15),
-        booleen("restauration.rappel_reservation", "Rappeler le jeudi aux familles de réserver les repas de la semaine suivante", true, 40),
+        booleen("restauration.rappel_reservation", "Rappeler aux familles de réserver les repas de la semaine suivante", true, 40),
+        entier("restauration.rappel_reservation_jour", "Jour de ce rappel (1 lundi … 5 vendredi)", 1, 5, 4, 40),
+        entier("cdi.reservation_horizon_jours", "CDI : jusqu'à combien de jours à l'avance un élève réserve sa place", 1, 60, 14, 25),
         booleen("edt.rappel_matin", "Rappeler le matin même un changement de cours annoncé la veille au soir", true, 10),
         DefinitionParam {
             cle: "edt.heure_rappel_matin",

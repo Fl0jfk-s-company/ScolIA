@@ -4,6 +4,7 @@ Date : 2026-11-05 (mise à jour du 2026-11-04). Branche : `ENT` (D-001).
 Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS_CALL_PROTOTYPE.md`).
 
 ## Assistant : actions à la suite et restes des lots, sans modèle (2026-12-29, branche `claude/assistant-suite`)
+- **Implémenté et testé en local (réglages des paquets 24 à 28)** : jour du rappel de réservation cantine et horizon de réservation au CDI réglables ; le reste figé est listé dans l'audit des réglages du 1er janvier 2027.
 - **Implémenté et testé en local** : absence annoncée enchaînable avec les messages (web, Android, iOS) ; tri des nouveaux messages d'une boîte, dates d'une convocation recopiée, qui peut venir chercher un élève, mes absences.
 - **Pas encore** : familles dans l'assistant, extraction de PDF, traduction des pièces, compilation des applications Android et iOS, contre-revue, CI, versement. Détail : `docs/socles/IA_METIERS_1_LIVRAISON.md`.
 
