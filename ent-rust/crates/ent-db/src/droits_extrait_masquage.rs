@@ -1186,14 +1186,10 @@ impl PgEnt {
         if !matches!(decision, "masque" | "leve") {
             return Err(invalide("décision inconnue"));
         }
-        let motif_n = match decision {
-            "leve" => Some(
-                motif
-                    .and_then(|m| texte(m, 3, 1000))
-                    .ok_or(invalide("motif obligatoire pour lever un marquage"))?,
-            ),
-            _ => motif.and_then(|m| texte(m, 3, 1000)),
-        };
+        // Ce qui est retiré de l'extrait comme ce qui y est rendu se justifie par écrit.
+        let motif_n = motif
+            .and_then(|m| texte(m, 3, 1000))
+            .ok_or(invalide("motif obligatoire (3 à 1000 caractères)"))?;
         let peut_arbitrer = self
             .a_action_etablissement(etab, acteur, role, Action::DroitsArbitrer)
             .await?;

@@ -2,6 +2,7 @@
 //! éléments marqués (accepter ou lever avec motif), soumission au DPO. Logique pure : `modele_extrait.rs`.
 //! Le contenu n'est lu que sur demande (lecture tracée côté serveur) ; `ui.rs` n'est pas étendu.
 
+use chrono::NaiveDate;
 use ent_web_api::rgpd_extrait_types::{
     AssemblerBody, DecisionMasquageBody, ExtraitDto, MarquageDto,
 };
@@ -10,16 +11,26 @@ use ent_web_ui::{Alerte, Badge, Bouton, ChampTexte, Niveau, Squelette, TonEtat, 
 use leptos::prelude::*;
 use uuid::Uuid;
 
+use super::arbitrage::{AjoutMasquage, AjoutSujet, ArbitrageIncomplet, AvisDpo};
+use super::modele::phrase_echeance;
 use super::modele_extrait::{
     cible, libelle_decision_marquage, libelle_raison, libelle_statut_section, phrase_etat,
     restants, valeur_marquee,
 };
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
 #[component]
-pub fn SectionExtrait(demande: Uuid, ouverte: bool) -> impl IntoView {
+pub fn SectionExtrait(
+    demande: Uuid,
+    ouverte: bool,
+    /// Échéance légale qui s'applique et jours restants ; `None` pour le délégué aux données.
+    echeance: Option<(NaiveDate, i64)>,
+) -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let traite = Signal::derive(move || moteur.get().peut_traiter_demandes_droits());
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let extraits = LocalResource::new(move || {
@@ -29,8 +40,14 @@ pub fn SectionExtrait(demande: Uuid, ouverte: bool) -> impl IntoView {
     view! {
         <section class="classe-section" aria-labelledby="rgpd-extrait-titre">
             <h2 id="rgpd-extrait-titre">"Extrait"</h2>
+            {echeance.map(|(le, restants)| view! {
+                <p class="texte-attenue">{format!(
+                    "La remise doit intervenir avant le {} ({}).",
+                    le.format("%d/%m/%Y"), phrase_echeance(restants, restants < 0)
+                )}</p>
+            })}
             <RetourEcriture ecriture=ecriture/>
-            {ouverte.then(|| view! {
+            {move || (ouverte && traite.get()).then(|| view! {
                 <Bouton variante=Variante::Secondaire
                     desactive=Signal::derive(move || ecriture.en_cours.get())
                     on_click=Callback::new(move |_| {
@@ -43,6 +60,7 @@ pub fn SectionExtrait(demande: Uuid, ouverte: bool) -> impl IntoView {
                     })>
                     "Assembler l'extrait"
                 </Bouton>
+                <AjoutSujet demande=demande ecriture=ecriture/>
             })}
             {move || match extraits.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement de l'extrait…"/> }.into_any(),
@@ -96,6 +114,12 @@ fn CarteExtrait(e: ExtraitDto, demande: Uuid, ecriture: Ecriture, ouverte: bool)
         )
     });
     let soumis = e.soumis_dpo;
+    let perime = e.perime;
+    let sans_avis = e.avis_dpo_code.is_none();
+    let pour_arbitrage = e.clone();
+    let moteur = use_droits_moteur();
+    let traite = Signal::derive(move || moteur.get().peut_traiter_demandes_droits());
+    let arbitre = Signal::derive(move || moteur.get().peut_arbitrer_demandes_droits());
     view! {
         <li class="ui-liste__element">
             <div class="ui-liste__principal">
@@ -117,7 +141,7 @@ fn CarteExtrait(e: ExtraitDto, demande: Uuid, ecriture: Ecriture, ouverte: bool)
                         on_click=Callback::new(move |_| relecture.update(|r| *r = !*r))>
                         "Relecture"
                     </Bouton>
-                    {(!soumis).then(|| view! {
+                    {move || (!soumis && traite.get()).then(|| view! {
                         <Bouton variante=Variante::Secondaire
                             desactive=Signal::derive(move || ecriture.en_cours.get())
                             on_click=Callback::new(move |_| {
@@ -132,6 +156,12 @@ fn CarteExtrait(e: ExtraitDto, demande: Uuid, ecriture: Ecriture, ouverte: bool)
                 </div>
             })}
             {move || relecture.get().then(|| view! { <Relecture demande=demande extrait=id ecriture=ecriture/> })}
+            {move || (ouverte && arbitre.get() && !perime).then(|| view! {
+                <ArbitrageIncomplet e=pour_arbitrage.clone() demande=demande ecriture=ecriture/>
+            })}
+            {move || (soumis && sans_avis && !perime && arbitre.get()).then(|| view! {
+                <AvisDpo demande=demande extrait=id ecriture=ecriture/>
+            })}
         </li>
     }
 }
@@ -141,6 +171,8 @@ fn CarteExtrait(e: ExtraitDto, demande: Uuid, ecriture: Ecriture, ouverte: bool)
 fn Relecture(demande: Uuid, extrait: Uuid, ecriture: Ecriture) -> impl IntoView {
     let version = RwSignal::new(0u32);
     let motif = RwSignal::new(String::new());
+    let moteur = use_droits_moteur();
+    let traite = Signal::derive(move || moteur.get().peut_traiter_demandes_droits());
     let contenu = LocalResource::new(move || {
         let _ = version.get();
         async move {
@@ -152,7 +184,7 @@ fn Relecture(demande: Uuid, extrait: Uuid, ecriture: Ecriture) -> impl IntoView 
     view! {
         <div class="rgpd-carte">
             <h3>"Relecture"</h3>
-            <ChampTexte id=format!("rgpd-motif-{extrait}") libelle="Motif (obligatoire pour lever un marquage)".to_string()
+            <ChampTexte id=format!("rgpd-motif-{extrait}") libelle="Motif (obligatoire pour masquer comme pour lever)".to_string()
                 valeur=motif/>
             {move || match contenu.get() {
                 None => view! { <Squelette lignes=4 libelle="Ouverture du contenu…"/> }.into_any(),
@@ -189,11 +221,12 @@ fn Relecture(demande: Uuid, extrait: Uuid, ecriture: Ecriture) -> impl IntoView 
                                             </span>
                                             <mark>{valeur}</mark>
                                         </div>
+                                        {move || traite.get().then(|| view! {
                                         <div class="ui-liste__actions">
                                             <Bouton variante=Variante::Secondaire
-                                                desactive=Signal::derive(move || ecriture.en_cours.get())
+                                                desactive=Signal::derive(move || ecriture.en_cours.get() || motif.get().trim().chars().count() < 3)
                                                 on_click=Callback::new(move |_| {
-                                                    let b = DecisionMasquageBody { decision: "masque".into(), motif: None };
+                                                    let b = DecisionMasquageBody { decision: "masque".into(), motif: Some(motif.get()) };
                                                     ecriture.lancer(async move {
                                                         session::client().rgpd_masquage_decider(demande, mid, &b).await
                                                             .map(|_| { version.update(|v| *v += 1); "Marquage accepté.".to_string() })
@@ -202,7 +235,7 @@ fn Relecture(demande: Uuid, extrait: Uuid, ecriture: Ecriture) -> impl IntoView 
                                                 "Masquer"
                                             </Bouton>
                                             <Bouton variante=Variante::Secondaire
-                                                desactive=Signal::derive(move || ecriture.en_cours.get() || motif.get().trim().len() < 3)
+                                                desactive=Signal::derive(move || ecriture.en_cours.get() || motif.get().trim().chars().count() < 3)
                                                 on_click=Callback::new(move |_| {
                                                     let b = DecisionMasquageBody { decision: "leve".into(), motif: Some(motif.get()) };
                                                     ecriture.lancer(async move {
@@ -213,10 +246,15 @@ fn Relecture(demande: Uuid, extrait: Uuid, ecriture: Ecriture) -> impl IntoView 
                                                 "Lever"
                                             </Bouton>
                                         </div>
+                                        })}
                                     </li>
                                 }
                             }).collect_view()}
                         </ul>
+                        {move || traite.get().then(|| view! {
+                            <AjoutMasquage contenu=c.clone() demande=demande extrait=extrait ecriture=ecriture
+                                version=version/>
+                        })}
                     }.into_any()
                 }
             }}

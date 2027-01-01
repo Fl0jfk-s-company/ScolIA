@@ -194,7 +194,7 @@ async fn g3b_l_extrait_nomme_ce_qui_manque_et_ne_se_dit_pas_complet() {
     // Une fois les marquages décidés, ce qui manque étant dit, la remise reste possible.
     for m in ent.droits_masquages(etab, dir, DIR, demande, v[0].id).await.unwrap() {
         if m.decision == "a_decider" {
-            ent.droits_masquage_decider(etab, dir, DIR, demande, m.id, "masque", None).await.unwrap();
+            ent.droits_masquage_decider(etab, dir, DIR, demande, m.id, "masque", Some("donnée d'un tiers")).await.unwrap();
         }
     }
     let e = ent.droits_extraits(etab, dir, DIR, demande).await.unwrap().remove(0);
@@ -313,7 +313,7 @@ async fn g3b_echec_fournisseur_rend_incomplet_et_demande_arbitrage() {
         .unwrap()
     {
         if m.decision == "a_decider" {
-            ent.droits_masquage_decider(etab, dir, DIR, demande, m.id, "masque", None)
+            ent.droits_masquage_decider(etab, dir, DIR, demande, m.id, "masque", Some("donnée d'un tiers"))
                 .await
                 .unwrap();
         }
