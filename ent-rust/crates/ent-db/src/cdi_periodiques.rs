@@ -559,36 +559,6 @@ impl PgEnt {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn j(a: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(a, m, d).expect("date")
-    }
-
-    #[test]
-    fn le_calendrier_des_numeros() {
-        assert_eq!(dates_attendues("mensuel", j(2026, 1, 31), j(2026, 3, 31)), [j(2026, 1, 31), j(2026, 2, 28), j(2026, 3, 31)]);
-        assert_eq!(dates_attendues("hebdomadaire", j(2026, 9, 1), j(2026, 9, 15)).len(), 3);
-        assert_eq!(dates_attendues("bimensuel", j(2026, 9, 1), j(2026, 10, 1)), [j(2026, 9, 1), j(2026, 9, 16), j(2026, 10, 1)]);
-        assert!(dates_attendues("irregulier", j(2026, 9, 1), j(2027, 9, 1)).is_empty());
-        assert_eq!(dates_attendues("hebdomadaire", j(2000, 1, 1), j(2100, 1, 1)).len(), 200);
-    }
-
-    #[test]
-    fn les_gestes_de_bulletinage() {
-        let jour = j(2026, 10, 1);
-        assert_eq!(transition("attendu", "recu", j(2026, 11, 1), jour), Ok("recu"));
-        assert!(transition("attendu", "reclame", j(2026, 11, 1), jour).is_err());
-        assert!(transition("recu", "recu", jour, jour).is_err());
-        assert!(transition("recu", "manquant", jour, jour).is_err());
-        assert_eq!(transition("manquant", "reclame", jour, jour), Ok("reclame"));
-        assert!(!en_retard("attendu", j(2026, 9, 21), jour), "dix jours de grâce");
-        assert!(en_retard("attendu", j(2026, 9, 20), jour));
-    }
-}
-
 // ---- BIB5 : dépouillement des articles ---------------------------------------------------------------------------
 
 impl PgEnt {
@@ -696,5 +666,35 @@ impl PgEnt {
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(notice.id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn j(a: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(a, m, d).expect("date")
+    }
+
+    #[test]
+    fn le_calendrier_des_numeros() {
+        assert_eq!(dates_attendues("mensuel", j(2026, 1, 31), j(2026, 3, 31)), [j(2026, 1, 31), j(2026, 2, 28), j(2026, 3, 31)]);
+        assert_eq!(dates_attendues("hebdomadaire", j(2026, 9, 1), j(2026, 9, 15)).len(), 3);
+        assert_eq!(dates_attendues("bimensuel", j(2026, 9, 1), j(2026, 10, 1)), [j(2026, 9, 1), j(2026, 9, 16), j(2026, 10, 1)]);
+        assert!(dates_attendues("irregulier", j(2026, 9, 1), j(2027, 9, 1)).is_empty());
+        assert_eq!(dates_attendues("hebdomadaire", j(2000, 1, 1), j(2100, 1, 1)).len(), 200);
+    }
+
+    #[test]
+    fn les_gestes_de_bulletinage() {
+        let jour = j(2026, 10, 1);
+        assert_eq!(transition("attendu", "recu", j(2026, 11, 1), jour), Ok("recu"));
+        assert!(transition("attendu", "reclame", j(2026, 11, 1), jour).is_err());
+        assert!(transition("recu", "recu", jour, jour).is_err());
+        assert!(transition("recu", "manquant", jour, jour).is_err());
+        assert_eq!(transition("manquant", "reclame", jour, jour), Ok("reclame"));
+        assert!(!en_retard("attendu", j(2026, 9, 21), jour), "dix jours de grâce");
+        assert!(en_retard("attendu", j(2026, 9, 20), jour));
     }
 }

@@ -114,7 +114,7 @@ impl PgEnt {
             let obs = if o.is_empty() { o } else { format!(". {o}") };
             fait(j, "exercice", format!("Exercice d'évacuation, {n} élève(s){duree}{obs}"))
         }));
-        l.sort_by(|a, b| b.jour.cmp(&a.jour));
+        l.sort_by_key(|a| std::cmp::Reverse(a.jour));
         Ok(l)
     }
 
