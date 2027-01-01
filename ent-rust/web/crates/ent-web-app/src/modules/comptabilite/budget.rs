@@ -7,13 +7,15 @@ use ent_types::comptabilite::{
     PropositionBudgetBody, PropositionBudgetDto, SuiviBudgetDto, SuiviBudgetLigneDto,
     VariationBudgetBody, VoterBudgetBody,
 };
+use ent_web_api::ApiError;
 use ent_web_ui::{Bouton, Case, ChampTexte, Selection, Squelette, Variante};
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 use uuid::Uuid;
 
 use crate::modules::finances::modele::{centimes_depuis_saisie, euros};
 use crate::noyau::coquille::use_droits_moteur;
-use crate::noyau::ecriture::Ecriture;
+use crate::noyau::ecriture::{message_echec, Ecriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
@@ -204,6 +206,8 @@ fn PreRemplir(budget: Uuid, ecriture: Ecriture) -> impl IntoView {
     let charges = RwSignal::new("42".to_string());
     let proposition = RwSignal::new(None::<(PropositionBudgetDto, Vec<RwSignal<bool>>)>);
     let erreur = RwSignal::new(None::<String>);
+    // Proposer n'écrit rien : pas de `ecriture`, dont le succès recharge le budget et effacerait la proposition.
+    let en_cours = RwSignal::new(false);
     view! {
         <details>
             <summary>"Pré-remplir depuis les tarifs et la paie"</summary>
@@ -221,17 +225,28 @@ fn PreRemplir(budget: Uuid, ecriture: Ecriture) -> impl IntoView {
             <ChampTexte id="cg-prop-mois" libelle="Mois de paie de référence (AAAA-MM, facultatif)" valeur=mois/>
             <ChampTexte id="cg-prop-mensualites" libelle="Nombre de mensualités" valeur=mensualites/>
             <ChampTexte id="cg-prop-charges" libelle="Charges patronales en %" valeur=charges/>
-            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+            <Bouton variante=Variante::Secondaire en_cours=en_cours on_click=Callback::new(move |_| {
                 match composer_proposition(&simulation.get_untracked(), &mois.get_untracked(), &mensualites.get_untracked(), &charges.get_untracked()) {
                     Err(m) => erreur.set(Some(m)),
                     Ok(b) => {
                         erreur.set(None);
-                        ecriture.lancer(async move {
-                            let p = session::client().cg_budget_proposition(budget, &b).await?;
-                            let cases = p.lignes.iter().map(|_| RwSignal::new(true)).collect();
-                            proposition.set(Some((p, cases)));
-                            Ok("Montants proposés, rien n'est encore écrit.".to_string())
-                        })
+                        proposition.set(None);
+                        en_cours.set(true);
+                        spawn_local(async move {
+                            match session::client().cg_budget_proposition(budget, &b).await {
+                                Ok(p) => {
+                                    let cases = p.lignes.iter().map(|_| RwSignal::new(true)).collect();
+                                    proposition.try_set(Some((p, cases)));
+                                }
+                                Err(ApiError::Interdit(_)) if b.masse_mois.is_some() => {
+                                    erreur.try_set(Some("La masse salariale demande un droit sur la paie : laissez le mois de paie vide, ou demandez à la direction.".into()));
+                                }
+                                Err(e) => {
+                                    erreur.try_set(Some(message_echec(e)));
+                                }
+                            }
+                            en_cours.try_set(false);
+                        });
                     }
                 }
             })>"Proposer les montants"</Bouton>
@@ -239,6 +254,7 @@ fn PreRemplir(budget: Uuid, ecriture: Ecriture) -> impl IntoView {
                 let lignes = p.lignes.clone();
                 let choix = cases.clone();
                 view! {
+                    <p role="status">{if p.lignes.is_empty() { "Rien à proposer." } else { "Montants proposés, rien n'est encore écrit." }}</p>
                     {p.avertissements.iter().map(|a| view! { <p class="texte-attenue">{a.clone()}</p> }).collect_view()}
                     {p.lignes.iter().zip(cases).enumerate().map(|(i, (l, case))| {
                         let texte = format!(

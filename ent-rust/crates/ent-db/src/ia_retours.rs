@@ -76,12 +76,19 @@ impl PgEnt {
         .bind(etab)
         .bind(acteur)
         .bind(journal_id)
-        .bind(tache)
+        .bind(&tache)
         .bind(if utile { "utile" } else { "pas_utile" })
         .bind(motif)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        // AST-209 : un contenu sensible signalé met la fonction en observation, si l'établissement a gardé l'automatisme.
+        if motif == Some("sensible")
+            && crate::ia_repo::lire_reglage(&mut tx, etab, false).await?.observation_automatique
+            && crate::ia_observation::inscrire(&mut tx, etab, &tache, "signalement", acteur).await?
+        {
+            self.ia_observation_prevenir(&mut tx, etab, &tache, journal_id).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(())
     }

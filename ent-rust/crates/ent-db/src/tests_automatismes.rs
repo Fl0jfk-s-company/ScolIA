@@ -108,7 +108,8 @@ async fn automatismes_page_reglage_bornes_et_obligatoires() {
     assert!(c.ent.automatismes_for_actor(c.etab, prof, "prof").await.is_err());
     let l = c.ent.automatismes_for_actor(c.etab, c.direction, "direction").await.unwrap();
     let relance = l.iter().find(|x| x.code == "assiduite.relance_appel").unwrap();
-    assert_eq!((relance.mode.as_str(), relance.actif, relance.params.len()), ("reglable", true, 0));
+    assert_eq!((relance.mode.as_str(), relance.actif, relance.params.len()), ("reglable", true, 1));
+    assert_eq!(relance.params[0].valeur, 17 * 60 + 30, "17 h 30 par défaut");
     use ent_types::automatismes::*;
     let corps = |actif: Option<bool>, v: Option<i32>| ReglerAutomatismeBody { actif, params: v.map(|valeur| vec![ValeurParamBody { code: "delai_minutes".into(), valeur }]).unwrap_or_default() };
     // Paramètre inconnu et code inconnu.

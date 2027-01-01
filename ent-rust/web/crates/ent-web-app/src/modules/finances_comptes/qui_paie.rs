@@ -37,6 +37,7 @@ pub fn QuiPaie(eleve: Uuid, ecriture: Ecriture, version: RwSignal<u32>) -> impl 
     view! {
         <section class="fgc-section" aria-labelledby="fgp-qui">
             <h2 id="fgp-qui" class="vs-section-titre">"Qui paie"</h2>
+            <GardeAlternee eleve=eleve ecriture=ecriture version=version/>
             <ChampTexte id="fgq-annee" libelle="Année scolaire" valeur=annee aide="Par exemple 2026-2027."/>
             {move || match ressource.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
@@ -54,6 +55,30 @@ pub fn QuiPaie(eleve: Uuid, ecriture: Ecriture, version: RwSignal<u32>) -> impl 
                 }.into_any(),
             }}
         </section>
+    }
+}
+
+/// FAC-219 : repas et activités d'un jour au parent qui héberge l'enfant ce jour-là. Montré seulement si le dossier porte
+/// une résidence alternée (ou si l'option est déjà activée) et si la personne tient les engagements.
+#[component]
+fn GardeAlternee(eleve: Uuid, ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let etat = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().finances_alternance(eleve).await }
+    });
+    view! {
+        {move || etat.get().and_then(Result::ok).filter(|e| e.garde_alternee || e.actif).map(|e| view! {
+            <label class="rangee">
+                <input type="checkbox" prop:checked=e.actif on:change=move |ev| {
+                    let actif = event_target_checked(&ev);
+                    ecriture.lancer(async move {
+                        session::client().finances_regler_alternance(eleve, actif).await?;
+                        Ok("Réglage enregistré. Il s'applique aux prochaines préparations de repas et d'activités.".to_string())
+                    });
+                }/>
+                "Garde alternée : facturer chaque repas ou activité d'un jour au parent qui a l'enfant ce jour-là"
+            </label>
+        })}
     }
 }
 

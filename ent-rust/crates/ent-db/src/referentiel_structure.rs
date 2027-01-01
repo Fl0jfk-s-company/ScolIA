@@ -738,6 +738,7 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         let e = a.etablissement_id;
+        let peut_nommer = self.a_action_etablissement(e, a.user_id, a.role, Action::MissionsGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
         let existe: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_classe WHERE etablissement_id = $1 AND id = $2",
@@ -764,6 +765,7 @@ impl PgEnt {
         let Some(service) = service else {
             return Err(introuvable());
         };
+        let avant = crate::pp_mission::coches_tx(&mut tx, e, classe_id).await?;
         sqlx::query(
             "UPDATE ent_service_enseignement SET professeur_principal = false
               WHERE etablissement_id = $1 AND classe_id = $2 AND professeur_principal AND id <> $3",
@@ -783,6 +785,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        crate::pp_mission::appliquer_tx(&mut tx, e, a.user_id, classe_id, &avant, peut_nommer).await?;
         let ev = publier_ref(
             &mut tx,
             a,

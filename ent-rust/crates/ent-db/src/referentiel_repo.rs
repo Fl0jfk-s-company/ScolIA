@@ -1181,8 +1181,35 @@ impl PgEnt {
 
     // ───────────────────────────── Services ─────────────────────────────
 
+    /// Sans identité d'acteur (reprises et essais) : le rôle de gestion porte aussi la nomination.
     pub async fn referentiel_creer_service(
         &self,
+        role: &str,
+        etablissement_id: Uuid,
+        cmd: CreerService,
+    ) -> Result<ServiceEnseignement, EntDbError> {
+        self.creer_service_pp(crate::pp_mission::SYSTEME, true, role, etablissement_id, cmd).await
+    }
+
+    /// La route de l'API : la case ne nomme la mission que si l'acteur peut nommer.
+    pub async fn referentiel_creer_service_par(
+        &self,
+        actor: Uuid,
+        role_compte: &str,
+        role: &str,
+        etablissement_id: Uuid,
+        cmd: CreerService,
+    ) -> Result<ServiceEnseignement, EntDbError> {
+        let peut_nommer = self
+            .a_action_etablissement(etablissement_id, actor, role_compte, ent_auth::Action::MissionsGerer)
+            .await?;
+        self.creer_service_pp(actor, peut_nommer, role, etablissement_id, cmd).await
+    }
+
+    async fn creer_service_pp(
+        &self,
+        actor: Uuid,
+        peut_nommer: bool,
         role: &str,
         etablissement_id: Uuid,
         cmd: CreerService,
@@ -1242,6 +1269,10 @@ impl PgEnt {
             None => String::new(),
         };
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let avant = match classe_id {
+            Some(c) => crate::pp_mission::coches_tx(&mut tx, etablissement_id, c).await?,
+            None => Vec::new(),
+        };
         if cmd.professeur_principal {
             sqlx::query(
                 "UPDATE ent_service_enseignement SET professeur_principal = false
@@ -1273,6 +1304,9 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
+        if let Some(c) = classe_id {
+            crate::pp_mission::appliquer_tx(&mut tx, etablissement_id, actor, c, &avant, peut_nommer).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(s)
     }

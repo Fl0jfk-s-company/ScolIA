@@ -392,7 +392,9 @@ async fn creer_service(
     let role = role_moteur(&state, &session, Action::ReferentielGerer).await?;
     let s = state
         .ent
-        .referentiel_creer_service(
+        .referentiel_creer_service_par(
+            session.user_id,
+            &session.role,
             role,
             session.etablissement_id,
             CreerService {

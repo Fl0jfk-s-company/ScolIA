@@ -71,6 +71,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/ia/retours", post(retour_poser))
         .route("/ia/retours/synthese", get(retours_synthese))
+        .route("/ia/observations", get(observations).put(observation_regler))
         .route("/ia/consommation", get(consommation))
         .route("/ia/consommation/etablissement", get(couts_du_mois))
         .route("/ia/fils/{id}/resume", post(resumer_fil))
@@ -137,6 +138,8 @@ fn dto(r: ent_ia::Reglage) -> ReglagesIaDto {
         quota_personnel_jour: r.quota_personnel_jour,
         quota_famille_jour: r.quota_famille_jour,
         quota_eleve_jour: r.quota_eleve_jour,
+        budget_jetons_personne_jour: r.budget_jetons_personne_jour,
+        observation_automatique: r.observation_automatique,
     }
 }
 
@@ -201,6 +204,8 @@ async fn modifier_reglages(
         quota_personnel_jour: b.quota_personnel_jour,
         quota_famille_jour: b.quota_famille_jour,
         quota_eleve_jour: b.quota_eleve_jour,
+        budget_jetons_personne_jour: b.budget_jetons_personne_jour,
+        observation_automatique: b.observation_automatique,
     };
     s.ent
         .ia_parametrer(se.etablissement_id, se.user_id, &se.role, &m)
@@ -1110,6 +1115,24 @@ async fn retour_poser(
             b.utile,
             b.motif.as_deref(),
         )
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Fonctions en observation (`ia.parametrer`).
+async fn observations(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<ObservationIaDto>>> {
+    let l = s.ent.ia_observations(se.etablissement_id, se.user_id, &se.role).await.map_err(map_db)?;
+    Ok(Json(l.into_iter().map(|o| ObservationIaDto { tache_code: o.tache_code, origine: o.origine, depuis: o.depuis }).collect()))
+}
+
+async fn observation_regler(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<ReglerObservationIaBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .ia_observation_regler(se.etablissement_id, se.user_id, &se.role, &b.tache, b.observer)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)

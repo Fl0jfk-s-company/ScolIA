@@ -197,10 +197,14 @@ impl ApiClient {
         &self,
         id: Uuid,
         dossier: Option<Uuid>,
+        comme_eleve: bool,
     ) -> Result<Contenu, ApiError> {
-        let q = dossier
-            .map(|d| format!("?dossier_id={d}"))
-            .unwrap_or_default();
+        let q = match (dossier, comme_eleve) {
+            (Some(d), true) => format!("?dossier_id={d}&comme_eleve=true"),
+            (Some(d), false) => format!("?dossier_id={d}"),
+            (None, true) => "?comme_eleve=true".to_string(),
+            (None, false) => String::new(),
+        };
         self.appel(Methode::Get, &format!("/espaces/{id}/contenu{q}"), None)
             .await
     }

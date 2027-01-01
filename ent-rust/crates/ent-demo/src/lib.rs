@@ -16,6 +16,7 @@ pub mod charger_documents;
 pub mod charger_finances_demo;
 pub mod charger_stages;
 pub mod charger_modules;
+pub mod charger_options;
 mod charger_edt_postbac;
 pub mod charger_premier_degre;
 pub mod charger_services;

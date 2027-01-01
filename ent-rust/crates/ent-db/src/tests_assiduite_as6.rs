@@ -165,7 +165,7 @@ fn relances_creneau_sql() -> &'static str {
 
 async fn relances_auto(ent: &PgEnt, cast: &LaboCast, creneau: Uuid) -> i64 {
     sqlx::query_scalar(
-        "SELECT count(*) FROM ent_appel_relance WHERE etablissement_id = $1 AND creneau_id = $2 AND origine = 'automatique'",
+        "SELECT count(*) FROM ent_appel_relance WHERE etablissement_id = $1 AND creneau_id = $2 AND origine = 'automatique' AND NOT rappel_groupe",
     )
     .bind(cast.etablissement_id)
     .bind(creneau)
@@ -1014,4 +1014,103 @@ async fn as6_aucun_appel_manquant_pendant_les_vacances() {
     .unwrap();
     assert!(ent.seances_du_jour(etab, jour).await.unwrap().is_empty());
     sqlx::query("DELETE FROM ent_periode_vacances WHERE id = $1").bind(periode).execute(ent.pool_verif()).await.unwrap();
+}
+
+// ───────────────────────── Rappel de fin de journée (AS-228) et incohérences traitées (AS-153) ─────────────
+
+async fn regler_heure_rappel(ent: &PgEnt, cast: &LaboCast, minutes: i32) {
+    let corps = ent_types::automatismes::ReglerAutomatismeBody {
+        actif: None,
+        params: vec![ent_types::automatismes::ValeurParamBody { code: "heure_rappel_fin_journee".into(), valeur: minutes }],
+    };
+    ent.regler_automatisme_for_actor(cast.etablissement_id, cast.direction.user_id, "direction", "assiduite.relance_appel", &corps)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn as6_rappel_groupe_de_fin_de_journee_un_seul_par_intervenant() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    poser_regle(&ent, etab, 10, 15).await;
+    let jour = jour_ouvre(&ent, &cast).await;
+    creneau(&ent, &cast, jour, (8, 0), (9, 0)).await;
+    creneau(&ent, &cast, jour, (10, 0), (11, 0)).await;
+    let rappels = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM ent_appel_relance
+              WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND rappel_groupe",
+        )
+        .bind(etab)
+        .bind(cast.prof.user_id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap()
+    };
+    // Réglé à 18 h par l'établissement : rien à 17 h 31, le défaut ne vaut plus.
+    regler_heure_rappel(&ent, &cast, 18 * 60).await;
+    ent.verifier_jour_systeme(etab, instant(&ent, &cast, jour, 17, 31).await).await.unwrap();
+    assert_eq!(rappels().await, 0, "avant l'heure réglée : aucun rappel groupé");
+    regler_heure_rappel(&ent, &cast, 17 * 60 + 30).await;
+    ent.verifier_jour_systeme(etab, instant(&ent, &cast, jour, 17, 29).await).await.unwrap();
+    assert_eq!(rappels().await, 0, "avant 17 h 30 : aucun rappel groupé");
+    for m in [30, 31] {
+        ent.verifier_jour_systeme(etab, instant(&ent, &cast, jour, 17, m).await).await.unwrap();
+    }
+    assert_eq!(rappels().await, 1, "un seul rappel pour les deux appels manquants");
+    distribuer(&ent, etab).await;
+    let titre: String = sqlx::query_scalar(
+        "SELECT titre FROM ent_notification
+          WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND titre LIKE 'Appels non faits%'",
+    )
+    .bind(etab)
+    .bind(cast.prof.user_id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(titre.starts_with("Appels non faits : "), "{titre}");
+}
+
+#[tokio::test]
+async fn as6_une_incoherence_traitee_quitte_la_file_sans_modifier_l_appel() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    poser_regle(&ent, etab, 10, 15).await;
+    let jour = aujourdhui(&ent, &cast).await;
+    let lea = cast.eleve_lea_id;
+    appel(&ent, &cast, jour, (8, 0), (9, 0), &[(lea, "absent")]).await;
+    appel(&ent, &cast, jour, (10, 0), (11, 0), &[(lea, "present")]).await;
+    let maintenant = instant(&ent, &cast, jour, 11, 5).await;
+    let presente = || async {
+        ent.file_du_matin_for_actor(etab, cast.cpe.user_id, "cpe", None, maintenant)
+            .await
+            .unwrap()
+            .entrees
+            .iter()
+            .any(|e| e.categorie == "incoherence" && e.eleve_id == Some(lea))
+    };
+    assert!(presente().await);
+    let traiter = |u: Uuid, r: &'static str, code: &'static str| {
+        ent.incoherence_traiter_for_actor(etab, u, r, lea, "absent_puis_present", code, None)
+    };
+    assert!(interdit(traiter(cast.parent_lea.user_id, "parent", "sans_suite").await));
+    assert!(invalide(traiter(cast.cpe.user_id, "cpe", "n_importe_quoi").await));
+    traiter(cast.cpe.user_id, "cpe", "corrige").await.unwrap();
+    assert!(!presente().await, "traitée : elle quitte la file");
+    // Rejouée : sans effet ni erreur ; les deux appels gardent leurs lignes.
+    traiter(cast.cpe.user_id, "cpe", "corrige").await.unwrap();
+    assert_eq!(alertes(&ent, etab, lea, "incoherence").await.len(), 1);
+    let etats: Vec<String> = sqlx::query_scalar(
+        "SELECT etat FROM ent_appel_ligne WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY etat",
+    )
+    .bind(etab)
+    .bind(lea)
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(etats.contains(&"absent".to_string()) && etats.contains(&"present".to_string()), "{etats:?}");
 }

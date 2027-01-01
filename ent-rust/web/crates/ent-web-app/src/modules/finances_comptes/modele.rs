@@ -662,6 +662,7 @@ pub fn libelle_geste(code: &str) -> String {
         "compte.consulter_protege" => {
             "Consultation d'un compte protégé ou de sa famille".to_string()
         }
+        "alternance.conso" => "Repas et consommations selon la garde".to_string(),
         "compte.proteger" => "Compte protégé".to_string(),
         "compte.deproteger" => "Protection d'un compte levée".to_string(),
         "compte.protection_reglage" => "Réglage des comptes protégés".to_string(),

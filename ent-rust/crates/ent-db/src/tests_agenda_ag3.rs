@@ -884,6 +884,16 @@ async fn echange_de_salle_demande_sans_ecrire_l_emploi_du_temps() {
         ent.agenda_demander_echange_salle(&p0, echange(14, 15)).await,
         Err(EntDbError::ConflitDossier(_))
     ));
+    // Réservée sans cours : le refus le dit, au lieu d'inviter à la réserver.
+    let reservation = serde_json::from_value(serde_json::json!({
+        "salle_id": d.salle, "jour": j, "heure_debut": "14:00:00", "heure_fin": "15:00:00", "intitule": "Réunion"
+    }))
+    .unwrap();
+    assert!(ent.agenda_reserver_lieu(&p0, reservation).await.unwrap().ecrit);
+    assert!(matches!(
+        ent.agenda_demander_echange_salle(&p0, echange(14, 15)).await,
+        Err(EntDbError::ConflitDossier(m)) if m.contains("est réservée")
+    ));
     let parent = Acteur {
         etablissement_id: cast.etablissement_id,
         user_id: cast.parent_lea.user_id,

@@ -187,7 +187,7 @@ fn vue_effectif(e: EffectifDto) -> impl IntoView {
                     {e.plats.into_iter().map(|p| view! {
                         <li class="ui-liste__element"><div class="ui-liste__principal">
                             <span class="ui-liste__titre">{p.libelle}</span>
-                            <span class="ui-liste__detail">{format!("{} portions", p.nombre)}</span>
+                            <span class="ui-liste__detail">{format!("{} portion{}", p.nombre, if p.nombre > 1 { "s" } else { "" })}</span>
                         </div></li>
                     }).collect_view()}
                 </ul>

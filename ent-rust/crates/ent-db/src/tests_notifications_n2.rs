@@ -422,7 +422,11 @@ async fn n6_desabonnement_d_une_personne_avec_compte() {
     // Le lendemain midi : hors de toute plage calme.
     exp.expedier(maintenant + Duration::days(2)).await.unwrap();
     let marque = format!("/notifications/desabonnement/{etab}/");
-    let texte = ent.mailer().dry_run_corps().into_iter().rev().find(|(_, _, t)| t.contains(&marque)).expect("lien").2;
+    let texte = ent.mailer().dry_run_corps().into_iter().rev()
+        // Le lien de l'avis d'absence, pas celui d'un autre courriel parti au même passage (factures du jeu d'essai).
+        .find(|(_, _, t)| t.contains(&marque) && t.contains("Une absence a été constatée."))
+        .expect("lien")
+        .2;
     let jeton = texte.split_once(&marque).unwrap().1.split_whitespace().next().unwrap().to_string();
     let garde: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_mail_outbox WHERE etablissement_id = $1 AND position($2 in body_text) > 0")
         .bind(etab)

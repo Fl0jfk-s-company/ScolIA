@@ -1395,3 +1395,27 @@ async fn et10_portfolio_visibilite_propositions_et_version_figee() {
     let etat: String = sqlx::query_scalar("SELECT etat FROM ent_espace_element WHERE id = $1").bind(mien).fetch_one(m.ent.pool_verif()).await.unwrap();
     assert_eq!(etat, "efface");
 }
+
+/// ETR-275 : « voir comme un élève » montre à l'animateur ce qu'un élève verrait, en lecture ; l'élève ne peut pas la
+/// demander.
+#[tokio::test]
+async fn et2_voir_comme_un_eleve() {
+    let Some((m, espace, eleves)) = cours_ouvert_avec_eleves().await else { return };
+    let (etab, t) = (m.etab, m.maintenant);
+    let (p, pr, h) = (m.prof.user_id, m.prof.role.as_str(), &eleves[0]);
+    let corriges = m.ent.espaces_dossier_creer(etab, p, pr, espace, None, "Corrigés", t).await.unwrap().id;
+    let rendus = m.ent.espaces_dossier_creer(etab, p, pr, espace, None, "Rendus", t).await.unwrap().id;
+    m.ent.espaces_dossier_regle(etab, p, pr, corriges, "animateurs_seuls", t).await.unwrap();
+    m.ent.espaces_dossier_regle(etab, p, pr, rendus, "depot_sans_lecture", t).await.unwrap();
+    m.ent.espaces_note_creer(etab, p, pr, espace, Some(rendus), "page", "Exemple", None, Some("x"), t).await.unwrap();
+
+    let vue = m.ent.espaces_parcourir_comme_eleve(etab, p, pr, espace, None, t).await.unwrap();
+    assert_eq!(vue.dossiers.iter().map(|d| d.nom.as_str()).collect::<Vec<_>>(), vec!["Rendus"]);
+    assert!(!vue.peut_ecrire);
+    let dans = m.ent.espaces_parcourir_comme_eleve(etab, p, pr, espace, Some(rendus), t).await.unwrap();
+    assert!(dans.elements.is_empty(), "boîte de dépôt : on ne voit pas les dépôts des autres");
+    assert!(m.ent.espaces_parcourir_comme_eleve(etab, p, pr, espace, Some(corriges), t).await.is_err());
+    // L'animateur, lui, voit toujours tout ; un élève ne peut pas demander cette vue.
+    assert_eq!(m.ent.espaces_parcourir(etab, p, pr, espace, Some(rendus), t).await.unwrap().elements.len(), 1);
+    assert!(m.ent.espaces_parcourir_comme_eleve(etab, h.user_id, h.role.as_str(), espace, None, t).await.is_err());
+}

@@ -170,6 +170,22 @@ impl ApiClient {
     }
 
     /// `POST /assiduite/dispenses/{id}/terminer` : aujourd'hui, ou à partir de la date donnée.
+    /// `POST /assiduite/dispenses` (portée `seance`) : dispense ponctuelle posée depuis la feuille d'appel.
+    pub async fn dispense_seance_poser(
+        &self,
+        appel: Uuid,
+        eleve: Uuid,
+        jour: NaiveDate,
+        presence_requise: bool,
+    ) -> Result<DispensePresence, ApiError> {
+        let c = serde_json::json!({
+            "eleve_id": eleve, "portee": "seance", "seance_id": appel,
+            "debut": jour, "fin": jour, "presence_requise": presence_requise,
+        });
+        self.appel(Methode::Post, "/assiduite/dispenses", Some(c))
+            .await
+    }
+
     pub async fn dispense_presence_terminer(
         &self,
         id: Uuid,

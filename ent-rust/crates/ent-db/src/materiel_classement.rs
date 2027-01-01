@@ -76,7 +76,7 @@ impl PgEnt {
                                          JOIN ent_agent ag ON ag.etablissement_id = p.etablissement_id AND ag.personne_id = p.id
                                          JOIN ent_agent_depart dp ON dp.etablissement_id = ag.etablissement_id AND dp.agent_id = ag.id
                                         WHERE m.etablissement_id = b.etablissement_id AND m.bien_id = b.id AND m.retour_le IS NULL
-                                          AND dp.statut <> 'annule' AND dp.date_depart <= current_date + 30))) AS a_desactiver,
+                                          AND dp.statut <> 'annule' AND dp.date_depart <= ent_aujourdhui_etab($1) + 30))) AS a_desactiver,
                     b.desactivation_faite_le IS NOT NULL AS desactive
                FROM ent_materiel_bien b
                LEFT JOIN ent_materiel_sous_categorie s

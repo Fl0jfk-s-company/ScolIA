@@ -13,9 +13,14 @@ use crate::noyau::session;
 use crate::noyau::temps::date_longue;
 
 #[component]
-pub(super) fn ChoixDuPlat(eleve: Uuid, lundi: RwSignal<Option<NaiveDate>>) -> impl IntoView {
+pub(super) fn ChoixDuPlat(
+    eleve: Uuid,
+    lundi: RwSignal<Option<NaiveDate>>,
+    maj: RwSignal<u32>,
+) -> impl IntoView {
     let choix = LocalResource::new(move || {
         let l = lundi.get();
+        maj.track();
         async move {
             match l {
                 Some(l) => session::client()

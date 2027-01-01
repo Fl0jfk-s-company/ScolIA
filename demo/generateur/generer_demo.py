@@ -132,7 +132,9 @@ def main():
     # salles
     salles = [("S%02d" % i, "Salle %d" % (100 + i), "banalisee") for i in range(1, 29)] + [("L1", "Labo sciences 1", "labo"), ("L2", "Labo sciences 2", "labo"), ("L3", "Labo sciences 3", "labo"), ("I1", "Salle informatique 1", "info"), ("I2", "Salle informatique 2", "info"), ("MU", "Salle de musique", "musique"), ("AP", "Salle d'arts", "arts"), ("TE", "Salle de technologie", "techno"), ("G1", "Gymnase", "sport"), ("G2", "Plateau extérieur", "sport"), ("G3", "Salle de danse", "sport")]
     TYPE_SALLE = {"SV": "labo", "PC": "labo", "SV_SPE": "labo", "PC_SPE": "labo", "SN": "info", "SN_SPE": "info", "MU": "musique", "AP": "arts", "TE": "techno", "EP": "sport"}
-    S.ecrire("04_salles", ["id", "code", "libelle", "type"], [[uid("salle", c), c, l, t] for c, l, t in salles])
+    # Places assises en cours ; sans capacité, aucune salle de remplacement n'est proposée (réservations d'examen).
+    CAPACITE = {"banalisee": 36, "labo": 24, "info": 24, "musique": 30, "arts": 30, "techno": 30, "sport": 100}
+    S.ecrire("04_salles", ["id", "code", "libelle", "type", "capacite"], [[uid("salle", c), c, l, t, CAPACITE[t]] for c, l, t in salles])
     S.ecrire("05_matieres", ["code", "libelle"], [[k, v] for k, v in MAT.items()])
 
     occ_prof, occ_classe, occ_salle, occ_groupe = set(), set(), set(), set()

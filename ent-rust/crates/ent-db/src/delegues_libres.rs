@@ -36,7 +36,7 @@ pub struct EtapeElection {
 }
 
 async fn annee_courante(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Uuid, EntDbError> {
-    sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND $2 BETWEEN date_debut AND date_fin LIMIT 1")
+    sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND $2 BETWEEN date_debut AND date_fin ORDER BY courante DESC, date_debut DESC LIMIT 1")
         .bind(etab)
         .bind(jour)
         .fetch_optional(conn)

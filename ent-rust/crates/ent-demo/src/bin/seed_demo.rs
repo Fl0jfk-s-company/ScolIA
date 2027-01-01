@@ -658,6 +658,14 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    // Après les élèves et les classes : de quoi demander à changer d'enseignement.
+                    match ent_demo::charger_options::charger_options(&ent, &jeu, etab, admin).await {
+                        Ok((o, l)) => println!("options : {o} offre(s), {l} élève(s) de 3e en latin"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     // « À faire » : les données écrites d'un bloc doivent être rapprochées, sinon l'accueil des familles dit « Rien à faire ».
                     match ent.rapprocher_afaire(etab, chrono::Utc::now()).await {
                         Ok(_) => println!("à faire : index rapproché"),

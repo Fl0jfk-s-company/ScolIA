@@ -415,6 +415,126 @@ pub(crate) async fn mon_acces_espace(
     Ok((e, a))
 }
 
+async fn parcourir_en_tant_que(
+    mut tx: TenantTx<'_>,
+    moi: Moi,
+    etab: Uuid,
+    espace_id: Uuid,
+    dossier_id: Option<Uuid>,
+    comme_eleve: bool,
+    maintenant: DateTime<Utc>,
+) -> Result<Contenu, EntDbError> {
+    let jour = jour_a(&mut tx, etab, maintenant).await?;
+    let (e, acces) = if let Some(d) = dossier_id {
+        let dl = dossier_ligne(&mut tx, etab, d, false).await?.ok_or_else(introuvable)?;
+        if dl.supprime || dl.espace_id != espace_id {
+            return Err(introuvable());
+        }
+        mon_acces_espace(&mut tx, etab, espace_id, moi, jour, Some(d)).await?
+    } else {
+        // La racine d'un espace ne se parcourt que comme membre ; un destinataire de partage passe par « Partagés avec moi ».
+        let (e, a) = mon_acces_espace(&mut tx, etab, espace_id, moi, jour, None).await?;
+        (e, a)
+    };
+    if comme_eleve {
+        if !acces.anime() {
+            return Err(introuvable());
+        }
+        if !espace_avec_eleves(&e.type_espace) {
+            return Err(conflit("Cet espace ne comprend pas d'élèves."));
+        }
+    }
+    // L'élève imaginé n'a ni animation, ni dépôt à son nom, ni partage nominatif.
+    let voit_tout = acces.anime() && !comme_eleve;
+    let regardeur = if comme_eleve { Uuid::nil() } else { moi.personne };
+    // Règle du dossier courant : un élève ne voit, sous « dépôt sans lecture », que ses propres dépôts.
+    let seulement_les_miens = match (dossier_id, acces.role) {
+        (Some(d), _) if comme_eleve => match regle_effective(&mut tx, etab, d).await? {
+            "animateurs_seuls" => return Err(introuvable()),
+            regle => regle == "depot_sans_lecture",
+        },
+        (Some(d), Some(r)) if !r.est_animateur() => {
+            regle_effective(&mut tx, etab, d).await? == "depot_sans_lecture" && est_eleve(&mut tx, etab, moi.personne).await?
+        }
+        _ => false,
+    };
+    let chemin = chemin_de(&mut tx, etab, dossier_id).await?;
+    let dossiers = sqlx::query(
+        "SELECT d.id, d.nom, d.parent_id,
+                (SELECT count(*) FROM ent_espace_element el
+                  WHERE el.etablissement_id = d.etablissement_id AND el.dossier_id = d.id AND el.etat = 'disponible')
+           FROM ent_espace_dossier d
+          WHERE d.etablissement_id = $1 AND d.espace_id = $2 AND d.parent_id IS NOT DISTINCT FROM $3 AND d.supprime_le IS NULL
+          ORDER BY lower(d.nom)",
+    )
+    .bind(etab)
+    .bind(espace_id)
+    .bind(dossier_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db)?;
+    let elements = sqlx::query(
+        "SELECT el.id, el.nom, el.dossier_id, el.nature, el.etat, btrim(COALESCE(p.prenom || ' ', '') || p.nom),
+                el.auteur_personne_id = $5, v.taille, v.type_reel, v.numero, el.modifie_le
+           FROM ent_espace_element el
+           JOIN ent_personne p ON p.etablissement_id = el.etablissement_id AND p.id = el.auteur_personne_id
+           LEFT JOIN LATERAL (
+                SELECT v.taille, v.type_reel, v.numero FROM ent_espace_version v
+                 WHERE v.etablissement_id = el.etablissement_id AND v.element_id = el.id AND v.elaguee_le IS NULL
+                 ORDER BY (v.id = el.version_courante_id) DESC, v.numero DESC LIMIT 1) v ON true
+          WHERE el.etablissement_id = $1 AND el.espace_id = $2 AND el.dossier_id IS NOT DISTINCT FROM $3
+            AND el.etat IN ('analyse', 'disponible', 'quarantaine', 'masque')
+            AND ($4 OR el.etat = 'disponible' OR (el.auteur_personne_id = $5 AND el.etat IN ('analyse', 'quarantaine')))
+            AND (NOT $6 OR el.auteur_personne_id = $5)
+          ORDER BY lower(el.nom)",
+    )
+    .bind(etab)
+    .bind(espace_id)
+    .bind(dossier_id)
+    .bind(voit_tout)
+    .bind(regardeur)
+    .bind(seulement_les_miens)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db)?;
+    let mut dossiers_visibles = Vec::new();
+    for r in &dossiers {
+        let id: Uuid = r.get(0);
+        if !voit_tout && acces.role.is_some() && regle_effective(&mut tx, etab, id).await? == "animateurs_seuls" {
+            continue;
+        }
+        dossiers_visibles.push(r);
+    }
+    tx.commit().await.map_err(db)?;
+    Ok(Contenu {
+        espace_id,
+        dossier_id,
+        chemin,
+        dossiers: dossiers_visibles
+            .iter()
+            .map(|r| DossierVue { id: r.get(0), nom: r.get(1), parent_id: r.get(2), nb_elements: r.get(3) })
+            .collect(),
+        elements: elements
+            .iter()
+            .map(|r| ElementVue {
+                id: r.get(0),
+                nom: r.get(1),
+                dossier_id: r.get(2),
+                nature: r.get(3),
+                etat: r.get(4),
+                auteur_nom: r.get(5),
+                auteur_moi: r.get(6),
+                taille: r.get(7),
+                type_reel: r.get(8),
+                version_numero: r.get(9),
+                modifie_le: r.get(10),
+            })
+            .collect(),
+        role: if comme_eleve { Some(RoleEspace::Lecteur) } else { acces.role },
+        peut_ecrire: !comme_eleve && (e.etat == "ouvert" || e.etat == "propose") && acces.ecrit(),
+    })
+}
+
 // ───────────────────────── Service : dossiers, contenu ─────────────────────────
 
 impl PgEnt {
@@ -429,103 +549,25 @@ impl PgEnt {
         dossier_id: Option<Uuid>,
         maintenant: DateTime<Utc>,
     ) -> Result<Contenu, EntDbError> {
-        let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
-        let jour = jour_a(&mut tx, etab, maintenant).await?;
-        let (e, acces) = if let Some(d) = dossier_id {
-            let dl = dossier_ligne(&mut tx, etab, d, false).await?.ok_or_else(introuvable)?;
-            if dl.supprime || dl.espace_id != espace_id {
-                return Err(introuvable());
-            }
-            mon_acces_espace(&mut tx, etab, espace_id, moi, jour, Some(d)).await?
-        } else {
-            // La racine d'un espace ne se parcourt que comme membre ; un destinataire de partage passe par « Partagés avec moi ».
-            let (e, a) = mon_acces_espace(&mut tx, etab, espace_id, moi, jour, None).await?;
-            (e, a)
-        };
-        let voit_tout = acces.anime();
-        // Règle du dossier courant : un élève ne voit, sous « dépôt sans lecture », que ses propres dépôts.
-        let seulement_les_miens = match (dossier_id, acces.role) {
-            (Some(d), Some(r)) if !r.est_animateur() => {
-                regle_effective(&mut tx, etab, d).await? == "depot_sans_lecture" && est_eleve(&mut tx, etab, moi.personne).await?
-            }
-            _ => false,
-        };
-        let chemin = chemin_de(&mut tx, etab, dossier_id).await?;
-        let dossiers = sqlx::query(
-            "SELECT d.id, d.nom, d.parent_id,
-                    (SELECT count(*) FROM ent_espace_element el
-                      WHERE el.etablissement_id = d.etablissement_id AND el.dossier_id = d.id AND el.etat = 'disponible')
-               FROM ent_espace_dossier d
-              WHERE d.etablissement_id = $1 AND d.espace_id = $2 AND d.parent_id IS NOT DISTINCT FROM $3 AND d.supprime_le IS NULL
-              ORDER BY lower(d.nom)",
-        )
-        .bind(etab)
-        .bind(espace_id)
-        .bind(dossier_id)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
-        let elements = sqlx::query(
-            "SELECT el.id, el.nom, el.dossier_id, el.nature, el.etat, btrim(COALESCE(p.prenom || ' ', '') || p.nom),
-                    el.auteur_personne_id = $5, v.taille, v.type_reel, v.numero, el.modifie_le
-               FROM ent_espace_element el
-               JOIN ent_personne p ON p.etablissement_id = el.etablissement_id AND p.id = el.auteur_personne_id
-               LEFT JOIN LATERAL (
-                    SELECT v.taille, v.type_reel, v.numero FROM ent_espace_version v
-                     WHERE v.etablissement_id = el.etablissement_id AND v.element_id = el.id AND v.elaguee_le IS NULL
-                     ORDER BY (v.id = el.version_courante_id) DESC, v.numero DESC LIMIT 1) v ON true
-              WHERE el.etablissement_id = $1 AND el.espace_id = $2 AND el.dossier_id IS NOT DISTINCT FROM $3
-                AND el.etat IN ('analyse', 'disponible', 'quarantaine', 'masque')
-                AND ($4 OR el.etat = 'disponible' OR (el.auteur_personne_id = $5 AND el.etat IN ('analyse', 'quarantaine')))
-                AND (NOT $6 OR el.auteur_personne_id = $5)
-              ORDER BY lower(el.nom)",
-        )
-        .bind(etab)
-        .bind(espace_id)
-        .bind(dossier_id)
-        .bind(voit_tout)
-        .bind(moi.personne)
-        .bind(seulement_les_miens)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
-        let mut dossiers_visibles = Vec::new();
-        for r in &dossiers {
-            let id: Uuid = r.get(0);
-            if !voit_tout && acces.role.is_some() && regle_effective(&mut tx, etab, id).await? == "animateurs_seuls" {
-                continue;
-            }
-            dossiers_visibles.push(r);
-        }
-        tx.commit().await.map_err(db)?;
-        Ok(Contenu {
-            espace_id,
-            dossier_id,
-            chemin,
-            dossiers: dossiers_visibles
-                .iter()
-                .map(|r| DossierVue { id: r.get(0), nom: r.get(1), parent_id: r.get(2), nb_elements: r.get(3) })
-                .collect(),
-            elements: elements
-                .iter()
-                .map(|r| ElementVue {
-                    id: r.get(0),
-                    nom: r.get(1),
-                    dossier_id: r.get(2),
-                    nature: r.get(3),
-                    etat: r.get(4),
-                    auteur_nom: r.get(5),
-                    auteur_moi: r.get(6),
-                    taille: r.get(7),
-                    type_reel: r.get(8),
-                    version_numero: r.get(9),
-                    modifie_le: r.get(10),
-                })
-                .collect(),
-            role: acces.role,
-            peut_ecrire: (e.etat == "ouvert" || e.etat == "propose") && acces.ecrit(),
-        })
+        let (tx, moi) = self.espaces_debut(etab, user, role).await?;
+        parcourir_en_tant_que(tx, moi, etab, espace_id, dossier_id, false, maintenant).await
     }
+
+    /// ETR-275 « voir comme un élève » : l'animateur d'un espace avec élèves regarde le même contenu que celui qu'un
+    /// élève verrait (règles des dossiers appliquées, fichiers analysés seulement, aucun dépôt propre), en lecture.
+    pub async fn espaces_parcourir_comme_eleve(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        espace_id: Uuid,
+        dossier_id: Option<Uuid>,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Contenu, EntDbError> {
+        let (tx, moi) = self.espaces_debut(etab, user, role).await?;
+        parcourir_en_tant_que(tx, moi, etab, espace_id, dossier_id, true, maintenant).await
+    }
+
 
 
     /// Fixe la règle d'un dossier d'un espace (lot ET3) : animateur ; la règle restreint, jamais n'élargit (R-ET5) : celle
