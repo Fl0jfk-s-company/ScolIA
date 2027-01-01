@@ -452,13 +452,16 @@ async fn n2_eleve_majeur_destinataire_de_ses_avis() {
     let (etab, eleve) = (cast.etablissement_id, cast.eleve_lea_id);
     basculer(&ent, etab, PASSAGE_INFIRMERIE.code).await;
     for (naissance, attendu) in [("2016-01-01", 0_i64), ("2000-01-01", 1)] {
+        let mut tx = ent.pool_verif().begin().await.unwrap();
+        sqlx::query("SELECT set_config('ent.identite_projection', 'on', true)").execute(&mut *tx).await.unwrap();
         sqlx::query("UPDATE ent_eleve SET date_naissance = $3::date WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(eleve)
             .bind(naissance)
-            .execute(ent.pool_verif())
+            .execute(&mut *tx)
             .await
             .unwrap();
+        tx.commit().await.unwrap();
         let evt = publier(&ent, infirmerie(etab, eleve)).await;
         distribuer(&ent, etab).await;
         let a = &avis_de(&ent, etab, evt.id).await[0];

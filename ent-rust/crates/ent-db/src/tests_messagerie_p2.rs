@@ -59,6 +59,13 @@ pub(super) async fn apres_l_echeance(ent: &PgEnt) -> DateTime<Utc> {
     maintenant + Duration::hours(3)
 }
 
+/// Part les avis déjà en attente du jeu d'essai (factures annoncées par la brique) : les comptes du bilan ne
+/// portent ainsi que sur les avis posés par l'essai.
+pub(super) async fn vider_les_avis_du_jeu(ent: &PgEnt, etab: Uuid) {
+    let apres = apres_l_echeance(ent).await;
+    expediteur(ent, etab).expedier(apres).await.unwrap();
+}
+
 fn expediteur(ent: &PgEnt, etab: Uuid) -> crate::notifications::Expediteur {
     ent.expediteur(crate::notifications::ConfigExpedition {
         taille_lot: 500,
@@ -160,6 +167,7 @@ async fn p2_m1_course_annulation_et_distributeur_rien_ne_part_pour_un_message_an
         cast.direction.user_id,
         cast.parent_lea.user_id,
     );
+    vider_les_avis_du_jeu(&ent, etab).await;
     let (fil, _) = fil_de_lily(&ent, &cast, "Course à l'échéance").await;
     let apres = apres_l_echeance(&ent).await;
 
