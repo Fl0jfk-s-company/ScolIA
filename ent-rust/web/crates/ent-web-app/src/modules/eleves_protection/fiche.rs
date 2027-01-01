@@ -15,9 +15,7 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
-use super::{
-    basculer_usage, date_facultative, jour, libelle_usages, MOTIFS_LEVEE, MOTIFS_PHOTO,
-};
+use super::{basculer_usage, date_facultative, jour, libelle_usages, MOTIFS_LEVEE, MOTIFS_PHOTO};
 use crate::modules::cahier::fichiers::{lire_fichier_choisi, FichierChoisi, Lecture};
 use crate::modules::eleves_gestion::modele::options;
 use crate::noyau::coquille::use_droits_moteur;

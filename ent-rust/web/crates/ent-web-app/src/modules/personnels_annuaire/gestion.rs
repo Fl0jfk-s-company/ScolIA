@@ -15,11 +15,11 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::modele::{
-    ecrire_date, gestes_possibles, libelle_acces, libelle_profil, libelle_systeme, periode,
-    saisie_identifiant, SYSTEMES_IDENTIFIANT, lire_date, message_geste_acces,
-    options_civilite, options_gestes, options_motifs_acces, options_motifs_restreinte,
-    options_motifs_suspension, options_qualifications, options_secours, phrase_renouvellement,
-    phrase_retrait, ton_acces, GesteAcces,
+    ecrire_date, gestes_possibles, libelle_acces, libelle_profil, libelle_systeme, lire_date,
+    message_geste_acces, options_civilite, options_gestes, options_motifs_acces,
+    options_motifs_restreinte, options_motifs_suspension, options_qualifications, options_secours,
+    periode, phrase_renouvellement, phrase_retrait, saisie_identifiant, ton_acces, GesteAcces,
+    SYSTEMES_IDENTIFIANT,
 };
 use crate::composants_metier::confirmation_detaillee::ConfirmationDetaillee;
 use crate::modules::personnels_arrivee::modele::{options_employeurs, options_natures};
@@ -611,7 +611,9 @@ pub fn Identifiants(
             Err(m) => return erreur.set(Some(m)),
         };
         ecriture.lancer(async move {
-            session::client().ajouter_identifiant_agent(agent, &b).await?;
+            session::client()
+                .ajouter_identifiant_agent(agent, &b)
+                .await?;
             valeur.set(String::new());
             Ok("Identifiant ajouté.".to_string())
         });

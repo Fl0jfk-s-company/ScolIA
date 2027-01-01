@@ -2979,7 +2979,10 @@ mod tests {
             assert!(base.iter().all(|e| e.href != MES_LIENS));
             assert_eq!(avec_liens_a_confirmer(base.clone(), 0), base);
             let v = avec_liens_a_confirmer(base, 2);
-            assert_eq!((v[1].href.as_str(), v[1].badge.as_deref()), (MES_LIENS, Some("2")));
+            assert_eq!(
+                (v[1].href.as_str(), v[1].badge.as_deref()),
+                (MES_LIENS, Some("2"))
+            );
         }
     }
 

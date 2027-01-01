@@ -13,8 +13,7 @@ use uuid::Uuid;
 use super::modele::{options, SaisieIdentite};
 use super::modele_identite::{
     avec_piece, motif_sensible, pieces_admissibles, pieces_du_dossier, preparer_changement,
-    preparer_usage,
-    SaisieChangement, SaisieUsage, MOTIFS_CHANGEMENT, MOTIFS_USAGE,
+    preparer_usage, SaisieChangement, SaisieUsage, MOTIFS_CHANGEMENT, MOTIFS_USAGE,
 };
 use crate::modules::cahier::fichiers::{lire_fichier_choisi, FichierChoisi, Lecture};
 use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};

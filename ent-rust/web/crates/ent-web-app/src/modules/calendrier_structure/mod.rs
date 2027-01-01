@@ -28,11 +28,12 @@ use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
-    cibles_choisies, composer_evenement, composer_fermeture, composer_levee, composer_motif, composer_prolongation,
-    date_courte, differences_a_accepter, est_annule, est_fermeture_exceptionnelle, etat_evenement,
-    filtrer_evenements, libelle_effet, libelle_periode, libelle_portee, libelle_publication,
-    libelle_service, libelle_type, message_fermeture, phrases_adoption, phrases_apercu_fermeture,
-    resume_evenements, ErreurChamp, EFFETS, JOURS_REFERENCE, SERVICES_FERMETURE, TYPES,
+    cibles_choisies, composer_evenement, composer_fermeture, composer_levee, composer_motif,
+    composer_prolongation, date_courte, differences_a_accepter, est_annule,
+    est_fermeture_exceptionnelle, etat_evenement, filtrer_evenements, libelle_effet,
+    libelle_periode, libelle_portee, libelle_publication, libelle_service, libelle_type,
+    message_fermeture, phrases_adoption, phrases_apercu_fermeture, resume_evenements, ErreurChamp,
+    DIFFUSION_INITIALE, EFFETS, JOURS_REFERENCE, SERVICES_FERMETURE, TYPES,
 };
 
 pub const ADRESSE: &str = "/web/referentiel/calendrier-annee";
@@ -305,7 +306,11 @@ fn DialogueEvenement(
         RwSignal::new(String::new()),
     );
     let (du_demi, au_demi) = (RwSignal::new(String::new()), RwSignal::new(String::new()));
-    let (familles, personnels) = (RwSignal::new(true), RwSignal::new(true));
+    let (familles, personnels) = (
+        RwSignal::new(DIFFUSION_INITIALE.0),
+        RwSignal::new(DIFFUSION_INITIALE.1),
+    );
+    annonces_exclusives(familles, personnels);
     let erreurs = RwSignal::new(Vec::<ErreurChamp>::new());
     let envoye = RwSignal::new(false);
     // Rien de coché : tout l'établissement.
@@ -342,8 +347,8 @@ fn DialogueEvenement(
                 s.set(String::new());
             }
             type_ev.set("vacances".into());
-            familles.set(true);
-            personnels.set(true);
+            familles.set(DIFFUSION_INITIALE.0);
+            personnels.set(DIFFUSION_INITIALE.1);
         }
     });
     let enregistrer = move |_| {
@@ -440,8 +445,8 @@ fn DialogueEvenement(
                         }.into_any(),
                     }}
                 </fieldset>
-                <Case id="ev-familles" libelle="Annoncer aux familles" coche=familles/>
-                <Case id="ev-personnels" libelle="Annoncer aux personnels" coche=personnels/>
+                <Case id="ev-familles" libelle="Annoncer aux familles et aux personnels" coche=familles/>
+                <Case id="ev-personnels" libelle="Annoncer aux personnels seulement" coche=personnels/>
                 <ZoneTexte id="ev-motif" libelle="Motif (facultatif)" valeur=motif/>
                 {move || (envoye.get() && !ecriture.en_cours.get()).then(|| ecriture.erreur.get()).flatten().map(|m| view! {
                     <Alerte niveau=Niveau::Erreur titre=m/>
@@ -453,6 +458,20 @@ fn DialogueEvenement(
             </form>
         </Dialogue>
     }
+}
+
+/// Cocher l'une des deux annonces décoche l'autre (R-S19).
+fn annonces_exclusives(familles: RwSignal<bool>, personnels: RwSignal<bool>) {
+    Effect::new(move |_| {
+        if familles.get() {
+            personnels.set(false);
+        }
+    });
+    Effect::new(move |_| {
+        if personnels.get() {
+            familles.set(false);
+        }
+    });
 }
 
 /// Une case d'une liste de cibles.
@@ -656,9 +675,10 @@ fn DialogueFermeture(ouvert: RwSignal<bool>, ecriture: Ecriture) -> impl IntoVie
     let (du_demi, au_demi) = (RwSignal::new(String::new()), RwSignal::new(String::new()));
     let (internes, familles, personnels) = (
         RwSignal::new(false),
-        RwSignal::new(true),
-        RwSignal::new(false),
+        RwSignal::new(DIFFUSION_INITIALE.0),
+        RwSignal::new(DIFFUSION_INITIALE.1),
     );
+    annonces_exclusives(familles, personnels);
     let services: Vec<(&'static str, &'static str, RwSignal<bool>)> = SERVICES_FERMETURE
         .iter()
         .map(|(c, l)| (*c, *l, RwSignal::new(false)))
@@ -722,8 +742,8 @@ fn DialogueFermeture(ouvert: RwSignal<bool>, ecriture: Ecriture) -> impl IntoVie
                     s.set(String::new());
                 }
                 internes.set(false);
-                familles.set(true);
-                personnels.set(false);
+                familles.set(DIFFUSION_INITIALE.0);
+                personnels.set(DIFFUSION_INITIALE.1);
                 for (_, _, c) in &services {
                     c.set(false);
                 }
@@ -803,8 +823,8 @@ fn DialogueFermeture(ouvert: RwSignal<bool>, ecriture: Ecriture) -> impl IntoVie
                 </fieldset>
                 <Case id="fe-internes" libelle="Des internes sont présents" coche=internes/>
                 <ZoneTexte id="fe-motif" libelle="Motif" valeur=motif requis=true erreur=erreur_de(erreurs, "fe-motif")/>
-                <Case id="fe-familles" libelle="Prévenir les familles" coche=familles/>
-                <Case id="fe-personnels" libelle="Prévenir les personnels" coche=personnels/>
+                <Case id="fe-familles" libelle="Prévenir les familles et les personnels" coche=familles/>
+                <Case id="fe-personnels" libelle="Prévenir les personnels seulement" coche=personnels/>
                 {move || echec.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
                 {move || (envoye.get() && !ecriture.en_cours.get()).then(|| ecriture.erreur.get()).flatten().map(|m| view! {
                     <Alerte niveau=Niveau::Erreur titre=m/>

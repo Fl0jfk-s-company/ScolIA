@@ -617,7 +617,11 @@ fn LigneCibles(
     colonnes: usize,
 ) -> impl IntoView {
     let (quoi, attente, vide) = if portee == PORTEE_SITES {
-        ("Sites désignés", "Chargement des sites…", "Aucun site en service dans le référentiel.")
+        (
+            "Sites désignés",
+            "Chargement des sites…",
+            "Aucun site en service dans le référentiel.",
+        )
     } else {
         (
             "Classes et groupes désignés",

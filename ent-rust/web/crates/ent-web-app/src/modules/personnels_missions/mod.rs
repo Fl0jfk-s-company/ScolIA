@@ -22,11 +22,11 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
-use modele::{gestes_de_passage, 
-    candidats_pp, corps_nomination, libelle_avertissement, libelle_statut, nominations_pp,
-    options_natures, periode, peut_annuler, peut_terminer, phrase_annuler, phrase_sans_pp,
-    phrase_simulation, phrase_terminer, pp_en_cours, resume_perimetre, statut, ton_statut,
-    types_nommables,
+use modele::{
+    candidats_pp, corps_nomination, gestes_de_passage, libelle_avertissement, libelle_statut,
+    nominations_pp, options_natures, periode, peut_annuler, peut_terminer, phrase_annuler,
+    phrase_sans_pp, phrase_simulation, phrase_terminer, pp_en_cours, resume_perimetre, statut,
+    ton_statut, types_nommables,
 };
 use suite::{ExpliquerAcces, OptionsAgents, PasserLaMain, Reconduction};
 

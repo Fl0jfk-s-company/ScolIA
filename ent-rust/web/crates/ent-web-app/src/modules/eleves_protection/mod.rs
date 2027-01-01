@@ -72,7 +72,10 @@ mod tests {
     fn un_usage_s_ajoute_ou_se_retire_sans_toucher_aux_autres() {
         let u = vec!["compte".to_string(), "notifications".to_string()];
         assert_eq!(basculer_usage(&u, "notifications"), ["compte"]);
-        assert_eq!(basculer_usage(&u, "urgence"), ["compte", "notifications", "urgence"]);
+        assert_eq!(
+            basculer_usage(&u, "urgence"),
+            ["compte", "notifications", "urgence"]
+        );
         assert_eq!(libelle_usages(&[]), "aucun usage");
     }
 }

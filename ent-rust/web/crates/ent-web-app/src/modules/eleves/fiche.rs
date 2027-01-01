@@ -10,8 +10,9 @@ use ent_types::dossier::MasqueChampsDto;
 use ent_types::eleve_synthese::{EleveFicheDto, PastilleDto, SyntheseDto, TuileDto};
 use ent_web_api::{adresse_photo_eleve, ApiError};
 use ent_web_ui::{
-    AccesRefuse, Alerte, Annonce, Avatar, Badge, Bouton, ChampTexte, EtatVide, Selection, GrilleBento, Largeur, LienBouton,
-    Niveau, OptionSegment, Segmente, Squelette, TonEtat, Tuile, Variante,
+    AccesRefuse, Alerte, Annonce, Avatar, Badge, Bouton, ChampTexte, EtatVide, GrilleBento,
+    Largeur, LienBouton, Niveau, OptionSegment, Segmente, Selection, Squelette, TonEtat, Tuile,
+    Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -19,10 +20,11 @@ use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use uuid::Uuid;
 
 use super::modele::{
-    corps_signalement, peut_signaler_un_nom, CHAMPS_NOM, corps_tuile_sans_ecran, date_fr, date_naissance_affichee, designation, destination_tuile,
-    etapes_frise, libelle_consultation, libelle_ouverture, libelle_statut,
-    libelle_statut_identifiant, libelle_systeme, phrase_pastille, raison_masquage, ton_gravite,
-    ton_statut, ton_statut_identifiant, Destination, Onglet,
+    corps_signalement, corps_tuile_sans_ecran, date_fr, date_naissance_affichee, designation,
+    destination_tuile, etapes_frise, libelle_consultation, libelle_ouverture, libelle_statut,
+    libelle_statut_identifiant, libelle_systeme, peut_signaler_un_nom, phrase_pastille,
+    raison_masquage, ton_gravite, ton_statut, ton_statut_identifiant, Destination, Onglet,
+    CHAMPS_NOM,
 };
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};

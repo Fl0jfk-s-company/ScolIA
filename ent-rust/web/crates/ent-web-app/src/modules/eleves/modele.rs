@@ -604,7 +604,11 @@ pub fn corps_signalement(
         return Err("Indiquez l'orthographe exacte.".into());
     }
     let valeur = if champ == "prenoms" {
-        serde_json::json!(s.split(',').map(str::trim).filter(|p| !p.is_empty()).collect::<Vec<_>>())
+        serde_json::json!(s
+            .split(',')
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .collect::<Vec<_>>())
     } else {
         serde_json::json!(s)
     };

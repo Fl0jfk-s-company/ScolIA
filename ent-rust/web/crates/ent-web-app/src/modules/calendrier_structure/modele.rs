@@ -241,6 +241,11 @@ fn controler_intervalle(
     Some((d, a))
 }
 
+/// Annonce proposée à l'ouverture : (familles, personnels seulement). « Aux personnels » veut dire aux personnels
+/// **seulement** (R-S19) : le serveur refuse les deux à la fois, et ce que l'on annonce aux familles, les personnels
+/// le voient aussi.
+pub const DIFFUSION_INITIALE: (bool, bool) = (true, false);
+
 /// Création d'un événement. L'effet vide laisse le serveur prendre celui du type ; un rattrapage dit le jour dont il
 /// suit l'emploi du temps ; la fermeture exceptionnelle passe par son formulaire.
 #[allow(clippy::too_many_arguments)]
@@ -640,6 +645,27 @@ mod tests {
             avertissements: vec![],
             non_calculable: vec![],
         }
+    }
+
+    #[test]
+    fn un_evenement_cree_sans_toucher_aux_cases_n_est_annonce_que_d_une_facon() {
+        let (familles, personnels) = DIFFUSION_INITIALE;
+        let s = composer_evenement(
+            Uuid::nil(),
+            "vacances",
+            "Pont",
+            "2026-05-15",
+            "2026-05-15",
+            "",
+            "",
+            "",
+            "",
+            familles,
+            personnels,
+            "",
+        )
+        .expect("saisie acceptée");
+        assert!(s.publie_familles && !s.publie_personnels);
     }
 
     #[test]
