@@ -651,6 +651,22 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             }
         });
     }
+    // Socle 40 (RES-148) : rappel du jeudi aux habitués de la réservation ; une clé par semaine, rejouable.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("repas.rappels", &instance_id(), || ent.repas_rappels_tache())
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("rappel de réservation des repas : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // Socle 40 (RES-120) : inscription au service des élèves dont l'inscription vient d'être validée ; idempotent.
     {
         let ent = state.ent.clone();
@@ -668,6 +684,86 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                     }
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(900)).await;
+            }
+        });
+    }
+    // Socle 47 (IND-154) : résumé hebdomadaire de pilotage aux abonnés, le lundi ; une fois par semaine et par personne.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("pilotage.resume_hebdo", &instance_id(), || ent.pilotage_resume_tache())
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("résumé de pilotage : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+    // Socle 40 (RES-225) : signal facultatif au CPE ; ne fait rien sans réglage ; idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("repas.signal_cpe", &instance_id(), || ent.repas_signal_cpe_tache())
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("signal restauration au CPE : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(21600)).await;
+            }
+        });
+    }
+    // Socle 43 (PSC-132) : propositions de places échues ; ne fait rien sans réglage ; idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("periscolaire.propositions", &instance_id(), || ent.periscolaire_propositions_tache())
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("propositions de places périscolaires : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(21600)).await;
+            }
+        });
+    }
+    // Socle 45 (BIB6) : élèves attendus au CDI et non arrivés, toutes les 5 minutes.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("cdi.non_arrives", &instance_id(), || ent.cdi_non_arrives_tache())
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("non arrivés au CDI : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+            }
+        });
+    }
+    // Socle 35 (IN9) : rappel avant la fin d'un accès de personne de confiance.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("inclusion.delegations", &instance_id(), || ent.inclusion_delegations_rappel_tache())
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("rappel des accès de confiance : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(21600)).await;
             }
         });
     }
@@ -1204,6 +1300,27 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                         if let Err(e) = ent.finances_passe_tous().await {
                             echec = true;
                             tracing::warn!("passe de facturation : {e}");
+                        }
+                        etapes(echec)
+                    })
+                    .await;
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+
+    // Comptabilité (CG1) : les faits des finances passent en brouillard, les oublis sont signalés.
+    if std::env::var("ENT_TACHES_COMPTABILITE").as_deref() != Ok("0") {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(180)).await;
+            loop {
+                let _ = ent
+                    .tache_de_fond("comptabilite.faits", &instance_id(), || async {
+                        let mut echec = false;
+                        if let Err(e) = ent.cg_comptabilisation_planifiee_tous().await {
+                            echec = true;
+                            tracing::warn!("comptabilisation planifiée : {e}");
                         }
                         etapes(echec)
                     })

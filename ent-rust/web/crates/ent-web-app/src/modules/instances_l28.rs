@@ -2,7 +2,10 @@
 //! `/web/instances/actes` et `/web/mes-instances` (électeurs et élus). Le serveur juge les droits et toutes les règles ;
 //! les écrans proposent l'étape suivante et transmettent. Aucune saisie de vote électronique.
 
-use ent_web_api::{ApiError, Deliberation, ElectionDetail, ListeElection, Seance, SeanceDetail};
+use ent_web_api::{
+    ActeApplique, ActesAppliques, ApiError, Deliberation, ElectionDetail, ListeElection, Seance,
+    SeanceDetail,
+};
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
     TonEtat, Variante, ZoneTexte,
@@ -1142,7 +1145,11 @@ fn Pv(seance: Uuid, texte: String, approuve: bool, ecr: Ecriture) -> impl IntoVi
 pub fn PageActes() -> impl IntoView {
     let liste = LocalResource::new(|| async {
         let c = session::client();
-        Ok::<_, ApiError>((c.deliberations().await?, c.actes_delais().await?))
+        Ok::<_, ApiError>((
+            c.deliberations().await?,
+            c.actes_delais().await?,
+            c.actes_appliques().await?,
+        ))
     });
     let ecr = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
     view! {
@@ -1157,7 +1164,8 @@ pub fn PageActes() -> impl IntoView {
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
-            Some(Ok((l, delais))) => view! {
+            Some(Ok((l, delais, appliques))) => view! {
+                <ActesSansDeliberation vus=appliques ecr=ecr/>
                 <p><a href="/web/api/deliberations/export" rel="external" download="registre-des-actes.csv">"Exporter le registre (CSV)"</a></p>
                 {if l.is_empty() {
                     view! { <EtatVide titre="Aucune délibération" message="Elles naissent des votes en séance."/> }.into_any()
@@ -1185,6 +1193,104 @@ pub fn PageActes() -> impl IntoView {
                 </details>
             }.into_any(),
         }}
+    }
+}
+
+fn libelle_type_suivi(objet_type: &str) -> &'static str {
+    match objet_type {
+        "tarif" => "Grille tarifaire",
+        "budget" => "Budget",
+        "dbm" => "Décision modificative",
+        _ => "Autre",
+    }
+}
+
+/// IVD-209 : ce qui s'applique sans délibération exécutoire, à rattacher ou à justifier, et les cases de suivi.
+#[component]
+fn ActesSansDeliberation(vus: ActesAppliques, ecr: Ecriture) -> impl IntoView {
+    view! {
+        {(!vus.alertes.is_empty()).then(|| view! {
+            <section class="fgc-section" aria-labelledby="actes-alerte">
+                <h2 id="actes-alerte" class="vs-section-titre">"Appliqué sans délibération exécutoire"</h2>
+                <ul class="jvs-liste">{vus.alertes.into_iter().map(|a| view! { <LigneActeSans a=a ecr=ecr/> }).collect_view()}</ul>
+            </section>
+        })}
+        <details>
+            <summary>"Actes à surveiller (réglage de l'établissement)"</summary>
+            {vus.surveillances.into_iter().map(|s| {
+                let objet = s.objet_type.clone();
+                let coche = s.surveiller;
+                view! {
+                    <label class="fgc-case">
+                        <input type="checkbox" checked=coche on:change=move |ev| {
+                            poster(ecr, "/actes-appliques/surveillance".into(), json!({ "objet_type": objet, "surveiller": event_target_checked(&ev) }), "Réglage enregistré.");
+                        }/>
+                        " "{libelle_type_suivi(&s.objet_type)}
+                    </label>
+                }
+            }).collect_view()}
+        </details>
+    }
+}
+
+#[component]
+fn LigneActeSans(a: ActeApplique, ecr: Ecriture) -> impl IntoView {
+    let deliberation = RwSignal::new(String::new());
+    let reference = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let (objet_type, objet_id) = (a.objet_type.clone(), a.objet_id);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let d = deliberation.get_untracked();
+        let r = reference.get_untracked().trim().to_string();
+        if d.is_empty() == r.is_empty() {
+            erreur.set(Some("Choisissez une délibération ou indiquez la référence d'une décision prise hors de l'ENT.".into()));
+            return;
+        }
+        erreur.set(None);
+        let corps = json!({
+            "objet_type": objet_type, "objet_id": objet_id,
+            "deliberation_id": (!d.is_empty()).then_some(d), "reference_externe": (!r.is_empty()).then_some(r),
+        });
+        poster(
+            ecr,
+            "/actes-appliques/rattachement".into(),
+            corps,
+            "Décision notée.",
+        );
+    };
+    let detail = if a.motif == "pas_executoire" {
+        "la délibération liée n'est pas encore exécutoire"
+    } else {
+        "aucune délibération liée"
+    };
+    let appliquee = a
+        .applique_le
+        .map(|d| format!(", depuis le {}", d.format("%d/%m/%Y")))
+        .unwrap_or_default();
+    let mut options = vec![(String::new(), "Aucune de la liste".to_string())];
+    options.extend(
+        a.candidates
+            .iter()
+            .map(|c| (c.id.to_string(), c.libelle.clone())),
+    );
+    let sans = a.motif == "sans_deliberation";
+    let a_des_candidates = !a.candidates.is_empty();
+    view! {
+        <li>
+            <strong>{format!("{} · {}", libelle_type_suivi(&a.objet_type), a.libelle)}</strong>
+            {format!(" : {detail}{appliquee}.")}
+            {sans.then(|| view! {
+                <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                    {a_des_candidates.then(|| view! {
+                        <Selection id=format!("delib-{objet_id}") libelle="Délibération adoptée" valeur=deliberation options=options/>
+                    })}
+                    <ChampTexte id=format!("ref-{objet_id}") libelle="Ou référence d'une décision prise hors de l'ENT" valeur=reference/>
+                    {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                    <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true en_cours=ecr.en_cours>"Noter la décision"</Bouton></div>
+                </form>
+            })}
+        </li>
     }
 }
 

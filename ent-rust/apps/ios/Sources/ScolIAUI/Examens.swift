@@ -37,6 +37,17 @@ private struct SectionsExamens: View {
 
     var body: some View {
         List {
+            Section("Calendrier des épreuves") {
+                Chargeur(modele: modele, cle: "calendrier-examens", charger: {
+                    Lecture(valeur: try await modele.client!.mesEpreuvesExamens(), horsLigne: false, horodatage: Date())
+                }) { toutes, _ in
+                    let l = Examens.calendrierDe(eleveId, toutes)
+                    if l.isEmpty { Text("Aucun calendrier publié pour \(prenom).") }
+                    ForEach(Array(l.enumerated()), id: \.offset) { _, e in
+                        Ligne(titre: e.libelle, detail: Examens.detailEpreuve(e))
+                    }
+                }
+            }
             Section("Convocations") {
                 Chargeur(modele: modele, cle: "convocations-examens", charger: {
                     Lecture(valeur: try await modele.client!.mesConvocationsExamens(), horsLigne: false, horodatage: Date())

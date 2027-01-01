@@ -126,3 +126,57 @@ async fn ex7_sujets_acces_gel_compromission_impression() {
     ent.examens_sujet_publier_for_actor(etab, adm, "administratif", corrige, false).await.unwrap();
     assert!(ent.examens_sujets_for_actor(etab, adm, "administratif", ep).await.unwrap().iter().all(|x| x.publie_le.is_none()));
 }
+
+#[tokio::test]
+async fn ex7_depot_du_fichier_et_telechargements_journalises() {
+    let Some((mut ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    ent.installer_presigner(ent_object::presign::Presigner::local(b"cle-de-test-examens-0123456789abcdef", 60).unwrap());
+    ent.installer_objets(ent_object::ObjectStore::with_provider(std::sync::Arc::new(ent_object::provider::MemoryProvider::new())));
+    let etab = cast.etablissement_id;
+    let (adm, cpe, par, prof) = (cast.administratif.user_id, cast.cpe.user_id, cast.parent_lea.user_id, cast.prof.user_id);
+    ent.referentiel_annee_courante_assuree(etab).await.unwrap();
+    let pool = ent.pool_verif();
+    let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(pool).await.unwrap();
+    // Une épreuve d'hier : son corrigé peut être publié.
+    let hier = DateTime::<Utc>::from_naive_utc_and_offset(jour.pred_opt().unwrap().and_hms_opt(8, 0, 0).unwrap(), Utc);
+    let debut_an: NaiveDate = sqlx::query_scalar("SELECT date_debut FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante").bind(etab).fetch_one(pool).await.unwrap();
+    let du = jour.pred_opt().unwrap().max(debut_an);
+    let sid = ent.examens_session_creer_for_actor(etab, adm, "administratif", NouvelleSession {
+        annee_id: None, nature: "interne".into(), gabarit_code: None, titre: format!("FI-{}", &Uuid::new_v4().simple().to_string()[..8]),
+        du, au: jour.max(du), responsable_user_id: None, regle_notes: None }).await.unwrap();
+    let ep = ent.examens_epreuve_ajouter_for_actor(etab, adm, "administratif", sid, NouvelleEpreuve {
+        matiere_id: None, libelle: "Maths".into(), nature: "ecrit".into(), debut: hier, duree_minutes: 60, materiel: None, anonymat: None }).await.unwrap();
+    ent.examens_public_ajouter_for_actor(etab, adm, "administratif", ep, CiblePublic { niveau_id: None, classe_id: None, groupe_id: None, eleve_id: Some(cast.eleve_lea_id) }).await.unwrap();
+
+    let pdf: &[u8] = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n";
+    assert!(interdit(ent.examens_sujet_deposer_fichier_for_actor(etab, prof, "prof", ep, "standard", "sujet.pdf", pdf).await));
+    assert!(refus(ent.examens_sujet_deposer_fichier_for_actor(etab, adm, "administratif", ep, "corrige", "sujet.pdf", b"pas un pdf").await));
+    let id = ent.examens_sujet_deposer_fichier_for_actor(etab, adm, "administratif", ep, "corrige", "corrige.pdf", pdf).await.unwrap();
+    assert!(interdit(ent.examens_sujet_lien_for_actor(etab, cpe, "cpe", id).await));
+    assert!(!ent.examens_sujet_lien_for_actor(etab, adm, "administratif", id).await.unwrap().is_empty());
+    // Une version saisie par référence n'a pas de fichier à télécharger.
+    let sans = ent.examens_sujet_deposer_for_actor(etab, adm, "administratif", ep, sujet("standard")).await.unwrap();
+    assert!(conflit(ent.examens_sujet_lien_for_actor(etab, adm, "administratif", sans).await));
+    // Publié : la famille du candidat le télécharge, et le journal le dit.
+    assert!(ent.examens_sujet_publie_lien_for_actor(etab, par, "parent", id).await.is_err());
+    ent.examens_sujet_valider_for_actor(etab, adm, "administratif", id).await.unwrap();
+    ent.examens_sujet_publier_for_actor(etab, adm, "administratif", id, true).await.unwrap();
+    assert!(!ent.examens_sujet_publie_lien_for_actor(etab, par, "parent", id).await.unwrap().is_empty());
+    assert!(ent.examens_sujet_publie_lien_for_actor(etab, cast.parent_tom.user_id, "parent", id).await.is_err(), "un autre foyer");
+    let journal = ent.examens_sujets_journal_for_actor(etab, adm, "administratif", ep).await.unwrap();
+    assert!(journal.iter().any(|a| a.user_id == par && a.nature == "telechargement"));
+
+    // Banque de sujets (EXA-180) : l'auteur ou la gestion verse une version validée d'une épreuve tenue.
+    assert!(conflit(ent.examens_sujet_banque_for_actor(etab, adm, "administratif", sans, true).await), "version non validée");
+    assert!(interdit(ent.examens_sujet_banque_for_actor(etab, cpe, "cpe", id, true).await));
+    assert!(ent.examens_banque_for_actor(etab, prof, "prof").await.unwrap().iter().all(|s| s.sujet_id != id), "rien avant la décision");
+    ent.examens_sujet_banque_for_actor(etab, adm, "administratif", id, true).await.unwrap();
+    assert!(ent.examens_banque_for_actor(etab, prof, "prof").await.unwrap().iter().any(|s| s.sujet_id == id && s.epreuve == "Maths"));
+    for (u, r) in [(par, "parent"), (cpe, "cpe")] {
+        assert!(interdit(ent.examens_banque_for_actor(etab, u, r).await), "{r}");
+    }
+    assert!(!ent.examens_banque_lien_for_actor(etab, prof, "prof", id).await.unwrap().is_empty());
+    assert!(ent.examens_sujets_journal_for_actor(etab, adm, "administratif", ep).await.unwrap().iter().any(|a| a.user_id == prof && a.nature == "telechargement"));
+    ent.examens_sujet_banque_for_actor(etab, adm, "administratif", id, false).await.unwrap();
+    assert!(ent.examens_banque_lien_for_actor(etab, prof, "prof", id).await.is_err(), "retiré de la banque");
+}

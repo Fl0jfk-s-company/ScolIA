@@ -137,7 +137,10 @@ impl PgEnt {
             return Err(conflit("Aucune demande en attente."));
         }
         let libres = match a.places {
-            Some(p) => (i64::from(p) - inscrits_tx(&mut tx, etab, activite).await?).max(0),
+            Some(p) => (i64::from(p)
+                - i64::from(crate::periscolaire_places::reservees_tx(&mut tx, etab, activite).await?)
+                - crate::periscolaire_places::places_prises_tx(&mut tx, etab, activite).await?)
+            .max(0),
             None => candidats.len() as i64,
         };
         let tires: Vec<(Uuid, i16)> = candidats.iter().map(|c| (c.0, c.2)).collect();

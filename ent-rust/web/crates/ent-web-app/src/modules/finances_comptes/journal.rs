@@ -4,6 +4,7 @@
 //! que ses propres gestes. Le quota du guichet (actions par agent et par jour, 1 à 1 000) se règle ici avec
 //! `facturation.parametrer`.
 
+use ent_web_api::types_finances::ProtectionCompteBody;
 use ent_web_api::ApiError;
 use ent_web_ui::{
     AccesRefuse, Alerte, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
@@ -50,9 +51,11 @@ fn Contenu() -> impl IntoView {
     let moteur = use_droits_moteur();
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
     let limite = RwSignal::new("100".to_string());
+    let iban = RwSignal::new(false);
     let liste = LocalResource::new(move || {
         let l = limite_depuis(&limite.get());
-        async move { session::client().finances_journal(l).await }
+        let i = iban.get();
+        async move { session::client().finances_journal(l, i).await }
     });
     let options: Vec<(String, String)> = LIMITES_JOURNAL
         .iter()
@@ -63,6 +66,10 @@ fn Contenu() -> impl IntoView {
         <section class="fgc-section" aria-labelledby="fgj-journal">
             <h2 id="fgj-journal" class="vs-section-titre">"Gestes enregistrés"</h2>
             <Selection id="fgj-limite" libelle="Afficher" valeur=limite options=options/>
+            <label class="rangee">
+                <input type="checkbox" prop:checked=move || iban.get() on:change=move |ev| iban.set(event_target_checked(&ev))/>
+                "Seulement les fichiers bancaires (IBAN déchiffrés)"
+            </label>
             {move || match liste.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
                 Some(Err(ApiError::Interdit(_))) => view! {
@@ -97,7 +104,10 @@ fn Contenu() -> impl IntoView {
                 }.into_any(),
             }}
         </section>
-        {move || moteur.get().a_etablissement("facturation.parametrer").then(|| view! { <Quota ecriture=ecriture/> })}
+        {move || moteur.get().a_etablissement("facturation.parametrer").then(|| view! {
+            <Quota ecriture=ecriture/>
+            <Protections ecriture=ecriture/>
+        })}
     }
 }
 
@@ -134,6 +144,72 @@ fn Quota(ecriture: Ecriture) -> impl IntoView {
                     <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer le quota"</Bouton>
                 </div>
             </form>
+        </section>
+    }
+}
+
+/// Comptes protégés : familles du personnel d'office, et ceux que la direction désigne.
+#[component]
+fn Protections(ecriture: Ecriture) -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let compte = RwSignal::new(String::new());
+    let motif = RwSignal::new(String::new());
+    let etat = LocalResource::new(move || {
+        version.track();
+        async move { session::client().finances_protections().await }
+    });
+    let comptes = LocalResource::new(|| async { session::client().finances_comptes().await });
+    let regler = move |b: ProtectionCompteBody| {
+        ecriture.lancer(async move {
+            session::client().finances_regler_protection(&b).await?;
+            version.update(|v| *v += 1);
+            Ok("Protection enregistrée.".to_string())
+        });
+    };
+    let proteger = move |_| {
+        let Ok(id) = compte.get_untracked().parse() else {
+            return;
+        };
+        regler(ProtectionCompteBody {
+            compte_id: Some(id),
+            protege: true,
+            motif: motif.get_untracked(),
+            ..Default::default()
+        });
+    };
+    view! {
+        <section class="fgc-section" aria-labelledby="fgj-proteges">
+            <h2 id="fgj-proteges" class="vs-section-titre">"Comptes protégés"</h2>
+            <p class="texte-attenue">"Consulter un compte protégé demande un motif, enregistré ici et signalé à la direction."</p>
+            {move || etat.get().map(|r| match r {
+                Err(e) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| etat.refetch())/> }.into_any(),
+                Ok(p) => view! {
+                    <label class="rangee">
+                        <input type="checkbox" prop:checked=p.familles_personnel
+                            on:change=move |ev| regler(ProtectionCompteBody { familles_personnel: Some(event_target_checked(&ev)), ..Default::default() })/>
+                        "Protéger d'office les familles du personnel"
+                    </label>
+                    <ul class="fgc-liste">
+                        {p.comptes.into_iter().map(|c| {
+                            let id = c.compte_id;
+                            view! {
+                                <li class="rangee">
+                                    <span>{format!("{} : {}", c.libelle, c.motif)}</span>
+                                    <Bouton variante=Variante::Secondaire
+                                        on_click=Callback::new(move |_| regler(ProtectionCompteBody { compte_id: Some(id), ..Default::default() }))>"Lever"</Bouton>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            })}
+            {move || comptes.get().and_then(|r| r.ok()).map(|l| {
+                let mut options = vec![(String::new(), "Choisir un compte…".to_string())];
+                options.extend(l.into_iter().map(|c| (c.id.to_string(), c.libelle_facturation)));
+                view! { <Selection id="fgj-compte" libelle="Protéger un compte" valeur=compte options=options/> }
+            })}
+            <ChampTexte id="fgj-motif-protection" libelle="Motif de la protection" valeur=motif/>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(proteger)>"Protéger"</Bouton>
         </section>
     }
 }

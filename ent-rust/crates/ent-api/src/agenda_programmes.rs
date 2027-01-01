@@ -27,6 +27,8 @@ pub fn routes() -> Router<AppState> {
         .route("/agenda/positionnements/{id}", put(reviser))
         .route("/agenda/positionnements/{id}/decision", post(decider))
         .route("/agenda/positionnements/{id}/retirer", post(retirer))
+        .route("/agenda/positionnements/{id}/cahier", get(cahier_seances))
+        .route("/agenda/positionnements/{id}/cahier/{seance}", post(cahier_inscrire))
 }
 
 async fn liste(State(s): State<AppState>, se: EntSession) -> Res<ListeProgrammes> {
@@ -149,6 +151,30 @@ async fn positionner(
         .await
         .map(Json)
         .map_err(map_db)
+}
+
+async fn cahier_seances(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Vec<ent_types::cahier::SeanceCahierDto>> {
+    s.ent
+        .programme_cahier_seances(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn cahier_inscrire(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path((id, seance)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    s.ent
+        .programme_cahier_inscrire(se.etablissement_id, se.user_id, &se.role, id, seance)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn reviser(

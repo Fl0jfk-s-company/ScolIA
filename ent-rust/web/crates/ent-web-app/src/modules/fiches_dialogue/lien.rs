@@ -8,7 +8,7 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_location;
 use uuid::Uuid;
 
-use super::fiche::{Calendrier, Decision, Historique};
+use super::fiche::{Calendrier, Decision, Historique, InformationDonnees};
 use super::modele::{date_fr, libelle_etape, lire_lien};
 use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::session;
@@ -115,6 +115,7 @@ pub fn PageFicheLien() -> impl IntoView {
                 <Historique f=f.clone()/>
                 // Aucune action n'est ouverte par lien : la décision se lit sans bouton.
                 {f.decision.is_some().then(|| view! { <Decision f=f.clone() ecriture=ecriture/> })}
+                <InformationDonnees/>
             </section>
         })}
     }

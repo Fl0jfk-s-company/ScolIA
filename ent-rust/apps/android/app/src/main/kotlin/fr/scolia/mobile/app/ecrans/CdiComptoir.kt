@@ -21,6 +21,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +45,9 @@ import fr.scolia.mobile.core.ComptoirCdi
 import fr.scolia.mobile.core.EmprunteurCdi
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.ExemplaireCdi
+import fr.scolia.mobile.core.FileComptoir
+import fr.scolia.mobile.core.OperationComptoir
+import fr.scolia.mobile.core.envoyerOperationComptoir
 import fr.scolia.mobile.core.NoticeCdi
 import fr.scolia.mobile.core.chercherNoticesCdi
 import fr.scolia.mobile.core.OuvrirPretCdiBody
@@ -80,6 +84,9 @@ fun EcranCdiComptoir(modele: AppModele) {
     var occupe by remember { mutableStateOf(false) }
     var derogation by remember { mutableStateOf<OuvrirPretCdiBody?>(null) }
     var raison by remember { mutableStateOf("") }
+    // Carte lue pendant une coupure : l'emprunteur n'est pas connu, les prêts sont gardés jusqu'au retour du réseau.
+    var horsLigne by remember { mutableStateOf(false) }
+    var file by remember { mutableStateOf(modele.fileComptoir.etat()) }
     val portee = rememberCoroutineScope()
 
     fun agir(travail: suspend () -> Unit) {
@@ -112,7 +119,25 @@ fun EcranCdiComptoir(modele: AppModele) {
         prets = emptyList()
         derogation = null
         raison = ""
+        horsLigne = false
     }
+
+    fun garder(genre: String, code: String, j: String?, cle: String) {
+        val op = OperationComptoir(cle, genre, code, j, System.currentTimeMillis())
+        if (modele.fileComptoir.ajouter(op)) {
+            info = "Pas de réseau : ${FileComptoir.libelle(op).lowercase()} gardé sur l'appareil, envoi au retour du réseau."
+        } else {
+            erreur = "Trop d'opérations en attente : retrouvez le réseau avant de continuer."
+        }
+        file = modele.fileComptoir.etat()
+    }
+
+    fun envoyerFile() = agir {
+        file = modele.fileComptoir.synchroniser { modele.client!!.envoyerOperationComptoir(it) }
+        if (file.attente.isEmpty()) info = "Tout est envoyé."
+    }
+
+    LaunchedEffect(Unit) { if (file.attente.isNotEmpty()) envoyerFile() }
 
     suspend fun rafraichir(j: String) {
         val c = modele.client!!
@@ -122,17 +147,28 @@ fun EcranCdiComptoir(modele: AppModele) {
 
     fun identifier(j: String) = agir {
         terminer()
-        rafraichir(j)
-        jeton = j
         mode = "pret"
         exemplaire = null
+        try {
+            rafraichir(j)
+        } catch (x: ErreurApi.HorsLigne) {
+            horsLigne = true
+            info = "Carte lue sans réseau : les prêts seront vérifiés à l'envoi."
+        }
+        jeton = j
     }
 
     fun preter(code: String, motif: String? = null) {
         val j = jeton
         val e = emprunteur
-        if (j == null || e == null) {
+        if (j == null || (e == null && !horsLigne)) {
             erreur = "Scannez d'abord la carte de l'emprunteur."
+            return
+        }
+        if (e == null) {
+            info = null
+            erreur = null
+            garder("pret", code, j, java.util.UUID.randomUUID().toString())
             return
         }
         val corps = OuvrirPretCdiBody(j, code, motif)
@@ -147,6 +183,10 @@ fun EcranCdiComptoir(modele: AppModele) {
                 if (motif == null && ComptoirCdi.derogationPossible(x)) {
                     erreur = x.message
                     derogation = corps
+                } else if (motif == null && x is ErreurApi.HorsLigne) {
+                    val intention = ComptoirCdi.intentionPret(e.personneId, code)
+                    garder("pret", code, j, modele.cles.cle(intention))
+                    modele.cles.oublier(intention)
                 } else {
                     throw x
                 }
@@ -155,9 +195,15 @@ fun EcranCdiComptoir(modele: AppModele) {
     }
 
     fun rendre(code: String) = agir {
-        val r = modele.cles.executer(ComptoirCdi.intentionRetour(code)) { k -> modele.client!!.retourCdi(code, k) }
-        info = ComptoirCdi.libelleRetour(r)
-        jeton?.let { rafraichir(it) }
+        val intention = ComptoirCdi.intentionRetour(code)
+        try {
+            val r = modele.cles.executer(intention) { k -> modele.client!!.retourCdi(code, k) }
+            info = ComptoirCdi.libelleRetour(r)
+            jeton?.let { rafraichir(it) }
+        } catch (x: ErreurApi.HorsLigne) {
+            garder("retour", code, null, modele.cles.cle(intention))
+            modele.cles.oublier(intention)
+        }
     }
 
     fun verifier(code: String) = agir {
@@ -234,7 +280,23 @@ fun EcranCdiComptoir(modele: AppModele) {
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("cdi-valider-saisie"),
         ) { Text("Valider le code") }
 
+        if (file.attente.isNotEmpty()) {
+            HorizontalDivider()
+            Text("${file.attente.size} opération(s) en attente d'envoi", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("cdi-attente"))
+            file.attente.forEach { Text(FileComptoir.libelle(it)) }
+            OutlinedButton(enabled = !occupe, onClick = { envoyerFile() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("cdi-envoyer")) { Text("Envoyer maintenant") }
+        }
+        if (file.conflits.isNotEmpty()) {
+            HorizontalDivider()
+            Text("Refusés à l'envoi : à régler au comptoir", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
+            file.conflits.forEach { Text(FileComptoir.libelleConflit(it)) }
+            TextButton(onClick = { modele.fileComptoir.oublierConflits(); file = modele.fileComptoir.etat() }, modifier = Modifier.heightIn(min = 48.dp).testTag("cdi-conflits-vus")) { Text("C'est réglé") }
+        }
+
         val e = emprunteur
+        if (e == null && horsLigne) {
+            TextButton(onClick = { terminer() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Terminer ce passage") }
+        }
         if (e != null) {
             HorizontalDivider()
             Card(Modifier.fillMaxWidth().testTag("cdi-emprunteur")) {

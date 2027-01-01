@@ -811,7 +811,7 @@ pub struct ValeurSaisie {
 }
 
 /// Une ligne de valeur à écrire (une colonne typée renseignée, comme la base l'exige).
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LigneValeur {
     pub option_id: Option<Uuid>,
     pub ligne_id: Option<Uuid>,

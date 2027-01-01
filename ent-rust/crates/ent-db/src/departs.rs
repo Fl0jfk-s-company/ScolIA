@@ -389,8 +389,9 @@ impl PgEnt {
         message: &str,
     ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let adresses: Vec<String> = sqlx::query_scalar(
-            "SELECT DISTINCT lower(coalesce(u.email, pe.email))
+        let adresses: Vec<(Option<Uuid>, String)> = sqlx::query_as(
+            "SELECT DISTINCT (SELECT m.user_id FROM ent_membership m WHERE m.etablissement_id = $1 AND m.user_id = u.id LIMIT 1),
+                    lower(coalesce(u.email, pe.email))
                FROM ent_eleve_lien_famille_sollicitable l
                JOIN ent_personne pe ON pe.id = l.personne_id AND pe.etablissement_id = l.etablissement_id
                LEFT JOIN ent_user u ON u.id = l.user_id
@@ -407,8 +408,24 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        drop(tx);
-        for to in adresses {
+        // N11 : un compte membre passe par la brique (préférences, heures calmes, avis dans l'ENT) ; une adresse sans
+        // compte n'a aucun réglage, le courriel part directement.
+        let membres: Vec<Uuid> = adresses.iter().filter_map(|a| a.0).collect();
+        if !membres.is_empty() {
+            let avis = crate::notif_modules::Avis {
+                etablissement_id: etab,
+                kind: "inscriptions.depart",
+                titre: "Réinscription de votre enfant",
+                corps: message,
+                eleve_id: Some(eleve),
+                objet_id: eleve,
+                // Chaque geste est un avis distinct : rien à dédoublonner entre deux appels.
+                cle: format!("depart:{eleve}:{}", Uuid::new_v4()),
+            };
+            crate::notif_modules::notifier_comptes(&mut tx, &avis, &membres).await?;
+        }
+        tx.commit().await.map_err(db)?;
+        for to in adresses.into_iter().filter(|a| a.0.is_none()).map(|a| a.1) {
             let envoi = self
                 .mailer()
                 .send(OutgoingMail {

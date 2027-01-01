@@ -11,6 +11,8 @@ use leptos::task::spawn_local;
 use leptos_meta::Title;
 use serde_json::json;
 
+use crate::modules::frm::resultats::adresse_donnees_csv;
+use crate::modules::rh_statut::modele::{cellule_csv, csv};
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -135,6 +137,55 @@ fn MesAlertes() -> impl IntoView {
     }
 }
 
+/// Secondes en clair : « 40 s », « 3 min 05 s ».
+fn duree(s: i64) -> String {
+    if s < 60 {
+        format!("{s} s")
+    } else {
+        format!("{} min {:02} s", s / 60, s % 60)
+    }
+}
+
+/// Le compte rendu d'une alerte, pour le registre de sûreté.
+fn compte_rendu(
+    (texte, debut, exercice, simulee): &(String, String, bool, bool),
+    s: &SuiviUrgence,
+) -> String {
+    let delai = |d: Option<i64>| d.map(duree).unwrap_or_else(|| "Aucun accusé".into());
+    let mut lignes = vec![
+        ("Message", texte.clone()),
+        ("Déclenchée le", debut.clone()),
+        ("Exercice", if *exercice { "oui" } else { "non" }.into()),
+        (
+            "Envoi réel par SMS, e-mail ou push",
+            if *simulee { "non" } else { "oui" }.into(),
+        ),
+        (
+            "Personnels ayant accusé réception",
+            format!("{} sur {}", s.personnels.accuses, s.personnels.total),
+        ),
+        (
+            "Familles ayant accusé réception",
+            format!("{} sur {}", s.familles.accuses, s.familles.total),
+        ),
+        ("Délai pour la moitié des accusés", delai(s.delai_median_s)),
+        ("Délai du dernier accusé", delai(s.delai_dernier_s)),
+        ("Sans moyen de contact", s.non_joignables.to_string()),
+        ("Exclus", s.exclus.to_string()),
+    ];
+    lignes.extend(
+        s.sans_accuse
+            .iter()
+            .filter_map(|x| x.nom.clone())
+            .map(|n| ("Personnel sans accusé", n)),
+    );
+    let lignes: Vec<Vec<String>> = lignes
+        .into_iter()
+        .map(|(a, b)| vec![cellule_csv(a), cellule_csv(&b)])
+        .collect();
+    csv(&["Rubrique", "Valeur"], &lignes)
+}
+
 #[component]
 fn Declencher() -> impl IntoView {
     let modeles = LocalResource::new(|| async { session::client().modeles_urgence().await });
@@ -217,6 +268,7 @@ fn Declencher() -> impl IntoView {
                         {l.into_iter().map(|u| {
                             let id = u.id;
                             let suivi = RwSignal::new(None::<Result<SuiviUrgence, ApiError>>);
+                            let entete = StoredValue::new((u.texte.clone(), date_heure_paris(u.declenche_le), u.exercice, u.remise_simulee));
                             view! {
                                 <li class="jvs-ligne">
                                     <div>
@@ -225,10 +277,12 @@ fn Declencher() -> impl IntoView {
                                         {move || suivi.get().map(|r| match r {
                                             Err(e) => view! { <p class="ui-champ__erreur" role="alert">{e.message_utilisateur()}</p> }.into_any(),
                                             Ok(s) => {
+                                                let adresse = adresse_donnees_csv(entete.with_value(|e| compte_rendu(e, &s)).trim_start_matches('\u{feff}'));
                                                 let manquants = s.sans_accuse.iter().filter_map(|x| x.nom.clone()).collect::<Vec<_>>().join(", ");
                                                 view! {
                                                     <p role="status">{format!("Personnels : {} sur {}. Familles : {} sur {}.", s.personnels.accuses, s.personnels.total, s.familles.accuses, s.familles.total)}</p>
                                                     {(!manquants.is_empty()).then(|| view! { <p>{format!("Sans réponse : {manquants}")}</p> })}
+                                                    <p><a href=adresse download="compte-rendu-alerte.csv">"Compte rendu (tableur)"</a></p>
                                                 }.into_any()
                                             }
                                         })}
@@ -243,5 +297,16 @@ fn Declencher() -> impl IntoView {
                 }.into_any(),
             }}
         </section>
+    }
+}
+
+#[cfg(test)]
+mod tests_compte_rendu {
+    use super::duree;
+
+    #[test]
+    fn durees_lisibles() {
+        assert_eq!(duree(40), "40 s");
+        assert_eq!(duree(185), "3 min 05 s");
     }
 }

@@ -25,8 +25,8 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::{date_heure_paris, date_longue};
 use modele::{
-    libelle_etape, libelle_probleme, lire_liste, prochaine_action, sessions_centre, ton_etape,
-    trier_tableau, valider_bordereau, valider_ouverture, valider_reception,
+    libelle_etape, libelle_probleme, ligne_reussite, lire_liste, prochaine_action, sessions_centre,
+    ton_etape, trier_tableau, valider_bordereau, valider_ouverture, valider_reception,
 };
 
 /// Garde « personnel » : le serveur décide du droit ; un refus est dit à l'écran.
@@ -93,6 +93,14 @@ fn ContenuTableauBord() -> impl IntoView {
                             <li class="jvs-ligne">{format!("{} incident(s), dont {} ouvert(s)", i.incidents, i.incidents_ouverts)}</li>
                         </ul>
                     </section>
+                    {(!t.reussite.is_empty()).then(|| view! {
+                        <section aria-labelledby="exa-tb-reussite">
+                            <h2 id="exa-tb-reussite">"Réussite aux examens"</h2>
+                            <ul class="jvs-liste">
+                                {t.reussite.iter().map(|r| view! { <li class="jvs-ligne">{ligne_reussite(r)}</li> }).collect_view()}
+                            </ul>
+                        </section>
+                    })}
                     <section aria-labelledby="exa-tb-sessions">
                         <h2 id="exa-tb-sessions">"Sessions"</h2>
                         <ul class="jvs-liste">

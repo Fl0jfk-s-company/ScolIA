@@ -127,7 +127,8 @@ pub fn TableauVieScolaire() -> impl IntoView {
     if let Ok(h) = set_interval_with_handle(
         move || {
             if !focus_dans_le_tableau() {
-                recharger.run(());
+                // `try_run` : le minuteur peut survivre à un écran chargé directement puis quitté.
+                recharger.try_run(());
             }
         },
         RAFRAICHISSEMENT,

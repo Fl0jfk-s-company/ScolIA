@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::modele::{
     corps_relance, libelle_famille_non_touchee, lignes_suivi, message_relance, texte_relance,
 };
-use crate::noyau::ecriture::Ecriture;
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
@@ -39,8 +39,10 @@ fn ContenuSuivi(id: Uuid, ecriture: Ecriture) -> impl IntoView {
     let suivi =
         LocalResource::new(move || async move { session::client().suivi_publication(id).await });
     let apercu = RwSignal::new(None::<ApercuRelanceDto>);
+    // L'aperçu n'écrit rien : il ne doit pas faire relire la liste, qui refermerait le suivi.
+    let lecture = Ecriture::nouveau(Callback::new(|_| {}));
     let relancer = Callback::new(move |_| {
-        ecriture.lancer(async move {
+        lecture.lancer(async move {
             let a = session::client().apercu_relance_publication(id).await?;
             apercu.set(Some(a));
             Ok("Aperçu de la relance prêt : vérifiez avant de confirmer.".to_string())
@@ -133,10 +135,11 @@ fn ContenuSuivi(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                         })}
                         {refus.map(|m| view! { <p class="texte-attenue" role="status">{m}</p> })}
                         {possible.then(|| view! {
+                            <RetourEcriture ecriture=lecture/>
                             <Bouton
                                 variante=Variante::Secondaire
                                 taille=Taille::Compacte
-                                en_cours=ecriture.en_cours
+                                en_cours=lecture.en_cours
                                 on_click=relancer
                             >
                                 "Relancer les non-lecteurs"

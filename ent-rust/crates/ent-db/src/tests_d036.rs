@@ -307,7 +307,7 @@ async fn rejeu_644_648_avec_document_v1_garde_la_contrainte_v1() {
     sqlx::query("SET session_replication_role = DEFAULT").execute(&mut *c).await.unwrap();
     assert_eq!(
         contraintes.into_iter().map(|x| x.0).collect::<Vec<_>>(),
-        vec!["ent_sortie_document_type_v2_chk".to_string()],
+        vec!["ent_sortie_document_type_v4_chk".to_string()],
         "seule la dernière contrainte subsiste (les factices sont retirées)"
     );
 }

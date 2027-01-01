@@ -6,6 +6,7 @@ use ent_web_ui::{Bouton, ChampTexte, Squelette, Variante, ZoneTexte};
 use leptos::prelude::*;
 use uuid::Uuid;
 
+use super::activite_personnels::ActivitePersonnels;
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -130,5 +131,6 @@ pub fn PageMonActivite() -> impl IntoView {
                 </ul>
             }.into_any(),
         }}
+        <ActivitePersonnels/>
     }
 }

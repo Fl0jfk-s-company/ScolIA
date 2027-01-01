@@ -20,3 +20,11 @@ Conception : `38_EXAMENS.md` §9 ; EXA-170 à 179 ; R-EX14.
 
 ## Vérifications locales
 Test `ent-db` EX7 (droits, gardes, auteurs, versions, journal d'accès, validation, gel, impression, lot, compromission), registre des données, couverture des migrations et compteur RLS verts sur PostgreSQL 16 ; clippy `-D warnings` propre sur `ent-db` et `ent-api`.
+
+## Suite (2026-12-31) : dépôt réel du fichier
+
+- Le PDF du sujet ou du corrigé se dépose dans ScolIA (`POST /examens/epreuves/{id}/sujets/fichier`), contrôlé par la politique des fichiers ; l'empreinte est calculée par le serveur et l'objet porte l'identifiant de la version.
+- Téléchargement par lien court (`/examens/sujets/{id}/lien` ; publiés : `/examens/mes-sujets-publies/{id}/lien`), chaque fois inscrit au journal d'accès. Un lien ne peut désigner que le fichier déposé pour cette version.
+- Une version saisie par référence avant ce lot n'a pas de fichier à télécharger.
+
+Restent : banque de sujets ; téléchargement depuis les applis mobiles.

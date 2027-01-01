@@ -10,6 +10,7 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use leptos_meta::Title;
 
+use super::confiance::ReglagePersonneDeConfiance;
 use super::parametres_modele::{
     change_le_mode, est_par_defaut, modes, organisations, verifier, Saisie, DELAI_MAX, DELAI_MIN,
     LIBELLE_MAX, RAPPEL_MAX, RAPPEL_MIN,
@@ -36,7 +37,7 @@ pub fn PageParametresInclusion() -> impl IntoView {
             Some(Ok(dto)) => {
                 let a = AccesInclusion::new(dto);
                 if a.gere() {
-                    view! { <Chargement direction=a.direction()/> }.into_any()
+                    view! { <Chargement direction=a.direction()/> <ReglagePersonneDeConfiance/> }.into_any()
                 } else {
                     view! { <AccesRefuse message="Les réglages de l'inclusion sont réservés à la direction et aux référents de l'inclusion."/> }.into_any()
                 }

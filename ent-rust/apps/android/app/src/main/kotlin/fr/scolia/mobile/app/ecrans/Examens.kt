@@ -23,6 +23,7 @@ import fr.scolia.mobile.core.certificationsEleve
 import fr.scolia.mobile.core.invitationsEleve
 import fr.scolia.mobile.core.mesPassagesOraux
 import fr.scolia.mobile.core.mesConvocationsExamens
+import fr.scolia.mobile.core.mesEpreuvesExamens
 import fr.scolia.mobile.core.mesInscriptionsExamens
 import fr.scolia.mobile.core.mesResultatsExamens
 
@@ -49,6 +50,18 @@ fun EcranExamens(modele: AppModele, profil: Profil, eleveId: String?) {
 @Composable
 private fun SectionsExamens(modele: AppModele, eleveId: String, prenom: String, famille: Boolean) {
     val client = modele.client!!
+    Titre("Calendrier des épreuves")
+    Chargeur("calendrier-examens", modele::sessionPerdue, {
+        Lecture(client.mesEpreuvesExamens(), false, System.currentTimeMillis())
+    }) { toutes, _ ->
+        val l = Examens.calendrierDe(eleveId, toutes)
+        if (l.isEmpty()) Text("Aucun calendrier publié pour $prenom.", Modifier.testTag("examens-calendrier-vide"))
+        l.forEach { e ->
+            Ligne(e.libelle, Examens.detailEpreuve(e), modifier = Modifier.testTag("epreuve-${e.libelle}"))
+            HorizontalDivider()
+        }
+    }
+
     Titre("Convocations")
     Chargeur("convocations-examens", modele::sessionPerdue, {
         Lecture(client.mesConvocationsExamens(), false, System.currentTimeMillis())

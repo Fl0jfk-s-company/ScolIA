@@ -142,6 +142,14 @@ pub const TACHES: &[TacheDeclaree] = &[
         900,
         true,
     ),
+    t("cdi.non_arrives", 45, "Alerte à la vie scolaire des élèves attendus au CDI et non arrivés", 300, false),
+    t(
+        "comptabilite.faits",
+        48,
+        "Comptabilisation des factures et règlements, contrôle des pièces sans écriture",
+        3600,
+        false,
+    ),
     t(
         "comptes.relances_activation",
         28,
@@ -327,6 +335,13 @@ pub const TACHES: &[TacheDeclaree] = &[
     ),
     t("formulaires.avis", 18, "Avis de publication et relances des formulaires", 3600, true),
     t(
+        "inclusion.delegations",
+        35,
+        "Rappel aux responsables avant la fin d'un accès de personne de confiance",
+        21600,
+        false,
+    ),
+    t(
         "inscriptions.accueil_envois",
         3,
         "Expédition des messages de rendez-vous et de portes ouvertes",
@@ -435,11 +450,25 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "periscolaire.propositions",
+        43,
+        "Places périscolaires proposées et restées sans réponse : passage à la famille suivante",
+        21600,
+        false,
+    ),
+    t(
         "personnel.echeances",
         14,
         "Échéances du personnel et avenants échus",
         21600,
         false,
+    ),
+    t(
+        "pilotage.resume_hebdo",
+        47,
+        "Résumé hebdomadaire de pilotage aux personnes abonnées (le lundi)",
+        3600,
+        true,
     ),
     t(
         "planning.remplacements",
@@ -510,6 +539,20 @@ pub const TACHES: &[TacheDeclaree] = &[
         40,
         "Prévisions de repas figées à J-7, J-1 et le jour même",
         900,
+        false,
+    ),
+    t(
+        "repas.rappels",
+        40,
+        "Rappel du jeudi aux familles qui n'ont rien réservé pour la semaine suivante",
+        3600,
+        true,
+    ),
+    t(
+        "repas.signal_cpe",
+        40,
+        "Information au CPE quand un demi-pensionnaire présent ne passe plus au self (désactivée par défaut)",
+        21600,
         false,
     ),
     t(

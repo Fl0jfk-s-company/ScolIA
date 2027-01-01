@@ -140,7 +140,11 @@ fun EcranEngagementVoyage(modele: AppModele, profil: Profil = Profil.FAMILLE) {
                         EngagementVoyageEcran.libellePaiement(e)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                         Text(EngagementVoyageEcran.libelleDecision(e.decision), style = MaterialTheme.typography.bodyMedium)
                         if (e.signable) {
-                            Button(enabled = !envoi, onClick = { choix = Choix(e, "accepte") }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("engagement-accepter-${e.participantId}")) { Text("J'autorise") }
+                            if (e.inscriptionsCloses) {
+                                Text("Inscriptions closes : pour autoriser, adressez-vous au secrétariat.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("engagement-closes-${e.participantId}"))
+                            } else {
+                                Button(enabled = !envoi, onClick = { choix = Choix(e, "accepte") }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("engagement-accepter-${e.participantId}")) { Text("J'autorise") }
+                            }
                             OutlinedButton(enabled = !envoi, onClick = { choix = Choix(e, "refuse") }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("engagement-refuser-${e.participantId}")) { Text("Je refuse") }
                         }
                         if (EngagementVoyageEcran.peutOpposer(profil, e)) {

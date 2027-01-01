@@ -1097,6 +1097,18 @@ async fn as3_le_professeur_principal_voit_les_comptes_de_sa_classe() {
     let h = vue.iter().find(|l| l.eleve_id == hermione(&cast)).expect("l'élève de la classe");
     assert!(!h.nom.is_empty());
     assert!(h.demi_journees >= 1 && h.recentes >= 1 && h.non_justifiees >= 1);
+    // IND-136, IND-137 : la même classe face à son niveau, sans nom ; rien sous cinq élèves ; réservé à son professeur principal.
+    let comparee = ent.pilotage_ma_classe_for_actor(etab, prof, "prof").await.unwrap();
+    assert_eq!(comparee.len(), 1);
+    let c = &comparee[0];
+    assert_eq!(c.classe_id, classe);
+    assert!(c.effectif >= 1 && c.effectif_niveau >= c.effectif);
+    assert_eq!(c.assiduite.len(), 3);
+    let reste = c.effectif_niveau - c.effectif;
+    let niveau_dit = c.effectif_niveau >= 5 && (reste == 0 || reste >= 5);
+    assert!(c.assiduite.iter().all(|l| l.classe.is_some() == (c.effectif >= 5) && l.niveau.is_some() == niveau_dit), "reste du niveau : {reste}");
+    assert!(ent.pilotage_ma_classe_for_actor(etab, cast.cpe.user_id, "cpe").await.unwrap().is_empty(), "pas professeur principal");
+    assert!(interdit(ent.pilotage_ma_classe_for_actor(etab, cast.parent_lea.user_id, "parent").await));
 }
 
 #[tokio::test]

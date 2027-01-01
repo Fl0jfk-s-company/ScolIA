@@ -53,8 +53,8 @@ async fn ex8_copies_repartition_anonymat() {
     // Aucune copie tant qu'aucune n'est rendue ; puis deux rendues.
     assert_eq!(ent.examens_copies_ouvrir_for_actor(etab, adm, "administratif", ep).await.unwrap(), 0);
     for c in &cands {
-        ent.examens_emarger_for_actor(etab, adm, "administratif", c.id, Emargement { statut: "present".into(), heure: None }).await.unwrap();
-        ent.examens_sortie_for_actor(etab, adm, "administratif", c.id, Sortie { heure: None, copie_rendue: true, abandon: false }).await.unwrap();
+        ent.examens_emarger_for_actor(etab, adm, "administratif", c.id, Emargement { statut: "present".into(), heure: None, saisi_appareil_le: None }).await.unwrap();
+        ent.examens_sortie_for_actor(etab, adm, "administratif", c.id, Sortie { heure: None, copie_rendue: true, abandon: false, saisi_appareil_le: None }).await.unwrap();
     }
     assert_eq!(ent.examens_copies_ouvrir_for_actor(etab, adm, "administratif", ep).await.unwrap(), 2);
     assert_eq!(ent.examens_copies_ouvrir_for_actor(etab, adm, "administratif", ep).await.unwrap(), 0, "idempotent");

@@ -295,6 +295,10 @@ async fn du_controle_au_lot_d_impression_sans_fuite() {
         .unwrap();
     assert!(pdf.starts_with(b"%PDF"));
     assert_eq!((lot.nb_envois, lot.nb_bulletins, lot.nb_ecartes), (2, 3, 0));
+    // Un seul fichier à imprimer : chaque exemplaire commence sur sa page.
+    let (_, impression) = ent.eva_v15_impression_lot_for_actor(etab, adf, ADF, lot.id, maintenant_t()).await.unwrap();
+    assert!(impression.starts_with(b"%PDF"));
+    assert!(crate::evaluations_v15::pages_pdf(&impression) >= lot.nb_bulletins);
     let env_mere = lot.enveloppes.iter().find(|e| e.destinataires.iter().any(|d| d.contains("Bones-Mere"))).unwrap();
     assert_eq!(env_mere.bulletins.len(), 2, "fratrie dans une seule enveloppe");
     assert_eq!(env_mere.destinataires.len(), 1, "jamais deux foyers dans une enveloppe");

@@ -3,7 +3,7 @@
 
 use ent_types::afaire::{
     AFaire, ApercuAction, CorpsPrise, CorpsReattribution, ExecutionAction, FileAfaire, MesFiles,
-    NiveauPrise, Orpheline, ResultatAction, Supervision,
+    NiveauPrise, Orpheline, ReglageNatureSaisie, ReglagesAfaire, ResultatAction, Supervision,
 };
 use ent_types::recherche::{BlocageRecherche, CorpsDeblocageSoi, ReponseRecherche};
 use uuid::Uuid;
@@ -40,6 +40,19 @@ impl ApiClient {
             decision,
         })?;
         self.appel(Methode::Post, &format!("/afaire/{tache}/executer"), Some(c))
+            .await
+    }
+
+    /// `GET /afaire/reglages` : ce qui reste visible pendant la plage calme (R-PO37).
+    pub async fn a_faire_reglages(&self) -> Result<ReglagesAfaire, ApiError> {
+        self.appel(Methode::Get, "/afaire/reglages", None).await
+    }
+
+    pub async fn a_faire_regler(&self, code: &str, visible: bool) -> Result<(), ApiError> {
+        let c = corps(&ReglageNatureSaisie {
+            visible_pendant_calme: visible,
+        })?;
+        self.appel(Methode::Put, &format!("/afaire/reglages/{code}"), Some(c))
             .await
     }
 

@@ -191,6 +191,7 @@ pub fn options_statuts() -> Vec<(String, String)> {
         ("moyenne", "Moyenne rendue"),
         ("en_attente", "En attente de l'organisme"),
         ("dispense", "Dispensé"),
+        ("appreciation", "Appréciation seule, sans moyenne"),
     ]
     .iter()
     .map(|(a, b)| (a.to_string(), b.to_string()))
@@ -301,6 +302,7 @@ pub fn ligne_moyenne(m: &MoyenneExterneDto, periode: &str) -> String {
         ("moyenne", Some(v)) => format!("{}/{}", points(v), points(m.bareme_m)),
         ("en_attente", _) => "en attente de l'organisme".to_string(),
         ("dispense", _) => "dispensé".to_string(),
+        ("appreciation", _) => "appréciation seule".to_string(),
         _ => "non renseignée".to_string(),
     };
     format!("{periode} : {valeur}")

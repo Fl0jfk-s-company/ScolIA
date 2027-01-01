@@ -8,7 +8,7 @@ use chrono::NaiveDate;
 use ent_auth::Action;
 use ent_types::finances::{
     ApercuAvoirsLotDto, AppliquerAvoirsLotBody, AvoirBody, AvoirLigneBody, CriteresAvoirsLot,
-    LigneAvoirLotDto, ResultatAvoirsLotDto,
+    LigneAvoirLotDto, ResultatAvoirsLotDto, AvoirBrouillonDto, SupprimerAvoirsBrouillonsBody,
 };
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -198,13 +198,14 @@ impl PgEnt {
             });
         }
         let nb = par_piece.len() as i64;
+        let lot = Uuid::new_v4();
         for (facture, lignes) in par_piece {
             let avoir = AvoirBody {
                 motif: motif.to_string(),
                 montant_centimes: None,
                 lignes,
             };
-            creer_avoir_tx(&mut tx, etab, actor, role, facture, &avoir).await?;
+            creer_avoir_tx(&mut tx, etab, actor, role, facture, &avoir, lot).await?;
         }
         journaliser_tx(
             &mut tx,
@@ -217,6 +218,121 @@ impl PgEnt {
         Ok(ResultatAvoirsLotDto {
             nb_avoirs: nb,
             total_centimes: apercu.total_centimes,
+        })
+    }
+}
+
+impl PgEnt {
+    /// Les avoirs en brouillon saisis à la main ou en lot, avec le lot (clic) dont ils viennent.
+    pub async fn avoirs_brouillons_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<AvoirBrouillonDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationAvoirs)
+            .await?;
+        let mut tx = self.fin_tx(etab).await?;
+        let lignes: Vec<(Uuid, Uuid, String, Option<String>, Option<String>, String, i64)> = sqlx::query_as(
+            "SELECT f.id, split_part(l.source_cle, ':', 2)::uuid, f.libelle, o.numero, fo.libelle,
+                    to_char(f.created_at AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI'),
+                    -sum(l.quantite::BIGINT * l.montant_unitaire_centimes)::BIGINT
+               FROM ent_fac_facture f
+               JOIN ent_fac_ligne l ON l.etablissement_id = f.etablissement_id AND l.facture_id = f.id
+               LEFT JOIN ent_fac_facture o ON o.etablissement_id = f.etablissement_id AND o.id = f.facture_origine_id
+               LEFT JOIN ent_foyer fo ON fo.etablissement_id = f.etablissement_id AND fo.id = f.foyer_id
+              WHERE f.etablissement_id = $1 AND f.type_piece = 'avoir' AND f.statut = 'brouillon'
+                AND l.source_cle LIKE 'avoir:%'
+              GROUP BY f.id, 2, f.libelle, o.numero, fo.libelle, f.created_at
+              ORDER BY f.created_at DESC, 2, fo.libelle, o.numero",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(lignes
+            .into_iter()
+            .map(|(piece_id, lot, libelle, facture, compte, cree_le, montant_centimes)| AvoirBrouillonDto {
+                piece_id,
+                lot,
+                libelle,
+                facture: facture.unwrap_or_default(),
+                compte: compte.unwrap_or_else(|| "Compte sans nom".into()),
+                cree_le,
+                montant_centimes,
+            })
+            .collect())
+    }
+
+    /// Supprime des avoirs **en brouillon**, tous ou aucun. Un avoir émis n'est jamais supprimé. Le reste à créditer
+    /// des factures se recalcule de lui-même, les lignes retirées n'étant plus comptées.
+    pub async fn supprimer_avoirs_brouillons_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &SupprimerAvoirsBrouillonsBody,
+    ) -> Result<ResultatAvoirsLotDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationAvoirs)
+            .await?;
+        let mut pieces = b.pieces.clone();
+        pieces.sort_unstable();
+        pieces.dedup();
+        if pieces.is_empty() || pieces.len() > PIECES_MAX {
+            return Err(invalide("entre 1 et 300 avoirs à supprimer"));
+        }
+        let mut tx = self.fin_tx(etab).await?;
+        let mut foyers: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT foyer_id FROM ent_fac_facture WHERE etablissement_id = $1 AND id = ANY($2)",
+        )
+        .bind(etab)
+        .bind(&pieces)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        foyers.sort_unstable();
+        foyers.dedup();
+        for f in &foyers {
+            crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, *f).await?;
+            verrou_foyer(&mut tx, etab, *f).await?;
+        }
+        // Relu sous verrou : une émission passée entre-temps fait tout refuser.
+        let (brouillons,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM (SELECT f.id FROM ent_fac_facture f
+              WHERE f.etablissement_id = $1 AND f.id = ANY($2) AND f.type_piece = 'avoir' AND f.statut = 'brouillon'
+                AND EXISTS (SELECT 1 FROM ent_fac_ligne l WHERE l.etablissement_id = $1 AND l.facture_id = f.id
+                              AND l.source_cle LIKE $3) FOR UPDATE) x",
+        )
+        .bind(etab)
+        .bind(&pieces)
+        .bind(format!("avoir:{}:%", b.lot))
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if brouillons != pieces.len() as i64 {
+            return Err(conflit(
+                "un avoir de la liste est déjà émis ou supprimé : rien n'a été retiré, actualisez la liste",
+            ));
+        }
+        let retirees = crate::finances_auto::retirer_lignes_avoirs_brouillons(&mut tx, etab, &pieces, b.lot).await?;
+        let total: i64 = retirees.iter().map(|r| r.1).sum();
+        crate::finances_auto::solder_brouillons(&mut tx, etab, &pieces).await?;
+        journaliser_tx(
+            &mut tx,
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "avoir.brouillon.supprimer", "avoir")
+                .detail(&format!(
+                    "{} avoir(s) en brouillon supprimé(s) : {}",
+                    pieces.len(),
+                    pieces.iter().map(|p| p.simple().to_string()[..8].to_string()).collect::<Vec<_>>().join(", ")
+                ))
+                .montant(total),
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(ResultatAvoirsLotDto {
+            nb_avoirs: pieces.len() as i64,
+            total_centimes: total,
         })
     }
 }

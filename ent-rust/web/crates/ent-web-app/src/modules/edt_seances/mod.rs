@@ -253,6 +253,8 @@ fn Modification(
     let forcer = RwSignal::new(String::new());
     let verdict = RwSignal::new(None::<String>);
     let ecr = Ecriture::nouveau(recharger);
+    // « Vérifier » n'écrit rien : il ne doit pas relire la liste, qui effacerait la saisie et le verdict.
+    let lecture = Ecriture::nouveau(Callback::new(|_| {}));
     // Toute saisie change la demande : le verdict précédent ne vaut plus.
     Effect::new(move |_| {
         for s in [action, jour, debut, fin, salle, cours, avec, motif, forcer] {
@@ -289,7 +291,8 @@ fn Modification(
             forcer: Some(forcer.get_untracked()).filter(|m| !m.trim().is_empty()),
             apercu,
         });
-        ecr.lancer(async move {
+        let envoi = if apercu { lecture } else { ecr };
+        envoi.lancer(async move {
             let b = match demande {
                 Ok(b) => b,
                 Err(m) => return Ok(m),
@@ -341,9 +344,10 @@ fn Modification(
             <Selection id=format!("{}-motif", prefixe.get_value()) libelle="Motif (vu par les familles)" valeur=motif options=motifs()/>
             <ChampTexte id=format!("{}-interne", prefixe.get_value()) libelle="Note interne (direction et secrétariat seulement)" valeur=interne/>
             <ChampTexte id=format!("{}-forcer", prefixe.get_value()) libelle="Passer outre un conflit : dire pourquoi (direction seulement)" valeur=forcer/>
-            <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| lancer(true))>"Vérifier"</Bouton>
+            <Bouton variante=Variante::Secondaire en_cours=lecture.en_cours on_click=Callback::new(move |_| lancer(true))>"Vérifier"</Bouton>
             {move || verdict.get().map(|v| view! { <p role="status">{v}</p> })}
             <Bouton en_cours=ecr.en_cours on_click=Callback::new(move |_| lancer(false))>"Appliquer et prévenir"</Bouton>
+            <RetourEcriture ecriture=lecture/>
             <RetourEcriture ecriture=ecr/>
         </div>
     }

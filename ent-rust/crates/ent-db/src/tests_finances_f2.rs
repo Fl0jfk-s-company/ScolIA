@@ -1153,6 +1153,26 @@ async fn f1_vue_guichet_du_secretariat() {
         && l.detail.as_deref() == Some("rappel au numéro enregistré")));
     assert!(j.iter().any(|l| l.action == "guichet.rechercher"));
     assert!(j.iter().filter(|l| l.action == "guichet.rechercher").all(|l| !l.detail.clone().unwrap_or_default().contains(&nom)));
+    // F15 : un compte désigné par la direction ne s'ouvre plus sans motif, et la consultation est tracée.
+    let corps = ProtectionCompteBody { compte_id: Some(compte), protege: true, motif: "Signalement".into(), ..Default::default() };
+    assert!(ent.regler_protection_compte_for_actor(etab, su, sr, &corps).await.is_err(), "réservé à qui paramètre");
+    let p = ent.regler_protection_compte_for_actor(etab, du, dr, &corps).await.unwrap();
+    assert!(p.familles_personnel && p.comptes.iter().any(|x| x.compte_id == compte));
+    assert!(matches!(
+        ent.guichet_compte_for_actor(etab, su, sr, compte, AuthentificationGuichet::Presentiel).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+    ent.guichet_compte_motive_for_actor(etab, su, sr, compte, AuthentificationGuichet::Presentiel, Some("Appel du payeur"))
+        .await
+        .unwrap();
+    let j = ent.journal_financier_for_actor(etab, du, dr, 500).await.unwrap();
+    assert!(j.iter().any(|l| l.action == "compte.consulter_protege" && l.compte_id == Some(compte)
+        && l.motif.as_deref() == Some("Appel du payeur")));
+    let banque = ent.journal_financier_filtre_for_actor(etab, du, dr, 500, true).await.unwrap();
+    assert!(banque.iter().all(|l| l.action.starts_with("lot")), "seuls les fichiers bancaires");
+    let leve = ProtectionCompteBody { compte_id: Some(compte), ..Default::default() };
+    ent.regler_protection_compte_for_actor(etab, du, dr, &leve).await.unwrap();
+    ent.guichet_compte_for_actor(etab, su, sr, compte, AuthentificationGuichet::Presentiel).await.unwrap();
     // Compte d'un autre établissement ou inexistant : introuvable.
     assert!(matches!(
         ent.guichet_compte_for_actor(etab, su, sr, Uuid::new_v4(), AuthentificationGuichet::Presentiel).await,
@@ -2579,4 +2599,37 @@ async fn avoirs_en_lot_verifies_puis_brouillons_et_jour_de_prelevement() {
         .bind(brouillon).fetch_one(ent.pool_verif()).await.unwrap();
     assert_eq!(statut, "brouillon");
     assert!(ent.appliquer_avoirs_lot_for_actor(etab, cu, cr, &ok).await.is_err(), "rejouer la même confirmation : refusé");
+
+    // Les brouillons se retirent tant qu'ils ne sont pas émis, et le reste à créditer revient.
+    let liste = ent.avoirs_brouillons_for_actor(etab, cu, cr).await.unwrap();
+    let mien = liste.iter().find(|a| a.compte == "Foyer Lot").expect("l'avoir du lot est listé").clone();
+    assert!(mien.montant_centimes > 0 && !mien.facture.is_empty());
+    let corps = SupprimerAvoirsBrouillonsBody { lot: mien.lot, pieces: vec![mien.piece_id] };
+    assert!(ent.supprimer_avoirs_brouillons_for_actor(etab, c.parent_lea.user_id, "parent", &corps).await.is_err());
+    let retire = ent.supprimer_avoirs_brouillons_for_actor(etab, cu, cr, &corps).await.unwrap();
+    assert_eq!((retire.nb_avoirs, retire.total_centimes), (1, mien.montant_centimes));
+    let relu = ent.apercu_avoirs_lot_for_actor(etab, cu, cr, &ok.criteres).await.unwrap();
+    assert_eq!(relu.empreinte, vu.empreinte, "le reste à créditer est celui d'avant le lot");
+    assert!(ent.supprimer_avoirs_brouillons_for_actor(etab, cu, cr, &corps).await.is_err(), "déjà retiré : refusé");
+    // Un avoir émis ne se supprime plus.
+    ent.appliquer_avoirs_lot_for_actor(etab, cu, cr, &ok).await.unwrap();
+    let liste = ent.avoirs_brouillons_for_actor(etab, cu, cr).await.unwrap();
+    let mien = liste.iter().find(|a| a.compte == "Foyer Lot").unwrap().clone();
+    // Un second lot sur la même pièce : retirer l'un laisse l'autre intact.
+    let autre = AvoirBody { motif: "Autre geste".into(), montant_centimes: Some(100), lignes: Vec::new() };
+    ent.creer_avoir_for_actor(etab, cu, cr, brouillon, &autre).await.unwrap();
+    let deux: Vec<_> = ent.avoirs_brouillons_for_actor(etab, cu, cr).await.unwrap()
+        .into_iter().filter(|a| a.piece_id == mien.piece_id).collect();
+    assert_eq!(deux.len(), 2, "deux lots sur la même pièce");
+    let second = deux.iter().find(|a| a.lot != mien.lot).unwrap();
+    let corps = SupprimerAvoirsBrouillonsBody { lot: second.lot, pieces: vec![second.piece_id] };
+    let retire = ent.supprimer_avoirs_brouillons_for_actor(etab, cu, cr, &corps).await.unwrap();
+    assert_eq!(retire.total_centimes, second.montant_centimes);
+    let reste = ent.avoirs_brouillons_for_actor(etab, cu, cr).await.unwrap();
+    let reste = reste.iter().find(|a| a.piece_id == mien.piece_id).expect("le premier lot reste");
+    assert_eq!((reste.lot, reste.montant_centimes), (mien.lot, mien.montant_centimes));
+    let emis = mien.piece_id;
+    ent.emettre_for_actor(etab, cu, cr, &EmissionBody { factures: vec![emis] }).await.unwrap();
+    let corps = SupprimerAvoirsBrouillonsBody { lot: mien.lot, pieces: vec![emis] };
+    assert!(ent.supprimer_avoirs_brouillons_for_actor(etab, cu, cr, &corps).await.is_err(), "émis : figé");
 }

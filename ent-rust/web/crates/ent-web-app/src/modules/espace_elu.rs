@@ -96,7 +96,7 @@ pub fn PageAnnuaireElus() -> impl IntoView {
                         view! { <ul class="jvs-liste">{a.associations.into_iter().map(|s| view! {
                             <li class="pile carte">
                                 <p><strong>{s.nom}</strong></p>
-                                {s.presentation.map(|t| view! { <p style="white-space:pre-line">{t}</p> })}
+                                {s.presentation.map(|t| view! { <p class="texte-lignes">{t}</p> })}
                                 {s.contact_public.map(|t| view! { <p>{format!("Contact de l'association : {t}")}</p> })}
                                 <ul>{s.representants.into_iter().map(|r| view! { <li>{format!("{} : {}", r.qualite, r.nom)}</li> }).collect_view()}</ul>
                             </li>

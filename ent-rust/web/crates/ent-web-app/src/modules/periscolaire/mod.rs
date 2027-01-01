@@ -5,6 +5,7 @@ pub mod covoiturage;
 pub mod facturation;
 pub mod famille;
 pub mod modele;
+mod places;
 pub mod purges;
 pub mod regles;
 pub mod services;
@@ -104,7 +105,7 @@ fn Corps(gerer: bool) -> impl IntoView {
             }}
         </section>
         {gerer.then(|| view! { <FormulaireActivite ecriture=ecriture/> })}
-        {gerer.then(|| view! { <regles::ReglagesEtablissement/> })}
+        {gerer.then(|| view! { <regles::ReglagesEtablissement/> <places::ReglageAttente/> <places::ArgentEtHeures/> })}
         {move || choisie.get().map(|id| view! { <Detail id=id gerer=gerer/> })}
         {gerer.then(|| view! { <services::FilService gerer=true service="periscolaire"/> })}
         <services::IndicateursServices/>
@@ -303,6 +304,7 @@ fn Detail(id: Uuid, gerer: bool) -> impl IntoView {
             Some(Ok(Some(a))) => view! {
                 <h2 class="vs-section-titre">{format!("Activité : {}", a.libelle)}</h2>
                 <regles::ReglesActivite a=a.clone() gerer=gerer version=version/>
+                {gerer.then(|| view! { <places::PlacesReservees activite=a.id ecriture=ecriture version=version/> })}
                 <Inscriptions a=a.clone() gerer=gerer version=version ecriture=ecriture/>
                 {matches!(a.nature.as_str(), "etude" | "garderie").then(|| view! {
                     <soir::Grille activite=a.clone() gerer=gerer version=version ecriture=ecriture/>
@@ -406,6 +408,7 @@ fn LigneInscription(
         .map(|r| format!(" (rang {r})"))
         .unwrap_or_default();
     let (n1, n2) = (nom.clone(), nom.clone());
+    let (n3, n4) = (nom.clone(), nom.clone());
     view! {
         <li class="per-ligne">
             <strong>{nom}</strong>
@@ -424,6 +427,38 @@ fn LigneInscription(
                     })
                 >
                     "Autorisation reçue"
+                </Bouton>
+            })}
+            {(gerer && i.etat == "attente").then(|| view! {
+                <Bouton
+                    variante=Variante::Secondaire
+                    taille=Taille::Compacte
+                    libelle_accessible=format!("Donner une place réservée : {n3}")
+                    on_click=Callback::new(move |_| {
+                        let n = n3.clone();
+                        ecriture.lancer(async move {
+                            session::client().periscolaire_place_reservee(id).await?;
+                            Ok(format!("{n} : place réservée attribuée."))
+                        });
+                    })
+                >
+                    "Place réservée"
+                </Bouton>
+            })}
+            {(gerer && i.etat == "proposee").then(|| view! {
+                <Bouton
+                    variante=Variante::Secondaire
+                    taille=Taille::Compacte
+                    libelle_accessible=format!("La famille prend la place : {n4}")
+                    on_click=Callback::new(move |_| {
+                        let n = n4.clone();
+                        ecriture.lancer(async move {
+                            session::client().periscolaire_accepter_place(id).await?;
+                            Ok(format!("{n} : inscrit."))
+                        });
+                    })
+                >
+                    "La famille prend la place"
                 </Bouton>
             })}
             {(gerer && actif).then(|| view! {

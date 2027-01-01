@@ -190,6 +190,7 @@ impl PgEnt {
         }
         sqlx::query("UPDATE ent_exa_salle SET capacite_utile = $3, responsable_user_id = $4, fin_prevue = $5 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).bind(m.capacite_utile).bind(m.responsable_user_id).bind(fin).execute(&mut *tx).await.map_err(erreur_garde)?;
+        crate::examens_ex2c::lever_reservations_perimees(&mut tx, etab, epreuve, acteur).await?;
         exa_evenement(&mut tx, etab, types::PLACEMENT_MAJ, epreuve, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
@@ -201,6 +202,7 @@ impl PgEnt {
         let epreuve: Uuid = sqlx::query_scalar("SELECT epreuve_id FROM ent_exa_salle WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE")
             .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
         sqlx::query("DELETE FROM ent_exa_salle WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(id).execute(&mut *tx).await.map_err(erreur_garde)?;
+        crate::examens_ex2c::lever_reservations_perimees(&mut tx, etab, epreuve, acteur).await?;
         exa_evenement(&mut tx, etab, types::PLACEMENT_MAJ, epreuve, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(())

@@ -24,6 +24,7 @@ use axum::{Json, Router};
 use chrono::Utc;
 use ent_db::EntDbError;
 use ent_types::afaire::{
+    ReglageNatureSaisie, ReglagesAfaire,
     AFaire, ApercuAction, CorpsPrise, CorpsReattribution, ExecutionAction, FileAfaire, MesFiles,
     NiveauPrise, Orpheline, RapportRapprochement, ResultatAction, Supervision,
     MESSAGE_DEJA_PRISE, MESSAGE_DEJA_TRAITEE,
@@ -39,6 +40,8 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/afaire", get(lire))
         .route("/afaire/rapprochement", post(rapprocher))
+        .route("/afaire/reglages", get(reglages))
+        .route("/afaire/reglages/{code}", axum::routing::put(regler))
         .route("/afaire/files", get(mes_files))
         .route("/afaire/files/{code}", get(file))
         .route("/afaire/supervision", get(supervision))
@@ -84,6 +87,37 @@ async fn lire(
         .map_err(erreur)?;
     traduire_a_faire(&langue, &mut liste);
     Ok(Json(liste))
+}
+
+async fn reglages(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Result<Json<ReglagesAfaire>, (StatusCode, String)> {
+    s.ent
+        .afaire_reglages(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map(Json)
+        .map_err(erreur)
+}
+
+async fn regler(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(code): Path<String>,
+    Json(corps): Json<ReglageNatureSaisie>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    s.ent
+        .definir_afaire_visible_pendant_calme(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &code,
+            corps.visible_pendant_calme,
+            Utc::now(),
+        )
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(erreur)
 }
 
 async fn apercu(

@@ -3,6 +3,7 @@ package fr.scolia.mobile.core
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -62,10 +63,65 @@ data class LigneAppelExamen(
 )
 
 @Serializable
-data class EmargementBody(val statut: String, val heure: String? = null)
+data class EmargementBody(
+    val statut: String,
+    val heure: String? = null,
+    /** Rejeu d'un pointage pris sans réseau : heure du geste sur l'appareil. */
+    @SerialName("saisi_appareil_le") val saisiAppareilLe: String? = null,
+)
 
 @Serializable
-data class SortieBody(@SerialName("copie_rendue") val copieRendue: Boolean, val abandon: Boolean = false, val heure: String? = null)
+data class SortieBody(
+    @SerialName("copie_rendue") val copieRendue: Boolean,
+    val abandon: Boolean = false,
+    val heure: String? = null,
+    @SerialName("saisi_appareil_le") val saisiAppareilLe: String? = null,
+)
+
+/** Un geste d'émargement pas encore parti (`statut` : pointage ; `null` : sortie). `le` : heure de l'appareil. */
+@Serializable
+data class GesteExamen(
+    val salle: String,
+    val candidat: String,
+    val statut: String? = null,
+    val copie: Boolean = false,
+    val abandon: Boolean = false,
+    val le: String,
+) {
+    val sortie: Boolean get() = statut == null
+}
+
+/**
+ * Journal local des gestes d'émargement non envoyés (logique pure). Un pointage et une sortie au plus par candidat ; le dernier
+ * l'emporte sans changer de place, pour que le pointage parte avant la sortie. La persistance chiffrée est celle de l'application.
+ */
+class JournalExamen {
+    private val json = Json { ignoreUnknownKeys = true }
+    private var liste: List<GesteExamen> = emptyList()
+
+    fun noter(g: GesteExamen) {
+        // Absent : la sortie en attente n'a plus de sens.
+        if (g.statut == "absent") liste = liste.filterNot { it.candidat == g.candidat && it.sortie }
+        val i = liste.indexOfFirst { it.candidat == g.candidat && it.sortie == g.sortie }
+        liste = if (i < 0) liste + g else liste.toMutableList().also { it[i] = g }
+    }
+
+    fun retirer(g: GesteExamen) {
+        liste = liste.filterNot { it == g }
+    }
+
+    fun enAttente(): List<GesteExamen> = liste
+
+    fun vider() {
+        liste = emptyList()
+    }
+
+    fun exporter(): String = json.encodeToString(ListSerializer(GesteExamen.serializer()), liste)
+
+    fun importer(texte: String) {
+        liste = json.decodeFromString(ListSerializer(GesteExamen.serializer()), texte)
+    }
+}
 
 @Serializable
 data class CreeIncident(val id: String)
@@ -92,9 +148,82 @@ data class ErratumExamen(
     val lu: Boolean = false,
 )
 
+/** Ancien sujet de la banque de l'établissement (personnel seulement ; chaque téléchargement est journalisé). */
+@Serializable
+data class SujetBanque(
+    @SerialName("sujet_id") val sujetId: String,
+    val epreuve: String = "",
+    val matiere: String? = null,
+    val session: String = "",
+    val variante: String = "",
+)
+
+@Serializable
+data class LienSujet(val url: String)
+
+data class EnvoiGestesExamen(val envoyes: Int, val refuses: Int, val restants: Int, val motif: String? = null)
+
+/** Sous ce délai, le geste part « en direct » ; au-delà c'est un rejeu, que le serveur compare aux saisies faites depuis. */
+private const val DIRECT_S = 60L
+
+/** Envoie les gestes dans l'ordre. Sans réseau ils restent ; un refus définitif les retire et le dit. */
+suspend fun ApiClient.envoyerGestesExamen(journal: JournalExamen, cles: ClesIntention, maintenant: () -> java.time.Instant = { java.time.Instant.now() }): EnvoiGestesExamen {
+    var envoyes = 0
+    var refuses = 0
+    var motif: String? = null
+    for (g in journal.enAttente()) {
+        // Retiré entre-temps (session finie, autre geste) : il ne part pas.
+        if (g !in journal.enAttente()) continue
+        val rejeu = g.le.takeIf { runCatching { java.time.Duration.between(java.time.Instant.parse(it), maintenant()).seconds > DIRECT_S }.getOrDefault(false) }
+        try {
+            cles.executer("exa-geste:${g.candidat}:${g.statut ?: "sortie"}:${g.abandon}:${g.le}") { k ->
+                if (g.sortie) {
+                    val corps = SortieBody(g.copie, g.abandon, g.le, rejeu)
+                    post("/examens/candidats/${ApiClient.seg(g.candidat)}/sortie", json.encodeToString(SortieBody.serializer(), corps), CorpsVide, cle = k)
+                } else {
+                    val corps = EmargementBody(g.statut!!, g.le, rejeu)
+                    post("/examens/candidats/${ApiClient.seg(g.candidat)}/emargement", json.encodeToString(EmargementBody.serializer(), corps), CorpsVide, cle = k)
+                }
+            }
+            envoyes++
+            journal.retirer(g)
+        } catch (e: ErreurApi.NonAuthentifie) {
+            throw e
+        } catch (e: ErreurApi.HorsLigne) {
+            break
+        } catch (e: ErreurApi.Serveur) {
+            break
+        } catch (e: ErreurApi.DebitDepasse) {
+            break
+        } catch (e: ErreurApi.AppliTropAncienne) {
+            throw e
+        } catch (e: ErreurApi.Refus) {
+            if (e.reessayerApresS != null) break
+            refuses++
+            motif = e.message
+            journal.retirer(g)
+        } catch (e: ErreurApi) {
+            refuses++
+            motif = e.message
+            journal.retirer(g)
+        }
+    }
+    return EnvoiGestesExamen(envoyes, refuses, journal.enAttente().size, motif)
+}
+
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide. */
 object SurveillanceExamens {
     const val DESCRIPTION_MAX = 600
+
+    /** Ce que l'appel montre : la lecture du serveur, puis les gestes encore sur le téléphone. */
+    fun appliquer(lignes: List<LigneAppelExamen>, gestes: List<GesteExamen>): List<LigneAppelExamen> = lignes.map { l ->
+        gestes.filter { it.candidat == l.candidatId }.fold(l) { a, g ->
+            when {
+                !g.sortie -> a.copy(statut = g.statut, sortieLe = if (g.statut == "absent") null else a.sortieLe)
+                else -> a.copy(sortieLe = g.le, copieRendue = g.copie, statut = if (g.abandon) "abandon" else a.statut)
+            }
+        }
+    }
 
     val STATUTS: List<Pair<String, String>> = listOf("present" to "Présent", "retard" to "En retard", "absent" to "Absent")
 
@@ -204,6 +333,12 @@ object SurveillanceExamens {
 }
 
 // ---------- Appels ----------
+
+suspend fun ApiClient.banqueSujetsExamens(): List<SujetBanque> =
+    get("/examens/banque-sujets", ListSerializer(SujetBanque.serializer()))
+
+suspend fun ApiClient.lienSujetBanque(sujetId: String, cle: String): LienSujet =
+    post("/examens/banque-sujets/${ApiClient.seg(sujetId)}/lien", "{}", LienSujet.serializer(), cle = cle)
 
 suspend fun ApiClient.mesSurveillancesExamen(): List<MaSurveillance> =
     get("/examens/mes-surveillances", ListSerializer(MaSurveillance.serializer()))

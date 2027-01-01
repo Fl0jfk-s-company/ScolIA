@@ -44,6 +44,39 @@ async fn labo() -> Option<(PgEnt, LaboCast)> {
     Some((ent, cast))
 }
 
+/// Une classe de l'année courante avec un niveau (le jeu de labo n'en pose pas toujours) : `(classe, niveau, code)`.
+async fn classe_avec_niveau(ent: &PgEnt, etab: Uuid) -> (Uuid, Uuid, String) {
+    let annee = ent.referentiel_annee_courante_assuree(etab).await.unwrap();
+    let (niveau,): (Uuid,) = sqlx::query_as(
+        "INSERT INTO ent_niveau (id, etablissement_id, code, libelle) VALUES ($1, $2, 'AG6B', 'Niveau AG6b')
+         ON CONFLICT (etablissement_id, code) DO UPDATE SET libelle = ent_niveau.libelle RETURNING id",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let (classe, deja, code): (Uuid, Option<Uuid>, String) = sqlx::query_as(
+        "SELECT id, niveau_id, code FROM ent_classe WHERE etablissement_id = $1 AND annee_id = $2
+          ORDER BY (niveau_id IS NULL), code LIMIT 1",
+    )
+    .bind(etab)
+    .bind(annee.id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    if let Some(n) = deja {
+        return (classe, n, code);
+    }
+    sqlx::query("UPDATE ent_classe SET niveau_id = $2 WHERE id = $1")
+        .bind(classe)
+        .bind(niveau)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    (classe, niveau, code)
+}
+
 fn creneau(capacite: i32) -> NouveauCreneau {
     NouveauCreneau {
         jour: domain_eleve::horloge::jour_paris() + Duration::days(10),
@@ -244,20 +277,7 @@ async fn programmes_droits_contrainte_et_positionnement_unique() {
     };
     assert!(ent.programme_creer(etab, prof.0, prof.1, n.clone()).await.is_err());
     let p = ent.programme_creer(etab, dir.0, dir.1, n).await.unwrap();
-    // Une classe de l'année courante avec son niveau, s'il y en a dans le jeu de labo.
-    let classe: Option<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT c.id, c.niveau_id FROM ent_classe c
-           JOIN ent_annee_scolaire a ON a.id = c.annee_id
-          WHERE c.etablissement_id = $1 AND a.courante AND c.niveau_id IS NOT NULL LIMIT 1",
-    )
-    .bind(etab)
-    .fetch_optional(ent.pool_verif())
-    .await
-    .unwrap();
-    let Some((classe_id, niveau_id)) = classe else {
-        nettoyer(&ent, etab).await;
-        return;
-    };
+    let (classe_id, niveau_id, _) = classe_avec_niveau(&ent, etab).await;
     let seance = NouvelleSeanceType {
         niveau_id,
         rang: 1,
@@ -463,5 +483,112 @@ async fn lien_public_voeux_et_export() {
     assert!(v.voeux.repartie && v.voeux.mes_voeux.len() == 1 && v.inscriptions.is_empty());
     ent.session_lien_revoquer(etab, dir.0, dir.1, s.id).await.unwrap();
     assert!(ent.session_publique(Some(etab), &jeton).await.is_err());
+    nettoyer(&ent, etab).await;
+}
+
+/// AG6b : une intervention validée et datée s'inscrit au cahier de textes par qui peut renseigner la séance.
+#[tokio::test]
+async fn intervention_inscrite_au_cahier_de_textes() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let dir = (c.direction.user_id, Role::Direction.as_str());
+    let prof = (c.prof.user_id, Role::Prof.as_str());
+    let parent = (c.parent_lea.user_id, Role::Parent.as_str());
+    let annee = ent.referentiel_annee_courante_assuree(etab).await.unwrap();
+    let (classe_id, niveau_id, code) = classe_avec_niveau(&ent, etab).await;
+    let p = ent
+        .programme_creer(etab, dir.0, dir.1, NouveauProgramme { intitule: "Prévention".into() })
+        .await
+        .unwrap();
+    let p = ent
+        .programme_seance_ajouter(
+            etab,
+            dir.0,
+            dir.1,
+            p.id,
+            NouvelleSeanceType { niveau_id, rang: 1, theme: "Écrans".into(), contrainte: "libre".into() },
+        )
+        .await
+        .unwrap();
+    let jour = domain_eleve::horloge::jour_paris() + Duration::days(12);
+    let (h8, h9) = (NaiveTime::from_hms_opt(8, 0, 0).unwrap(), NaiveTime::from_hms_opt(9, 0, 0).unwrap());
+    let v = ent
+        .programme_positionner(
+            etab,
+            dir.0,
+            dir.1,
+            p.seances[0].id,
+            SaisiePositionnement { classe_id: Some(classe_id), ..Default::default() },
+        )
+        .await
+        .unwrap();
+    let id = v.positionnements[0].id;
+    // Sans date : rien à inscrire.
+    assert!(ent.programme_cahier_seances(etab, prof.0, prof.1, id).await.is_err());
+    ent.programme_reviser(
+        etab,
+        dir.0,
+        dir.1,
+        id,
+        SaisiePositionnement {
+            classe_id: Some(classe_id),
+            jour: Some(jour),
+            heure_debut: Some(h8),
+            heure_fin: Some(h9),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let (creneau, seance) = (Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query(
+        "INSERT INTO ent_edt_creneau (id, etablissement_id, classe, matiere_libelle, prof_user_id, jour_semaine, heure_debut, heure_fin)
+         VALUES ($1,$2,$3,'Maths',$4,1,$5,$6)",
+    )
+    .bind(creneau)
+    .bind(etab)
+    .bind(&code)
+    .bind(prof.0)
+    .bind(h8)
+    .bind(h9)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_edt_seance (id, etablissement_id, annee_id, creneau_id, jour, classe_id, classe,
+                prof_user_id, matiere_libelle, heure_debut, heure_fin)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'Maths',$9,$10)",
+    )
+    .bind(seance)
+    .bind(etab)
+    .bind(annee.id)
+    .bind(creneau)
+    .bind(jour)
+    .bind(classe_id)
+    .bind(&code)
+    .bind(prof.0)
+    .bind(h8)
+    .bind(h9)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(ent.programme_cahier_seances(etab, parent.0, parent.1, id).await.is_err());
+    let l = ent.programme_cahier_seances(etab, prof.0, prof.1, id).await.unwrap();
+    assert!(l.iter().any(|s| s.seance_id == seance), "{l:?}");
+    ent.programme_cahier_inscrire(etab, prof.0, prof.1, id, seance).await.unwrap();
+    ent.programme_cahier_inscrire(etab, prof.0, prof.1, id, seance).await.unwrap();
+    assert!(ent.programme_cahier_inscrire(etab, prof.0, prof.1, id, Uuid::new_v4()).await.is_err());
+    let (contenu, version): (String, i32) =
+        sqlx::query_as("SELECT contenu, version FROM ent_seance_contenu WHERE etablissement_id = $1 AND seance_id = $2")
+            .bind(etab)
+            .bind(seance)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+    assert!(contenu.contains("Intervention : Écrans") && version == 1, "{contenu} v{version}");
+    for sql in ["DELETE FROM ent_seance_contenu WHERE seance_id = $1", "DELETE FROM ent_edt_seance WHERE id = $1"] {
+        sqlx::query(sql).bind(seance).execute(ent.pool_verif()).await.unwrap();
+    }
+    sqlx::query("DELETE FROM ent_edt_creneau WHERE id = $1").bind(creneau).execute(ent.pool_verif()).await.unwrap();
     nettoyer(&ent, etab).await;
 }

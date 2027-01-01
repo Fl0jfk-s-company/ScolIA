@@ -46,6 +46,15 @@ class ExamensTest {
     }
 
     @Test
+    fun calendrier_de_l_enfant() = runTest {
+        val s = FauxServeur(mapOf("GET /examens/mes-epreuves" to ReponseHttp(200, """[
+          {"epreuve_id":"p1","session":"Brevet blanc","libelle":"Français","debut":"2026-06-18T07:30:00Z","duree_minutes":180,"materiel":null,"eleve_id":"e1","eleve":"Léa"},
+          {"epreuve_id":"p1","session":"Brevet blanc","libelle":"Français","debut":"2026-06-18T07:30:00Z","duree_minutes":180,"eleve_id":"e2","eleve":"Tom"}]""")))
+        val l = Examens.calendrierDe("e1", client(s).mesEpreuvesExamens())
+        assertEquals("18/06/2026 à 09:30 · 3 h · Brevet blanc", Examens.detailEpreuve(l.single()))
+    }
+
+    @Test
     fun heures_de_paris_et_durees() {
         // Juin : Paris est en UTC+2.
         assertEquals("19/06/2026 à 09:30", Examens.dateHeure("2026-06-19T07:30:00Z"))

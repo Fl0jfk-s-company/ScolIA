@@ -475,6 +475,7 @@ async fn droits_du_moteur_navigation_et_refus() {
             navigation::ETABLISSEMENT_EN_CHIFFRES,
             navigation::MON_ORIENTATION,
             navigation::REPAS_FAMILLE,
+            navigation::CHANGEMENT_ENSEIGNEMENT,
             navigation::MENUS_CANTINE
         ]
     );

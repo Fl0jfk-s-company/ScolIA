@@ -59,6 +59,8 @@ async fn ve_a_famille_voit_ses_enfants_signe_une_fois_et_preuve() {
     assert!(ics.contains("SUMMARY:Voyage Londres") && ics.contains("BEGIN:VEVENT"));
     // Décision inconnue : refus. Bonne décision : le moteur d'exigences répond, le participant est prêt.
     assert!(c.ent.voyage_engagement_signer(&parent, s.id, p0, "peut-etre", None).await.is_err());
+    // Pas de PDF tant que rien n'est répondu.
+    assert!(est_refus(&c.ent.voyage_engagement_pdf(&parent, s.id, p0).await.unwrap_err()));
     // Le prix affiché n'est plus le bon : l'accord est refusé, rien n'est écrit.
     let autre_prix = Some(v.prix_centimes.unwrap_or(0) + 100);
     assert!(est_refus(&c.ent.voyage_engagement_signer(&parent, s.id, p0, "accepte", autre_prix).await.unwrap_err()));
@@ -78,6 +80,9 @@ async fn ve_a_famille_voit_ses_enfants_signe_une_fois_et_preuve() {
     let apres = c.ent.voyage_engagement_lire(&parent, s.id, p0).await.unwrap();
     assert_eq!(apres.decision.as_deref(), Some("accepte"));
     assert!(!apres.signable);
+    // La réponse se télécharge, par son auteur seulement.
+    assert!(c.ent.voyage_engagement_pdf(&parent, s.id, p0).await.unwrap().starts_with(b"%PDF"));
+    assert!(c.ent.voyage_engagement_pdf(&prof, s.id, p0).await.is_err());
 }
 
 #[tokio::test]

@@ -1312,7 +1312,7 @@ impl Expediteur {
             if !self.controler_avant_envoi(&e, &mut controle, &mut budget, &mut bilan, maintenant).await? {
                 continue;
             }
-            let issue = self.expedier_un(&e, &e.titre, &e.corps, maintenant).await?;
+            let issue = self.expedier_un(&e, &e.titre, &e.corps, false, maintenant).await?;
             self.finaliser(&e, issue, None, &mut bilan, maintenant).await?;
         }
         self.reporter_en_attente(etab, &mut controle, &budget, &mut bilan, maintenant).await;
@@ -1344,7 +1344,7 @@ impl Expediteur {
                         .join("\n"),
                 )
             };
-            let issue = self.expedier_un(&premier, &titre, &corps, maintenant).await?;
+            let issue = self.expedier_un(&premier, &titre, &corps, n > 1, maintenant).await?;
             let reussi = matches!(issue, Issue::Envoye(_) | Issue::Simule(_));
             // Un seul envoi réel pour tout le groupe : les membres sont « regroupés ».
             let resume_id = (reussi && n > 1).then(Uuid::new_v4);
@@ -1383,22 +1383,18 @@ impl Expediteur {
             Ok(Garde::Reporte(_)) => return IssueDirecte::Ignore("nuit"),
             Err(err) => return IssueDirecte::Echec(err.to_string()),
         }
-        let mut texte = r.corps.clone();
-        let mut entetes = Vec::new();
-        if let Some(u) = &r.desabonnement {
-            texte.push_str(&format!("\n\nNe plus recevoir ce type d'avis par e-mail : {u}\n"));
-            entetes.push(("List-Unsubscribe".to_string(), format!("<{u}>")));
-            entetes.push(("List-Unsubscribe-Post".to_string(), "List-Unsubscribe=One-Click".to_string()));
-        }
+        let (texte, html, entetes) =
+            crate::ntf::courriel::composer_simple(&r.sujet, &r.corps, r.desabonnement.as_deref());
         let recu = self
             .mailer
-            .send_avec_entetes(
+            .send_compose(
                 OutgoingMail {
                     to: r.destination.clone(),
                     subject: r.sujet.clone(),
                     body_text: texte,
                     attachments: Vec::new(),
                 },
+                html,
                 entetes,
             )
             .await;
@@ -1684,6 +1680,7 @@ impl Expediteur {
         e: &EnvoiReclame,
         titre: &str,
         corps: &str,
+        resume: bool,
         maintenant: DateTime<Utc>,
     ) -> Result<Issue, EntDbError> {
         let mut c = TenantTx::begin(&self.pool, e.etablissement_id).await.map_err(db)?;
@@ -1725,14 +1722,43 @@ impl Expediteur {
                 } else {
                     (titre, corps)
                 };
+                // Désabonnement en un clic, sauf pour les alertes qu'on ne peut pas refuser. Un résumé coupe tout
+                // l'e-mail (ses avis n'ont pas forcément la même ligne de réglage).
+                let lien = if crate::notification_reglages::alerte_urgente(&e.kind) {
+                    None
+                } else {
+                    let ligne = (!resume).then(|| crate::notification_reglages::ligne_de(&e.kind)).flatten();
+                    let mut c = TenantTx::begin(&self.pool, e.etablissement_id).await.map_err(db)?;
+                    let jeton = crate::ntf::desabonnement::creer_pour_compte(
+                        &mut c,
+                        e.etablissement_id,
+                        e.destinataire_user_id,
+                        ligne,
+                        maintenant,
+                    )
+                    .await
+                    .map_err(db)?;
+                    c.commit().await.map_err(db)?;
+                    Some(format!(
+                        "{}/notifications/desabonnement/{}/{jeton}",
+                        crate::inscriptions_reactions::base_publique().trim_end_matches('/'),
+                        e.etablissement_id
+                    ))
+                };
+                let (corps_complet, html, entetes) =
+                    crate::ntf::courriel::composer_simple(sujet, texte, lien.as_deref());
                 let r = self
                     .mailer
-                    .send(OutgoingMail {
-                        to: to.clone(),
-                        subject: sujet.to_string(),
-                        body_text: texte.to_string(),
-                        attachments: Vec::new(),
-                    })
+                    .send_compose(
+                        OutgoingMail {
+                            to: to.clone(),
+                            subject: sujet.to_string(),
+                            body_text: corps_complet,
+                            attachments: Vec::new(),
+                        },
+                        html,
+                        entetes,
+                    )
                     .await;
                 let (statut, erreur, mid) = match r {
                     Ok(r) => (r.status, r.error, r.message_id),

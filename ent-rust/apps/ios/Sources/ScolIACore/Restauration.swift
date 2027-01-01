@@ -71,6 +71,33 @@ public struct ResultatReservation: Decodable, Equatable, Sendable {
     public let motif: String?
 }
 
+/// Un plat proposé au choix (R4).
+public struct PlatAuChoix: Decodable, Equatable, Sendable {
+    public let id: String
+    public let libelle: String
+    public let vegetarien: Bool
+    public init(id: String, libelle: String, vegetarien: Bool = false) { self.id = id; self.libelle = libelle; self.vegetarien = vegetarien }
+}
+
+/// `GET /eleves/{id}/repas/choix` : un jour où l'élève mange et où plusieurs plats sont proposés.
+public struct ChoixDuJour: Decodable, Equatable, Sendable {
+    public let jour: String
+    public let activiteId: String
+    public let service: String
+    public let plats: [PlatAuChoix]
+    public let choisi: String?
+    public let defaut: String
+    public let limite: String
+    public let modifiable: Bool
+}
+
+public struct ChoisirPlatBody: Encodable, Equatable, Sendable {
+    public let activiteId: String
+    public let jour: String
+    public let platId: String
+    public init(activiteId: String, jour: String, platId: String) { self.activiteId = activiteId; self.jour = jour; self.platId = platId }
+}
+
 public struct ReserverRepasBody: Encodable, Equatable, Sendable {
     public let activiteId: String
     public let jours: [String]
@@ -202,6 +229,14 @@ public extension ApiClient {
 
     func reserverRepas(_ eleveId: String, _ corps: ReserverRepasBody, cle: String? = nil) async throws -> [ResultatReservation] {
         try decoder(try await envoyer("POST", "/eleves/\(seg(eleveId))/repas/reservations", corps: try Self.encodeur.encode(corps), cle: cle))
+    }
+
+    func choixRepas(_ eleveId: String, du: String, au: String) async throws -> [ChoixDuJour] {
+        try await get("/eleves/\(seg(eleveId))/repas/choix?du=\(q(du))&au=\(q(au))")
+    }
+
+    func choisirPlatRepas(_ eleveId: String, _ corps: ChoisirPlatBody, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/eleves/\(seg(eleveId))/repas/choix", corps: try Self.encodeur.encode(corps), cle: cle)
     }
 
     func annulerReservationRepas(_ eleveId: String, _ reservationId: String, cle: String? = nil) async throws {
@@ -368,6 +403,23 @@ public enum Restauration {
     /// `nil` : recevable.
     public static func intentionReservation(_ eleveId: String, _ c: ReserverRepasBody) -> String {
         "repas-reserve:\(eleveId)\u{1F}\(c.activiteId)\u{1F}\(c.jours.joined(separator: ","))"
+    }
+
+    public static func choixDe(_ l: [ChoixDuJour], activiteId: String, jour: String) -> ChoixDuJour? {
+        l.first { $0.activiteId == activiteId && $0.jour.prefix(10) == jour.prefix(10) }
+    }
+
+    /// Plat servi : celui choisi, sinon celui par défaut.
+    public static func libellePlat(_ p: PlatAuChoix, _ c: ChoixDuJour) -> String {
+        var t = p.id == (c.choisi ?? c.defaut) ? "✓ " : ""
+        t += p.libelle
+        if p.vegetarien { t += " (végétarien)" }
+        if c.choisi == nil && p.id == c.defaut { t += " — par défaut" }
+        return t
+    }
+
+    public static func intentionChoix(_ eleveId: String, _ c: ChoisirPlatBody) -> String {
+        "repas-plat:\(eleveId)\u{1F}\(c.activiteId)\u{1F}\(c.jour)\u{1F}\(c.platId)"
     }
 
     public static func intentionAnnulationReservation(_ eleveId: String, _ id: String) -> String { "repas-reservation-annule:\(eleveId)\u{1F}\(id)" }

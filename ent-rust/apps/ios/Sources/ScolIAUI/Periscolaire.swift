@@ -256,7 +256,10 @@ struct EcranActivitesEnfant: View {
                         Text(a.eleveLibelle.isEmpty ? "Élève" : a.eleveLibelle)
                         Text(Periscolaire.phraseHoraire(a.activite)).font(Academie.police(.subheadline))
                         Text(PeriscolaireFamille.libelleEtat(a.inscriptionEtat)).font(Academie.police(.footnote)).foregroundStyle(.secondary)
-                        Button(PeriscolaireFamille.inscrit(a) ? "Retirer l'inscription" : "Inscrire mon enfant") { agir(a) }
+                        if a.inscriptionEtat == "proposee", let id = a.inscriptionId {
+                            Button("Prendre la place") { accepter(id) }.buttonStyle(.borderedProminent)
+                        }
+                        Button(a.inscriptionEtat == "proposee" ? "Refuser la place" : (PeriscolaireFamille.inscrit(a) ? "Retirer l'inscription" : "Inscrire mon enfant")) { agir(a) }
                     }
                     .accessibilityElement(children: .contain)
                 }
@@ -308,6 +311,25 @@ struct EcranActivitesEnfant: View {
                     try await modele.client!.annoncerAbsencePeriscolaire(seance, eleveId: eleveId, absent: absent, cle: k)
                 }
                 info = absent ? "L'établissement est prévenu." : "Absence retirée."
+                version += 1
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch ErreurApi.appliTropAncienne(let m) {
+                modele.miseAJourRequise = m
+            } catch {
+                erreur = error.localizedDescription
+            }
+        }
+    }
+
+    private func accepter(_ id: String) {
+        erreur = nil
+        Task { @MainActor in
+            do {
+                try await modele.cles.executer("per-accepter:\(id)") { k in
+                    try await modele.client!.accepterPlaceFamille(id, cle: k)
+                }
+                info = "La place est prise."
                 version += 1
             } catch ErreurApi.nonAuthentifie {
                 modele.sessionPerdue()

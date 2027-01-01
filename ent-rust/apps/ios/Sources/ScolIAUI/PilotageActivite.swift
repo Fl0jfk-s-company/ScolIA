@@ -25,6 +25,20 @@ struct EcranPilotageActivite: View {
                     .accessibilityElement(children: .combine)
                 }
             }
+            Section("Indicateurs collectifs des personnels") {
+                Chargeur(modele: modele, cle: "pilotage-activite-collective", charger: {
+                    Lecture(valeur: try await modele.client!.activiteCollective(), horsLigne: false, horodatage: Date())
+                }) { liste, _ in
+                    ForEach(liste) { a in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(a.indicateur.libelle) : \(PilotageActivite.etat(a.indicateur).lowercased())")
+                            ForEach(Array((a.valeurs ?? []).enumerated()), id: \.offset) { _, l in
+                                Text(PilotageActivite.ligne(l)).font(Academie.police(.footnote)).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
         }
         .navigationTitle("Mon activité")
         .masqueSiCapture()

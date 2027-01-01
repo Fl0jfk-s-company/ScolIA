@@ -1620,6 +1620,13 @@ pub struct ReglagesCloture {
     pub extourne_automatique: bool,
     /// Clôture refusée tant que des livraisons sans facture ne sont pas rattachées.
     pub cloture_exige_inventaire: bool,
+    /// Factures, règlements et rejets comptabilisés en brouillard par le passage planifié.
+    #[serde(default = "oui")]
+    pub comptabilisation_auto: bool,
+}
+
+fn oui() -> bool {
+    true
 }
 
 /// Livraison reçue sans facture à la fin de l'exercice.

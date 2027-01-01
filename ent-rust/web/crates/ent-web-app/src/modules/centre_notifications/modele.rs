@@ -51,6 +51,14 @@ pub fn lien_eleve(n: &NotificationRecue, personnel: bool) -> Option<String> {
         .map(|e| format!("/web/eleves/{e}"))
 }
 
+/// L'écran où agir, pour les notifications qui attendent un geste.
+pub fn lien_action(kind: &str) -> Option<(&'static str, &'static str)> {
+    (kind == "diffusion_non_partie").then_some((
+        crate::noyau::navigation::MESSAGES_A_TOUS,
+        "Confirmer ou annuler l'envoi",
+    ))
+}
+
 /// Les avis à accuser d'abord, puis du plus récent au plus ancien.
 pub fn avis_a_accuser_dabord(mut l: Vec<AvisRecu>) -> Vec<AvisRecu> {
     l.sort_by(|a, b| {

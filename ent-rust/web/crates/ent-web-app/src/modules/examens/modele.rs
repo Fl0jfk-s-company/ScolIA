@@ -590,6 +590,7 @@ mod tests {
 
     fn session(etat: &str, du: NaiveDate, au: NaiveDate, candidats: i64) -> SessionExamenDto {
         SessionExamenDto {
+            calendrier_publie: false,
             id: Uuid::nil(),
             annee_id: Uuid::nil(),
             nature: "interne".into(),

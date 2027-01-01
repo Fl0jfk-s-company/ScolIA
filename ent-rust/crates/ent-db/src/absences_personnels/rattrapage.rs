@@ -754,7 +754,25 @@ impl PgEnt {
             return Err(conflit("ce créneau n'est plus en attente de confirmation"));
         }
         let user = user_de_l_agent(&mut tx, etab, r.agent_id).await?;
-        match body.seance_id {
+        // L'écran ne désigne pas la séance : pour un cours rendu, on retrouve celle que l'emploi du temps porte
+        // exactement aux horaires du créneau.
+        let mut seance_ref = body.seance_id;
+        if seance_ref.is_none() && r.forme == "cours" {
+            seance_ref = sqlx::query_scalar(
+                "SELECT id FROM ent_edt_seance
+                  WHERE etablissement_id = $1 AND prof_user_id = $2 AND etat = 'ajoutee'
+                    AND debut_utc = $3 AND fin_utc = $4
+                  ORDER BY id LIMIT 1",
+            )
+            .bind(etab)
+            .bind(user)
+            .bind(c.debut)
+            .bind(c.fin)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        match seance_ref {
             Some(s) => {
                 let sc: Option<(String, Option<DateTime<Utc>>, Option<DateTime<Utc>>, Uuid)> = sqlx::query_as(
                     "SELECT etat, debut_utc, fin_utc, prof_user_id FROM ent_edt_seance WHERE etablissement_id = $1 AND id = $2",
@@ -782,7 +800,7 @@ impl PgEnt {
                 }
             }
             None if r.forme == "cours" => {
-                return Err(conflit("un cours rendu se confirme avec la séance ajoutée à l'emploi du temps qui le porte"));
+                return Err(conflit("un cours rendu se confirme avec la séance ajoutée à l'emploi du temps qui le porte : ajoutez d'abord ce cours à l'emploi du temps, aux mêmes horaires, puis confirmez"));
             }
             None => {}
         }
@@ -797,7 +815,7 @@ impl PgEnt {
         .bind(id)
         .bind(creneau_id)
         .bind(actor)
-        .bind(body.seance_id)
+        .bind(seance_ref)
         .execute(&mut *tx)
         .await
         .map_err(ecriture)?;

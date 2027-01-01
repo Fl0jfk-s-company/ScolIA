@@ -346,6 +346,10 @@ fn CarteMandat(mandat: MandatDto, ecriture: Ecriture, famille: bool) -> impl Int
                     <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
                         on_click=Callback::new(move |_| signer())>"Lire et signer (passkey)"</Bouton>
                 })}
+                {(famille && mandat.a_resigner && !a_signer).then(|| view! {
+                    <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                        on_click=Callback::new(move |_| signer())>"Signer en ligne"</Bouton>
+                })}
                 {(papier_a_controler && !famille).then(|| view! {
                     <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
                         on_click=Callback::new(move |_| geste("controle", false, "Mandat papier contrôlé."))>"Contrôler le mandat papier"</Bouton>

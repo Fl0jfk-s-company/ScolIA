@@ -126,6 +126,7 @@ class PeriscolaireTest {
         assertTrue(PeriscolaireFamille.inscrit(a))
         assertFalse(PeriscolaireFamille.inscrit(a.copy(inscriptionEtat = null)))
         assertEquals("Liste d'attente", PeriscolaireFamille.libelleEtat("attente"))
+        assertEquals("Une place vous est proposée", PeriscolaireFamille.libelleEtat("proposee"))
         val s = SeanceFamille("e", "Léa", "Étude", "2026-12-07", "17:00:00", "18:00:00", "annulee")
         assertEquals("Léa · Étude · 17:00–18:00 · ANNULÉE", PeriscolaireFamille.libelleSeance(s))
         assertTrue(Capacites.espacePour(me("parent"), emptyList()).contient(PeriscolaireModules.ACTIVITES_ENFANT))

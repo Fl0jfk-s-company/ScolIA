@@ -64,7 +64,7 @@ public enum DureeCache {
     /// Lectures « du jour » : expirent à minuit (EDT, créneaux, appel).
     public static func duJour(_ chemin: String) -> Bool {
         let p = chemin.split(separator: "?", maxSplits: 1).first.map(String.init) ?? chemin
-        if p.hasPrefix("/edt/") || p.hasPrefix("/appels") { return true }
+        if p.hasPrefix("/edt/") || p.hasPrefix("/appels") || p.hasPrefix("/examens/salles/") || p == "/examens/mes-surveillances" { return true }
         let s = p.split(separator: "/", omittingEmptySubsequences: false)
         return s.count == 4 && s[0].isEmpty && s[1] == "eleves" && !s[2].isEmpty && s[3] == "edt"
     }

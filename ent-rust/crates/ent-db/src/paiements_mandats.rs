@@ -218,7 +218,8 @@ fn dto(l: &LigneMandat, champs: &ChampsSensibles, avenant: bool, utilisable: boo
         avenant_en_attente: avenant,
         ne_sert_plus: l.statut != "actif" || !utilisable,
         // Mandat d'avant le lot P2 : preuve non conservée, à re-signer en ligne (jamais révoqué d'office).
-        a_resigner: l.statut == "actif" && (l.origine == "historique" || l.invitation_resigner_le.is_some()),
+        a_resigner: l.statut == "actif"
+            && ((l.origine == "historique" && l.preuve_id.is_none()) || l.invitation_resigner_le.is_some()),
         preuve_disponible: l.preuve_id.is_some(),
         motif: l.motif_etat.clone(),
         entite_facturation_id: l.entite_facturation_id,
@@ -483,6 +484,11 @@ impl PgEnt {
         let champs = ChampsSensibles::depuis_env();
         let mut tx = self.fin_tx(etab).await?;
         let l = mandat_verrouille(&mut tx, etab, mandat_id).await?;
+        // Mandat à re-signer sans version en attente (mandat historique, invitation) : la version reprend les
+        // coordonnées actuelles. Le mandat en cours reste actif jusqu'à la signature.
+        if version_en_attente(&mut tx, etab, mandat_id).await?.is_none() {
+            preparer_resignature(&mut tx, &champs, etab, &l, actor).await?;
+        }
         let v = version_en_attente(&mut tx, etab, mandat_id).await?.ok_or_else(|| conflit("aucune version à signer"))?;
         if v.signataire_user_id != actor || l.origine == "papier" {
             return Err(EntDbError::Forbidden);
@@ -1017,6 +1023,7 @@ impl PgEnt {
             Some(p) => vec![p],
             None => comptes_payeurs(&mut tx, etab, l.foyer_id).await?,
         };
+        let destinataires = crate::finances::payeurs_a_prevenir(&mut tx, etab, l.foyer_id, destinataires, &format!("mandat:{e}"), "Signez votre mandat de prélèvement en ligne").await?;
         for u in destinataires {
             notifier(&mut tx, etab, u, e, "paiements.mandat_invitation", "Signez votre mandat de prélèvement en ligne",
                 "Votre mandat de prélèvement reste valable ; nous vous invitons à le signer en ligne depuis votre espace famille.").await?;
@@ -1100,6 +1107,7 @@ impl PgEnt {
                         Some(p) => vec![p],
                         None => comptes_payeurs(&mut tx, etab, foyer).await?,
                     };
+                    let dest = crate::finances::payeurs_a_prevenir(&mut tx, etab, foyer, dest, &format!("caducite:{e}"), "Votre mandat de prélèvement va expirer").await?;
                     for u in dest {
                         notifier(&mut tx, etab, u, e, "paiements.mandat_avis_caducite", "Votre mandat de prélèvement va expirer",
                             "Faute de prélèvement depuis 36 mois, votre mandat sera caduc dans 30 jours ; un nouveau mandat sera nécessaire.").await?;
@@ -1253,6 +1261,51 @@ async fn inserer_version(
 
 /// Version signée : la version passe à `signee` ; le mandat (v1) devient actif, ou l'avenant remplace les coordonnées
 /// courantes (l'ancienne version reste chiffrée dans l'historique). Les prélèvements **prévus** gardent leur mandat.
+/// Version à signer d'un mandat actif « à re-signer », pour son signataire (à défaut son payeur, à défaut un payeur du
+/// foyer). Ne fait rien dans les autres cas : l'appelant refuse alors comme avant.
+async fn preparer_resignature(
+    conn: &mut PgConnection,
+    champs: &ChampsSensibles,
+    etab: Uuid,
+    l: &LigneMandat,
+    actor: Uuid,
+) -> Result<(), EntDbError> {
+    let a_resigner = l.statut == "actif"
+        && l.origine != "papier"
+        && ((l.origine == "historique" && l.preuve_id.is_none()) || l.invitation_resigner_le.is_some());
+    if !a_resigner {
+        return Ok(());
+    }
+    let autorise = match l.signataire_user_id.or(l.payeur_user_id) {
+        Some(s) => s == actor,
+        None => comptes_payeurs(conn, etab, l.foyer_id).await?.contains(&actor),
+    };
+    if !autorise {
+        return Err(EntDbError::Forbidden);
+    }
+    verrou_foyer(conn, etab, l.foyer_id).await?;
+    let (bic,): (Option<String>,) =
+        sqlx::query_as("SELECT bic FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(l.id)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db)?;
+    let bic = champs.ouvrir_opt(T_MANDAT, "bic", l.id, bic)?;
+    let iban = champs.ouvrir(T_MANDAT, "iban", l.id, &l.iban)?;
+    let titulaire = champs.ouvrir(T_MANDAT, "titulaire", l.id, &l.titulaire)?;
+    let (max,): (i32,) = sqlx::query_as(
+        "SELECT COALESCE(max(numero), 0) FROM ent_fin_mandat_version WHERE etablissement_id = $1 AND mandat_id = $2",
+    )
+    .bind(etab)
+    .bind(l.id)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let empreinte = champs.empreinte(USAGE_EMPREINTE, &iban)?;
+    inserer_version(conn, champs, etab, l.id, max + 1, &iban, bic.as_deref(), &titulaire, &empreinte, actor, actor).await
+}
+
 async fn appliquer_version_signee(
     conn: &mut PgConnection,
     champs: &ChampsSensibles,
@@ -1263,14 +1316,18 @@ async fn appliquer_version_signee(
     iban: &str,
     titulaire: &str,
 ) -> Result<(), EntDbError> {
+    // Une re-signature des mêmes coordonnées n'est pas un avenant : rien à transmettre à la banque.
+    let memes_coordonnees = champs.ouvrir(T_MANDAT, "iban", l.id, &l.iban)? == iban;
     sqlx::query(
-        "UPDATE ent_fin_mandat_version SET etat = 'signee', preuve_id = $3, signee_le = now(), amendement_a_transmettre = ($4 > 1)
+        "UPDATE ent_fin_mandat_version SET etat = 'signee', preuve_id = $3, signee_le = now(),
+                amendement_a_transmettre = ($4 > 1 AND NOT $5)
           WHERE etablissement_id = $1 AND id = $2",
     )
     .bind(etab)
     .bind(v.id)
     .bind(preuve)
     .bind(v.numero)
+    .bind(memes_coordonnees)
     .execute(&mut *conn)
     .await
     .map_err(db)?;

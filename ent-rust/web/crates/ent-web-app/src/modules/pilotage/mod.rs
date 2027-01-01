@@ -3,6 +3,7 @@
 //! `pilotage.parametrer`, seuils de secret statistique, masquage et cloisonnement sont ceux du serveur. Une cellule masquée n'affiche
 //! jamais un nombre, ni un zéro. Aucun nom d'élève ni de personnel.
 
+mod activite_personnels;
 mod concordance;
 mod contexte;
 mod documents;

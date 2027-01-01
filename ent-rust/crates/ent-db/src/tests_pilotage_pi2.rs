@@ -3,7 +3,7 @@
 use super::*;
 use crate::pilotage_pi3::CelluleCalculee;
 use crate::tests_paie_rh1::donner;
-use chrono::{Duration, NaiveDate};
+use chrono::{Datelike, Duration, NaiveDate};
 use uuid::Uuid;
 
 #[tokio::test]
@@ -290,4 +290,36 @@ async fn tableau_par_profil_epingles_et_journal() {
     ).bind(etab).bind(dir).fetch_one(ent.pool_verif()).await.unwrap();
     assert!(c >= 1);
     assert_eq!(v, 0);
+
+    // IND-116 : l'évolution reprend les périodes de même nature qui ont une valeur, de la plus ancienne à la choisie.
+    let precedente = ent
+        .pilotage_periode_assurer(etab, dir, "direction", annee, "semaine", lundi - Duration::days(7), lundi - Duration::days(1))
+        .await
+        .unwrap();
+    ent.pilotage_ecrire_calcul(etab, "effectifs.au_jour", precedente, "nuit", &[cel(110)]).await.unwrap();
+    let serie = ent.pilotage_serie(etab, dir, "direction", "effectifs.au_jour", p).await.unwrap();
+    assert_eq!(serie.iter().map(|x| x.valeur.numerateur).collect::<Vec<_>>(), vec![Some(110.0), Some(120.0)]);
+    assert_eq!(ent.pilotage_serie(etab, dir, "direction", "effectifs.au_jour", precedente).await.unwrap().len(), 1);
+    assert!(ent.pilotage_serie(etab, cast.parent_lea.user_id, "parent", "effectifs.au_jour", p).await.is_err());
+
+    // IND-154, IND-155 : personne n'est abonné d'office ; le résumé part le lundi seulement, aux droits du moment.
+    assert!(!ent.pilotage_resume_abonne(etab, dir, "direction").await.unwrap());
+    assert!(ent.pilotage_resume_abonner(etab, cast.parent_lea.user_id, "parent", true).await.is_err());
+    let mois = ent
+        .pilotage_periode_assurer(etab, dir, "direction", annee, "mois", lundi.with_day(1).unwrap(), fin_de_mois(lundi))
+        .await
+        .unwrap();
+    ent.pilotage_ecrire_calcul(etab, "effectifs.au_jour", mois, "nuit", &[cel(125)]).await.unwrap();
+    ent.pilotage_resume_abonner(etab, dir, "direction", true).await.unwrap();
+    assert!(ent.pilotage_resume_abonne(etab, dir, "direction").await.unwrap());
+    assert_eq!(ent.pilotage_resume_envoyer_a(etab, lundi + Duration::days(1), 9).await.unwrap(), 0, "pas un lundi");
+    assert_eq!(ent.pilotage_resume_envoyer_a(etab, lundi, 2).await.unwrap(), 0, "pas la nuit");
+    assert_eq!(ent.pilotage_resume_envoyer_a(etab, lundi, 9).await.unwrap(), 1);
+    ent.pilotage_resume_abonner(etab, dir, "direction", false).await.unwrap();
+    assert_eq!(ent.pilotage_resume_envoyer_a(etab, lundi, 9).await.unwrap(), 0, "désabonné");
+}
+
+fn fin_de_mois(jour: NaiveDate) -> NaiveDate {
+    let premier = jour.with_day(1).unwrap();
+    (premier + Duration::days(32)).with_day(1).unwrap() - Duration::days(1)
 }
