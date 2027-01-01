@@ -237,7 +237,7 @@ impl PgEnt {
         }
         let avant = vue(&mut t, a.etablissement_id, id, false).await?;
         let cible = avant.rattachees.iter().find(|f| f.id == facture).ok_or_else(introuvable)?;
-        if cible.imputee {
+        if cible.imputee || cible.reclassee {
             return Err(conflit());
         }
         sqlx::query("DELETE FROM ent_sortie_facture WHERE etablissement_id = $1 AND sortie_id = $2 AND facture_id = $3")

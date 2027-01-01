@@ -70,6 +70,7 @@ async fn factures_rattachees_et_imputees_au_sejour() {
     let fait = ent.voyage_facture_reclasser(&x.compta(), x.s.id, tard.id, true, jour).await.unwrap();
     assert!(fait.ecriture_id.is_some());
     assert!(ent.voyage_facture_reclasser(&x.compta(), x.s.id, tard.id, true, jour).await.is_err(), "une seule fois");
+    assert!(ent.voyage_facture_retirer(&x.compta(), x.s.id, tard.id).await.is_err(), "reclassée : l'écriture resterait au séjour");
     let v = ent.voyage_factures(&x.compta(), x.s.id).await.unwrap();
     let l = v.rattachees.iter().find(|l| l.id == tard.id).unwrap();
     assert!(l.reclassee && !l.reclassable, "{l:?}");

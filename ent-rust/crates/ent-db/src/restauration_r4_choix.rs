@@ -3,8 +3,10 @@
 //!
 //! Le plat par défaut est la ligne « par défaut » du menu publié, sinon l'option A, sinon le premier plat. Heures de Paris.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, Timelike, Utc, Weekday};
-use domain_eleve::DomainError;
+use domain_eleve::{DomainError, StatutDroit};
 use serde::Serialize;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -238,29 +240,53 @@ impl PgEnt {
         if !Self::role_can_manage_repas(role) {
             return Err(EntDbError::Forbidden);
         }
+        let (_, ouverture) = self.repas_service(etab, activite).await?;
+        let mangent: Vec<Uuid> = self
+            .repas_eleves_du_jour(etab, activite, jour, ouverture)
+            .await?
+            .iter()
+            .filter(|e| e.statut == StatutDroit::Du)
+            .map(|e| e.eleve_id)
+            .collect();
+        let choix = self
+            .repas_choix_comptes(etab, activite, jour, &mangent)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let plats = plats_du_menu(&mut tx, etab, activite, jour).await?;
-        let mut v = Vec::with_capacity(plats.len());
-        for (i, p) in plats.into_iter().enumerate() {
-            let nb_choix: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM ent_repas_choix_plat
-                  WHERE etablissement_id = $1 AND activite_id = $2 AND jour = $3 AND plat_id = $4",
-            )
-            .bind(etab)
-            .bind(activite)
-            .bind(jour)
-            .bind(p.id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-            v.push(PrevisionPlat {
+        Ok(plats
+            .into_iter()
+            .enumerate()
+            .map(|(i, p)| PrevisionPlat {
+                nb_choix: choix.get(&p.id).copied().unwrap_or(0),
                 plat_id: p.id,
                 libelle: p.libelle,
                 par_defaut: i == 0,
-                nb_choix,
-            });
-        }
-        Ok(v)
+            })
+            .collect())
+    }
+
+    /// Choix exprimés par plat, parmi les élèves qui mangent : le repas retiré ne compte plus.
+    pub(crate) async fn repas_choix_comptes(
+        &self,
+        etab: Uuid,
+        activite: Uuid,
+        jour: NaiveDate,
+        mangent: &[Uuid],
+    ) -> Result<HashMap<Uuid, i64>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<(Uuid, i64)> = sqlx::query_as(
+            "SELECT plat_id, count(*) FROM ent_repas_choix_plat
+              WHERE etablissement_id = $1 AND activite_id = $2 AND jour = $3 AND eleve_id = ANY($4)
+              GROUP BY plat_id",
+        )
+        .bind(etab)
+        .bind(activite)
+        .bind(jour)
+        .bind(mangent)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(l.into_iter().collect())
     }
 
     pub async fn repas_incident_declarer_for_actor(

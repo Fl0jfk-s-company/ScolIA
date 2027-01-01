@@ -6,7 +6,7 @@ use ent_web_ui::{Bouton, Selection, Squelette, Variante};
 use leptos::prelude::*;
 
 use super::budget::modele::euros;
-use crate::noyau::ecriture::Ecriture;
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
@@ -28,6 +28,8 @@ pub fn FacturesSortie(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
         let factures = LocalResource::new(move || async move { session::client().voyage_factures(id).await });
         let choix = RwSignal::new(String::new());
         let proposition = RwSignal::new(None::<(uuid::Uuid, ReclassementDto)>);
+        // La proposition ne change rien : la lire sans recharger la page, sinon elle disparaît aussitôt.
+        let lecture = Ecriture::nouveau(Callback::new(|_| {}));
         view! {
             {move || match factures.get() {
                 None => view! { <Squelette lignes=1 libelle="Chargement des factures…"/> }.into_any(),
@@ -48,15 +50,15 @@ pub fn FacturesSortie(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
                                     <ul>
                                         {v.rattachees.into_iter().map(|f| {
                                             let fid = f.id;
-                                            let retirable = !close && !f.imputee;
+                                            let retirable = !close && !f.imputee && !f.reclassee;
                                             view! {
                                                 <li>
                                                     {libelle(&f)}
                                                     {f.imputee.then_some(" · imputée au séjour")}
                                                     {f.reclassee.then_some(" · reclassement au séjour saisi")}
                                                     {f.reclassable.then(|| view! {
-                                                        " " <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                                                            ecriture.lancer(async move {
+                                                        " " <Bouton variante=Variante::Secondaire en_cours=lecture.en_cours on_click=Callback::new(move |_| {
+                                                            lecture.lancer(async move {
                                                                 let r = session::client().voyage_facture_reclasser(id, fid, false).await?;
                                                                 proposition.set(Some((fid, r)));
                                                                 Ok("Vérifiez le reclassement proposé, puis confirmez.".to_string())
@@ -79,6 +81,7 @@ pub fn FacturesSortie(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
                                     <p><strong>{format!("Total des factures : {}", euros(v.total_centimes))}</strong></p>
                                 }.into_any()
                             }}
+                            <RetourEcriture ecriture=lecture/>
                             {move || proposition.get().map(|(fid, r)| view! {
                                 <div class="ui-carte">
                                     <p><strong>{format!("Écriture proposée pour la facture {}", r.facture_numero)}</strong></p>
