@@ -87,6 +87,9 @@ fn Declencher(ecriture: Ecriture, lancee: RwSignal<Option<Uuid>>) -> impl IntoVi
                     options={ALERTES.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect::<Vec<_>>()}/>
                 <Case id="sur-exercice" libelle="Ceci est un exercice" coche=exercice/>
             </div>
+            {move || (exercice.get() && matches!(genre.get().as_str(), "intrusion" | "confinement")).then(|| view! {
+                <p>"Cet exercice demande quatre préalables : "<a href="/web/surete/exercices">"lancez-le depuis sa fiche"</a>"."</p>
+            })}
             <div class="dis-actions">
                 <Bouton variante=Variante::Danger on_click=Callback::new(move |_| confirmer.set(true))>
                     {move || if exercice.get() { "Déclencher un exercice" } else { "Déclencher une alerte réelle" }}

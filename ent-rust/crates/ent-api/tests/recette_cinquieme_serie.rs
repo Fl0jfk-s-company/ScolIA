@@ -540,3 +540,34 @@ fn badge_rappele_au_depart_d_un_agent() {
         assert_eq!(r.json["recap"]["badges_a_desactiver"], json!(0), "{}", r.texte);
     });
 }
+
+#[test]
+fn exercice_intrusion_seulement_depuis_sa_fiche() {
+    let Some(m) = monde() else { return };
+    rt().block_on(async {
+        let dir = m.jeton(Acteur::Direction);
+        // 1. Déclenchement direct d'un exercice d'intrusion ou de confinement : refusé, avec le chemin à suivre.
+        for nature in ["intrusion", "confinement"] {
+            let r = m.appel("POST", "/accueil/alerte", Some(&dir), Some(&json!({ "kind": nature, "exercice": true }))).await;
+            assert_eq!(r.statut, StatusCode::CONFLICT, "{}", r.texte);
+            assert!(r.texte.contains("Exercices de sûreté"), "{}", r.texte);
+        }
+        // 2. Depuis la fiche, une fois les préalables cochés.
+        let base = "/accueil/securite/exercices";
+        let fiche = json!({ "kind": "confinement", "prevu_le": chrono::Utc::now().date_naive(), "scenario": "Nuage", "observateurs": "" });
+        let r = m.appel("POST", base, Some(&dir), Some(&fiche)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let id = r.json.as_str().unwrap().to_string();
+        let prets = json!({ "forces_prevenues": true, "communaute_informee": true, "eleves_besoins_prepares": true, "sans_arme_factice": true });
+        let r = m.appel("POST", &format!("{base}/{id}/prealables"), Some(&dir), Some(&prets)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let r = m.appel("POST", &format!("{base}/{id}/lancer"), Some(&dir), None).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        // 3. L'alerte réelle passe toujours, même pendant l'exercice.
+        let r = m.appel("POST", "/accueil/alerte", Some(&dir), Some(&json!({ "kind": "intrusion", "exercice": false }))).await;
+        assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
+        let alerte = r.json["id"].as_str().unwrap().to_string();
+        let r = m.appel("POST", &format!("/accueil/alerte/{alerte}/lever"), Some(&dir), None).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+    });
+}

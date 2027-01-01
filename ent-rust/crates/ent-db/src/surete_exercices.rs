@@ -301,7 +301,7 @@ impl PgEnt {
         }
         // Une seule alerte ouverte par établissement : deux lancements simultanés n'en créent qu'une.
         let alerte = self
-            .declencher_alerte_a(etab, actor, role, &AlerteSaisieDto { kind, exercice: true }, maintenant)
+            .declencher_alerte_depuis_fiche(etab, actor, role, &AlerteSaisieDto { kind, exercice: true }, maintenant)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query("UPDATE ent_surete_exercice SET alerte_id = $3 WHERE etablissement_id = $1 AND id = $2 AND alerte_id IS NULL")

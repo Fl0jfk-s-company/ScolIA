@@ -55,7 +55,7 @@ async fn alerte_unique_levee_une_fois() {
         .await
         .is_err());
     // Une nouvelle alerte est possible une fois la précédente levée.
-    let b = ent.declencher_alerte_a(etab, acc, ACC, &saisie("confinement", true), t()).await.unwrap();
+    let b = ent.declencher_alerte_a(etab, acc, ACC, &saisie("autre", true), t()).await.unwrap();
     ent.lever_alerte_a(etab, acc, ACC, b.id, t()).await.unwrap();
 }
 
