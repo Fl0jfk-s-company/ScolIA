@@ -297,13 +297,21 @@ impl ApiClient {
         &self,
         id: Uuid,
     ) -> Result<Vec<ent_types::cahier::SeanceCahierDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/agenda/positionnements/{id}/cahier"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/agenda/positionnements/{id}/cahier"),
+            None,
+        )
+        .await
     }
 
     pub async fn programme_cahier_inscrire(&self, id: Uuid, seance: Uuid) -> Result<(), ApiError> {
-        self.appel(Methode::Post, &format!("/agenda/positionnements/{id}/cahier/{seance}"), None)
-            .await
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/positionnements/{id}/cahier/{seance}"),
+            None,
+        )
+        .await
     }
 
     pub async fn programme_reviser(

@@ -1,10 +1,11 @@
 //! Parcours et résultats venus d'ailleurs (socle 21, lot V5) : routes `/eva/v5/*` d'`ent-api`. Le serveur décide de tout.
 
 use ent_types::evaluations_v5::{
-    CompterExterneBody, DeclarerEnseignementExterneBody, DeclarerResultatExterneBody,
-    EnseignementExterneDto, ParcoursPeriodeDto, PublierMoyenneExterneBody, ResultatExterneDto,
+    AppreciationExterneFamilleDto, CompterExterneBody, DeclarerEnseignementExterneBody,
+    DeclarerResultatExterneBody, EnseignementExterneDto, ParcoursPeriodeDto,
+    PoserMoyenneStatutBody, PublierMoyenneExterneBody, ResultatExterneDto,
     ResultatExterneFamilleDto, RetirerExterneBody, RetirerMoyenneExterneBody,
-    SaisirMoyenneExterneBody, AppreciationExterneFamilleDto, PoserMoyenneStatutBody,
+    SaisirMoyenneExterneBody,
 };
 use uuid::Uuid;
 

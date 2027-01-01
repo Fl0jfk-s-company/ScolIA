@@ -75,7 +75,7 @@ async fn payeur_interdit_de_communication_rien_ne_part_et_la_compta_le_sait() {
         return;
     };
     let (etab, parent) = (cast.etablissement_id, cast.parent_lea.user_id);
-    let jour = chrono::Utc::now().date_naive() + chrono::Duration::days(30);
+    let jour = domain_eleve::horloge::jour_paris() + chrono::Duration::days(30);
     let f = crate::tests_paiements_p3::famille(&ent, &cast, parent, &[(1, 1000, jour)]).await;
     let foyer = f.foyer;
     let eleve: Uuid = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_lien WHERE etablissement_id = $1 AND foyer_id = $2")
