@@ -72,6 +72,7 @@ pub mod delegations;
 pub mod deliberations_organisme;
 pub mod demandes;
 pub mod demandes_famille;
+pub mod demandes_structure;
 pub mod discipline;
 pub mod documents;
 pub mod documents_eleve;

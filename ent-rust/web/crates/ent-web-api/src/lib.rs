@@ -462,7 +462,11 @@ mod specialites;
 mod structure_calendrier;
 mod structure_cours;
 pub use structure_cours::NouveauCours;
+mod structure_demandes;
 mod structure_enseignements;
+pub use structure_demandes::{
+    CorrectionGroupeResultat, CorrectionGroupeSaisie, MembreCoursDto, MembreCoursSaisie,
+};
 mod structure_groupes;
 mod structure_offre;
 mod structure_periodes;

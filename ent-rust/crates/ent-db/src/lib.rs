@@ -843,6 +843,7 @@ mod restauration_r3;
 mod restauration_r9;
 mod restauration_r12;
 mod restauration_r4;
+mod restauration_r4_choix;
 pub mod instances_dem0;
 pub mod elections_dem1;
 pub mod elections_ca;
@@ -1148,6 +1149,7 @@ pub mod structure_matieres_fichier;
 pub mod structure_previsions;
 pub mod structure_composition;
 pub mod structure_cours;
+pub mod structure_demandes;
 pub mod structure_enseignements;
 pub mod structure_groupes;
 pub mod structure_calendrier;
@@ -1600,6 +1602,10 @@ pub mod voyages_fijais;
 pub mod voyages_terrain;
 pub mod voyages_bilan;
 pub mod voyages_bilan_pieces;
+pub mod voyages_factures;
+pub mod voyages_natures;
+pub mod voyages_dossier_comptable;
+pub mod voyages_reclassement;
 pub mod voyages_tiers;
 pub mod voyages_conservation;
 pub mod voyages_ia;
@@ -1752,6 +1758,7 @@ pub use restauration_r8::{
     CommandeGroupe, CommandeGroupeSaisie, CommandeSortieRecue, LigneSortie, PanierAttendu, PaniersDuJour,
 };
 pub use restauration_r4::{JourRepas, ResultatReservation};
+pub use restauration_r4_choix::{ChoixJour, IncidentReservation, PlatChoix, PrevisionPlat};
 pub use restauration_r5::{PlatSaisi, PlatVue};
 pub use restauration_r5_menus::{
     JourSemaine, LigneMenuSaisie, LigneMenuVue, LigneSemaine, MenuVue, PublicationMenu, VersionMenuVue,
@@ -2744,6 +2751,8 @@ mod tests_voyages_v9_etranger;
 mod tests_voyages_v5;
 #[cfg(test)]
 mod tests_voyages_v11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_voyages_factures;
 #[cfg(test)]
 mod tests_voyages_v15;
 #[cfg(test)]

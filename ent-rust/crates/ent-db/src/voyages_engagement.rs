@@ -25,6 +25,7 @@ use crate::ref_commun::{db, introuvable, invalide, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::voyages_exigences::AUTORISATION;
 use crate::voyages_exigences_repo::DecisionRecue;
+use crate::voyages_pdf::{rendre, Bloc};
 use crate::voyages_repo::{charger_avec_acces, interdit, journaliser, personne_de, refus, tx, Fait};
 
 const ETATS_ABSENTS: &str = "('propose', 'liste_attente', 'desiste', 'retire', 'exclu_disciplinaire')";
@@ -118,13 +119,15 @@ pub struct EngagementFamille {
     pub paiement_modalites: Option<String>,
     /// Dernier prix annoncé aux familles ; absent tant qu'aucun prix n'est figé.
     pub prix_centimes: Option<i64>,
+    /// Inscriptions closes : plus d'acceptation depuis l'espace (le refus reste possible).
+    pub inscriptions_closes: bool,
 }
 
 #[allow(clippy::type_complexity)]
-type LigneFamille = (Uuid, Uuid, String, DateTime<Utc>, DateTime<Utc>, Option<String>, String, Option<String>, Option<String>, Option<String>, Option<String>, Option<i64>);
+type LigneFamille = (Uuid, Uuid, String, DateTime<Utc>, DateTime<Utc>, Option<String>, String, Option<String>, Option<String>, Option<String>, Option<String>, Option<i64>, bool);
 
 fn vue_famille(r: LigneFamille) -> EngagementFamille {
-    let (sortie_id, participant_id, titre, debut, fin, point_rendez_vous, enfant_prenom, decision, campagne, destination_libelle, paiement_modalites, prix_centimes) = r;
+    let (sortie_id, participant_id, titre, debut, fin, point_rendez_vous, enfant_prenom, decision, campagne, destination_libelle, paiement_modalites, prix_centimes, inscriptions_closes) = r;
     EngagementFamille {
         sortie_id,
         participant_id,
@@ -138,6 +141,7 @@ fn vue_famille(r: LigneFamille) -> EngagementFamille {
         destination_libelle,
         paiement_modalites,
         prix_centimes,
+        inscriptions_closes,
     }
 }
 
@@ -150,7 +154,8 @@ fn requete_famille(filtre: &str) -> String {
                      THEN (SELECT c.statut FROM ent_sortie_campagne c WHERE c.etablissement_id = s.etablissement_id AND c.sortie_id = s.id) END,
                 s.destination_libelle, s.paiement_modalites,
                 (SELECT x.montant_centimes FROM ent_sortie_prix_fige x
-                  WHERE x.etablissement_id = s.etablissement_id AND x.sortie_id = s.id ORDER BY x.rang DESC LIMIT 1)
+                  WHERE x.etablissement_id = s.etablissement_id AND x.sortie_id = s.id ORDER BY x.rang DESC LIMIT 1),
+                (s.inscriptions_closes_le IS NOT NULL OR COALESCE(s.inscription_limite < ent_aujourdhui_etab($1), false))
            FROM ent_sortie_invitation i
            JOIN ent_sortie s ON s.etablissement_id = i.etablissement_id AND s.id = i.sortie_id
            JOIN ent_sortie_participant sp ON sp.etablissement_id = i.etablissement_id AND sp.id = i.participant_id
@@ -217,6 +222,71 @@ impl PgEnt {
         let v = engagement_de(&mut t, a, sortie, participant).await?;
         t.commit().await.map_err(db)?;
         Ok(construire_ics(v.sortie_id, &v.titre, v.debut, v.fin, v.point_rendez_vous.as_deref()))
+    }
+
+    /// Ma réponse signée, en PDF : ce que le serveur a enregistré (décision, date, empreinte de ce qui était affiché). Ce n'est pas
+    /// une signature électronique qualifiée. Si le dossier a changé depuis, le document le dit.
+    pub async fn voyage_engagement_pdf(&self, a: &Acteur<'_>, sortie: Uuid, participant: Uuid) -> Result<Vec<u8>, EntDbError> {
+        let mut t = tx(self, a).await?;
+        let v = engagement_de(&mut t, a, sortie, participant).await?;
+        let personne = signataire_de(&mut t, a).await?.ok_or_else(introuvable)?;
+        let ligne: Option<(Option<String>, Option<String>, Option<String>, Option<i64>)> = sqlx::query_as(
+            "SELECT to_char(i.signee_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY à HH24:MI'), i.vue_sha256,
+                    (SELECT btrim(coalesce(p.prenom, '') || ' ' || p.nom) FROM ent_personne p WHERE p.etablissement_id = i.etablissement_id AND p.id = i.personne_id),
+                    (SELECT x.montant_centimes FROM ent_sortie_prix_fige x
+                      WHERE x.etablissement_id = i.etablissement_id AND x.sortie_id = i.sortie_id AND x.fige_le <= i.signee_le ORDER BY x.rang DESC LIMIT 1)
+               FROM ent_sortie_invitation i
+              WHERE i.etablissement_id = $1 AND i.participant_id = $2 AND i.personne_id = $3 AND i.revoque_le IS NULL AND i.decision IS NOT NULL",
+        )
+        .bind(a.etablissement_id)
+        .bind(participant)
+        .bind(personne)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?;
+        let Some((Some(signee), Some(sha), signataire, prix)) = ligne else {
+            return Err(refus(RefusMetier::Conflit, "Vous n'avez pas encore répondu pour cette sortie."));
+        };
+        let dates: (String, String) = sqlx::query_as(
+            "SELECT to_char($1::timestamptz AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY à HH24:MI'),
+                    to_char($2::timestamptz AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY à HH24:MI')",
+        )
+        .bind(v.debut)
+        .bind(v.fin)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
+        t.commit().await.map_err(db)?;
+        let inchange = empreinte_vue(&v.titre, v.debut, v.fin, v.point_rendez_vous.as_deref(), &v.enfant_prenom, prix) == sha;
+        let reponse = if v.decision.as_deref() == Some("accepte") { "J'accepte" } else { "Je refuse" };
+        let mut blocs = vec![
+            Bloc::Titre(format!("Engagement de la famille — {}", v.titre)),
+            Bloc::Paragraphe(format!("Élève : {}", v.enfant_prenom)),
+            Bloc::Paragraphe(format!("Du {} au {}", dates.0, dates.1)),
+        ];
+        if let Some(d) = &v.destination_libelle {
+            blocs.push(Bloc::Paragraphe(format!("Destination : {d}")));
+        }
+        if let Some(r) = &v.point_rendez_vous {
+            blocs.push(Bloc::Paragraphe(format!("Rendez-vous : {r}")));
+        }
+        if let Some(p) = prix {
+            blocs.push(Bloc::Paragraphe(format!("Prix affiché : {} €", crate::voyages_argent::euros(p))));
+        }
+        if let Some(m) = &v.paiement_modalites {
+            blocs.push(Bloc::Paragraphe(format!("Paiement : {m}")));
+        }
+        blocs.push(Bloc::Espace);
+        blocs.push(Bloc::SousTitre(format!("Réponse : {reponse}")));
+        blocs.push(Bloc::Paragraphe(format!(
+            "Donnée par {} depuis son espace personnel le {signee}.",
+            signataire.unwrap_or_else(|| "le titulaire du compte".into())
+        )));
+        blocs.push(Bloc::Paragraphe(format!("Empreinte de ce qui était affiché à la réponse (SHA-256) : {sha}")));
+        if !inchange {
+            blocs.push(Bloc::Paragraphe("Attention : le dossier de la sortie a changé depuis cette réponse. Les informations ci-dessus sont celles d'aujourd'hui.".into()));
+        }
+        Ok(rendre(&format!("ScolIA — engagement de la famille — {}", v.titre), &blocs))
     }
 
     /// Signe (`accepte` ou `refuse`) pour mon enfant. La décision est écrite par le moteur d'exigences, qui

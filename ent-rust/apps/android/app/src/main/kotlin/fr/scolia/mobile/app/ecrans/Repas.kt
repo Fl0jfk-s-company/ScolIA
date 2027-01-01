@@ -41,6 +41,10 @@ import fr.scolia.mobile.app.ui.Ligne
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.core.AllergenesMenu
+import fr.scolia.mobile.core.ChoisirPlatBody
+import fr.scolia.mobile.core.ChoixDuJour
+import fr.scolia.mobile.core.choisirPlatRepas
+import fr.scolia.mobile.core.choixRepas
 import fr.scolia.mobile.core.DemandeJoursBody
 import fr.scolia.mobile.core.JoursRepasEleve
 import fr.scolia.mobile.core.demanderJoursRepas
@@ -211,12 +215,16 @@ private fun DroitDe(modele: AppModele, eleveId: String, lundi: LocalDate) {
     Chargeur("droit-$eleveId-$lundi-$version", modele::sessionPerdue, {
         directRepas(
             try {
-                client.calendrierRepas(eleveId, lundi.toString(), lundi.plusDays(4).toString())
+                val du = lundi.toString()
+                val au = lundi.plusDays(4).toString()
+                val calendrier = client.calendrierRepas(eleveId, du, au)
+                val choix = try { client.choixRepas(eleveId, du, au) } catch (e: ErreurApi.Interdit) { emptyList() } catch (e: ErreurApi.Introuvable) { emptyList() }
+                calendrier to choix
             } catch (e: ErreurApi.Interdit) {
-                emptyList<JourRepas>()
+                emptyList<JourRepas>() to emptyList<ChoixDuJour>()
             },
         )
-    }) { lignes, _ ->
+    }) { (lignes, choix), _ ->
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (lignes.isEmpty()) Text("Ni repas compté ni réservation possible cette semaine.")
         lignes.forEach { l ->
@@ -233,6 +241,7 @@ private fun DroitDe(modele: AppModele, eleveId: String, lundi: LocalDate) {
                     null
                 }
             }
+            Restauration.choixDe(choix, l.activiteId, l.jour)?.let { ChoisirPlat(modele, eleveId, it, fin) }
             if (l.peutPrevenir) PoserDispense(modele, eleveId, l.activiteId, l.jour, l.service, fin)
             val dispense = l.dispenseId
             if (dispense != null && l.peutReprendre) {
@@ -296,6 +305,27 @@ private fun JoursHabituels(modele: AppModele, eleveId: String) {
             HorizontalDivider()
         }
     }
+}
+
+/** R4 : le plat du jour parmi ceux proposés. Sans choix, le plat par défaut est servi. */
+@Composable
+private fun ChoisirPlat(modele: AppModele, eleveId: String, c: ChoixDuJour, termine: (String?) -> Unit) {
+    Text("Plat", style = MaterialTheme.typography.titleSmall)
+    c.plats.forEach { p ->
+        if (c.modifiable && p.id != c.choisi) {
+            Geste(Restauration.libellePlat(p, c), "plat-${c.jour}-${p.id}", modele, termine) {
+                val corps = ChoisirPlatBody(c.activiteId, c.jour.take(10), p.id)
+                modele.cles.executer(Restauration.intentionChoix(eleveId, corps)) { k -> modele.client!!.choisirPlatRepas(eleveId, corps, k) }
+                null
+            }
+        } else {
+            Text(Restauration.libellePlat(p, c))
+        }
+    }
+    Text(
+        if (c.modifiable) Restauration.libelleLimite(c.limite) else "Le choix du plat est clos.",
+        style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 @Composable

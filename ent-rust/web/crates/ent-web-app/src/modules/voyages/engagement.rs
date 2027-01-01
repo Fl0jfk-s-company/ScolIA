@@ -93,9 +93,15 @@ fn CarteEngagement(
             {e.paiement_modalites.clone().map(|m| view! { <p class="voy-carte__detail">{format!("Paiement : {m}")}</p> })}
             <div class="voy-actions">
                 {signable.then(|| view! {
-                    <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours
-                        libelle_accessible=format!("Accepter pour {}", e.enfant_prenom)
-                        on_click=Callback::new(move |_| signer("accepte", "Votre accord est enregistré."))>"J'accepte"</Bouton>
+                    {if e.inscriptions_closes {
+                        view! { <p class="voy-note">"Inscriptions closes : pour accepter, adressez-vous au secrétariat."</p> }.into_any()
+                    } else {
+                        view! {
+                            <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours
+                                libelle_accessible=format!("Accepter pour {}", e.enfant_prenom)
+                                on_click=Callback::new(move |_| signer("accepte", "Votre accord est enregistré."))>"J'accepte"</Bouton>
+                        }.into_any()
+                    }}
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
                         libelle_accessible=format!("Refuser pour {}", e.enfant_prenom)
                         on_click=Callback::new(move |_| signer("refuse", "Votre refus est enregistré."))>"Je refuse"</Bouton>
@@ -113,6 +119,21 @@ fn CarteEngagement(
                             }
                         });
                     })>"Ajouter à mon agenda"</Bouton>
+                {e.decision.is_some().then(|| view! {
+                    <Bouton variante=Variante::Discret
+                        on_click=Callback::new(move |_| {
+                            leptos::task::spawn_local(async move {
+                                match session::client().voyage_engagement_pdf(sid, pid).await {
+                                    Ok(o) => {
+                                        if let Err(m) = crate::noyau::telechargement::enregistrer_telechargement("engagement.pdf", "application/pdf", &o) {
+                                            ics_erreur.set(Some(m));
+                                        }
+                                    }
+                                    Err(err) => ics_erreur.set(Some(err.message_utilisateur())),
+                                }
+                            });
+                        })>"Télécharger ma réponse (PDF)"</Bouton>
+                })}
             </div>
             {move || ics_erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             {signable.then(|| view! {
