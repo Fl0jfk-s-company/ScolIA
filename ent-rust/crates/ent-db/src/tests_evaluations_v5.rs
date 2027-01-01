@@ -831,6 +831,18 @@ async fn v5_ce06_une_moyenne_externe_vaut_moyenne_de_matiere_sans_double_compte(
         .unwrap();
     assert_eq!(moyenne(&ent, &w, a, w.francais, w.t1, false).await, Some(12_000));
 
+    // Après l'arrêt, le professeur ne touche plus au statut ; la direction le peut encore.
+    arreter(&ent, &w, w.t1, w.classe_a).await;
+    let r = ent
+        .eva_v5_poser_moyenne_statut_for_actor(w.etab, prof_fr, PROF, jour(), a, &pose(Some("en_attente")))
+        .await;
+    assert!(matches!(r, Err(EntDbError::SaisieInvalide(_))), "{r:?}");
+    for statut in [Some("en_attente"), None] {
+        ent.eva_v5_poser_moyenne_statut_for_actor(w.etab, w.direction, DIR, jour(), a, &pose(statut))
+            .await
+            .unwrap();
+    }
+
     // V16 : une appréciation sans moyenne exige un texte, se publie et se lit côté famille.
     let appreciation = |texte: Option<&str>| SaisirMoyenneExterneBody {
         appreciation_transcrite: texte.map(String::from),

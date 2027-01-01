@@ -11,7 +11,8 @@ ALTER TABLE eva_moyenne_externe DROP CONSTRAINT IF EXISTS eva_moyenne_externe_pu
 ALTER TABLE eva_moyenne_externe ADD CONSTRAINT eva_moyenne_externe_publication_statut_chk
     CHECK (publiee_le IS NULL OR statut IN ('moyenne', 'appreciation')) NOT VALID;
 
-CREATE OR REPLACE FUNCTION ent_trg_eva_moyenne_externe() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION ent_trg_eva_moyenne_externe() RETURNS trigger LANGUAGE plpgsql
+    SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
     v_eleve uuid;
     v_motif text;
