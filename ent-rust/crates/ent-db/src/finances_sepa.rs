@@ -571,7 +571,8 @@ impl PgEnt {
                     if e.date_echeance <= b.date_execution
                         && couvert < e.montant_centimes
                         && e.prelevement.is_none()
-                        && !e.perdue
+                        // Une échéance effacée est aussi gelée : elle reste comptée comme écartée, avec son motif.
+                        && (!e.perdue || e.gelee)
                     {
                         // Départ de l'élève : l'arrêt tient jusqu'à l'avoir de sortie (7290).
                         if crate::finances::echeance_arretee(&mut tx, etab, f.id, e.date_echeance).await? {

@@ -8,7 +8,7 @@ mod modele;
 pub use modele::{euros, le_jour, remise_retenue};
 
 use ent_types::paiements_recouvrement::{
-    CreditDto, CreditFamilleDto, RemboursementDto, SituationDto,
+    CreditDto, CreditFamilleDto, DeclarationCautionDto, RemboursementDto, SituationDto,
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
@@ -311,6 +311,52 @@ fn CarteSituation(s: SituationDto, ecriture: Ecriture) -> impl IntoView {
 }
 
 /// Ce que le foyer a versé au titre d'une caution, et la déclaration d'une caution reçue hors de l'ENT.
+/// Une déclaration faite à la main : annulable avec motif tant que la somme n'a pas été rendue.
+#[component]
+fn LigneDeclaration(
+    declaration: DeclarationCautionDto,
+    relu: RwSignal<u32>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let id = declaration.id;
+    let motif = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let phrase = format!(
+        "Déclarée le {} : {} ({})",
+        declaration.declaree_le.format("%d/%m/%Y"),
+        euros(declaration.montant_centimes),
+        declaration.motif
+    );
+    let annuler = move || {
+        let t = motif.get_untracked().trim().to_string();
+        if t.chars().count() < 3 {
+            return erreur.set(Some(
+                "Un motif d'au moins trois caractères est obligatoire.".into(),
+            ));
+        }
+        erreur.set(None);
+        ecriture.lancer(async move {
+            session::client()
+                .caution_annuler_declaration(id, &t)
+                .await?;
+            relu.update(|v| *v += 1);
+            Ok("Déclaration annulée : elle reste au journal et ne compte plus.".to_string())
+        });
+    };
+    match declaration.annulation_motif {
+        Some(m) => view! { <p class="texte-attenue">{format!("{phrase} — annulée : {m}")}</p> }.into_any(),
+        None => view! {
+            <details>
+                <summary>{phrase}</summary>
+                <ChampTexte id=format!("cred-caution-annul-{id}") libelle="Pourquoi l'annuler (ex. montant mal saisi)".to_string() valeur=motif/>
+                {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                    on_click=Callback::new(move |_| annuler())>"Annuler cette déclaration"</Bouton>
+            </details>
+        }.into_any(),
+    }
+}
+
 #[component]
 fn CautionRecue(foyer: RwSignal<String>, ecriture: Ecriture) -> impl IntoView {
     let relu = RwSignal::new(0u32);
@@ -365,6 +411,9 @@ fn CautionRecue(foyer: RwSignal<String>, ecriture: Ecriture) -> impl IntoView {
                 <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
                     on_click=Callback::new(move |_| declarer())>"Déclarer reçue"</Bouton>
             </details>
+            {c.declarations.into_iter().map(|d| view! {
+                <LigneDeclaration declaration=d relu=relu ecriture=ecriture/>
+            }).collect_view()}
         })}
     }
 }
