@@ -521,7 +521,8 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 for (e, couvert) in echeances_couvertes(&mut tx, etab, f).await? {
-                    if e.perdue {
+                    // Une échéance effacée est aussi gelée : elle reste listée comme écartée, avec le motif du surendettement.
+                    if e.perdue && !e.gelee {
                         continue;
                     }
                     let reste = e.montant_centimes - couvert;

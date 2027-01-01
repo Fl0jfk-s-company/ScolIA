@@ -276,6 +276,9 @@ pub struct RapportFaitsDto {
     pub avoirs: i64,
     pub encaissements: i64,
     pub rejets: i64,
+    /// Pertes sur créances (654) passées par ce rattrapage.
+    #[serde(default)]
+    pub pertes: i64,
     pub refuses: Vec<FaitRefuseDto>,
 }
 

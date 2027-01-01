@@ -169,6 +169,12 @@ impl ApiClient {
         self.appel(Methode::Get, "/paiements/remises", None).await
     }
 
+    /// `GET /paiements/remises/{id}` : le bordereau avec ses chèques.
+    pub async fn gch_remise(&self, id: Uuid) -> Result<RemiseDto, ApiError> {
+        self.appel(Methode::Get, &format!("/paiements/remises/{id}"), None)
+            .await
+    }
+
     /// `POST /paiements/remises` : bordereau de remise de chèques (500 au plus).
     pub async fn gch_creer_remise(&self, b: &CreerRemiseBody) -> Result<RemiseDto, ApiError> {
         self.appel(Methode::Post, "/paiements/remises", Some(corps(b)?))

@@ -2,7 +2,7 @@
 //! recevabilité (l'état de créance est figé), poser la date du BODACC, enregistrer la décision de la commission. Le serveur
 //! exclut du prélèvement les échéances antérieures à la recevabilité ; rien n'est décidé sans une personne habilitée.
 
-use ent_types::paiements_surendettement::SurendettementDto;
+use ent_types::paiements_surendettement::{EcheancierCommissionBody, SurendettementDto};
 use ent_web_api::ApiError;
 use ent_web_ui::{
     AccesRefuse, Alerte, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
@@ -54,6 +54,32 @@ pub fn centimes_saisis(s: &str) -> Option<i64> {
         .checked_mul(100)?
         .checked_add(cents)?;
     (total > 0).then_some(total)
+}
+
+/// Saisie de l'échéancier de la commission.
+pub fn saisie_echeancier(
+    nb: &str,
+    premiere: &str,
+    total: &str,
+) -> Result<EcheancierCommissionBody, &'static str> {
+    let nb_echeances = nb
+        .trim()
+        .parse::<i32>()
+        .ok()
+        .filter(|n| (1..=84).contains(n))
+        .ok_or("Indiquez le nombre de mensualités (1 à 84).")?;
+    let premiere_echeance = chrono::NaiveDate::parse_from_str(premiere.trim(), "%Y-%m-%d")
+        .map_err(|_| "Indiquez la première mensualité (AAAA-MM-JJ).")?;
+    let montant_centimes = if total.trim().is_empty() {
+        None
+    } else {
+        Some(centimes_saisis(total).ok_or("Total à rembourser illisible (ex. 1200,50).")?)
+    };
+    Ok(EcheancierCommissionBody {
+        nb_echeances,
+        premiere_echeance,
+        montant_centimes,
+    })
 }
 
 #[component]
@@ -152,6 +178,9 @@ fn CarteProcedure(p: SurendettementDto, ecriture: Ecriture) -> impl IntoView {
     let motif = RwSignal::new(String::new());
     let perte = RwSignal::new(String::new());
     let date_bodacc = RwSignal::new(String::new());
+    let nb = RwSignal::new(String::new());
+    let premiere = RwSignal::new(String::new());
+    let total = RwSignal::new(String::new());
     let invalide = RwSignal::new(None::<String>);
     let sans_bodacc = p.date_bodacc.is_none();
     let poser_bodacc = move || {
@@ -190,10 +219,27 @@ fn CarteProcedure(p: SurendettementDto, ecriture: Ecriture) -> impl IntoView {
         } else {
             None
         };
+        let echeancier = if matches!(d.as_str(), "plan" | "mesures")
+            && (d == "plan" || !nb.get_untracked().trim().is_empty())
+        {
+            match saisie_echeancier(
+                &nb.get_untracked(),
+                &premiere.get_untracked(),
+                &total.get_untracked(),
+            ) {
+                Ok(e) => Some(e),
+                Err(m) => {
+                    invalide.set(Some(m.into()));
+                    return;
+                }
+            }
+        } else {
+            None
+        };
         invalide.set(None);
         ecriture.lancer(async move {
             session::client()
-                .surendettement_decider(id, &d, m.trim(), perte_centimes)
+                .surendettement_decider(id, &d, m.trim(), perte_centimes, echeancier)
                 .await?;
             Ok("Décision enregistrée.".to_string())
         });
@@ -207,6 +253,7 @@ fn CarteProcedure(p: SurendettementDto, ecriture: Ecriture) -> impl IntoView {
             {p.limite_declaration_creance.map(|d| view! { <p class="texte-attenue">{format!("Déclaration de la créance avant le {}.", d.format("%d/%m/%Y"))}</p> })}
             {p.limite_bodacc.map(|d| view! { <p class="texte-attenue">{format!("Limite après publication au BODACC : {}.", d.format("%d/%m/%Y"))}</p> })}
             {p.perte_centimes.map(|c| view! { <p>{format!("Perte constatée : {}.", euros(c))}</p> })}
+            {p.plan_numero.map(|n| view! { <p>{format!("Échéancier de la commission : plan n° {n}, suivi dans les plans de paiement.")}</p> })}
             {p.decision_motif.clone().map(|m| view! { <p>{format!("Décision : {m}")}</p> })}
             {en_cours.then(|| view! {
                 <div class="pile">
@@ -223,6 +270,10 @@ fn CarteProcedure(p: SurendettementDto, ecriture: Ecriture) -> impl IntoView {
                     ]/>
                     <ChampTexte id=format!("sur-mot-{id}") libelle="Motif ou référence de la décision".to_string() valeur=motif requis=true/>
                     <ChampTexte id=format!("sur-per-{id}") libelle="Montant perdu en euros (effacement seulement)".to_string() valeur=perte requis=false/>
+                    <p class="texte-attenue">"Échéancier fixé par la commission (obligatoire pour un plan) : la famille le verra dans ses plans de paiement."</p>
+                    <ChampTexte id=format!("sur-nb-{id}") libelle="Nombre de mensualités (1 à 84)".to_string() valeur=nb requis=false/>
+                    <ChampTexte id=format!("sur-prem-{id}") libelle="Première mensualité (AAAA-MM-JJ)".to_string() valeur=premiere requis=false/>
+                    <ChampTexte id=format!("sur-tot-{id}") libelle="Total à rembourser en euros (vide : toute la créance restante)".to_string() valeur=total requis=false/>
                     {move || invalide.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
                     <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
                         on_click=Callback::new(move |_| decider())>"Enregistrer la décision"</Bouton>
@@ -246,5 +297,12 @@ mod tests {
         assert!(jour_valide("2026-12-18"));
         assert!(!jour_valide("18/12/2026"));
         assert_eq!(libelle_statut("efface"), "Dette effacée");
+        assert_eq!(
+            saisie_echeancier("12", "2027-02-05", "")
+                .unwrap()
+                .montant_centimes,
+            None
+        );
+        assert!(saisie_echeancier("0", "2027-02-05", "").is_err());
     }
 }

@@ -191,6 +191,48 @@ async fn assurer_schema_annulation(
     Ok(())
 }
 
+/// Schéma « perte sur créance » (654 contre le compte de la famille), posé au premier besoin.
+async fn assurer_schema_perte(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    entite: Uuid,
+    le: DateTime<Utc>,
+) -> Result<(), EntDbError> {
+    let sid = Uuid::new_v4();
+    let pose = sqlx::query(
+        "INSERT INTO ent_cg_schema (id, etablissement_id, entite_id, type_fait, libelle, journal_type, version, du, cree_le) \
+         SELECT $1, $2, $3, 'perte_creance', 'Perte sur une créance de famille', 'od', 1, DATE '2000-01-01', $4 \
+          WHERE NOT EXISTS (SELECT 1 FROM ent_cg_schema WHERE etablissement_id = $2 AND entite_id = $3 AND type_fait = 'perte_creance')",
+    )
+    .bind(sid)
+    .bind(etab)
+    .bind(entite)
+    .bind(le)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    if pose.rows_affected() == 0 {
+        return Ok(());
+    }
+    let compte = crate::comptabilite::compte_par_numero(conn, etab, entite, "654000").await?.0;
+    for (ordre, sens, source, fixe) in [(1i16, "D", "fixe", Some(compte)), (2, "C", "tiers", None)] {
+        sqlx::query(
+            "INSERT INTO ent_cg_schema_ligne (id, etablissement_id, schema_id, ordre, role_montant, sens, source_compte, compte_id, optionnel) \
+             VALUES (gen_random_uuid(), $1, $2, $3, 'montant', $4, $5, $6, false)",
+        )
+        .bind(etab)
+        .bind(sid)
+        .bind(ordre)
+        .bind(sens)
+        .bind(source)
+        .bind(fixe)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    }
+    Ok(())
+}
+
 /// Numéros des factures, avoirs, règlements et rejets datés de `du` à `au` sans écriture (mêmes critères que le
 /// rattrapage). N'y sont pas, faute de schéma validé : les pièces portant une bourse (441) et les imputations de crédits.
 pub(crate) async fn pieces_sans_ecriture(
@@ -235,6 +277,12 @@ pub(crate) async fn pieces_sans_ecriture(
                 AND (r.traite_le AT TIME ZONE $4)::DATE BETWEEN $2 AND $3 \
                 AND NOT EXISTS (SELECT 1 FROM ent_cg_ecriture e WHERE e.etablissement_id = r.etablissement_id \
                                 AND e.origine_type = 'rejet_prelevement' AND e.origine_id = r.id) \
+            UNION ALL \
+            SELECT 'perte ' || f.numero FROM ent_pay_creance_perte p \
+               JOIN ent_fac_facture f ON f.id = p.facture_id AND f.etablissement_id = p.etablissement_id \
+              WHERE p.etablissement_id = $1 AND (p.decide_le AT TIME ZONE $4)::DATE BETWEEN $2 AND $3 \
+                AND NOT EXISTS (SELECT 1 FROM ent_cg_ecriture e WHERE e.etablissement_id = p.etablissement_id \
+                                AND e.origine_type = 'perte_creance' AND e.origine_id = p.id) \
          ) x ORDER BY x.libelle LIMIT 5000",
     )
     .bind(etab)
@@ -545,6 +593,67 @@ impl PgEnt {
             match r {
                 Ok(()) => rapport.rejets += 1,
                 Err(e) => echecs.push(("rejet_prelevement", numero, motif(&e))),
+            }
+        }
+
+        // Les pertes sur créances (socle 48 et effacements de surendettement) : 654 contre le compte de la famille.
+        let pertes: Vec<(Uuid, String, Option<Uuid>, i64, NaiveDate)> = sqlx::query_as(
+            "SELECT p.id, f.numero, f.compte_id, p.montant_centimes, (p.decide_le AT TIME ZONE $4)::DATE \
+               FROM ent_pay_creance_perte p \
+               JOIN ent_fac_facture f ON f.id = p.facture_id AND f.etablissement_id = p.etablissement_id \
+              WHERE p.etablissement_id = $1 AND (p.decide_le AT TIME ZONE $4)::DATE BETWEEN $2 AND $3 \
+                AND NOT EXISTS (SELECT 1 FROM ent_cg_ecriture x WHERE x.etablissement_id = p.etablissement_id \
+                                AND x.origine_type = 'perte_creance' AND x.origine_id = p.id) \
+              ORDER BY p.decide_le, p.id LIMIT $5",
+        )
+        .bind(etab)
+        .bind(b.du)
+        .bind(b.au)
+        .bind(&fuseau)
+        .bind(MAX_FAITS as i64)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for (id, numero, compte, montant, jour) in pertes {
+            let r = async {
+                let mut sp = sqlx::Connection::begin(&mut *tx).await.map_err(db)?;
+                let resultat = async {
+                    let fin = compte.ok_or_else(|| refus("compte payeur manquant sur la pièce"))?;
+                    let tiers = tiers_famille(&mut sp, etab, entite, fin, maintenant).await?;
+                    assurer_schema_perte(&mut sp, etab, entite, maintenant).await?;
+                    let fait = FaitComptable {
+                        type_fait: "perte_creance".into(),
+                        fait_id: id,
+                        version: 1,
+                        date_fait: jour,
+                        date_piece: Some(jour),
+                        piece_ref: Some(numero.clone()),
+                        libelle: format!("Perte sur créance {numero}"),
+                        journal_code: None,
+                        parallele: false,
+                        imputations: vec![ImputationFait {
+                            role: "montant".into(),
+                            montant_centimes: montant,
+                            compte_numero: None,
+                            tiers_id: Some(tiers),
+                        }],
+                    };
+                    self.cg_comptabiliser_conn(&mut sp, etab, actor, &fait, false, maintenant)
+                        .await
+                }
+                .await;
+                match resultat {
+                    Ok(_) => sp.commit().await.map_err(db),
+                    Err(e) => {
+                        let _ = sp.rollback().await;
+                        Err(e)
+                    }
+                }
+            }
+            .await;
+            match r {
+                Ok(()) => rapport.pertes += 1,
+                Err(e) => echecs.push(("perte_creance", numero, motif(&e))),
             }
         }
 
