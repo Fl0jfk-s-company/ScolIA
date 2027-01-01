@@ -19,6 +19,7 @@ use uuid::Uuid;
 
 use crate::orientation_or1::ori_evenement;
 use crate::orientation_or2::{annee_ou_courante, texte_libre};
+use crate::orientation_or8::EST_PP_DE;
 use crate::ref_commun::db;
 use crate::sante_s1::{introuvable, refus, texte_ligne};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
@@ -340,11 +341,20 @@ impl PgEnt {
 
     /// File des entretiens à traiter (demandés ou planifiés) de l'année : gestionnaires.
     pub async fn orientation_entretiens_a_traiter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<EntretienVue>, EntDbError> {
-        self.ori_gestion(etab, acteur, role).await?;
+        // Gestion : tout ; professeur principal : les seuls entretiens de ses élèves ; les autres n'ont rien à y voir.
+        let gestion = self.ori_gestion(etab, acteur, role).await.is_ok();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if !gestion {
+            let pp: bool = sqlx::query_scalar(&format!("SELECT EXISTS (SELECT 1 FROM ent_eleve e WHERE e.etablissement_id = $1 AND {EST_PP_DE})"))
+                .bind(etab).bind(acteur).fetch_one(&mut *tx).await.map_err(db)?;
+            if !pp {
+                return Err(EntDbError::Forbidden);
+            }
+        }
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
-        let l: Vec<LigneEntretien> = sqlx::query_as(&format!("{SELECT_ENTRETIEN} WHERE etablissement_id = $1 AND annee_id = $2 AND etat IN ('demande', 'planifie') ORDER BY (etat = 'demande') DESC, prevu_le NULLS FIRST, cree_le, id LIMIT 500"))
-            .bind(etab).bind(annee).fetch_all(&mut *tx).await.map_err(db)?;
+        let l: Vec<LigneEntretien> = sqlx::query_as(&format!("{SELECT_ENTRETIEN} WHERE etablissement_id = $1 AND annee_id = $3 AND etat IN ('demande', 'planifie') \
+            AND ($4 OR EXISTS (SELECT 1 FROM ent_eleve e WHERE e.etablissement_id = $1 AND e.id = ent_ori_entretien.eleve_id AND {EST_PP_DE})) ORDER BY (etat = 'demande') DESC, prevu_le NULLS FIRST, cree_le, id LIMIT 500"))
+            .bind(etab).bind(acteur).bind(annee).bind(gestion).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter().map(|x| vue_entretien(x, false)).collect())
     }
