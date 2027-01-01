@@ -45,3 +45,34 @@ pub(crate) fn date_facultative(texte: &str) -> Result<Option<NaiveDate>, String>
         .map(Some)
         .map_err(|_| "Date invalide.".to_string())
 }
+
+/// Usages après bascule de l'un d'eux ; les autres (dont « compte », réservé à l'élève) restent.
+pub(crate) fn basculer_usage(usages: &[String], usage: &str) -> Vec<String> {
+    let mut v: Vec<String> = usages.iter().filter(|u| *u != usage).cloned().collect();
+    if v.len() == usages.len() {
+        v.push(usage.to_string());
+    }
+    v
+}
+
+/// « Notifications, urgence » ; « aucun usage » sinon.
+pub(crate) fn libelle_usages(usages: &[String]) -> String {
+    if usages.is_empty() {
+        "aucun usage".to_string()
+    } else {
+        format!("usages : {}", usages.join(", "))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn un_usage_s_ajoute_ou_se_retire_sans_toucher_aux_autres() {
+        let u = vec!["compte".to_string(), "notifications".to_string()];
+        assert_eq!(basculer_usage(&u, "notifications"), ["compte"]);
+        assert_eq!(basculer_usage(&u, "urgence"), ["compte", "notifications", "urgence"]);
+        assert_eq!(libelle_usages(&[]), "aucun usage");
+    }
+}
