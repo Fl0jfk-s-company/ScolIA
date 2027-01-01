@@ -362,9 +362,131 @@ pub fn motif_requis(a: &str) -> bool {
     matches!(a, "refuser" | "renvoyer" | "annuler")
 }
 
+/// Réglages des notes de frais : plafonds en euros, ancienneté en jours.
+pub fn composer_parametres_notes(
+    plafond_note: &str,
+    plafond_ligne: &str,
+    anciennete: &str,
+) -> Result<ModifierNoteFraisParametreBody, String> {
+    let euros = |nom: &str, s: &str| {
+        centimes_depuis_saisie(s)
+            .ok()
+            .filter(|c| *c > 0)
+            .ok_or_else(|| format!("{nom} : un montant en euros, au-dessus de zéro."))
+    };
+    Ok(ModifierNoteFraisParametreBody {
+        plafond_note_centimes: Some(euros("Plafond d'une note", plafond_note)?),
+        plafond_ligne_centimes: Some(euros("Plafond d'une ligne", plafond_ligne)?),
+        anciennete_max_jours: Some(
+            anciennete
+                .trim()
+                .parse::<i32>()
+                .ok()
+                .filter(|j| *j > 0)
+                .ok_or_else(|| "Ancienneté : un nombre de jours.".to_string())?,
+        ),
+    })
+}
+
+/// « 0,529 » (€ par kilomètre) en millièmes : 529.
+pub fn millimes_depuis_saisie(s: &str) -> Result<i32, String> {
+    let t = s.trim().replace(',', ".");
+    let (entier, decimales) = t.split_once('.').unwrap_or((t.as_str(), ""));
+    let chiffres = |x: &str| x.bytes().all(|b| b.is_ascii_digit());
+    if entier.is_empty() || entier.len() > 2 || decimales.len() > 3 {
+        return Err("Coefficient : en euros par kilomètre, trois décimales au plus.".into());
+    }
+    if !chiffres(entier) || !chiffres(decimales) {
+        return Err("Coefficient : en euros par kilomètre, trois décimales au plus.".into());
+    }
+    let v: i32 = format!("{entier}{decimales:0<3}")
+        .parse()
+        .map_err(|_| "Coefficient illisible.".to_string())?;
+    if !(1..=5000).contains(&v) {
+        return Err("Coefficient : de 0,001 à 5 € par kilomètre.".into());
+    }
+    Ok(v)
+}
+
+/// 529 → « 0,529 ».
+pub fn saisie_depuis_millimes(v: i32) -> String {
+    format!("{},{:03}", v / 1000, v % 1000)
+}
+
+/// 123456 centimes → « 1234,56 ».
+pub fn saisie_depuis_centimes(c: i64) -> String {
+    format!("{},{:02}", c / 100, c % 100)
+}
+
+pub struct SaisieBareme<'a> {
+    pub d1: &'a str,
+    pub d2: &'a str,
+    pub tranche1: &'a str,
+    pub tranche2: &'a str,
+    pub forfait: &'a str,
+    pub tranche3: &'a str,
+}
+
+/// Une tranche complète est renvoyée : la ligne devient « confirmée ».
+pub fn composer_bareme(s: SaisieBareme<'_>) -> Result<ModifierBaremeKmBody, String> {
+    let km = |x: &str| {
+        x.trim()
+            .parse::<i32>()
+            .ok()
+            .filter(|v| *v > 0)
+            .ok_or_else(|| "Borne : un nombre de kilomètres.".to_string())
+    };
+    let (d1, d2) = (km(s.d1)?, km(s.d2)?);
+    if d1 >= d2 {
+        return Err("La première borne précède la seconde.".into());
+    }
+    let forfait = if s.forfait.trim().is_empty() {
+        0
+    } else {
+        centimes_depuis_saisie(s.forfait).map_err(|e| format!("Forfait : {e}"))?
+    };
+    Ok(ModifierBaremeKmBody {
+        d1_max_km: Some(d1),
+        d2_max_km: Some(d2),
+        tranche1_milli: Some(millimes_depuis_saisie(s.tranche1)?),
+        tranche2_milli: Some(millimes_depuis_saisie(s.tranche2)?),
+        tranche2_forfait_centimes: Some(forfait),
+        tranche3_milli: Some(millimes_depuis_saisie(s.tranche3)?),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reglages_et_bareme_saisis() {
+        let p = composer_parametres_notes("500", "150,50", "90").unwrap();
+        assert_eq!(p.plafond_note_centimes, Some(50_000));
+        assert_eq!(p.plafond_ligne_centimes, Some(15_050));
+        assert!(composer_parametres_notes("0", "1", "90").is_err());
+        assert!(composer_parametres_notes("1", "1", "x").is_err());
+        assert_eq!(millimes_depuis_saisie("0,529"), Ok(529));
+        assert_eq!(millimes_depuis_saisie("0.6"), Ok(600));
+        assert_eq!(saisie_depuis_millimes(529), "0,529");
+        assert!(millimes_depuis_saisie("6").is_err());
+        assert!(millimes_depuis_saisie("0,5294").is_err());
+        let s = |d2| SaisieBareme {
+            d1: "5000",
+            d2,
+            tranche1: "0,6",
+            tranche2: "0,3",
+            forfait: "1500",
+            tranche3: "0,4",
+        };
+        assert_eq!(
+            composer_bareme(s("20000"))
+                .unwrap()
+                .tranche2_forfait_centimes,
+            Some(150_000)
+        );
+        assert!(composer_bareme(s("4000")).is_err());
+    }
     use chrono::{TimeZone, Utc};
 
     fn note(etat: &str) -> NoteFraisDto {

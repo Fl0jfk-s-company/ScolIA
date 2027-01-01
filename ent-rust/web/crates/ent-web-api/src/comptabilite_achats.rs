@@ -172,6 +172,47 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /comptabilite/achats/emetteur` : le compte émetteur des virements (l'IBAN part au serveur, seul son masque revient).
+    pub async fn cg_definir_emetteur(
+        &self,
+        b: &DefinirEmetteurBody,
+    ) -> Result<EmetteurVirementDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/achats/emetteur",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `PUT /comptabilite/fournisseurs/{id}` : seuls les champs présents changent ; un texte vide efface. Pas d'IBAN ici.
+    pub async fn cg_modifier_fournisseur(
+        &self,
+        id: Uuid,
+        b: &ModifierFournisseurBody,
+    ) -> Result<FournisseurDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/comptabilite/fournisseurs/{id}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `PUT /comptabilite/achats/demandes/{id}` : le demandeur corrige un brouillon ou une demande « à compléter ».
+    pub async fn cg_modifier_demande(
+        &self,
+        id: Uuid,
+        b: &ModifierDemandeBody,
+    ) -> Result<DemandeDetailDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/comptabilite/achats/demandes/{id}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
     /// `PUT /comptabilite/achats/parametres` : seuls les champs présents changent.
     pub async fn cg_modifier_achat_parametres(
         &self,

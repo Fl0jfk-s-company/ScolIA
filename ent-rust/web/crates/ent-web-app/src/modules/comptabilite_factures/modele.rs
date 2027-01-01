@@ -490,9 +490,52 @@ pub fn nom_fichier_virement(f: &FichierVirementDto) -> String {
         .to_string()
 }
 
+/// Saisie du compte émetteur ; la clé de l'IBAN est recontrôlée par le serveur.
+pub fn composer_emetteur(
+    libelle: &str,
+    titulaire: &str,
+    iban: &str,
+    bic: &str,
+) -> Result<DefinirEmetteurBody, String> {
+    let libelle = libelle.trim();
+    if libelle.is_empty() || libelle.chars().count() > 80 {
+        return Err("Libellé : 1 à 80 caractères.".into());
+    }
+    let titulaire = titulaire.trim();
+    if titulaire.is_empty() || titulaire.chars().count() > 70 {
+        return Err("Titulaire : 1 à 70 caractères.".into());
+    }
+    let iban: String = iban.chars().filter(|c| !c.is_whitespace()).collect();
+    if iban.len() < 14 || iban.len() > 34 || !iban.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err("IBAN : 14 à 34 caractères, lettres et chiffres.".into());
+    }
+    let bic: String = bic.chars().filter(|c| !c.is_whitespace()).collect();
+    if !bic.is_empty() && !(matches!(bic.len(), 8 | 11) && bic.is_ascii()) {
+        return Err("BIC : 8 ou 11 caractères.".into());
+    }
+    Ok(DefinirEmetteurBody {
+        libelle: libelle.to_string(),
+        iban,
+        bic: (!bic.is_empty()).then_some(bic),
+        titulaire: titulaire.to_string(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compte_emetteur_saisi() {
+        let b = composer_emetteur(" Courant ", "OGEC", "FR76 3000 6000 0112 3456 7890 189", "")
+            .unwrap();
+        assert_eq!(b.iban, "FR7630006000011234567890189");
+        assert_eq!((b.libelle.as_str(), b.bic), ("Courant", None));
+        assert!(composer_emetteur("", "OGEC", "FR7630006000011234567890189", "").is_err());
+        assert!(composer_emetteur("C", "", "FR7630006000011234567890189", "").is_err());
+        assert!(composer_emetteur("C", "OGEC", "FR76", "").is_err());
+        assert!(composer_emetteur("C", "OGEC", "FR7630006000011234567890189", "ABC").is_err());
+    }
 
     fn facture(etat: &str) -> FactureFournisseurDto {
         FactureFournisseurDto {

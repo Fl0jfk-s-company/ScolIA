@@ -923,9 +923,178 @@ pub fn phrase_resultat_reception(r: &ReceptionResultatDto) -> String {
     s
 }
 
+/// La fiche telle qu'elle est à l'écran pendant sa correction (texte, même pour le délai).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SaisieFiche {
+    pub raison_sociale: String,
+    pub siren: String,
+    pub siret: String,
+    pub tva_intracom: String,
+    pub adresse: String,
+    pub code_postal: String,
+    pub ville: String,
+    pub courriel: String,
+    pub telephone: String,
+    pub delai: String,
+    pub fin_de_mois: bool,
+    pub categorie_code: String,
+}
+
+impl SaisieFiche {
+    pub fn depuis(f: &FournisseurDto) -> Self {
+        let t = |v: &Option<String>| v.clone().unwrap_or_default();
+        Self {
+            raison_sociale: f.raison_sociale.clone(),
+            siren: t(&f.siren),
+            siret: t(&f.siret),
+            tva_intracom: t(&f.tva_intracom),
+            adresse: t(&f.adresse),
+            code_postal: t(&f.code_postal),
+            ville: t(&f.ville),
+            courriel: t(&f.courriel),
+            telephone: t(&f.telephone),
+            delai: f.delai_reglement_jours.to_string(),
+            fin_de_mois: f.fin_de_mois,
+            categorie_code: t(&f.categorie_code),
+        }
+    }
+}
+
+/// Seuls les champs changés partent ; un champ vidé part vide, ce qui l'efface. L'IBAN ne se change pas ici.
+pub fn composer_modification_fournisseur(
+    avant: &SaisieFiche,
+    apres: &SaisieFiche,
+) -> Result<ModifierFournisseurBody, String> {
+    let change = |a: &str, b: &str| (a.trim() != b.trim()).then(|| b.trim().to_string());
+    let raison_sociale = change(&avant.raison_sociale, &apres.raison_sociale);
+    if raison_sociale
+        .as_deref()
+        .is_some_and(|r| r.is_empty() || r.chars().count() > 120)
+    {
+        return Err("Raison sociale : 1 à 120 caractères.".into());
+    }
+    let courriel = change(&avant.courriel, &apres.courriel);
+    if courriel
+        .as_deref()
+        .is_some_and(|c| !c.is_empty() && !c.contains('@'))
+    {
+        return Err("Courriel : adresse invalide.".into());
+    }
+    let delai_reglement_jours = match change(&avant.delai, &apres.delai) {
+        None => None,
+        Some(d) => Some(
+            d.parse::<i32>()
+                .ok()
+                .filter(|d| (0..=365).contains(d))
+                .ok_or_else(|| "Délai de règlement : de 0 à 365 jours.".to_string())?,
+        ),
+    };
+    let b = ModifierFournisseurBody {
+        raison_sociale,
+        siren: change(&avant.siren, &apres.siren),
+        siret: change(&avant.siret, &apres.siret),
+        tva_intracom: change(&avant.tva_intracom, &apres.tva_intracom),
+        adresse: change(&avant.adresse, &apres.adresse),
+        code_postal: change(&avant.code_postal, &apres.code_postal),
+        ville: change(&avant.ville, &apres.ville),
+        courriel,
+        telephone: change(&avant.telephone, &apres.telephone),
+        delai_reglement_jours,
+        fin_de_mois: (avant.fin_de_mois != apres.fin_de_mois).then_some(apres.fin_de_mois),
+        categorie_code: change(&avant.categorie_code, &apres.categorie_code)
+            .filter(|c| !c.is_empty()),
+    };
+    let rien = b.raison_sociale.is_none()
+        && b.siren.is_none()
+        && b.siret.is_none()
+        && b.tva_intracom.is_none()
+        && b.adresse.is_none()
+        && b.code_postal.is_none()
+        && b.ville.is_none()
+        && b.courriel.is_none()
+        && b.telephone.is_none()
+        && b.delai_reglement_jours.is_none()
+        && b.fin_de_mois.is_none()
+        && b.categorie_code.is_none();
+    if rien {
+        return Err("Rien n'a changé.".into());
+    }
+    Ok(b)
+}
+
+/// Correction d'une demande : les lignes ne partent que si on les remplace.
+pub fn composer_modification_demande(
+    objet: &str,
+    fournisseur: Option<Uuid>,
+    suggere: &str,
+    date_souhaitee: &str,
+    lieu: &str,
+    justification: &str,
+    lignes: Option<Vec<LigneDemandeBody>>,
+) -> Result<ModifierDemandeBody, String> {
+    // Mêmes contrôles de forme qu'à la création.
+    let controle = lignes.clone().unwrap_or_else(|| vec![Default::default()]);
+    let c = composer_demande(
+        objet,
+        fournisseur,
+        suggere,
+        date_souhaitee,
+        lieu,
+        justification,
+        controle,
+    )?;
+    Ok(ModifierDemandeBody {
+        objet: Some(c.objet),
+        fournisseur_id: c.fournisseur_id,
+        fournisseur_suggere: c.fournisseur_suggere,
+        date_souhaitee: c.date_souhaitee,
+        lieu_livraison: c.lieu_livraison,
+        justification: c.justification,
+        lignes,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seuls_les_champs_changes_de_la_fiche_partent() {
+        let avant = SaisieFiche {
+            raison_sociale: "Papeterie".into(),
+            telephone: "0102030405".into(),
+            delai: "30".into(),
+            ..Default::default()
+        };
+        assert!(composer_modification_fournisseur(&avant, &avant).is_err());
+        let apres = SaisieFiche {
+            telephone: String::new(),
+            delai: "45".into(),
+            ..avant.clone()
+        };
+        let b = composer_modification_fournisseur(&avant, &apres).unwrap();
+        assert_eq!(b.telephone.as_deref(), Some(""));
+        assert_eq!(b.delai_reglement_jours, Some(45));
+        assert!(b.raison_sociale.is_none() && b.siren.is_none() && b.fin_de_mois.is_none());
+        let vide = SaisieFiche {
+            raison_sociale: " ".into(),
+            ..avant.clone()
+        };
+        assert!(composer_modification_fournisseur(&avant, &vide).is_err());
+        let courriel = SaisieFiche {
+            courriel: "x".into(),
+            ..avant.clone()
+        };
+        assert!(composer_modification_fournisseur(&avant, &courriel).is_err());
+    }
+
+    #[test]
+    fn corriger_une_demande_sans_toucher_aux_lignes() {
+        let b = composer_modification_demande("Ramettes", None, "", "", "CDI", "", None).unwrap();
+        assert_eq!(b.objet.as_deref(), Some("Ramettes"));
+        assert!(b.lignes.is_none());
+        assert!(composer_modification_demande(" ", None, "", "", "", "", None).is_err());
+    }
 
     #[test]
     fn prix_modifie() {
