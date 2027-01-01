@@ -375,7 +375,7 @@ impl PgEnt {
             let comptes: Vec<Uuid> = sqlx::query_scalar(if majeur {
                 "SELECT user_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id IS NOT NULL"
             } else {
-                "SELECT DISTINCT user_id FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id IS NOT NULL"
+                "SELECT DISTINCT user_id FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale AND user_id IS NOT NULL"
             })
             .bind(etab)
             .bind(eleve)
