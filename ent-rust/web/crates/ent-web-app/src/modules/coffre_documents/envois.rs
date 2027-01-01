@@ -180,6 +180,7 @@ fn LigneEnvoi(l: LotDto, ecriture: Ecriture) -> impl IntoView {
             <div class="ui-liste__principal">
                 <span class="ui-liste__titre">{l.libelle.clone()}</span>
                 <span class="texte-attenue">{libelle_etat(&l)}</span>
+                {(l.ecartes > 0).then(|| view! { <ElevesEcartes lot=id nombre=l.ecartes/> })}
             </div>
             {a_imprimer.then(|| view! {
                 <a class="ui-btn ui-btn--secondaire" href=lien_impression_envoi(id, true)>"Plis pour les familles sans compte"</a>
@@ -189,6 +190,42 @@ fn LigneEnvoi(l: LotDto, ecriture: Ecriture) -> impl IntoView {
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(annuler)>"Arrêter"</Bouton>
             })}
         </li>
+    }
+}
+
+/// Les élèves pour qui l'envoi n'a rien produit, avec la raison : sans cela, personne ne sait qui rattraper.
+#[component]
+fn ElevesEcartes(lot: uuid::Uuid, nombre: i64) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let detail = LocalResource::new(move || {
+        let voir = ouvert.get();
+        async move {
+            match voir {
+                true => Some(session::client().envoi_detail(lot).await),
+                false => None,
+            }
+        }
+    });
+    view! {
+        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ouvert.update(|v| *v = !*v))>
+            {move || if ouvert.get() { "Masquer les élèves écartés".to_string() } else { format!("Voir les élèves écartés ({nombre})") }}
+        </Bouton>
+        {move || detail.get().flatten().filter(|_| ouvert.get()).map(|r| match r {
+            Ok(d) => view! {
+                <ul>
+                    {d.ecartes.into_iter().map(|e| view! {
+                        <li>{format!(
+                            "{} {}{} : {}",
+                            e.nom,
+                            e.prenom,
+                            e.classe.map(|c| format!(" ({c})")).unwrap_or_default(),
+                            e.motif_ecart.unwrap_or_else(|| "raison non précisée".to_string())
+                        )}</li>
+                    }).collect_view()}
+                </ul>
+            }.into_any(),
+            Err(e) => view! { <p class="ui-champ__erreur" role="alert">{e.message_utilisateur()}</p> }.into_any(),
+        })}
     }
 }
 
