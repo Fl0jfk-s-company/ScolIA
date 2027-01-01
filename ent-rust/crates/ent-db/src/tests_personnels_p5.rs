@@ -1813,3 +1813,65 @@ async fn deux_rattrapages_en_meme_temps_ne_nomment_qu_une_fois() {
     assert_eq!(x.unwrap() + y.unwrap(), 1);
     assert_eq!(missions_pp(&c).await.len(), 1);
 }
+
+#[tokio::test]
+async fn la_case_ne_nomme_pas_pour_qui_ne_peut_pas_nommer() {
+    let Some(c) = Cadre::nouveau().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    // Un professeur à qui l'établissement a ouvert la structure, mais pas la nomination.
+    let (u, agent) = c.prof().await;
+    let role = c
+        .ent
+        .creer_role_for_actor(c.etab, c.dir, "direction", crate::droits_repo::RoleSaisie {
+            nom: "Structure sans nomination".into(),
+            description: None,
+            modele: None,
+            droits: vec![crate::Droit {
+                action: Action::ReferentielGerer,
+                portee: Portee::Etablissement,
+                cibles: Vec::new(),
+            }],
+        })
+        .await
+        .unwrap()
+        .id;
+    c.ent
+        .attribuer_role_for_actor(c.etab, c.dir, "direction", role, u, None)
+        .await
+        .unwrap();
+    let a = crate::ref_commun::Acteur { etablissement_id: c.etab, user_id: u, role: "prof" };
+    c.service(Some(c.classe), None, agent, None).await;
+
+    // Il se coche lui-même : la case reste, aucune mission, aucun droit ouvert.
+    c.ent.ref_designer_pp(&a, c.classe, u).await.unwrap();
+    assert!(missions_pp(&c).await.is_empty());
+    assert!(!voit_ma_classe(&c, u).await);
+    // Le rattrapage ne l'ouvre pas non plus, et ne l'écrit au journal qu'une fois.
+    assert_eq!(c.ent.pp_rattraper(c.etab).await.unwrap(), 0);
+    assert_eq!(c.ent.pp_rattraper(c.etab).await.unwrap(), 0);
+    assert!(missions_pp(&c).await.is_empty());
+    let traces: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_journal_modif WHERE etablissement_id = $1 AND action = 'pp_a_valider'",
+    )
+    .bind(c.etab)
+    .fetch_one(c.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(traces, 1);
+
+    // La création d'un service par la route de l'API suit la même règle.
+    let m = c.matiere().await;
+    c.ent
+        .referentiel_creer_service_par(u, "prof", "admin", c.etab, crate::referentiel_repo::CreerService {
+            prof_user_id: u,
+            matiere_id: Some(m),
+            classe_id: Some(c.voisine),
+            groupe_id: None,
+            professeur_principal: true,
+        })
+        .await
+        .unwrap();
+    assert!(!voit_ma_classe(&c, u).await);
+}

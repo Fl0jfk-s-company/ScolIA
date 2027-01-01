@@ -900,7 +900,7 @@ impl PgEnt {
         signaler_vacance_tx(&mut tx, etab, service_id, jour, avant, actor).await?;
         let dto = service_dto_tx(&mut tx, etab, service_id, jour).await?;
         if let Some(c) = s.classe_id {
-            crate::pp_mission::appliquer_tx(&mut tx, etab, actor, c, &pp_avant).await?;
+            crate::pp_mission::appliquer_tx(&mut tx, etab, actor, c, &pp_avant, false).await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -1051,7 +1051,7 @@ impl PgEnt {
         .await?;
         let nouveau = service_dto_tx(&mut tx, etab, nouveau_id, jour).await?;
         if let Some(c) = ancien.classe_id {
-            crate::pp_mission::appliquer_tx(&mut tx, etab, actor, c, &pp_avant).await?;
+            crate::pp_mission::appliquer_tx(&mut tx, etab, actor, c, &pp_avant, false).await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(ServiceRemplaceDto {
@@ -1121,7 +1121,7 @@ impl PgEnt {
         .await?;
         let dto = service_dto_tx(&mut tx, etab, service_id, jour).await?;
         if let Some(c) = s.classe_id {
-            crate::pp_mission::appliquer_tx(&mut tx, etab, actor, c, &pp_avant).await?;
+            crate::pp_mission::appliquer_tx(&mut tx, etab, actor, c, &pp_avant, false).await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -1192,7 +1192,7 @@ impl PgEnt {
         let _ = avant;
         let dto = service_dto_tx(&mut tx, etab, service_id, jour).await?;
         if let Some(c) = s.classe_id {
-            crate::pp_mission::appliquer_tx(&mut tx, etab, actor, c, &pp_avant).await?;
+            crate::pp_mission::appliquer_tx(&mut tx, etab, actor, c, &pp_avant, false).await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(dto)
