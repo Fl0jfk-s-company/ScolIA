@@ -10,10 +10,13 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::session;
 
 #[component]
-pub fn Classement() -> impl IntoView {
+pub fn Classement(inventaire: RwSignal<u32>) -> impl IntoView {
     let familles =
         LocalResource::new(|| async { session::client().materiel_sous_categories().await });
-    let biens = LocalResource::new(|| async { session::client().materiel_classement().await });
+    let biens = LocalResource::new(move || {
+        let _ = inventaire.get();
+        async { session::client().materiel_classement().await }
+    });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
         familles.refetch();
         biens.refetch();

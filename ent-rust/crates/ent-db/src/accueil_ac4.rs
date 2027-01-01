@@ -4,7 +4,7 @@
 //!   levée avec le droit `accueil.alerte` ; une seule alerte ouverte par établissement (409 sinon) ; jamais supprimée,
 //!   levée une seule fois (déclencheur). Événements `accueil.alerte_declenchee` / `accueil.alerte_levee` : identifiants et
 //!   codes seulement.
-//! * **R-AC15** « qui est là » : élèves comptés présents ou en retard à l'appel du jour, internes (port de l'internat,
+//! * **R-AC15** « qui est là » : élèves comptés présents ou en retard à l'appel du jour ou présents au CDI (CDI-200), internes (port de l'internat,
 //!   identifiants), visiteurs et accompagnants sur site (AC0, mêmes 18 h que R-AC4). Compteurs et identifiants, **aucun nom**.
 //! * **R-AC16** pointage d'un élève « en sécurité » ou « manquant » (ajout seul, dernier pointage retenu) ; « à chercher » =
 //!   présents comptés pas encore en sécurité, plus les élèves pointés manquants et les internes à chercher.
@@ -273,11 +273,14 @@ impl PgEnt {
             return Err(conflit("aucune alerte ouverte"));
         };
         let alerte_id = l.0;
+        // CDI-200 : un élève pointé au CDI et pas reparti est sur site, même sans appel (permanence).
         let en_classe: Vec<(Uuid,)> = sqlx::query_as(
-            "SELECT DISTINCT li.eleve_id FROM ent_appel_ligne li \
+            "SELECT li.eleve_id FROM ent_appel_ligne li \
                JOIN ent_appel a ON a.etablissement_id = li.etablissement_id AND a.id = li.appel_id \
               WHERE li.etablissement_id = $1 AND a.jour = ent_aujourdhui_etab($1, $2) \
-                AND li.etat IN ('present', 'retard') ORDER BY 1",
+                AND li.etat IN ('present', 'retard') \
+             UNION SELECT eleve_id FROM ent_cdi_venue \
+              WHERE etablissement_id = $1 AND jour = ent_aujourdhui_etab($1, $2) AND statut = 'present' ORDER BY 1",
         )
         .bind(etab)
         .bind(maintenant)

@@ -248,5 +248,22 @@ fn cdi_frequentation_et_eleve_non_arrive() {
         let r = m.appel("GET", &freq, Some(&dir), None).await;
         assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
         assert_eq!(r.json["passages"], json!(0), "un attendu n'est pas un passage : {}", r.texte);
+
+        // CDI-200 : en alerte, l'élève arrivé au CDI est à chercher ; à l'abri puis parti, il ne l'est plus.
+        let r = m.appel("GET", &format!("/cdi/lieu/journee?jour={jour}"), Some(&comptoir), None).await;
+        let venue_id = r.json["venues"][0]["id"].as_str().unwrap().to_string();
+        let geste = json!({ "geste": "arrivee", "heure": "00:00:00" });
+        let r = m.appel("POST", &format!("/cdi/lieu/venues/{venue_id}/pointage"), Some(&comptoir), Some(&geste)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let alerte = json!({ "kind": "incendie", "exercice": true });
+        let r = m.appel("POST", "/accueil/alerte", Some(&dir), Some(&alerte)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let alerte_id = r.json["id"].as_str().unwrap().to_string();
+        let eleve = json!(m.a.objets.eleve);
+        let r = m.appel("GET", "/accueil/alerte/presents", Some(&dir), None).await;
+        assert!(r.json["a_chercher"].as_array().unwrap().contains(&eleve), "{}", r.texte);
+        assert_eq!(r.json["eleves_en_classe"], json!(1), "{}", r.texte);
+        let r = m.appel("POST", &format!("/accueil/alerte/{alerte_id}/lever"), Some(&dir), Some(&json!({}))).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
     });
 }
