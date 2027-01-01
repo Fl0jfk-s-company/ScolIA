@@ -50,6 +50,18 @@ final class SaisiesEnAttenteTests: XCTestCase {
         XCTAssertEqual(s.appel.nbEnAttente(), 1)
     }
 
+    @MainActor func testSeConnecterNEcritRienEtLeComptoirSeulEstCompte() {
+        let magasin = CacheMemoire()
+        var s = SaisiesEnAttente(magasin: magasin)
+        s.ouvrir("a|u1")
+        s.enregistrerAppel()
+        XCTAssertNil(magasin.lire(ProprietairesSaisies.cle), "aucune écriture tant que rien n'est saisi")
+        _ = FileComptoir(magasin: magasin, proprietaire: { "a|u1" }).ajouter(OperationComptoir(cle: "k", genre: "retour", code: "L1", jeton: nil))
+        XCTAssertEqual(s.nbDe("a"), 1)
+        s.retirer("a")
+        XCTAssertEqual(s.nbDe("a"), 0)
+    }
+
     func testAppelDeClasse() {
         expirationPuisRetour({ s in
             _ = s.appel.noter(appelId: "a1", eleveId: "e1", etat: "absent", versionBase: nil)

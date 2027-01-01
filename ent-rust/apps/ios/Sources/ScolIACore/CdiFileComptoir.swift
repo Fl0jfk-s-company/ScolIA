@@ -75,6 +75,7 @@ public final class FileComptoir {
         }
         guard let json = try? JSONEncoder().encode(etat) else { return }
         let t = maintenant()
+        if let p = proprietaire() { ProprietairesSaisies.ajouter(magasin, p, t) }
         magasin.ecrire(c, EntreeCache(json: json, horodatage: t, expire: t.addingTimeInterval(Self.duree), plafond: Self.duree))
     }
 

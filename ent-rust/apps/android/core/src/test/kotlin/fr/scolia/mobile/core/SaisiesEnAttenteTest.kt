@@ -58,6 +58,19 @@ class SaisiesEnAttenteTest {
     }
 
     @Test
+    fun se_connecter_n_ecrit_rien_et_le_comptoir_seul_est_compte() {
+        val magasin = CacheMemoire()
+        val s = saisies(magasin)
+        s.ouvrir("a|u1")
+        s.enregistrerAppel()
+        assertEquals(null, magasin.lire(ProprietairesSaisies.CLE), "aucune écriture tant que rien n'est saisi")
+        FileComptoir(magasin, { "a|u1" }, { t }).ajouter(OperationComptoir("k", "retour", "L1", null, t))
+        assertEquals(1, s.nbDe("a"))
+        s.retirer("a")
+        assertEquals(0, s.nbDe("a"))
+    }
+
+    @Test
     fun appel_de_classe() = expirationPuisRetour({
         appel.noter("a1", "e1", "absent", null)
         enregistrerAppel()

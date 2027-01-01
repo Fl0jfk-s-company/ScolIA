@@ -67,6 +67,7 @@ class FileComptoir(
             return
         }
         val t = maintenant()
+        proprietaire()?.let { ProprietairesSaisies.ajouter(magasin, it, t) }
         magasin.ecrire(c, EntreeCache(json.encodeToString(EtatFileComptoir.serializer(), etat), t, t + DUREE_MS, DUREE_MS))
     }
 
