@@ -2,6 +2,7 @@
 //! de l'IA à chaque demande (refus compris). Les deux premières tâches sont déterministes (`assistant.etat`, `assistant.journal`) : elles
 //! tournent même si le modèle est coupé, plafonné ou absent (R-CH25). Le fournisseur est nul tant que le lot CH8 n'a pas branché d'adaptateur.
 
+use crate::ia_metiers::{euros, jj};
 use crate::ia_journal::{
     ia_journal_ecrire, AlerteIa, CapaciteJournal, DecisionJournal, EntreeJournal,
 };
@@ -39,6 +40,9 @@ impl ExecTache<'_> {
         if matches!(id, "notifications.a_faire.lire" | "portail.aujourdhui.lire") {
             return self.lire_portail(id).await;
         }
+        if id.starts_with("paiements.") {
+            return self.lire_paiements(id).await;
+        }
         // CH6a : même périmètre que les écrans, jamais celui du modèle. Lu avant d'ouvrir la transaction (une connexion à la fois).
         let perimetre = if id == "structure.classe.lire" {
             self.ent
@@ -58,6 +62,100 @@ impl ExecTache<'_> {
         };
         tx.commit().await.map_err(db)?;
         Ok(vue)
+    }
+
+    /// Socle 25, lot P12 : les trois lectures de paiement, par les mêmes services que les écrans (mêmes droits). Aucun
+    /// IBAN, aucun libellé de relevé (texte venu de la banque), aucun motif interne.
+    async fn lire_paiements(&self, id: &str) -> Result<(String, u32), EntDbError> {
+        let (etab, acteur, role) = (self.etab, self.acteur, self.role);
+        let (titre, lignes, vide): (&str, Vec<String>, &str) = match id {
+            "paiements.expliquer_rejet" if self.profil == Profil::Responsable => (
+                "Vos prélèvements refusés ou rendus :",
+                self.ent
+                    .incidents_famille_for_actor(etab, acteur, role)
+                    .await?
+                    .into_iter()
+                    .take(10)
+                    .map(|i| {
+                        format!(
+                            "{} du {} : {}. {}",
+                            euros(i.montant_centimes),
+                            jj(i.date_reglement),
+                            i.libelle_motif,
+                            i.explication
+                        )
+                    })
+                    .collect(),
+                "Aucun prélèvement refusé.",
+            ),
+            "paiements.expliquer_rejet" => (
+                "Derniers rejets et retours :",
+                self.ent
+                    .rtransactions_for_actor(etab, acteur, role, None, None)
+                    .await?
+                    .into_iter()
+                    .take(20)
+                    .map(|r| {
+                        format!(
+                            "{}, {} du {} : {} ({})",
+                            r.foyer,
+                            euros(r.montant_centimes),
+                            jj(r.date_reglement),
+                            r.libelle_motif,
+                            r.code_motif
+                        )
+                    })
+                    .collect(),
+                "Aucun rejet.",
+            ),
+            "paiements.suggerer_identification" => (
+                "Opérations à identifier, avec les rapprochements possibles (rien n'est imputé) :",
+                self.ent
+                    .exceptions_for_actor(etab, acteur, role, None)
+                    .await?
+                    .into_iter()
+                    .filter(|e| !e.suggestions.is_empty())
+                    .take(20)
+                    .map(|e| {
+                        let pistes: Vec<String> = e
+                            .suggestions
+                            .iter()
+                            .take(3)
+                            .map(|s| format!("{} ({}, {})", s.libelle, euros(s.montant_centimes), s.raison))
+                            .collect();
+                        format!(
+                            "{} du {} : {}",
+                            euros(e.ligne.montant_centimes),
+                            jj(e.ligne.date_operation),
+                            pistes.join(" ; ")
+                        )
+                    })
+                    .collect(),
+                "Aucune opération n'a de rapprochement à proposer.",
+            ),
+            "paiements.resume_file" => {
+                let rejets = self.ent.rtransactions_for_actor(etab, acteur, role, None, None).await?.len();
+                let a_identifier = self.ent.exceptions_for_actor(etab, acteur, role, None).await?.len();
+                let impayes = self.ent.tableau_impayes_for_actor(etab, acteur, role).await?;
+                let mut lignes = vec![
+                    format!("Rejets et retours enregistrés : {rejets}"),
+                    format!("Opérations bancaires à identifier : {a_identifier}"),
+                ];
+                lignes.extend(impayes.tranches.into_iter().map(|t| match (t.nb_foyers, t.total_centimes) {
+                    (Some(n), Some(c)) => format!("Impayés {} : {n} foyer(s), {}", t.libelle, euros(c)),
+                    _ => format!("Impayés {} : masqué (trop peu de foyers)", t.libelle),
+                }));
+                ("La file de la comptabilité :", lignes, "Rien à traiter.")
+            }
+            _ => return Err(EntDbError::Forbidden),
+        };
+        let n = u32::try_from(lignes.len()).unwrap_or(u32::MAX);
+        let texte = if lignes.is_empty() {
+            vide.to_string()
+        } else {
+            format!("{titre}\n{}", lignes.join("\n"))
+        };
+        Ok((texte, n.max(1)))
     }
 
     /// Socle 29, lot P13 : l'accueil de la personne, lu par le **même service** que son écran, sans modèle. Celui qui a
