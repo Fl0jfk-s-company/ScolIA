@@ -2491,6 +2491,62 @@ async fn repas_au_reel_d_une_periode_par_foyer() {
         .unwrap();
     assert_eq!(dates, vec![(domain_eleve::horloge::jour_paris() + Duration::days(45),)]);
     ent.modifier_parametres_finances_for_actor(etab, ud, rd, &delai(30)).await.unwrap();
+
+    // FAC-219 : garde alternée un jour sur deux ; l'option activée, chaque repas va au parent qui héberge ce jour-là.
+    let (fa, fb) = (foyer(&ent, etab, "Garde A").await, foyer(&ent, etab, "Garde B").await);
+    let garde = eleve(&ent, etab, "Garde", d(2015, 1, 1), "externe").await;
+    payeur_personne(&ent, etab, garde, "Mere", fa, 50).await;
+    payeur_personne(&ent, etab, garde, "Pere", fb, 50).await;
+    for (f, jour) in [(fa, 0_i16), (fb, 1)] {
+        sqlx::query(
+            "INSERT INTO ent_eleve_residence (id, etablissement_id, eleve_id, foyer_id, mode, rythme_type, rythme_cycle, rythme_ref, rythme_jours, du, fondement)
+             VALUES (gen_random_uuid(), $1, $2, $3, 'alternee', 'jours', 2, $4, ARRAY[$5]::smallint[], $4, 'decision')",
+        )
+        .bind(etab)
+        .bind(garde)
+        .bind(f)
+        .bind(d(2026, 11, 2))
+        .bind(jour)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    }
+    for jour in [d(2026, 11, 2), d(2026, 11, 3), d(2026, 11, 4)] {
+        sqlx::query(
+            "INSERT INTO ent_repas_passage (id, etablissement_id, eleve_id, activite_id, jour, badge_empreinte, source)
+             VALUES (gen_random_uuid(), $1, $2, $3, $4, 'h1:' || encode(sha256($5::text::bytea), 'hex'), 'manuel')",
+        )
+        .bind(etab)
+        .bind(garde)
+        .bind(midi)
+        .bind(jour)
+        .bind(garde)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    }
+    b.du = d(2026, 11, 1);
+    b.au = d(2026, 11, 30);
+    let r0 = ent.repas_periode_for_actor(etab, u, r, &b).await.unwrap();
+    assert_eq!(r0.posees, 2, "sans l'option : moitié chacun, {r0:?}");
+    let etat = ent.regler_alternance_conso_for_actor(etab, u, r, garde, &AlternanceConsoBody { actif: true }).await.unwrap();
+    assert!(etat.actif && etat.garde_alternee);
+    ent.repas_periode_for_actor(etab, u, r, &b).await.unwrap();
+    let total = |f: Uuid| {
+        let ent = &ent;
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT COALESCE(sum(total_centimes), 0)::bigint FROM ent_fac_facture
+                  WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'brouillon'",
+            )
+            .bind(etab)
+            .bind(f)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!((total(fa).await, total(fb).await), (900, 450));
 }
 
 /// Un chèque arrivé après la préparation réduit puis retire la ligne : rien de déjà réglé ne part à la banque.

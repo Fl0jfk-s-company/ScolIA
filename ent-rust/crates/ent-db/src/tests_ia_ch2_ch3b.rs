@@ -824,6 +824,10 @@ async fn p12_les_lectures_de_paiement_repondent_dans_les_droits() {
         assert!(!r.texte.is_empty() && !r.avec_modele, "{code}");
         assert!(!r.texte.contains("FR7"), "{code} : jamais d'IBAN");
     }
+    let file = ent.ia_tache_executer(etab, compta, ent_auth::Role::Compta.as_str(), "paiements.resume_file").await.unwrap();
+    for ligne in ["reste à régler : 0", "Contestations encore ouvertes : 0", "à identifier : 0", "prêtes à rapprocher : 0"] {
+        assert!(file.texte.contains(ligne), "{ligne} : {}", file.texte);
+    }
     // L'ouverture aux familles n'existe pas encore (lots CH12 et CH13) : le payeur reste refusé.
     assert!(ent.ia_tache_ouvrir(etab, admin, "admin", "paiements.expliquer_rejet", Profil::Responsable, true, None).await.is_err());
     assert!(ent.ia_tache_executer(etab, parent, "parent", "paiements.expliquer_rejet").await.is_err());

@@ -313,6 +313,8 @@ async fn retour_contrepasse_l_encaissement_rouvre_la_facture_et_annule_la_quitta
     assert_eq!(r.delai_ouvres, Some(3));
     assert!(r.encaissement_contrepasse && r.quittance_annulee);
     assert_eq!(r.suite, "representation");
+    let (a_traiter, _) = ent.rtransactions_a_traiter_for_actor(etab, gu, gr).await.unwrap();
+    assert!(a_traiter >= 1, "la facture rouverte reste à régler");
     let net = compter(&ent, "SELECT COALESCE(sum(montant_centimes), 0)::bigint FROM ent_fac_encaissement WHERE facture_id = $1", f.facture).await;
     assert_eq!(net, 0, "l'encaissement et sa contre-passation s'annulent");
     let (statut, code): (String, Option<String>) = sqlx::query_as(

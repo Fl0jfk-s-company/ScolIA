@@ -5,6 +5,7 @@
 //! sont décidés par le serveur ; ce client ne fait que relayer.
 
 use chrono::NaiveDate;
+use ent_types::finances::{AlternanceConsoBody, AlternanceConsoDto};
 use ent_types::finances_comptes::{
     AccuseDemandeDto, CompteDto, CompteEnfantDto, CompteIncompletDto, ConsequenceDto,
     DesignationAAccepterDto, DesignationEnAttenteDto, DesignationMandatBody, GuichetCompteDto,
@@ -173,6 +174,30 @@ impl ApiClient {
     }
 
     /// `GET /finances/eleves/{id}/comptes-payeurs` : les comptes qui paient pour l'enfant et ce qui leur manque.
+    pub async fn finances_alternance(&self, eleve: Uuid) -> Result<AlternanceConsoDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/eleves/{eleve}/alternance"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn finances_regler_alternance(
+        &self,
+        eleve: Uuid,
+        actif: bool,
+    ) -> Result<AlternanceConsoDto, ApiError> {
+        let corps = serde_json::to_value(AlternanceConsoBody { actif })
+            .map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/finances/eleves/{eleve}/alternance"),
+            Some(corps),
+        )
+        .await
+    }
+
     pub async fn finances_comptes_de_l_eleve(
         &self,
         eleve: Uuid,

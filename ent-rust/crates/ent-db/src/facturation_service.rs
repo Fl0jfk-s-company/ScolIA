@@ -48,6 +48,8 @@ pub const FICHIERS_DU_SERVICE: &[&str] = &[
     "finances_auto.rs",
     // Comptes protégés (F15) : désignations et réglage, aucun montant ; chaque geste est journalisé.
     "finances_comptes_proteges.rs",
+    // Garde alternée (F6) : une option par élève, aucun montant ; journalisé.
+    "finances_alternance.rs",
     "finances_ajustements.rs",
     // Cohabitation avec la comptabilité externe (F14) : aucune écriture comptable, chaque geste est journalisé.
     "finances_cohabitation.rs",

@@ -164,13 +164,14 @@ impl ExecTache<'_> {
                 "Aucune opération n'a de rapprochement à proposer.",
             ),
             "paiements.resume_file" => {
-                let rejets = self.ent.rtransactions_for_actor(etab, acteur, role, None, None).await?.len();
-                let a_identifier = self.ent.exceptions_for_actor(etab, acteur, role, None).await?.len();
+                let (rejets, contestations) = self.ent.rtransactions_a_traiter_for_actor(etab, acteur, role).await?;
+                let exceptions = self.ent.exceptions_for_actor(etab, acteur, role, None).await?;
                 let impayes = self.ent.tableau_impayes_for_actor(etab, acteur, role).await?;
                 let mut lignes = vec![
-                    format!("Rejets et retours enregistrés : {rejets}"),
-                    format!("Opérations bancaires à identifier : {a_identifier}"),
+                    format!("Rejets et retours dont la facture reste à régler : {rejets}"),
+                    format!("Contestations encore ouvertes : {contestations}"),
                 ];
+                lignes.extend(resume_exceptions(exceptions.iter().map(|e| e.raison.as_str())));
                 lignes.extend(impayes.tranches.into_iter().map(|t| match (t.nb_foyers, t.total_centimes) {
                     (Some(n), Some(c)) => format!("Impayés {} : {n} foyer(s), {}", t.libelle, euros(c)),
                     _ => format!("Impayés {} : masqué (trop peu de foyers)", t.libelle),
@@ -450,4 +451,27 @@ async fn lire_classes(
     }
     let detail: Vec<String> = lignes.iter().map(|(c, n)| format!("{c} : {n} élève(s)")).collect();
     Ok((format!("Classes de votre périmètre : {}.", detail.join(" ; ")), lignes.len() as u32))
+}
+
+/// La liste du rapprochement s'arrête à 500 : au-delà, les nombres ne sont que des minimums.
+fn resume_exceptions<'a>(raisons: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let (pretes, autres): (Vec<&str>, Vec<&str>) = raisons.partition(|r| *r == "a_rapprocher");
+    let coupee = if pretes.len() + autres.len() >= 500 { "au moins " } else { "" };
+    vec![
+        format!("Opérations bancaires à identifier : {coupee}{}", autres.len()),
+        format!("Opérations prêtes à rapprocher : {coupee}{}", pretes.len()),
+    ]
+}
+
+#[cfg(test)]
+mod tests_resume_file {
+    use super::resume_exceptions;
+
+    #[test]
+    fn les_certaines_sont_comptees_a_part_et_la_coupure_est_dite() {
+        let r = resume_exceptions(["ambigu", "a_rapprocher", "credit_inconnu"].into_iter());
+        assert_eq!(r, ["Opérations bancaires à identifier : 2", "Opérations prêtes à rapprocher : 1"]);
+        let r = resume_exceptions(std::iter::repeat_n("ambigu", 500));
+        assert_eq!(r[0], "Opérations bancaires à identifier : au moins 500");
+    }
 }
