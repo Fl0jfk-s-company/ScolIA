@@ -861,9 +861,11 @@ jobs:
     needs: portee
     if: needs.portee.outputs.frontend == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # 31-12 (paquet 24) : à -j2 rustc d'ent-api est tué faute de mémoire après ~47 min, et le nouvel essai à -j1 ne tient
+    # plus dans 90 min. Directement à -j1, avec la marge des autres compilations lourdes.
+    timeout-minutes: 180
     env:
-      CARGO_BUILD_JOBS: "2"
+      CARGO_BUILD_JOBS: "1"
       LEPTOS_OUTPUT_NAME: ent-web
       LEPTOS_SITE_PKG_DIR: pkg
     defaults:
@@ -894,10 +896,10 @@ jobs:
       - name: En-têtes de sécurité et parité des droits SANS la feature labo (configuration de production, sans base ni backend)
         # Même commande que l'ancien job unique : l'archive des tests est compilée AVEC labo, cette étape garde
         # la vérification de la CSP à nonce et de la parité des droits dans la configuration réelle.
-        # Un essai à -j2 ; tué faute de mémoire : un seul nouvel essai à -j1.
+        # Une compilation à la fois ; en cas d'échec, un seul nouvel essai.
         run: |
           essai() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo test --locked -p ent-web-server --test entetes_securite --test droits_parite; }
-          essai || { echo "::warning::échec ou tué, nouvel essai à -j1"; CARGO_BUILD_JOBS=1 essai; }
+          essai || { echo "::warning::échec ou tué, nouvel essai"; essai; }
 
   # Build de production du WebAssembly (profil wasm-release, wasm-opt, précompression) : seule vérification
   # du paquet envoyé au navigateur. Indépendant du serveur natif (compilé dans frontend-build-serveur).

@@ -674,6 +674,39 @@ impl ApiClient {
         .await
     }
 
+    pub async fn balance_agee(&self) -> Result<BalanceAgeeDto, ApiError> {
+        self.appel(Methode::Get, "/finances/balance-agee", None)
+            .await
+    }
+
+    pub async fn reversements_tiers(&self) -> Result<ReversementTiersDto, ApiError> {
+        self.appel(Methode::Get, "/finances/reversements-tiers", None)
+            .await
+    }
+
+    pub async fn reverser_tiers(&self, b: &ReversementTiersBody) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            "/finances/reversements-tiers",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn corriger_facture(
+        &self,
+        facture: Uuid,
+        motif: String,
+    ) -> Result<FactureDetailDto, ApiError> {
+        let b = CorrectionFactureBody { motif };
+        self.appel(
+            Methode::Post,
+            &format!("/finances/factures/{facture}/correction"),
+            Some(corps(&b)?),
+        )
+        .await
+    }
+
     pub async fn creances_perte(&self) -> Result<Vec<CreancePerteDto>, ApiError> {
         self.appel(Methode::Get, "/finances/creances-perte", None)
             .await

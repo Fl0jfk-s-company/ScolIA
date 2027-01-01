@@ -56,6 +56,9 @@ async fn l6c2_etablissement_quatre_yeux_execution_lecture_et_relance() {
     assert!(mauvais.bloquants.contains(&"numero_de_telephone"));
     assert!(ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, mauvais.id, &mauvais.empreinte).await.is_err());
 
+    // Le même aperçu demandé deux fois : confirmer l'un retire l'autre, qui ne peut plus partir.
+    let doublon = ent.ntf_diffusion_apercu_for_actor(etab, cpe, cpe_role, d.clone()).await.unwrap();
+
     // Confirmation : mauvaise empreinte, autre personne → refus ; l'auteur avec la bonne empreinte → attente de validation.
     assert!(ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &"0".repeat(64)).await.is_err());
     assert!(ent.ntf_diffusion_confirmer_for_actor(etab, dir, dir_role, a.id, &a.empreinte).await.is_err());
@@ -64,6 +67,7 @@ async fn l6c2_etablissement_quatre_yeux_execution_lecture_et_relance() {
     // Confirmer abandonne l'autre aperçu du même message : il ne peut plus partir en double.
     let autres = ent.ntf_diffusion_liste_for_actor(etab, cpe, cpe_role).await.unwrap();
     assert!(autres.iter().any(|v| v.id == mauvais.id && v.statut == "annulee"));
+    assert!(ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, doublon.id, &doublon.empreinte).await.is_err());
     assert!(ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &a.empreinte).await.is_err());
 
     // Le bouton « Valider » n'est proposé qu'au second responsable, jamais à l'auteur.

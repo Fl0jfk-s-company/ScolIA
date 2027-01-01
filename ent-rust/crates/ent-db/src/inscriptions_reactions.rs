@@ -52,6 +52,7 @@ pub fn consommateurs_inscriptions(
         Arc::new(Accueil),
         Arc::new(FicheRentree),
         Arc::new(Paiement),
+        Arc::new(PassageDecide),
     ]
 }
 
@@ -249,6 +250,21 @@ pub async fn expedier_envois(
                     ),
                 )
             }),
+            (_, None) if cle.starts_with("avis-externe:") => cle
+                .trim_start_matches("avis-externe:")
+                .parse::<Uuid>()
+                .map_err(|e| e.to_string())
+                .and_then(|a| {
+                    crate::inscriptions_avis_externe::jeton_avis_externe(a).map(|j| {
+                        corps.replace(
+                            "{LIEN}",
+                            &format!(
+                                "{}/web/avis-externe?d={a}&t={j}&etab={etab}",
+                                base_publique().trim_end_matches('/')
+                            ),
+                        )
+                    })
+                }),
             _ => Ok(corps),
         };
         // Un jeton non dérivable (secret absent) compte comme un échec : tentative et délai
@@ -399,6 +415,109 @@ impl Consommateur for Paiement {
             .map_err(|e| e.to_string())
         })
     }
+}
+
+// ---------------------------------------------------------------------------
+// I8 (INS-09) — la décision de passage donne le niveau de la réinscription
+// ---------------------------------------------------------------------------
+
+pub const CONSOMMATEUR_PASSAGE: &str = "i8.niveau_apres_conseil";
+const TYPES_PASSAGE: &[&str] = &[crate::evaluations::types_eva::CONSEIL_DECISION];
+
+struct PassageDecide;
+
+impl Consommateur for PassageDecide {
+    fn nom(&self) -> &'static str {
+        CONSOMMATEUR_PASSAGE
+    }
+    fn types(&self) -> &'static [&'static str] {
+        TYPES_PASSAGE
+    }
+    fn traiter<'a>(
+        &'a self,
+        tx: &'a mut PgConnection,
+        evt: &'a EvenementDistribue,
+    ) -> FutureTraitement<'a> {
+        Box::pin(async move {
+            let decision = evt.event().payload.get("decision_code").and_then(|v| v.as_str());
+            let Some(eleve) = evt.event().eleve_id else {
+                return Ok(());
+            };
+            niveau_apres_conseil_tx(tx, evt.etablissement_id(), eleve, decision.unwrap_or_default())
+                .await
+                .map_err(|e| e.to_string())
+        })
+    }
+}
+
+/// « passage » : le niveau suivant (ordre du référentiel) ; « redoublement » : le même. Les autres décisions
+/// (orientation, réserve, aucune) ne disent pas le niveau : rien ne change. Seuls les dossiers de réinscription
+/// encore ouverts sont touchés, et la famille voit la ligne dans son suivi.
+pub(crate) async fn niveau_apres_conseil_tx(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    decision: &str,
+) -> Result<(), crate::service::EntDbError> {
+    if decision != "passage" && decision != "redoublement" {
+        return Ok(());
+    }
+    let actuel: Option<(String, i16)> = sqlx::query_as(
+        "SELECT n.code, n.ordre FROM ent_eleve_inscription i
+           JOIN ent_niveau n ON n.etablissement_id = i.etablissement_id AND n.id = i.niveau_id
+           JOIN ent_annee_scolaire a ON a.etablissement_id = i.etablissement_id AND a.id = i.annee_id
+          WHERE i.etablissement_id = $1 AND i.eleve_id = $2 AND i.etat <> 'annulee' AND a.date_debut <= ent_aujourdhui_etab($1)
+          ORDER BY a.date_debut DESC, i.cree_le DESC LIMIT 1",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(crate::inscriptions::db)?;
+    let Some((code, ordre)) = actuel else {
+        return Ok(());
+    };
+    let cible = if decision == "redoublement" {
+        Some(code)
+    } else {
+        sqlx::query_scalar(
+            "SELECT code FROM ent_niveau WHERE etablissement_id = $1 AND actif AND ordre > $2
+              ORDER BY ordre, code LIMIT 1",
+        )
+        .bind(etab)
+        .bind(ordre)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(crate::inscriptions::db)?
+    };
+    let Some(cible) = cible else { return Ok(()) };
+    let dossiers: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE ent_inscription_dossier SET niveau_demande = $3, updated_at = now()
+          WHERE etablissement_id = $1 AND eleve_id = $2 AND nature = 'reinscription'
+            AND etat IN ('a_confirmer', 'confirmee', 'en_attente_passage')
+            AND niveau_demande IS DISTINCT FROM $3
+          RETURNING id",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(&cible)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(crate::inscriptions::db)?;
+    for dossier in dossiers {
+        crate::inscriptions::suivi_tx(
+            tx,
+            etab,
+            dossier,
+            "commentaire",
+            None,
+            Some(&format!("Niveau pour la rentrée prochaine : {cible} (conseil de classe)")),
+            true,
+            None,
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

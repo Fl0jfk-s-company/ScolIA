@@ -2480,3 +2480,16 @@ async fn compte_commun_chacun_ne_lit_que_son_mandat() {
     };
     assert_eq!((lire(mere).await, lire(pere).await), (1, 0));
 }
+
+/// FAC-132 : le rang 1 va à l'aîné, ou au plus jeune quand l'établissement le règle ainsi ; la famille ne le change pas.
+#[tokio::test(flavor = "multi_thread")]
+async fn f8_ordre_de_fratrie_regle_par_etablissement() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = (c.direction.user_id, Role::Direction.as_str());
+    assert_eq!(ent.ordre_fratrie_for_actor(etab, u, r).await.unwrap(), OrdreFratrie::Aine);
+    ent.regler_ordre_fratrie_for_actor(etab, u, r, OrdreFratrie::Cadet).await.unwrap();
+    assert_eq!(ent.ordre_fratrie_for_actor(etab, u, r).await.unwrap(), OrdreFratrie::Cadet);
+    let refus = ent.regler_ordre_fratrie_for_actor(etab, Uuid::new_v4(), "parent", OrdreFratrie::Aine).await;
+    assert!(refus.is_err());
+}

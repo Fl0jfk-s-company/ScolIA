@@ -425,3 +425,60 @@ impl PgEnt {
         t.commit().await.map_err(db)
     }
 }
+
+impl PgEnt {
+    pub async fn materiel_durees_pret(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<DureePretDto>, EntDbError> {
+        self.materiel_gerer(a).await?;
+        let mut t = tx(self, a).await?;
+        let l = sqlx::query("SELECT categorie, jours FROM ent_materiel_duree_pret WHERE etablissement_id = $1 ORDER BY categorie")
+            .bind(a.etablissement_id)
+            .fetch_all(&mut *t)
+            .await
+            .map_err(db)?;
+        t.commit().await.map_err(db)?;
+        Ok(l.iter()
+            .map(|r| DureePretDto {
+                categorie: r.get(0),
+                jours: Some(r.get(1)),
+            })
+            .collect())
+    }
+
+    /// Règle ou efface la durée habituelle d'une catégorie.
+    pub async fn materiel_duree_pret_regler(
+        &self,
+        a: &Acteur<'_>,
+        d: DureePretDto,
+    ) -> Result<(), EntDbError> {
+        self.materiel_gerer(a).await?;
+        if !crate::materiel_m1::CATEGORIES.contains(&d.categorie.as_str())
+            || d.jours.is_some_and(|j| !(1..=730).contains(&j))
+        {
+            return Err(invalide(
+                "catégorie inconnue, ou durée hors de 1 à 730 jours",
+            ));
+        }
+        let mut t = tx(self, a).await?;
+        sqlx::query(
+            "DELETE FROM ent_materiel_duree_pret WHERE etablissement_id = $1 AND categorie = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(&d.categorie)
+        .execute(&mut *t)
+        .await
+        .map_err(db)?;
+        if let Some(j) = d.jours {
+            sqlx::query("INSERT INTO ent_materiel_duree_pret (etablissement_id, categorie, jours) VALUES ($1,$2,$3)")
+                .bind(a.etablissement_id)
+                .bind(&d.categorie)
+                .bind(j)
+                .execute(&mut *t)
+                .await
+                .map_err(db)?;
+        }
+        t.commit().await.map_err(db)
+    }
+}

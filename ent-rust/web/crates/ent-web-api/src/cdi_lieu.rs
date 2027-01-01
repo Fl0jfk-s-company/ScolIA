@@ -124,4 +124,24 @@ impl ApiClient {
         self.appel::<()>(Methode::Post, &format!("/cdi/pertes/{id}/issue"), corps(i)?)
             .await
     }
+
+    pub async fn cdi_mes_places(&self) -> Result<Vec<PlaceCdiDto>, ApiError> {
+        self.appel(Methode::Get, "/cdi/moi/places", None).await
+    }
+
+    pub async fn cdi_reserver_place(&self, d: &ReserverPlaceDto) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/cdi/moi/places", corps(d)?)
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn cdi_annuler_place(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/cdi/moi/places/{id}/annulation"),
+            Some(serde_json::json!({})),
+        )
+        .await
+        .map(|_| ())
+    }
 }

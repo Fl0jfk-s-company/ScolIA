@@ -67,6 +67,14 @@ pub fn PageComptabilite() -> impl IntoView {
                     "Pilotage des paiements"
                 </LienBouton>
                 " "
+                <LienBouton href=crate::modules::finances_cloture::ADRESSE_CABINET variante=Variante::Secondaire>
+                    "Pièces, tiers et rapport annuel"
+                </LienBouton>
+                " "
+                <LienBouton href=crate::modules::finances_balance::ADRESSE_BALANCE variante=Variante::Secondaire>
+                    "Impayés par ancienneté"
+                </LienBouton>
+                " "
                 <LienBouton href=crate::modules::finances_pertes::ADRESSE_PERTES variante=Variante::Secondaire>
                     "Créances en perte"
                 </LienBouton>
@@ -543,9 +551,20 @@ fn FormAvoir(facture: Uuid, lignes: Vec<(Uuid, String)>, recharger: Callback<()>
             ))
         });
     });
+    let confirmer_correction = RwSignal::new(false);
+    let corriger = Callback::new(move |_| {
+        let m = motif.get_untracked();
+        ecriture.lancer(async move {
+            let d = session::client().corriger_facture(facture, m).await?;
+            Ok(format!(
+                "Avoir total et nouveau brouillon de {} préparés : ajustez le brouillon, puis émettez les deux.",
+                euros(d.facture.total_centimes)
+            ))
+        });
+    });
     view! {
         <details class="pile">
-            <summary>"Créer un avoir"</summary>
+            <summary>"Créer un avoir ou corriger"</summary>
             <ChampTexte id="fin-avoir-motif" libelle="Motif" valeur=motif requis=true/>
             <ChampTexte id="fin-avoir-montant" libelle="Montant (vide : avoir total)" valeur=montant inputmode="decimal"/>
             <fieldset class="pile">
@@ -558,6 +577,10 @@ fn FormAvoir(facture: Uuid, lignes: Vec<(Uuid, String)>, recharger: Callback<()>
             <Confirmation ouvert=confirmer id="fin-avoir-confirmer" titre="Préparer cet avoir ?"
                 message="L'avoir est créé en brouillon ; il sera imputé sur la facture à son émission."
                 libelle_confirmer="Préparer" on_confirmer=creer/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| confirmer_correction.set(true))>"Corriger la facture"</Bouton>
+            <Confirmation ouvert=confirmer_correction id="fin-corriger-confirmer" titre="Corriger cette facture ?"
+                message="Un avoir de tout ce qui reste et un nouveau brouillon qui reprend ses lignes sont préparés. Ce qui a été payé reste au crédit du compte."
+                libelle_confirmer="Préparer" on_confirmer=corriger/>
             <RetourEcriture ecriture=ecriture/>
         </details>
     }

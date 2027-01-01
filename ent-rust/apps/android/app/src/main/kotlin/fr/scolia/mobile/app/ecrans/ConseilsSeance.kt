@@ -179,6 +179,18 @@ private fun Emargement(modele: AppModele, id: String, fiche: FicheConseil, geste
                 )
             }
         }
+        // BUL-464 : le rappel de confidentialité des délégués est noté une fois.
+        if (p.role.startsWith("delegue_")) {
+            if (p.confidentialiteAcceptee) {
+                Text("Confidentialité acceptée", style = MaterialTheme.typography.bodySmall)
+            } else {
+                TextButton(
+                    onClick = { geste.lancer("conseil-confidentialite:$id:${p.userId}") { k -> client.emargerConseil(id, EmargementConseilBody(p.userId, p.presence, true), k) } },
+                    enabled = !geste.envoi && ConseilsSeance.PRESENCES.any { it.first == p.presence },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("Confidentialité rappelée et acceptée") }
+            }
+        }
     }
 }
 

@@ -405,6 +405,9 @@ const CONTRAINTES_REMPLACEES: &[(&str, &str)] = &[
     ("3031_postbac_pba9_suivi_livret", "ent_apprentissage_lien_acces_objet_consulte_check"),
     ("7410_voyages_conservation_purge_auto", "ent_sortie_purge_categorie_check"),
     ("7651_echanges_exports_sds", "ent_ech_export_type_export_check"),
+    ("7656_echanges_exports_apple", "ent_ech_export_type_export_check"),
+    ("8570_echanges_traces_personne", "ent_ech_export_type_export_check"),
+    // 8502 puis 8503 ajoutent des motifs d'écart : rejouer la liste plus courte échoue sur les lignes qui les portent déjà.
     ("6811_lot_prelevement_automatique", "ent_pay_lot_ecarte_code_check"),
     ("8502_pay_lot_retrait_manuel", "ent_pay_lot_ecarte_code_check"),
     ("333_structure_calendrier", "ent_structure_journal_objet_check"),
@@ -437,8 +440,6 @@ const CONTRAINTES_REMPLACEES: &[(&str, &str)] = &[
     ("6429_inclusion_in6_examens", "ent_inc_acces_objet_check"),
     ("7560_publications_personnels", "ent_pub_critere_type_chk"),
     ("7560_publications_personnels", "ent_pub_critere_colonne_chk"),
-    ("7656_echanges_exports_apple", "ent_ech_export_type_export_check"),
-    ("8570_echanges_traces_personne", "ent_ech_export_type_export_check"),
     ("7830_accueil_main_courante", "ent_accueil_lecture_objet_check"),
 ];
 

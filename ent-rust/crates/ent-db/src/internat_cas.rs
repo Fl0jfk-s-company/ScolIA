@@ -1923,6 +1923,7 @@ mod tests_pdf {
                 lit_numero: Some(1),
                 statut: "attendu".into(),
                 motif_code: None,
+                permission: None,
                 marque: Some("present".into()),
                 marque_a: Some(t),
                 marque_par_user_id: None,

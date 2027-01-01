@@ -527,6 +527,7 @@ mod tests {
     #[test]
     fn sans_reponse_les_plus_anciens_d_abord() {
         let r = |n: u128, j: u32| EpisodeSansReponseDto {
+            eleve_nom: String::new(),
             absence_id: id(n),
             eleve_id: id(50),
             jour_debut: NaiveDate::from_ymd_opt(2026, 12, j).unwrap(),

@@ -61,6 +61,10 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/remises/refus", post(refuser_remise))
         .route("/finances/aides/excedents", get(aides_excedents))
         .route("/finances/organismes/factures", get(factures_organismes))
+        .route("/finances/balance-agee", get(balance_agee))
+        .route("/finances/reversements-tiers", get(reversements_tiers).post(reverser_tiers))
+        .route("/finances/dossier-pieces", get(dossier_pieces))
+        .route("/finances/rapport-annuel", get(rapport_annuel))
         .route("/finances/creances-perte", get(creances_perte).post(passer_en_perte))
         .route("/finances/organismes/factures/{id}/depot", post(noter_depot))
         .route(
@@ -79,6 +83,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/finances/factures/{id}", get(facture))
         .route("/finances/factures/{id}/avoir", post(avoir))
+        .route("/finances/factures/{id}/correction", post(corriger))
         // SEPA (FIN-11, FIN-12).
         .route("/finances/prelevements", get(prelevements))
         .route("/finances/prelevements/preparer", post(preparer))
@@ -782,6 +787,90 @@ async fn refuser_remise(
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn balance_agee(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<BalanceAgeeDto>> {
+    Ok(Json(
+        st.ent
+            .balance_agee_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn reversements_tiers(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<ReversementTiersDto>> {
+    Ok(Json(
+        st.ent
+            .reversements_tiers_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn reverser_tiers(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<ReversementTiersBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .reverser_tiers_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct PeriodeDossier {
+    du: chrono::NaiveDate,
+    au: chrono::NaiveDate,
+}
+
+async fn dossier_pieces(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(p): Query<PeriodeDossier>,
+) -> Res<Response> {
+    let octets = st
+        .ent
+        .dossier_pieces_for_actor(s.etablissement_id, s.user_id, &s.role, p.du, p.au)
+        .await
+        .map_err(map_db)?;
+    tracer_acces(&st, &s, "export", "comptabilite", "Dossier de pièces").await?;
+    attachment_response(octets, &format!("pieces-{}-{}.zip", p.du, p.au), "application/zip")
+}
+
+async fn rapport_annuel(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreAnnee>,
+) -> Res<Response> {
+    let annee = f.annee.unwrap_or_default();
+    let octets = st
+        .ent
+        .rapport_annuel_finances_for_actor(s.etablissement_id, s.user_id, &s.role, &annee)
+        .await
+        .map_err(map_db)?;
+    attachment_response(octets, &format!("rapport-facturation-{annee}.pdf"), "application/pdf")
+}
+
+async fn corriger(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<CorrectionFactureBody>,
+) -> Res<Json<FactureDetailDto>> {
+    Ok(Json(
+        st.ent
+            .corriger_facture_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b.motif)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn creances_perte(

@@ -127,6 +127,24 @@ public struct DemandePretCdi: Decodable, Equatable, Identifiable, Sendable {
 
 struct DemanderPretCdiBody: Encodable { let codeBarres: String }
 
+/// CDI-195 : un créneau réservable, et ma place s'il y en a une.
+public struct PlaceCdi: Decodable, Equatable, Sendable {
+    public let jour: String
+    public let debut: String
+    public let fin: String
+    public let restantes: Int
+    public let empechement: String?
+    public let maVenue: String?
+
+    public var jourEtHeure: String { "\(jour) \(debut)" }
+}
+
+struct ReserverPlaceCdiBody: Encodable {
+    let jour: String
+    let debut: String
+    let fin: String
+}
+
 public extension Module {
     static let cdi = Module(id: "cdi", titre: "CDI", ordre: 185, symbole: "books.vertical")
 }
@@ -137,6 +155,16 @@ public extension ApiClient {
     func pretsEnfantCdi(_ eleveId: String) async throws -> PretsEnfantCdi { try await get("/cdi/enfants/\(seg(eleveId))/prets") }
 
     func chercherNoticesCdi(_ texte: String) async throws -> [NoticeCdi] { try await get("/cdi/notices?q=\(q(texte))&limite=20") }
+
+    func placesCdi() async throws -> [PlaceCdi] { try await get("/cdi/moi/places") }
+
+    func reserverPlaceCdi(_ p: PlaceCdi, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/cdi/moi/places", corps: try Self.encodeur.encode(ReserverPlaceCdiBody(jour: p.jour, debut: p.debut, fin: p.fin)), cle: cle)
+    }
+
+    func annulerPlaceCdi(_ venueId: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/cdi/moi/places/\(seg(venueId))/annulation", corps: Data("{}".utf8), cle: cle)
+    }
 
     func infosCdi() async throws -> InfosCdi { try await get("/cdi/infos") }
 
@@ -215,6 +243,16 @@ public enum Cdi {
         default: return d.etat
         }
     }
+
+    public static func libellePlace(_ p: PlaceCdi) -> String { "\(jour(p.jour)) de \(p.debut.prefix(5)) à \(p.fin.prefix(5))" }
+
+    public static func detailPlace(_ p: PlaceCdi) -> String {
+        if p.maVenue != nil { return "Réservée" }
+        if let e = p.empechement { return e }
+        return "\(p.restantes) place\(p.restantes > 1 ? "s" : "")"
+    }
+
+    public static func intentionPlace(_ p: PlaceCdi) -> String { "cdi-place:\(p.jour):\(p.debut)" }
 
     public static func intentionDemande(_ code: String) -> String { "cdi-demande:\(code)" }
     public static func intentionProlongation(_ pretId: String) -> String { "cdi-prolonge:\(pretId)" }

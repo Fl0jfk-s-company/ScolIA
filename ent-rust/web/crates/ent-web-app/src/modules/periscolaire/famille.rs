@@ -3,9 +3,10 @@
 //! des 30 prochains jours (séances annulées signalées). Le serveur décide ; l'écran affiche ses refus.
 
 use ent_types::periscolaire::{ActiviteFamilleDto, SeanceFamilleDto};
-use ent_web_ui::{Badge, Bouton, EnTetePage, EtatVide, Squelette, TonEtat, Variante};
+use ent_web_ui::{Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, TonEtat, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
+use uuid::Uuid;
 
 use super::modele::*;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -162,12 +163,15 @@ fn Calendrier(seances: Vec<SeanceFamilleDto>, ecriture: Ecriture) -> impl IntoVi
                         {seances.into_iter().map(|s| {
                             let annulee = s.etat == "annulee";
                             let (seance, eleve, absent) = (s.seance_id, s.eleve_id, s.absent_annonce);
+                            let depart = s.depart_annonce;
                             view! {
                                 <li class="per-ligne">
                                     <strong>{date_complete(s.jour)}</strong>
                                     <span>{format!("{} · {} · {}–{}", s.eleve_libelle, s.activite_libelle, heure(s.heure_debut), heure(s.heure_fin))}</span>
                                     {annulee.then(|| view! { <Badge libelle="Annulée".to_string() ton=TonEtat::Mal/> })}
                                     {absent.then(|| view! { <Badge libelle="Absence annoncée".to_string() ton=TonEtat::Info/> })}
+                                    {depart.map(|h| view! { <Badge libelle=format!("Départ annoncé à {}", heure(h)) ton=TonEtat::Info/> })}
+                                    {(!annulee).then(|| view! { <DepartAnticipe seance=seance eleve=eleve annonce=depart.is_some() ecriture=ecriture/> })}
                                     {(!annulee).then(|| view! {
                                         <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ecriture.lancer(async move {
                                             session::client().famille_absence_periscolaire(seance, eleve, !absent).await?;
@@ -181,5 +185,34 @@ fn Calendrier(seances: Vec<SeanceFamilleDto>, ecriture: Ecriture) -> impl IntoVi
                 }.into_any()
             }}
         </section>
+    }
+}
+
+/// Départ anticipé annoncé : l'enfant reste attendu, les encadrants voient l'annonce.
+#[component]
+fn DepartAnticipe(seance: Uuid, eleve: Uuid, annonce: bool, ecriture: Ecriture) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let heure_saisie = RwSignal::new(String::new());
+    let avec = RwSignal::new(String::new());
+    view! {
+        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Partira plus tôt"</Bouton>
+        {move || ouvert.get().then(|| view! {
+            <ChampTexte id=format!("fam-depart-{seance}-{eleve}") libelle="Heure du départ" valeur=heure_saisie genre="time"/>
+            <ChampTexte id=format!("fam-avec-{seance}-{eleve}") libelle="Qui vient (facultatif)" valeur=avec/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let Ok(h) = chrono::NaiveTime::parse_from_str(&heure_saisie.get_untracked(), "%H:%M") else { return };
+                let a = avec.get_untracked();
+                ecriture.lancer(async move {
+                    session::client().famille_depart_annonce(seance, eleve, Some(h), &a, false).await?;
+                    Ok("Départ annoncé. L'enfant reste attendu jusqu'à son départ.".to_string())
+                });
+            })>"Annoncer"</Bouton>
+            {annonce.then(|| view! {
+                <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ecriture.lancer(async move {
+                    session::client().famille_depart_annonce(seance, eleve, None, "", true).await?;
+                    Ok("Annonce de départ retirée.".to_string())
+                }))>"Retirer l'annonce"</Bouton>
+            })}
+        })}
     }
 }

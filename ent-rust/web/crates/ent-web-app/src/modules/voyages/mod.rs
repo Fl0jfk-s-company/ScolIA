@@ -14,6 +14,7 @@ mod bilan_pieces;
 mod bilan_sortie;
 mod budget;
 mod campagne;
+mod chambres;
 mod classe_entiere;
 mod conservation;
 mod controle;
@@ -27,6 +28,7 @@ mod famille;
 mod fijais;
 mod fil;
 mod guichet;
+mod impact_cours;
 mod modele_famille;
 pub mod reprise_sejours;
 pub use famille::PageSortieFamille;
@@ -573,6 +575,8 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         <pieces::Pieces id=id/>
         <Encadrants d=d.clone() ecriture=ecriture/>
         <Participants d=d.clone() ecriture=ecriture/>
+        {(d.acces.porteur || d.acces.valider || d.acces.autoriser).then(|| view! { <impact_cours::ImpactCours id=id/> })}
+        {(d.acces.porteur || d.acces.participants).then(|| view! { <chambres::Chambres id=id ecriture=ecriture/> })}
         {d.acces.participants.then(|| view! { <engagement::PanneauEngagement id=id/> })}
         {d.acces.autoriser.then(|| view! { <guichet::PanneauDesaccords id=id/> })}
         {d.acces.participants.then(|| view! { <guichet::PanneauGuichet id=id/> })}

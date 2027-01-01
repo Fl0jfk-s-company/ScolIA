@@ -928,6 +928,71 @@ async fn serie_tout_ou_rien() {
         .unwrap();
     assert_eq!(l.len(), 2);
     assert!(l[0].debut <= l[1].debut);
+    // Rappel de préparation : dans les trois jours qui précèdent, un seul avis même rejoué.
+    let id = l[0].id;
+    sqlx::query(
+        "INSERT INTO cns_participant (id, etablissement_id, conseil_id, user_id, role, presence) \
+         VALUES (gen_random_uuid(), $1, $2, $3, 'professeur', 'convoque')",
+    )
+    .bind(etab)
+    .bind(id)
+    .bind(dir)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let avis = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 \
+                AND kind = 'conseils.rappel_preparation'",
+        )
+        .bind(etab)
+        .bind(dir)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap()
+    };
+    let avant = avis().await;
+    ent.conseils_rappels_preparation(etab, t(1, 8, 0)).await.unwrap();
+    assert_eq!(avis().await, avant, "trop tôt");
+    ent.conseils_rappels_preparation(etab, t(8, 8, 0)).await.unwrap();
+    let apres = avis().await;
+    assert!(apres > avant);
+    ent.conseils_rappels_preparation(etab, t(8, 9, 0)).await.unwrap();
+    assert_eq!(avis().await, apres, "rejoué sans doublon");
+    // BUL-114 : reprise sur une autre période, 52 semaines plus tard à la même heure locale.
+    let autre = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_periode (id, etablissement_id, annee_id, code, libelle, kind, date_debut, date_fin, date_arret_notes) \
+         SELECT $1, etablissement_id, annee_id, $2, 'Trimestre suivant', kind, date_debut, date_fin, date_arret_notes \
+           FROM ent_periode WHERE id = $3",
+    )
+    .bind(autre)
+    .bind(format!("B2{}", &autre.simple().to_string()[..10]))
+    .bind(c.periode)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let (copie, absentes) = ent
+        .copier_serie_a(
+            etab,
+            dir,
+            DIR,
+            &CopieSerieDto {
+                source_serie_id: s.id,
+                periode_id: autre,
+                libelle: "Reprise".into(),
+                president_user_id: dir,
+            },
+            t(1, 8, 0),
+        )
+        .await
+        .unwrap();
+    assert!(absentes.is_empty());
+    assert_eq!(copie.conseils.len(), 2);
+    assert_eq!(
+        copie.conseils.iter().map(|x| x.debut).min().unwrap(),
+        l[0].debut + chrono::Duration::days(364)
+    );
 }
 
 #[tokio::test]
