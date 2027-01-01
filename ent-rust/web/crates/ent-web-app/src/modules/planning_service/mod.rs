@@ -82,14 +82,14 @@ pub fn PagePlanningService() -> impl IntoView {
     let echanges = LocalResource::new(|| async { session::client().planning_echanges().await });
     let collegues =
         LocalResource::new(|| async { session::client().annuaire_personnel("", "actif").await });
+    // Chaque écriture du planning fait avancer ce compteur : la vue du jour et les compteurs se relisent.
+    let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
         mien.refetch();
         echanges.refetch();
         version.update(|v| *v += 1);
     }));
     let cede = RwSignal::new(None::<ServiceJourDto>);
-    // Chaque écriture du planning fait avancer ce compteur : la vue du jour et les compteurs se relisent.
-    let version = RwSignal::new(0u32);
     let gere = move || moteur.get().peut_gerer_planning();
     view! {
         <Title text="Planning de service"/>
@@ -453,7 +453,6 @@ fn Affecter(
     };
     let affecter = Callback::new(move |_| {
         let (Some((a, p)), Some(d)) = (choix(), date_saisie(du)) else {
-            ecriture.manque("Choisissez l'agent et la date.");
             return;
         };
         let f = date_saisie(au);
@@ -464,7 +463,6 @@ fn Affecter(
     });
     let exception = move |nature: &'static str| {
         let (Some((a, p)), Some(d)) = (choix(), date_saisie(jour)) else {
-            ecriture.manque("Choisissez l'agent et la date.");
             return;
         };
         let m = motif.get_untracked();
