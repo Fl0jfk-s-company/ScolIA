@@ -31,6 +31,7 @@ class SaisiesEnAttente(
         if (nouveau == proprietaire) return
         fermer()
         proprietaire = nouveau
+        retenirProprietaires(proprietaires() + nouveau)
         relire(APPEL) { appel.importer(it) }
         relire(RETENUE) { retenue.importer(it) }
         relire(VOYAGE) { voyage.importer(it) }
@@ -50,7 +51,19 @@ class SaisiesEnAttente(
         vider()
     }
 
-    /** Établissement retiré ou effacement ordonné : tout le magasin. */
+    /** Établissement retiré de l'appli : ses saisies, toutes personnes confondues, et elles seules. */
+    fun retirer(etablissement: String) {
+        val (retires, gardes) = proprietaires().partition { it.startsWith("$etablissement|") }
+        retires.forEach { p -> NOMS.forEach { magasin.effacer("$it|$p") } }
+        if (proprietaire?.startsWith("$etablissement|") == true) fermer()
+        retenirProprietaires(gardes.toSet())
+    }
+
+    /** Saisies pas encore parties d'un établissement (avant de le retirer). */
+    fun nbDe(etablissement: String): Int = proprietaires().filter { it.startsWith("$etablissement|") }
+        .sumOf { p -> SaisiesEnAttente(magasin, maintenant, finDeJournee).also { it.ouvrir(p) }.nbEnAttente() }
+
+    /** Effacement ordonné : tout le magasin. */
     fun toutEffacer() {
         magasin.toutEffacer()
         vider()
@@ -82,10 +95,21 @@ class SaisiesEnAttente(
         examen.vider()
     }
 
+    // Les noms de fichiers du magasin sont des empreintes : la liste des propriétaires est gardée à part.
+    private fun proprietaires(): Set<String> =
+        magasin.lire(PROPRIETAIRES)?.json?.lines()?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+
+    private fun retenirProprietaires(liste: Set<String>) {
+        if (liste.isEmpty()) return magasin.effacer(PROPRIETAIRES)
+        val t = maintenant()
+        magasin.ecrire(PROPRIETAIRES, EntreeCache(liste.joinToString("\n"), t, t + DureeCache.PLAFOND_VOYAGE_MS, DureeCache.PLAFOND_VOYAGE_MS))
+    }
+
     private fun cle(nom: String): String? = proprietaire?.let { "$nom|$it" }
 
     private fun garder(nom: String, vide: Boolean, expireMs: Long, plafondMs: Long = DureeCache.MAX_MS, json: () -> String) {
         val c = cle(nom) ?: return
+        proprietaire?.let { retenirProprietaires(proprietaires() + it) }
         if (vide) magasin.effacer(c) else magasin.ecrire(c, EntreeCache(json(), maintenant(), expireMs, plafondMs))
     }
 
@@ -96,6 +120,7 @@ class SaisiesEnAttente(
     }
 
     private companion object {
+        const val PROPRIETAIRES = "saisies.proprietaires"
         const val APPEL = "appel.hors_ligne.journal"
         const val RETENUE = "retenue.hors_ligne.journal"
         const val VOYAGE = "voyage.appels_etape.journal"

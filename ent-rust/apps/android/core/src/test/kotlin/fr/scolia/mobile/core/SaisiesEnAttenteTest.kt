@@ -37,6 +37,22 @@ class SaisiesEnAttenteTest {
     }
 
     @Test
+    fun retirer_un_etablissement_garde_les_autres() {
+        val s = saisies(CacheMemoire())
+        listOf("a|u1", "a|u2", "b|u3").forEach {
+            s.ouvrir(it)
+            s.appel.noter("a1", "e1", "absent", null)
+            s.enregistrerAppel()
+        }
+        assertEquals(2, s.nbDe("a"))
+        s.retirer("a")
+        assertEquals(0, s.nbDe("a"))
+        assertEquals(1, s.nbDe("b"))
+        assertEquals("b|u3", s.proprietaire)
+        assertEquals(1, s.appel.nbEnAttente())
+    }
+
+    @Test
     fun appel_de_classe() = expirationPuisRetour({
         appel.noter("a1", "e1", "absent", null)
         enregistrerAppel()

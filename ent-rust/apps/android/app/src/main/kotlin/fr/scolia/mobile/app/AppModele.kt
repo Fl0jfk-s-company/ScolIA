@@ -542,14 +542,20 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     }
 
     /** Retire l'établissement : session révoquée (si possible), jeton, cache et e-mail effacés. */
+    /** Saisies qui seraient perdues en retirant cet établissement. */
+    fun saisiesDe(r: Rattachement): Int = saisies.nbDe(r.baseUrl)
+
     fun oublierEtablissement(r: Rattachement) {
         val s = if (actif?.baseUrl == r.baseUrl) service else null
         val coffre = CoffreKeystore(getApplication(), r.baseUrl)
+        // Tout de suite : l'établissement suivant peut rouvrir sa session pendant la révocation.
+        saisies.retirer(r.baseUrl)
         viewModelScope.launch {
             s?.deconnexion() // révocation côté serveur au mieux (le jeton est lu avant effacement)
             coffre.effacer()
-            effacerEnFinDeSession(abandon = true)
-            saisies.toutEffacer()
+            exclusionsNonTransmises.clear()
+            effacerSelf()
+            effacerVoyages()
             cache.toutEffacer()
             MemoirePushPrefs(getApplication(), r.baseUrl).effacer()
         }

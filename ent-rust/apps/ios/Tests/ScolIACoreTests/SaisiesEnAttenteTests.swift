@@ -30,6 +30,22 @@ final class SaisiesEnAttenteTests: XCTestCase {
         XCTAssertEqual(compter(apres), 0, "la déconnexion voulue supprime")
     }
 
+    func testRetirerUnEtablissementGardeLesAutres() {
+        let magasin = CacheMemoire()
+        var s = SaisiesEnAttente(magasin: magasin)
+        for qui in ["a|u1", "a|u2", "b|u3"] {
+            s.ouvrir(qui)
+            _ = s.appel.noter(appelId: "a1", eleveId: "e1", etat: "absent", versionBase: nil)
+            s.enregistrerAppel()
+        }
+        XCTAssertEqual(s.nbDe("a"), 2)
+        s.retirer("a")
+        XCTAssertEqual(s.nbDe("a"), 0)
+        XCTAssertEqual(s.nbDe("b"), 1)
+        XCTAssertEqual(s.proprietaire, "b|u3")
+        XCTAssertEqual(s.appel.nbEnAttente(), 1)
+    }
+
     func testAppelDeClasse() {
         expirationPuisRetour({ s in
             _ = s.appel.noter(appelId: "a1", eleveId: "e1", etat: "absent", versionBase: nil)
