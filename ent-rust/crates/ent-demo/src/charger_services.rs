@@ -17,6 +17,7 @@ use ent_db::competences_c2::Positionner;
 use ent_db::documents_courrier::SaisieArrivee;
 use ent_db::espaces::NouvelEspace;
 use ent_db::inclusion_in2::{NouveauBesoin, OuvrirDossier};
+use ent_db::inclusion_in4a::AffecterAccompagnant;
 use ent_db::instances_dem0::{AjouterSiege, CreerInstance};
 use ent_db::materiel_m1::{BienSaisie, InterventionSaisie, PretSaisie};
 use ent_db::orientation_or2::NouvelleActivite;
@@ -82,6 +83,7 @@ pub struct RapportServices {
     pub campagnes_inscription: usize,
     pub dossiers_inclusion: usize,
     pub demandes_eleves: usize,
+    pub accompagnants_affectes: usize,
     pub mouvements_bancaires: usize,
     pub lots_prelevement: usize,
     pub signalements: usize,
@@ -140,6 +142,7 @@ pub async fn charger_services(
     grille(ent, etab, direction, &mut r).await?;
     inscriptions(ent, etab, direction, aujourd_hui, &mut r).await?;
     accompagnement(ent, jeu, etab, direction, &eleves, aujourd_hui, &mut r).await?;
+    accompagnants(ent, jeu, etab, direction, &reels, aujourd_hui, &mut r).await?;
     tresorerie(ent, jeu, etab, &mut r).await?;
     lot_de_prelevements(ent, etab, direction, &mut r).await?;
     signalements(ent, jeu, etab, direction, &eleves, aujourd_hui, &mut r).await?;
@@ -1896,6 +1899,85 @@ async fn accompagnement(
         {
             Ok(_) => r.demandes_eleves += 1,
             Err(e) => eprintln!("demande d'élève non envoyée : {e}"),
+        }
+    }
+    Ok(())
+}
+
+/// Les AESH du jeu accompagnent quelques élèves (classes du collège), par le service d'inclusion : sans eux, la démo
+/// ne montre ni le partage d'un sujet adapté, ni l'écran de l'accompagnant. Rejouable.
+async fn accompagnants(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    direction: Uuid,
+    reels: &BTreeMap<String, Uuid>,
+    aujourd_hui: NaiveDate,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    if !ent
+        .inclusion_accompagnements_for_actor(etab, direction, "direction", None, false)
+        .await
+        .map_err(etape("accompagnements"))?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    let (Some(personnels), Some(comptes), Some(eleves)) = (
+        jeu.tables.get("07_personnels"),
+        jeu.tables.get("14_comptes"),
+        jeu.tables.get("11_eleves"),
+    ) else {
+        return Ok(());
+    };
+    let (p_id, p_fonction) = (personnels.colonne("id"), personnels.colonne("fonction"));
+    let (c_sujet, courriels, mdps) = (
+        comptes.colonne("sujet_id"),
+        comptes.colonne("courriel"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
+    let (e_id, e_classe) = (eleves.colonne("id"), eleves.colonne("classe"));
+    let aesh = (0..p_id.len()).filter(|&i| p_fonction[i] == "AESH");
+    for (i, classes) in aesh.zip([["2A", "2A", "5C"], ["6A", "6A", "3B"]]) {
+        let Some(c) = (0..c_sujet.len()).find(|&k| c_sujet[k] == p_id[i]) else {
+            continue;
+        };
+        let user = ent
+            .login(courriels[c], mdps[c], etab)
+            .await
+            .map_err(etape("connexion de l'AESH"))?
+            .user_id;
+        let Some(agent) = ent
+            .agent_du_compte(etab, user, aujourd_hui)
+            .await
+            .map_err(etape("agent AESH"))?
+        else {
+            continue;
+        };
+        for (rang, classe) in classes.into_iter().enumerate() {
+            // Le rang évite de reprendre deux fois le même élève d'une classe.
+            let Some(eleve) = (0..e_id.len())
+                .filter(|&k| e_classe[k] == classe)
+                .nth(rang)
+                .and_then(|k| reels.get(e_id[k]).copied())
+            else {
+                continue;
+            };
+            let a = AffecterAccompagnant {
+                eleve_id: eleve,
+                agent_id: agent.agent_id,
+                type_accompagnement: "mutualisee".into(),
+                minutes_notifiees: 360,
+                du: None,
+                temporaire: false,
+            };
+            match ent
+                .inclusion_accompagnement_affecter_for_actor(etab, direction, "direction", a)
+                .await
+            {
+                Ok(_) => r.accompagnants_affectes += 1,
+                Err(e) => eprintln!("accompagnement non affecté : {e}"),
+            }
         }
     }
     Ok(())

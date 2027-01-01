@@ -1900,126 +1900,6 @@ pub async fn inscrire_postbac(ent: &PgEnt, etab: Uuid, admin: Uuid) -> Result<us
     ent.inscrire_etudiants_postbac_systeme(etab, admin).await.map_err(etape("inscription de l'année"))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::Table;
-
-    fn t(s: &str) -> Table {
-        Table::lire_texte(s).unwrap()
-    }
-
-    fn jeu() -> Jeu {
-        let mut j = Jeu::default();
-        j.tables
-            .insert("11_eleves".into(), t("id;prenom\ne1;Léa\ne2;Tom\n"));
-        j.tables.insert(
-            "85b_bourses_dossiers".into(),
-            t("id;eleve_id;statut;echelon;montant_annuel_centimes;mode_versement;motif\nd1;e1;accordee;2;29100;famille;\nd2;e2;refusee;;;;Revenus au-dessus du plafond\n"),
-        );
-        j
-    }
-
-    #[test]
-    fn heure_locale_vers_utc() {
-        // Hiver : UTC+1 ; été : UTC+2 (juin) ; la bascule d'octobre est le dernier dimanche (2026-10-25).
-        assert_eq!(
-            local_vers_utc("2026-12-08T17:30:00").unwrap().to_rfc3339(),
-            "2026-12-08T16:30:00+00:00"
-        );
-        assert_eq!(
-            local_vers_utc("2027-06-25T09:00:00").unwrap().to_rfc3339(),
-            "2027-06-25T07:00:00+00:00"
-        );
-        assert_eq!(
-            local_vers_utc("2026-10-24T09:00:00").unwrap().to_rfc3339(),
-            "2026-10-24T07:00:00+00:00"
-        );
-        assert_eq!(
-            local_vers_utc("2026-10-26T09:00:00").unwrap().to_rfc3339(),
-            "2026-10-26T08:00:00+00:00"
-        );
-        assert!(local_vers_utc("demain").is_err());
-    }
-
-    #[test]
-    fn gestes_par_statut() {
-        assert_eq!(gestes_pour("demande"), Some(vec![]));
-        assert_eq!(
-            gestes_pour("accordee"),
-            Some(vec![Geste::Instruire, Geste::Accorder])
-        );
-        assert_eq!(gestes_pour("annulee"), Some(vec![Geste::Annuler]));
-        assert_eq!(gestes_pour("inconnu"), None);
-    }
-
-    #[test]
-    fn jeu_sain_sans_anomalie() {
-        assert_eq!(controler_modules(&jeu()), Vec::<String>::new());
-        assert_eq!(
-            controler_modules(&Jeu::default()),
-            Vec::<String>::new(),
-            "fichiers absents ignorés"
-        );
-    }
-
-    #[test]
-    fn anomalies_detectees() {
-        let mut j = jeu();
-        j.tables.insert(
-            "85b_bourses_dossiers".into(),
-            t("id;eleve_id;statut;echelon;montant_annuel_centimes;mode_versement;motif\nd1;eX;accordee;;;;\nd2;e2;refusee;;;;\nd3;e1;bizarre;;;;\n"),
-        );
-        j.tables.insert(
-            "92_regies".into(),
-            t("id;regisseur_id;suppleant_id\nr1;p1;p1\n"),
-        );
-        let a = controler_modules(&j);
-        assert!(
-            a.iter().any(|l| l.contains("absente(s) de 11_eleves")),
-            "{a:?}"
-        );
-        assert!(
-            a.iter()
-                .any(|l| l.contains("ligne 2") && l.contains("échelon")),
-            "{a:?}"
-        );
-        assert!(
-            a.iter()
-                .any(|l| l.contains("ligne 3") && l.contains("motif")),
-            "{a:?}"
-        );
-        assert!(a.iter().any(|l| l.contains("statut inconnu")), "{a:?}");
-        assert!(a.iter().any(|l| l.contains("propre suppléant")), "{a:?}");
-    }
-
-    #[test]
-    fn exemplaires_et_premier_degre() {
-        let mut j = Jeu::default();
-        j.tables.insert("61b_cdi_notices".into(), t("id\nn1\n"));
-        j.tables.insert("60_cdi_ouvrages".into(), t("id\no1\n"));
-        j.tables.insert(
-            "61c_cdi_exemplaires".into(),
-            t("notice_id;ouvrage_id\nn1;o1\nn2;o9\n"),
-        );
-        j.tables.insert("95c_pd_classes".into(), t("code\nCP\n"));
-        j.tables.insert("95d_pd_foyers".into(), t("id\nf1\n"));
-        j.tables.insert(
-            "95f_pd_eleves".into(),
-            t("classe;foyer_id\nCP;f1\nCE9;fX\n"),
-        );
-        let a = controler_modules(&j);
-        assert!(
-            a.iter().any(|l| l.contains("1 notice(s) et 1 ouvrage(s)")),
-            "{a:?}"
-        );
-        assert!(
-            a.iter().any(|l| l.contains("1 classe(s) et 1 foyer(s)")),
-            "{a:?}"
-        );
-    }
-}
-
 /// Ce qu'un essai à la main attend et que les paliers ne posaient pas : demi-pensionnaires inscrits à la cantine,
 /// documentaliste, rôle CFA et un apprenti sous contrat. Sans eux, la démo montre de faux défauts.
 pub async fn charger_complements_essais(
@@ -2160,4 +2040,124 @@ pub async fn charger_complements_essais(
         }
     }
     Ok((inscrits, apprentis))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Table;
+
+    fn t(s: &str) -> Table {
+        Table::lire_texte(s).unwrap()
+    }
+
+    fn jeu() -> Jeu {
+        let mut j = Jeu::default();
+        j.tables
+            .insert("11_eleves".into(), t("id;prenom\ne1;Léa\ne2;Tom\n"));
+        j.tables.insert(
+            "85b_bourses_dossiers".into(),
+            t("id;eleve_id;statut;echelon;montant_annuel_centimes;mode_versement;motif\nd1;e1;accordee;2;29100;famille;\nd2;e2;refusee;;;;Revenus au-dessus du plafond\n"),
+        );
+        j
+    }
+
+    #[test]
+    fn heure_locale_vers_utc() {
+        // Hiver : UTC+1 ; été : UTC+2 (juin) ; la bascule d'octobre est le dernier dimanche (2026-10-25).
+        assert_eq!(
+            local_vers_utc("2026-12-08T17:30:00").unwrap().to_rfc3339(),
+            "2026-12-08T16:30:00+00:00"
+        );
+        assert_eq!(
+            local_vers_utc("2027-06-25T09:00:00").unwrap().to_rfc3339(),
+            "2027-06-25T07:00:00+00:00"
+        );
+        assert_eq!(
+            local_vers_utc("2026-10-24T09:00:00").unwrap().to_rfc3339(),
+            "2026-10-24T07:00:00+00:00"
+        );
+        assert_eq!(
+            local_vers_utc("2026-10-26T09:00:00").unwrap().to_rfc3339(),
+            "2026-10-26T08:00:00+00:00"
+        );
+        assert!(local_vers_utc("demain").is_err());
+    }
+
+    #[test]
+    fn gestes_par_statut() {
+        assert_eq!(gestes_pour("demande"), Some(vec![]));
+        assert_eq!(
+            gestes_pour("accordee"),
+            Some(vec![Geste::Instruire, Geste::Accorder])
+        );
+        assert_eq!(gestes_pour("annulee"), Some(vec![Geste::Annuler]));
+        assert_eq!(gestes_pour("inconnu"), None);
+    }
+
+    #[test]
+    fn jeu_sain_sans_anomalie() {
+        assert_eq!(controler_modules(&jeu()), Vec::<String>::new());
+        assert_eq!(
+            controler_modules(&Jeu::default()),
+            Vec::<String>::new(),
+            "fichiers absents ignorés"
+        );
+    }
+
+    #[test]
+    fn anomalies_detectees() {
+        let mut j = jeu();
+        j.tables.insert(
+            "85b_bourses_dossiers".into(),
+            t("id;eleve_id;statut;echelon;montant_annuel_centimes;mode_versement;motif\nd1;eX;accordee;;;;\nd2;e2;refusee;;;;\nd3;e1;bizarre;;;;\n"),
+        );
+        j.tables.insert(
+            "92_regies".into(),
+            t("id;regisseur_id;suppleant_id\nr1;p1;p1\n"),
+        );
+        let a = controler_modules(&j);
+        assert!(
+            a.iter().any(|l| l.contains("absente(s) de 11_eleves")),
+            "{a:?}"
+        );
+        assert!(
+            a.iter()
+                .any(|l| l.contains("ligne 2") && l.contains("échelon")),
+            "{a:?}"
+        );
+        assert!(
+            a.iter()
+                .any(|l| l.contains("ligne 3") && l.contains("motif")),
+            "{a:?}"
+        );
+        assert!(a.iter().any(|l| l.contains("statut inconnu")), "{a:?}");
+        assert!(a.iter().any(|l| l.contains("propre suppléant")), "{a:?}");
+    }
+
+    #[test]
+    fn exemplaires_et_premier_degre() {
+        let mut j = Jeu::default();
+        j.tables.insert("61b_cdi_notices".into(), t("id\nn1\n"));
+        j.tables.insert("60_cdi_ouvrages".into(), t("id\no1\n"));
+        j.tables.insert(
+            "61c_cdi_exemplaires".into(),
+            t("notice_id;ouvrage_id\nn1;o1\nn2;o9\n"),
+        );
+        j.tables.insert("95c_pd_classes".into(), t("code\nCP\n"));
+        j.tables.insert("95d_pd_foyers".into(), t("id\nf1\n"));
+        j.tables.insert(
+            "95f_pd_eleves".into(),
+            t("classe;foyer_id\nCP;f1\nCE9;fX\n"),
+        );
+        let a = controler_modules(&j);
+        assert!(
+            a.iter().any(|l| l.contains("1 notice(s) et 1 ouvrage(s)")),
+            "{a:?}"
+        );
+        assert!(
+            a.iter().any(|l| l.contains("1 classe(s) et 1 foyer(s)")),
+            "{a:?}"
+        );
+    }
 }

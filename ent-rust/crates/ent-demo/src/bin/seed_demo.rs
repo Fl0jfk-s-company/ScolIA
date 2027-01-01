@@ -450,6 +450,19 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                         }
                     }
                     match ent_demo::charger_vie::Vie::ouvrir(&ent, &jeu, etab, admin).await {
+                        Ok(mut vie) => match ent_demo::charger_vie::charger_pv_conseils(&mut vie).await {
+                            Ok(n) => println!("procès-verbaux de conseil : {n} validé(s)"),
+                            Err(e) => {
+                                eprintln!("{e}");
+                                return ExitCode::from(1);
+                            }
+                        },
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_vie::Vie::ouvrir(&ent, &jeu, etab, admin).await {
                         Ok(mut vie) => match ent_demo::charger_vie::charger_demandes(&mut vie).await {
                             Ok(n) => println!("demandes : démarches ouvertes, {n} demande(s) déposée(s)"),
                             Err(e) => eprintln!("  demandes de démonstration non chargées : {e}"),
