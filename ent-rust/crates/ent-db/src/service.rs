@@ -895,6 +895,13 @@ impl PgEnt {
         actor_user_id: Option<Uuid>,
         attachments: Vec<MailAttachment>,
     ) -> Result<usize, EntDbError> {
+        // Un payeur interdit de communication ne reçoit rien (filtre des adresses) : la comptabilité le sait.
+        {
+            let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+            let comptes = crate::finances::comptes_payeurs(&mut tx, etablissement_id, foyer_id).await?;
+            crate::finances::payeurs_a_prevenir(&mut tx, etablissement_id, foyer_id, comptes, &format!("{kind}:{source_id}"), subject).await?;
+            tx.commit().await?;
+        }
         // N11 : l'avis de facture passe par la brique de notification (préférences, heures calmes, avis dans l'ENT,
         // dédoublonnage). La quittance (pièce jointe) et la pré-notification (obligation, tout de suite) restent directes.
         if kind == "facture" && attachments.is_empty() {
