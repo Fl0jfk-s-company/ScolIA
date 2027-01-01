@@ -6,7 +6,8 @@
 use chrono::{NaiveDate, NaiveTime};
 use ent_types::assiduite::{
     AlerteDto, ConfigTableauDto, ExclusDuJourDto, FileDuMatinDto, HeureBasculeBody,
-    PreferencePanneauDto, PreferenceTableauBody, ResultatPrevenirDto, TracerContactBody, VigilanceDto,
+    PreferencePanneauDto, PreferenceTableauBody, ResultatPrevenirDto, TracerContactBody,
+    VigilanceDto,
 };
 use serde_json::{json, Value};
 use uuid::Uuid;

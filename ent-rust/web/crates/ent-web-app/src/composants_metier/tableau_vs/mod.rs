@@ -29,6 +29,7 @@ use leptos::prelude::*;
 use leptos_router::hooks::use_query_map;
 use uuid::Uuid;
 
+use crate::modules::dossier::appel_famille::JoindreFamille;
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::droits_moteur::DroitsMoteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -37,12 +38,11 @@ use crate::noyau::session;
 use crate::noyau::temps::lire_heure;
 use modele::{
     appliquer, depuis, disposition, est_epinglee, est_prise, heure_courte, libelle_categorie,
-    libelle_compteur, libelle_detail, lignes_visibles, limiter_aux_classes, moment, nom_complet,
-    regrouper, titre_ligne, vers_preference, Modif, Moment, Panneau, PanneauAffiche, Regroupement,
-    messages_types, ISSUES_ALERTE, ISSUES_CONTACT, ISSUES_INCOHERENCE, RAISONS_A_LA_PLACE,
+    libelle_compteur, libelle_detail, lignes_visibles, limiter_aux_classes, messages_types, moment,
+    nom_complet, regrouper, titre_ligne, vers_preference, Modif, Moment, Panneau, PanneauAffiche,
+    Regroupement, ISSUES_ALERTE, ISSUES_CONTACT, ISSUES_INCOHERENCE, RAISONS_A_LA_PLACE,
     RAISONS_PREVENIR,
 };
-use crate::modules::dossier::appel_famille::JoindreFamille;
 
 /// Période du rafraîchissement automatique.
 #[cfg(target_arch = "wasm32")]
@@ -698,7 +698,8 @@ fn LigneFile(e: EntreeFileDto, ctx: Ctx, urgent: bool) -> impl IntoView {
                 })
             }
         });
-    let famille = (!e.meme_famille.is_empty()).then(|| format!("Même famille : {}", e.meme_famille.join(", ")));
+    let famille = (!e.meme_famille.is_empty())
+        .then(|| format!("Même famille : {}", e.meme_famille.join(", ")));
 
     view! {
         <li class="tdb-ligne">
@@ -1004,8 +1005,13 @@ fn Dialogues(
         if let Some(Cible::Incoherence { eleve_id, kind, .. }) = cible.get_untracked() {
             let j = jour.get_untracked();
             ecriture.lancer(async move {
-                session::client().incoherence_traiter(eleve_id, &kind, &code, j).await?;
-                Ok("Incohérence traitée : elle quitte la file. Aucun appel n'a été modifié.".to_string())
+                session::client()
+                    .incoherence_traiter(eleve_id, &kind, &code, j)
+                    .await?;
+                Ok(
+                    "Incohérence traitée : elle quitte la file. Aucun appel n'a été modifié."
+                        .to_string(),
+                )
             });
         }
     });

@@ -191,13 +191,20 @@ fn classes_de_boutons_existantes() {
 #[test]
 fn aucun_style_en_ligne() {
     // Pages téléchargées puis ouvertes depuis le poste : elles ne passent pas par la politique du site.
-    const A_IMPRIMER: [&str; 2] = ["modules/agenda/reunions_complements.rs", "modules/agenda/soiree.rs"];
+    const A_IMPRIMER: [&str; 2] = [
+        "modules/agenda/reunions_complements.rs",
+        "modules/agenda/soiree.rs",
+    ];
     let mut d = vec![];
     let mut tout = sources();
     let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ent-web-ui/src");
     let mut chemins = Vec::new();
     fichiers_rs(&ui, &mut chemins);
-    tout.extend(chemins.into_iter().map(|p| (p.display().to_string(), fs::read_to_string(&p).unwrap())));
+    tout.extend(
+        chemins
+            .into_iter()
+            .map(|p| (p.display().to_string(), fs::read_to_string(&p).unwrap())),
+    );
     for (f, s) in tout {
         for motif in ["style=", "style:", "<style", "set_attribute(\"style\""] {
             if motif == "<style" && A_IMPRIMER.contains(&f.as_str()) {
@@ -206,12 +213,22 @@ fn aucun_style_en_ligne() {
             for i in occurrences(&s, motif) {
                 // `?style=` dans une adresse ou `mon_style:` ne sont pas des attributs.
                 let avant = s[..i].chars().next_back();
-                let attribut = motif.starts_with('<') || motif.starts_with('s') && motif.contains('(') || avant.is_none_or(char::is_whitespace);
+                let attribut = motif.starts_with('<')
+                    || motif.starts_with('s') && motif.contains('(')
+                    || avant.is_none_or(char::is_whitespace);
                 if attribut {
-                    d.push(format!("{f}:{} style en ligne : utiliser une classe", ligne(&s, i)));
+                    d.push(format!(
+                        "{f}:{} style en ligne : utiliser une classe",
+                        ligne(&s, i)
+                    ));
                 }
             }
         }
     }
-    assert!(d.is_empty(), "{} style(s) en ligne\n{}", d.len(), d.join("\n"));
+    assert!(
+        d.is_empty(),
+        "{} style(s) en ligne\n{}",
+        d.len(),
+        d.join("\n")
+    );
 }

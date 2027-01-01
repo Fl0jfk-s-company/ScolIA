@@ -40,7 +40,9 @@ pub fn DispensePonctuelle(
         en_cours.set(true);
         erreur.set(None);
         spawn_local(async move {
-            let r = session::client().dispense_seance_poser(appel_id, id, jour, requise).await;
+            let r = session::client()
+                .dispense_seance_poser(appel_id, id, jour, requise)
+                .await;
             en_cours.set(false);
             match r {
                 Ok(_) => {
