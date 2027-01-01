@@ -39,7 +39,8 @@ async fn alerte_unique_levee_une_fois() {
     nettoyer(&ent, etab, acc).await;
     let a = ent.declencher_alerte_a(etab, acc, ACC, &saisie("incendie", true), t()).await.unwrap();
     assert!(a.exercice && a.levee_le.is_none());
-    let deux = ent.declencher_alerte_a(etab, acc, ACC, &saisie("intrusion", false), t()).await;
+    // Pendant un exercice, pas de second exercice ; seule une alerte réelle passe (R-AS14, vérifié plus bas).
+    let deux = ent.declencher_alerte_a(etab, acc, ACC, &saisie("incendie", true), t()).await;
     assert!(matches!(deux, Err(EntDbError::Refus(RefusMetier::Conflit, _))), "une seule alerte ouverte");
     assert_eq!(ent.alerte_ouverte_a(etab, acc, ACC).await.unwrap().unwrap().id, a.id);
     let levee = ent.lever_alerte_a(etab, acc, ACC, a.id, t() + chrono::Duration::minutes(10)).await.unwrap();
@@ -56,7 +57,16 @@ async fn alerte_unique_levee_une_fois() {
         .is_err());
     // Une nouvelle alerte est possible une fois la précédente levée.
     let b = ent.declencher_alerte_a(etab, acc, ACC, &saisie("autre", true), t()).await.unwrap();
-    ent.lever_alerte_a(etab, acc, ACC, b.id, t()).await.unwrap();
+    // R-AS14 : une alerte réelle arrête l'exercice ; rien ne passe ensuite par-dessus une alerte réelle.
+    let reelle = ent.declencher_alerte_a(etab, acc, ACC, &saisie("intrusion", false), t()).await.unwrap();
+    assert_eq!(ent.alerte_ouverte_a(etab, acc, ACC).await.unwrap().unwrap().id, reelle.id);
+    let arrete = ent.lever_alerte_a(etab, acc, ACC, b.id, t()).await;
+    assert!(matches!(arrete, Err(EntDbError::Refus(RefusMetier::Conflit, _))), "l'exercice est déjà arrêté");
+    for exercice in [false, true] {
+        let encore = ent.declencher_alerte_a(etab, acc, ACC, &saisie("incendie", exercice), t()).await;
+        assert!(matches!(encore, Err(EntDbError::Refus(RefusMetier::Conflit, _))), "alerte réelle en cours");
+    }
+    ent.lever_alerte_a(etab, acc, ACC, reelle.id, t()).await.unwrap();
 }
 
 #[tokio::test]
