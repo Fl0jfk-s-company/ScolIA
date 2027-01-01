@@ -16,6 +16,7 @@ use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::aujourdhui;
 
 fn libelle_etat(etat: &str) -> (&'static str, TonEtat) {
     match etat {
@@ -88,7 +89,8 @@ pub fn PageDemandesStructure() -> impl IntoView {
                     {l.into_iter().map(|d| {
                         let attente = d.etat == "deposee";
                         let id = d.id;
-                        view! { <Fiche d=d>{attente.then(|| view! { <Traiter id=id ecriture=ecriture decide=decide/> })}</Fiche> }
+                        let de_classe = d.nature == "classe";
+                        view! { <Fiche d=d>{attente.then(|| view! { <Traiter id=id de_classe=de_classe ecriture=ecriture decide=decide/> })}</Fiche> }
                     }).collect_view()}
                 </ul>
             }.into_any(),
@@ -97,7 +99,7 @@ pub fn PageDemandesStructure() -> impl IntoView {
 }
 
 #[component]
-fn Traiter(id: Uuid, ecriture: Ecriture, decide: Signal<bool>) -> impl IntoView {
+fn Traiter(id: Uuid, de_classe: bool, ecriture: Ecriture, decide: Signal<bool>) -> impl IntoView {
     let avis = RwSignal::new("favorable".to_string());
     let avis_texte = RwSignal::new(String::new());
     let motif = RwSignal::new(String::new());
@@ -118,6 +120,9 @@ fn Traiter(id: Uuid, ecriture: Ecriture, decide: Signal<bool>) -> impl IntoView 
             decision: choix.to_string(),
             motif: Some(motif.get_untracked()).filter(|t| !t.trim().is_empty()),
             effet: chrono::NaiveDate::parse_from_str(effet.get_untracked().trim(), "%Y-%m-%d").ok(),
+            classe_id: None,
+            apercu: false,
+            entrer_dans: Vec::new(),
         };
         blocages.set(Vec::new());
         ecriture.lancer(async move {
@@ -143,12 +148,111 @@ fn Traiter(id: Uuid, ecriture: Ecriture, decide: Signal<bool>) -> impl IntoView 
             <div class="ra-actions">
                 <ChampTexte id=format!("dem-motif-{id}") libelle="Motif (obligatoire pour refuser)" valeur=motif/>
                 <ChampTexte id=format!("dem-effet-{id}") libelle="Effet à partir du (vide : aujourd'hui)" valeur=effet genre="date"/>
-                <Bouton desactive=occupe on_click=Callback::new(move |_| decider("accepter"))>"Accepter"</Bouton>
+                {(!de_classe).then(|| view! { <Bouton desactive=occupe on_click=Callback::new(move |_| decider("accepter"))>"Accepter"</Bouton> })}
                 <Bouton variante=Variante::Discret desactive=occupe on_click=Callback::new(move |_| decider("refuser"))>"Refuser"</Bouton>
             </div>
         })}
+        {move || (de_classe && decide.get()).then(|| view! { <ChangerDeClasse id=id effet=effet motif=motif ecriture=ecriture/> })}
         {move || (!blocages.get().is_empty()).then(|| view! {
             <Alerte niveau=Niveau::Avertissement titre="Règle de choix">{blocages.get().join(" ")}</Alerte>
+        })}
+    }
+}
+
+/// Changement de classe accepté : la classe, l'aperçu des conséquences, puis la confirmation qui l'applique.
+#[component]
+fn ChangerDeClasse(
+    id: Uuid,
+    effet: RwSignal<String>,
+    motif: RwSignal<String>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let classes = LocalResource::new(|| async { session::client().classes(aujourdhui()).await });
+    let classe = RwSignal::new(String::new());
+    let apercu = RwSignal::new(None::<ApercuDemandeClasseDto>);
+    let entrer = RwSignal::new(Vec::<Uuid>::new());
+    // Changer de classe ou de date rend l'aperçu périmé : on ne confirme que ce qu'on a vu.
+    Effect::new(move |_| {
+        classe.track();
+        effet.track();
+        apercu.set(None);
+    });
+    let saisie = move |voir: bool| {
+        Uuid::parse_str(&classe.get_untracked())
+            .ok()
+            .map(|classe_id| DemandeStructureDecisionSaisie {
+                decision: "accepter".to_string(),
+                motif: Some(motif.get_untracked()).filter(|t| !t.trim().is_empty()),
+                effet: chrono::NaiveDate::parse_from_str(effet.get_untracked().trim(), "%Y-%m-%d")
+                    .ok(),
+                classe_id: Some(classe_id),
+                apercu: voir,
+                entrer_dans: if voir {
+                    Vec::new()
+                } else {
+                    entrer.get_untracked()
+                },
+            })
+    };
+    let voir = Callback::new(move |_| {
+        let Some(s) = saisie(true) else { return };
+        ecriture.lancer(async move {
+            let r = session::client().demande_structure_decider(id, &s).await?;
+            if let Some(a) = r.apercu {
+                entrer.set(a.groupes_proposes.iter().map(|g| g.id).collect());
+                apercu.set(Some(a));
+            }
+            Ok("Vérifiez les conséquences, puis confirmez.".to_string())
+        });
+    });
+    let confirmer = Callback::new(move |_| {
+        let Some(s) = saisie(false) else { return };
+        ecriture.lancer(async move {
+            session::client().demande_structure_decider(id, &s).await?;
+            Ok("Changement de classe appliqué.".to_string())
+        });
+    });
+    let occupe = Signal::derive(move || ecriture.en_cours.get());
+    view! {
+        <div class="ra-actions">
+            {move || match classes.get() {
+                None => view! { <Squelette lignes=1 libelle="Chargement des classes…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| classes.refetch())/> }.into_any(),
+                Some(Ok(l)) => {
+                    let options = std::iter::once((String::new(), "Choisir…".to_string()))
+                        .chain(l.into_iter().map(|c| (c.id.to_string(), c.libelle)))
+                        .collect::<Vec<_>>();
+                    view! { <Selection id=format!("dem-classe-{id}") libelle="Nouvelle classe" valeur=classe options=options/> }.into_any()
+                }
+            }}
+            <Bouton desactive=occupe on_click=voir>"Voir les conséquences"</Bouton>
+        </div>
+        {move || apercu.get().map(|a| {
+            let coche = |g: DemandeStructureOffreDto| view! {
+                <label class="ui-case">
+                    <input type="checkbox" prop:checked=move || entrer.get().contains(&g.id) on:change=move |ev| {
+                        let oui = event_target_checked(&ev);
+                        entrer.update(|l| { l.retain(|x| *x != g.id); if oui { l.push(g.id); } });
+                    }/>
+                    {format!(" Rejoindre {}", g.libelle)}
+                </label>
+            };
+            view! {
+                <div class="ui-carte">
+                    <p>{format!("{} → {}", a.classe_avant.clone().unwrap_or_else(|| "Sans classe".into()), a.classe_apres)}</p>
+                    <p>{format!("{} cours quitté(s), {} rejoint(s).", a.cours_quittes, a.cours_rejoints)}</p>
+                    {(!a.groupes_quittes.is_empty()).then(|| view! { <p>{format!("Groupes quittés : {}.", a.groupes_quittes.join(", "))}</p> })}
+                    {a.groupes_proposes.clone().into_iter().map(coche).collect_view()}
+                    {a.groupes_a_choisir.clone().into_iter().map(|l| view! {
+                        <p>"Un groupe au plus parmi :"</p>
+                        {l.into_iter().map(coche).collect_view()}
+                    }).collect_view()}
+                    {a.avertissements.iter().any(|x| x == "retroactif").then(|| view! {
+                        <Alerte niveau=Niveau::Avertissement titre="Date passée">"Le changement prend effet à une date passée."</Alerte>
+                    })}
+                    <Bouton desactive=occupe on_click=confirmer>"Confirmer le changement de classe"</Bouton>
+                </div>
+            }
         })}
     }
 }

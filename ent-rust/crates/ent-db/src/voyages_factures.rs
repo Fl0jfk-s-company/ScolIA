@@ -27,6 +27,10 @@ pub struct FactureSortieVue {
     pub etat: String,
     /// La charge porte la section analytique « séjour » de cette sortie.
     pub imputee: bool,
+    /// L'écriture de reclassement au séjour est créée.
+    pub reclassee: bool,
+    /// Écriture déjà validée sans section « séjour » : un reclassement peut être proposé.
+    pub reclassable: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -50,13 +54,20 @@ const IMPUTEE: &str = "EXISTS (SELECT 1 FROM ent_cg_ecriture_ligne l \
     JOIN ent_cg_section s ON s.etablissement_id = a.etablissement_id AND s.id = a.section_id \
    WHERE l.etablissement_id = f.etablissement_id AND l.ecriture_id = f.ecriture_id AND s.source_type = 'sortie' AND s.source_id = x.sortie_id)";
 
+const RECLASSEE: &str = "EXISTS (SELECT 1 FROM ent_cg_ecriture r \
+   WHERE r.etablissement_id = x.etablissement_id AND r.id = x.reclassement_ecriture_id)";
+
+const VALIDEE: &str = "EXISTS (SELECT 1 FROM ent_cg_ecriture e \
+   WHERE e.etablissement_id = f.etablissement_id AND e.id = f.ecriture_id AND e.etat <> 'brouillard')";
+
 fn voit(acces: &Acces) -> bool {
     peut_argent(acces) || acces.a(Action::VoyagesValider)
 }
 
 async fn vue(conn: &mut PgConnection, etab: Uuid, sortie: Uuid, peut_rattacher: bool) -> Result<FacturesSortieVue, EntDbError> {
     let rattachees: Vec<FactureSortieVue> = sqlx::query_as(&format!(
-        "SELECT {COLONNES}, {IMPUTEE} AS imputee FROM ent_sortie_facture x \
+        "SELECT {COLONNES}, {IMPUTEE} AS imputee, {RECLASSEE} AS reclassee, \
+            ({VALIDEE} AND NOT {IMPUTEE} AND NOT {RECLASSEE}) AS reclassable FROM ent_sortie_facture x \
            JOIN ent_cg_facture_fournisseur f ON f.etablissement_id = x.etablissement_id AND f.id = x.facture_id \
            JOIN ent_cg_fournisseur fo ON fo.etablissement_id = f.etablissement_id AND fo.id = f.fournisseur_id \
           WHERE x.etablissement_id = $1 AND x.sortie_id = $2 ORDER BY f.date_facture, f.numero"
@@ -68,7 +79,7 @@ async fn vue(conn: &mut PgConnection, etab: Uuid, sortie: Uuid, peut_rattacher: 
     .map_err(db)?;
     let disponibles = if peut_rattacher {
         sqlx::query_as(&format!(
-            "SELECT {COLONNES}, false AS imputee FROM ent_cg_facture_fournisseur f \
+            "SELECT {COLONNES}, false AS imputee, false AS reclassee, false AS reclassable FROM ent_cg_facture_fournisseur f \
                JOIN ent_cg_fournisseur fo ON fo.etablissement_id = f.etablissement_id AND fo.id = f.fournisseur_id \
               WHERE f.etablissement_id = $1 AND f.etat <> 'annulee' \
                 AND NOT EXISTS (SELECT 1 FROM ent_sortie_facture x WHERE x.etablissement_id = f.etablissement_id AND x.facture_id = f.id) \
@@ -86,7 +97,7 @@ async fn vue(conn: &mut PgConnection, etab: Uuid, sortie: Uuid, peut_rattacher: 
 }
 
 /// Section « séjour » de la sortie dans l'entité (créée au premier besoin ; le titre de la sortie, sans nom de personne).
-async fn section_sejour(conn: &mut PgConnection, etab: Uuid, entite: Uuid, sortie: Uuid, le: DateTime<Utc>) -> Result<Uuid, EntDbError> {
+pub(crate) async fn section_sejour(conn: &mut PgConnection, etab: Uuid, entite: Uuid, sortie: Uuid, le: DateTime<Utc>) -> Result<Uuid, EntDbError> {
     let existante: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM ent_cg_section WHERE etablissement_id = $1 AND entite_id = $2 AND source_type = 'sortie' AND source_id = $3",
     )

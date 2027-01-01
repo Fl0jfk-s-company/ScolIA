@@ -2,6 +2,11 @@
 
 use super::*;
 use ent_types::structure_demandes::*;
+use crate::structure_composition::ChangementClasseSaisie;
+
+fn changement(eleve_id: Uuid, classe_id: Uuid, apercu: bool) -> ChangementClasseSaisie {
+    ChangementClasseSaisie { eleve_id, classe_id, date_effet: None, apercu, entrer_dans: Vec::new() }
+}
 
 async fn lier_parent(ent: &PgEnt, etab: Uuid, eleve: Uuid, parent: Uuid) {
     sqlx::query(
@@ -32,6 +37,9 @@ fn accepter() -> DemandeStructureDecisionSaisie {
         decision: "accepter".into(),
         motif: None,
         effet: None,
+        classe_id: None,
+        apercu: false,
+        entrer_dans: Vec::new(),
     }
 }
 
@@ -151,6 +159,66 @@ async fn demande_de_changement_deposee_par_la_famille_puis_appliquee_par_la_dire
         .await
         .unwrap();
     assert!(ent.demande_structure_retirer(&parent, id).await.is_err());
+
+    // Changement de classe accepté : la classe est obligatoire, l'aperçu n'écrit rien, la confirmation applique.
+    let classes = [Uuid::new_v4(), Uuid::new_v4()];
+    for (c, code) in classes.iter().zip(["5A", "5B"]) {
+        sqlx::query("INSERT INTO ent_classe (id, etablissement_id, annee_id, code, libelle) VALUES ($1,$2,$3,$4,$4)")
+            .bind(c)
+            .bind(m.etab)
+            .bind(m.annee)
+            .bind(code)
+            .execute(ent.pool())
+            .await
+            .unwrap();
+    }
+    let bob = ent
+        .create_eleve(CreateEleve {
+            etablissement_id: m.etab,
+            nom: "Bob".into(),
+            prenom: "S5".into(),
+            ine: None,
+            sexe: None,
+            date_naissance: None,
+            numero_badge: None,
+            redoublant: false,
+            classe: None,
+            regime: None,
+            mef: None,
+            site: None,
+            date_entree: Some(aujourdhui() - Duration::days(55)),
+            date_sortie: None,
+            motif_sortie: None,
+            actor_user_id: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    ent.structure_eleve_classe_changer(&gest, changement(bob, classes[0], false))
+        .await
+        .unwrap();
+    lier_parent(&ent, m.etab, bob, parent.user_id).await;
+    let mut demande = saisie(bob, None, None);
+    demande.nature = "classe".into();
+    let id = ent.demande_structure_deposer(&parent, demande).await.unwrap();
+    assert!(
+        ent.demande_structure_decider(&gest, id, accepter()).await.is_err(),
+        "classe d'arrivée exigée"
+    );
+    let mut oui = accepter();
+    oui.classe_id = Some(classes[1]);
+    oui.apercu = true;
+    let vu = ent.demande_structure_decider(&gest, id, oui.clone()).await.unwrap();
+    let apercu = vu.apercu.expect("aperçu");
+    assert!(!vu.decidee);
+    assert_eq!((apercu.classe_avant.as_deref(), apercu.classe_apres.as_str()), (Some("5A"), "5B"));
+    assert_eq!(ent.demandes_structure(&parent, Some(bob)).await.unwrap()[0].etat, "deposee");
+    oui.apercu = false;
+    assert!(ent.demande_structure_decider(&gest, id, oui).await.unwrap().decidee);
+    assert!(
+        ent.structure_eleve_classe_changer(&gest, changement(bob, classes[1], true)).await.is_err(),
+        "déjà dans la classe"
+    );
 
     // Un élève mineur ne dépose pas lui-même.
     let eleve_compte = Acteur {

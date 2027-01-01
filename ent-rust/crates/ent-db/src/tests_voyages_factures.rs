@@ -46,4 +46,46 @@ async fn factures_rattachees_et_imputees_au_sejour() {
     let v = ent.voyage_factures(&x.compta(), x.s.id).await.unwrap();
     assert!(v.rattachees[0].imputee, "{:?}", v.rattachees);
     assert!(ent.voyage_facture_retirer(&x.compta(), x.s.id, facture.id).await.is_err());
+
+    // Une facture dont l'écriture est déjà validée (au bon à payer, avant tout rattachement) se reclasse par une opération diverse, proposée puis confirmée.
+    let depot = corps_facture(f.id, "CAR-13", vec![lf("Autocar, supplément", 1, 12_000, Some("606400"), None)]);
+    let tard = ent.cg_deposer_facture_a(etab, sec, SEC, &depot, t(12, 12)).await.unwrap().facture;
+    if tard.etat == "a_rapprocher" {
+        ent.cg_accepter_ecart_a(etab, sec, SEC, tard.id, &DecisionDemandeBody { motif: Some("Hors commande, accord de la direction".into()) }, t(12, 13)).await.unwrap();
+    }
+    ent.cg_bon_a_payer_a(etab, compta, COMPTA, tard.id, t(12, 14)).await.unwrap();
+    let v = ent.voyage_facture_rattacher(&x.compta(), x.s.id, RattachementFacture { facture_id: tard.id }).await.unwrap();
+    let l = v.rattachees.iter().find(|l| l.id == tard.id).unwrap();
+    assert!(l.reclassable && !l.imputee && !l.reclassee, "{l:?}");
+
+    let jour = d_(2026, 10, 12);
+    assert!(ent.voyage_facture_reclasser(&x.porteur(), x.s.id, tard.id, false, jour).await.is_err());
+    let prevu = ent.voyage_facture_reclasser(&x.compta(), x.s.id, tard.id, false, jour).await;
+    // La comptabilité de ce jeu de droits lit et valide ; la saisie appartient au secrétariat.
+    assert!(prevu.is_err());
+    donner(ent, etab, compta, &["factures_fournisseurs.valider", "comptabilite.lire", "comptabilite.saisir"]).await;
+    let prevu = ent.voyage_facture_reclasser(&x.compta(), x.s.id, tard.id, false, jour).await.unwrap();
+    assert!(prevu.ecriture_id.is_none());
+    assert_eq!(prevu.lignes.iter().map(|l| l.montant_centimes).sum::<i64>(), tard.total_ttc_centimes);
+    let fait = ent.voyage_facture_reclasser(&x.compta(), x.s.id, tard.id, true, jour).await.unwrap();
+    assert!(fait.ecriture_id.is_some());
+    assert!(ent.voyage_facture_reclasser(&x.compta(), x.s.id, tard.id, true, jour).await.is_err(), "une seule fois");
+    let v = ent.voyage_factures(&x.compta(), x.s.id).await.unwrap();
+    let l = v.rattachees.iter().find(|l| l.id == tard.id).unwrap();
+    assert!(l.reclassee && !l.reclassable, "{l:?}");
+
+    // Le dossier comptable se dépose dans les documents de la sortie, pas pour le porteur sans droit d'argent.
+    assert!(ent.voyage_dossier_comptable_deposer(&x.porteur(), x.s.id).await.is_err());
+    let doc = ent.voyage_dossier_comptable_deposer(&x.compta(), x.s.id).await.unwrap();
+    let docs = ent.voyage_documents(&x.compta(), x.s.id).await.unwrap();
+    assert!(docs.iter().any(|d| d.id == doc && d.type_ == "dossier_comptable"));
+
+    // La nature de demande se choisit dans la liste de l'établissement, réglée par la direction.
+    let n = ent.voyage_nature_demande(&x.porteur(), x.s.id).await.unwrap();
+    assert!(n.nature.is_none() && n.peut_choisir && !n.peut_regler && !n.choix.is_empty());
+    assert!(ent.voyage_nature_demande_choisir(&x.porteur(), x.s.id, Some("Inventée".into())).await.is_err());
+    ent.voyage_nature_demande_choisir(&x.porteur(), x.s.id, Some(n.choix[0].clone())).await.unwrap();
+    assert_eq!(ent.voyage_nature_demande(&x.porteur(), x.s.id).await.unwrap().nature, Some(n.choix[0].clone()));
+    assert!(ent.voyages_natures_regler(&x.porteur(), vec!["Classe de neige".into()]).await.is_err());
 }
+

@@ -72,6 +72,32 @@ pub struct DemandeStructureDecisionSaisie {
     pub motif: Option<String>,
     #[serde(default)]
     pub effet: Option<NaiveDate>,
+    /// Changement de classe accepté : la classe d'arrivée, obligatoire.
+    #[serde(default)]
+    pub classe_id: Option<Uuid>,
+    /// Montre les conséquences du changement de classe sans rien écrire.
+    #[serde(default)]
+    pub apercu: bool,
+    /// Groupes à rejoindre, choisis dans l'aperçu.
+    #[serde(default)]
+    pub entrer_dans: Vec<Uuid>,
+}
+
+/// Ce que le changement de classe ferait, avant de le confirmer.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ApercuDemandeClasseDto {
+    #[serde(default)]
+    pub classe_avant: Option<String>,
+    pub classe_apres: String,
+    pub groupes_quittes: Vec<String>,
+    /// Un seul groupe possible pour l'enseignement : proposé, coché.
+    pub groupes_proposes: Vec<DemandeStructureOffreDto>,
+    /// Une liste par choix à faire (au plus un groupe par liste).
+    pub groupes_a_choisir: Vec<Vec<DemandeStructureOffreDto>>,
+    pub cours_quittes: usize,
+    pub cours_rejoints: usize,
+    #[serde(default)]
+    pub avertissements: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -80,4 +106,6 @@ pub struct DemandeStructureDecisionDto {
     pub decidee: bool,
     #[serde(default)]
     pub blocages: Vec<String>,
+    #[serde(default)]
+    pub apercu: Option<ApercuDemandeClasseDto>,
 }

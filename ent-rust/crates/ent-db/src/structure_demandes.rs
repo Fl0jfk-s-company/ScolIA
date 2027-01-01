@@ -2,9 +2,8 @@
 //!
 //! * Déposée par le responsable légal d'un élève mineur (autorité parentale, sans interdiction), par l'élève majeur ou
 //!   émancipé, ou par le personnel qui gère la structure.
-//! * Avis du professeur principal ; décision par `referentiel.gerer`. Une acceptation de changement d'enseignement
-//!   applique la modification (mêmes règles de choix que la saisie directe) ; un changement de classe reste à faire
-//!   dans la composition des classes, la demande en garde la trace.
+//! * Avis du professeur principal ; décision par `referentiel.gerer`. Une acceptation applique le changement avec les
+//!   mêmes règles que la saisie directe : enseignements, ou classe (aperçu des conséquences, puis confirmation).
 
 use chrono::{DateTime, NaiveDate, Utc};
 use ent_auth::{Action, Role};
@@ -14,6 +13,7 @@ use uuid::Uuid;
 
 use crate::ref_commun::{conflit, db, introuvable, invalide, Acteur};
 use crate::service::{EntDbError, PgEnt};
+use crate::structure_composition::{ApercuChangementClasse, ChangementClasseSaisie};
 use crate::structure_enseignements::{Ajout, Modification, Sortie};
 use crate::structure_etab::{journaliser, net};
 use crate::tenant_tx::TenantTx;
@@ -72,6 +72,45 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)
+    }
+
+    /// Met les noms des classes et des groupes sur l'aperçu du changement de classe.
+    async fn demande_structure_apercu(
+        &self,
+        etab: Uuid,
+        r: ApercuChangementClasse,
+    ) -> Result<ApercuDemandeClasseDto, EntDbError> {
+        let mut t = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let classes: Vec<(Uuid, String)> =
+            sqlx::query_as("SELECT id, libelle FROM ent_classe WHERE etablissement_id = $1")
+                .bind(etab)
+                .fetch_all(&mut *t)
+                .await
+                .map_err(db)?;
+        let groupes: Vec<(Uuid, String)> =
+            sqlx::query_as("SELECT id, libelle FROM ent_groupe WHERE etablissement_id = $1")
+                .bind(etab)
+                .fetch_all(&mut *t)
+                .await
+                .map_err(db)?;
+        let nom = |l: &[(Uuid, String)], id: Uuid| {
+            l.iter().find(|x| x.0 == id).map(|x| x.1.clone()).unwrap_or_default()
+        };
+        let offre = |id: Uuid| DemandeStructureOffreDto { id, libelle: nom(&groupes, id) };
+        Ok(ApercuDemandeClasseDto {
+            classe_avant: r.classe_avant.map(|c| nom(&classes, c)),
+            classe_apres: nom(&classes, r.classe_apres),
+            groupes_quittes: r.groupes_quittes.iter().map(|g| nom(&groupes, *g)).collect(),
+            groupes_proposes: r.groupes_proposes.iter().map(|g| offre(*g)).collect(),
+            groupes_a_choisir: r
+                .groupes_a_choisir
+                .iter()
+                .map(|c| c.groupes.iter().map(|g| offre(*g)).collect())
+                .collect(),
+            cours_quittes: r.cours_quittes.len(),
+            cours_rejoints: r.cours_rejoints.len(),
+            avertissements: r.avertissements,
+        })
     }
 
     /// Qualité sous laquelle l'acteur agit pour cet élève ; « introuvable » sinon (pas d'oracle d'existence).
@@ -390,6 +429,29 @@ impl PgEnt {
                         .filter(|v| v.bloquant)
                         .map(|v| v.message)
                         .collect(),
+                    apercu: None,
+                });
+            }
+        }
+        if accepter && nature == "classe" {
+            let classe_id = s.classe_id.ok_or_else(invalide)?;
+            let r = self
+                .structure_eleve_classe_changer(
+                    a,
+                    ChangementClasseSaisie {
+                        eleve_id: eleve,
+                        classe_id,
+                        date_effet: Some(effet),
+                        apercu: s.apercu,
+                        entrer_dans: s.entrer_dans.clone(),
+                    },
+                )
+                .await?;
+            if s.apercu {
+                return Ok(DemandeStructureDecisionDto {
+                    decidee: false,
+                    blocages: Vec::new(),
+                    apercu: Some(self.demande_structure_apercu(etab, r).await?),
                 });
             }
         }
@@ -419,6 +481,7 @@ impl PgEnt {
         Ok(DemandeStructureDecisionDto {
             decidee: true,
             blocages: Vec::new(),
+            apercu: None,
         })
     }
 }

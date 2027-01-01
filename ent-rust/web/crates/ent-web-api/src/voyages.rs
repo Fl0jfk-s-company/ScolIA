@@ -5,11 +5,11 @@ use ent_types::voyages::{
     AlerteRemiseDto, AppelDepartSaisieDto, AppelEtapeResultatDto, AppelEtapeSaisieDto,
     AppelEtapeVueDto, BilanDecisionSaisieDto, BilanDto, BilanPedagogiqueSaisieDto, BudgetDto,
     CandidatsClasseDto, CirculaireDto, DocumentDto, EncadrantDto, EtapeDto, EtapeSaisieDto,
-    FacturesSortieDto, JournalDto, LigneBudgetSaisieDto, ParamsBudgetDto, ParamsCommandeDto,
-    ParticipantDto, ParticipantsAcceptesDto, RappelDto, RemiseSaisieDto, RepercussionDto,
-    ResultatAjoutDto, ResultatDepartDto, ResultatRetourDto, SortieDetailDto, SortieDto,
-    SortieModifDto, SortieResumeDto, SortieSaisieDto, TableauDirectionDto, TerrainSaisieDto,
-    TerrainVueDto, VoyageFamilleDto,
+    FacturesSortieDto, JournalDto, LigneBudgetSaisieDto, NatureDemandeDto, ParamsBudgetDto,
+    ParamsCommandeDto, ParticipantDto, ParticipantsAcceptesDto, RappelDto, ReclassementDto,
+    RemiseSaisieDto, RepercussionDto, ResultatAjoutDto, ResultatDepartDto, ResultatRetourDto,
+    SortieDetailDto, SortieDto, SortieModifDto, SortieResumeDto, SortieSaisieDto,
+    TableauDirectionDto, TerrainSaisieDto, TerrainVueDto, VoyageFamilleDto,
 };
 use ent_types::voyages::{
     ArianeDto, ArianeSaisieDto, ConservationEcheanceDto, ConservationPurgeDto,
@@ -597,6 +597,53 @@ impl ApiClient {
             None,
         )
         .await
+    }
+
+    /// `POST /voyages/{id}/factures/{facture}/reclassement` : proposition, puis écriture en brouillard une fois confirmée.
+    pub async fn voyage_facture_reclasser(
+        &self,
+        id: Uuid,
+        facture_id: Uuid,
+        confirme: bool,
+    ) -> Result<ReclassementDto, ApiError> {
+        let corps = serde_json::json!({ "confirme": confirme });
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/factures/{facture_id}/reclassement"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/dossier-comptable` : dépose le PDF dans les documents de la sortie.
+    pub async fn voyage_dossier_comptable(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/dossier-comptable"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn voyage_nature(&self, id: Uuid) -> Result<NatureDemandeDto, ApiError> {
+        self.appel(Methode::Get, &format!("/voyages/{id}/nature"), None)
+            .await
+    }
+
+    pub async fn voyage_nature_choisir(
+        &self,
+        id: Uuid,
+        nature: Option<String>,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "nature": nature });
+        self.appel(Methode::Put, &format!("/voyages/{id}/nature"), Some(corps))
+            .await
+    }
+
+    pub async fn voyages_natures_regler(&self, libelles: Vec<String>) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "libelles": libelles });
+        self.appel(Methode::Put, "/voyages/natures", Some(corps))
+            .await
     }
 
     pub async fn voyage_bilan(&self, id: Uuid) -> Result<BilanDto, ApiError> {

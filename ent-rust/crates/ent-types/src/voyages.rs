@@ -828,6 +828,36 @@ pub struct FactureSortieDto {
     pub ttc_centimes: i64,
     pub etat: String,
     pub imputee: bool,
+    /// L'écriture de reclassement au séjour est créée.
+    #[serde(default)]
+    pub reclassee: bool,
+    /// Écriture validée sans section « séjour » : un reclassement peut être proposé.
+    #[serde(default)]
+    pub reclassable: bool,
+}
+
+/// Reclassement proposé (ou créé, quand `ecriture_id` est renseigné).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReclassementDto {
+    pub facture_numero: String,
+    pub lignes: Vec<LigneReclassementDto>,
+    #[serde(default)]
+    pub ecriture_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneReclassementDto {
+    pub compte_numero: String,
+    pub montant_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NatureDemandeDto {
+    #[serde(default)]
+    pub nature: Option<String>,
+    pub choix: Vec<String>,
+    pub peut_choisir: bool,
+    pub peut_regler: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
