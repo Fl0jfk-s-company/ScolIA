@@ -432,6 +432,19 @@ async fn comprendre_demande(se: EntSession, Json(b): Json<DemandeComprisBody>) -
     })
 }
 
+/// Tâches qui répondent sans modèle par `ia_tache_executer`. Une lecture absente d'ici répond « pas encore disponible ».
+const LECTURES_DU_SERVICE: &[&str] = &[
+    "assistant.etat",
+    "assistant.journal",
+    "classes.lister",
+    "a_faire.expliquer",
+    "matin.resumer",
+    "notifications.bilan_du_matin",
+    "paiements.expliquer_rejet",
+    "paiements.suggerer_identification",
+    "paiements.resume_file",
+];
+
 async fn lancer_tache(
     State(s): State<AppState>,
     se: EntSession,
@@ -450,15 +463,7 @@ async fn lancer_tache(
         })
     };
     // Tâches déterministes du cœur : décision, lectures et journal (refus compris) sont faits par le service.
-    if matches!(
-        t.code,
-        "assistant.etat"
-            | "assistant.journal"
-            | "classes.lister"
-            | "a_faire.expliquer"
-            | "notifications.bilan_du_matin"
-            | "matin.resumer"
-    ) {
+    if LECTURES_DU_SERVICE.contains(&t.code) {
         let r = s
             .ent
             .ia_tache_executer(se.etablissement_id, se.user_id, &se.role, t.code)
@@ -2345,5 +2350,19 @@ mod tests_fil {
         // Un seul message trop long : coupé, et dit.
         let tres_long = "a".repeat(TEXTE_MAX + 1);
         assert!(extraits_du_fil(moi, [(moi, tres_long.as_str())].into_iter()).1);
+    }
+}
+
+#[cfg(test)]
+mod tests_lectures_du_service {
+    use super::LECTURES_DU_SERVICE;
+
+    #[test]
+    fn les_lectures_de_paiement_passent_par_la_route() {
+        for code in ["paiements.expliquer_rejet", "paiements.suggerer_identification", "paiements.resume_file"] {
+            assert!(!ent_ia::TACHES_A_VENIR.contains(&code), "{code}");
+            assert!(LECTURES_DU_SERVICE.contains(&code), "{code}");
+        }
+        assert!(LECTURES_DU_SERVICE.iter().all(|c| ent_ia::tache(c).is_some()));
     }
 }
