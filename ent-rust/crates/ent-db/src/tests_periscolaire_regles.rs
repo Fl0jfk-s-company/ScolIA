@@ -329,6 +329,17 @@ async fn reconduction_apercu_puis_confirmation_sans_report_d_autorisation() {
         .unwrap();
     assert_eq!(liste.len(), 1);
     assert_eq!(liste[0].etat, "attente_autorisation");
+    // Rien n'est dit aux familles d'un brouillon ; l'ouverture les invite à autoriser.
+    let avis = || {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND eleve_id = $2 AND kind = 'periscolaire.reinscription'")
+            .bind(c.etab)
+            .bind(e)
+            .fetch_one(c.ent.pool_verif())
+    };
+    assert_eq!(avis().await.unwrap(), 0);
+    let parent = crate::tests_periscolaire_suites::parent_de(&c.ent, c.etab, e).await;
+    c.ent.changer_etat_activite_for_actor(c.etab, c.direction, "direction", nouvelle, "ouverte").await.unwrap();
+    assert_eq!(avis().await.unwrap(), 1, "le parent {parent} est invité");
     // Deux fois la même reconduction : refusée.
     let r = c
         .ent

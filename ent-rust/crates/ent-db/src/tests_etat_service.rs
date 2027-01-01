@@ -84,6 +84,14 @@ async fn incident_suivi_clos_et_vu_des_seuls_etablissements_touches() {
     ent.plateforme_incident_clore(second, "Information terminée ce matin.", false).await.unwrap();
     assert!(ent.plateforme_incident_clore(id, "Un disque plein : la place est surveillée.", true).await.is_err());
     assert!(ent.plateforme_incident_point(id, "Encore un mot.").await.is_err());
+    // Des données touchées : la violation est inscrite une fois ; l'incident sans données n'en crée pas.
+    let violations = |source: uuid::Uuid| {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM rgp_violation WHERE etablissement_id = $1 AND source_ref = $2")
+            .bind(etab)
+            .bind(source)
+            .fetch_one(ent.pool_verif())
+    };
+    assert_eq!((violations(id).await.unwrap(), violations(second).await.unwrap()), (1, 0));
     let v = ent.etat_service(etab, dir, "direction").await.unwrap();
     assert!(!v.en_cours.iter().any(|i| i.id == id));
     assert!(v.passes.iter().find(|i| i.id == id).is_some_and(|i| i.donnees_touchees && i.fin_le.is_some()));
