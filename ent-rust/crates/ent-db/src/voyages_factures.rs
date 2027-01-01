@@ -67,7 +67,7 @@ fn voit(acces: &Acces) -> bool {
 async fn vue(conn: &mut PgConnection, etab: Uuid, sortie: Uuid, peut_rattacher: bool) -> Result<FacturesSortieVue, EntDbError> {
     let rattachees: Vec<FactureSortieVue> = sqlx::query_as(&format!(
         "SELECT {COLONNES}, {IMPUTEE} AS imputee, {RECLASSEE} AS reclassee, \
-            ({VALIDEE} AND NOT {IMPUTEE} AND NOT {RECLASSEE}) AS reclassable FROM ent_sortie_facture x \
+            ({VALIDEE} AND NOT {IMPUTEE} AND NOT {RECLASSEE} AND f.etat <> 'annulee') AS reclassable FROM ent_sortie_facture x \
            JOIN ent_cg_facture_fournisseur f ON f.etablissement_id = x.etablissement_id AND f.id = x.facture_id \
            JOIN ent_cg_fournisseur fo ON fo.etablissement_id = f.etablissement_id AND fo.id = f.fournisseur_id \
           WHERE x.etablissement_id = $1 AND x.sortie_id = $2 ORDER BY f.date_facture, f.numero"
