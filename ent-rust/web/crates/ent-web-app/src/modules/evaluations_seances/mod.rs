@@ -391,9 +391,14 @@ fn ListeConflits(l: Vec<ConflitAccompagnementDto>) -> impl IntoView {
 }
 
 #[component]
-fn SujetsAesh() -> impl IntoView {
+pub(crate) fn SujetsAesh(
+    /// Sur la page de l'accompagnant, la section ne s'affiche que s'il y a un sujet à lire.
+    #[prop(optional)]
+    seulement_si_rempli: bool,
+) -> impl IntoView {
     let donnees = LocalResource::new(|| async { session::client().eva4b_sujets_aesh().await });
-    view! {
+    let cachee = move || seulement_si_rempli && !matches!(donnees.get(), Some(Ok(ref l)) if !l.is_empty());
+    move || (!cachee()).then(|| view! {
         <section class="ra-section" aria-labelledby="sea-aesh">
             <h2 id="sea-aesh" class="vs-section-titre">"Sujets partagés avec moi (AESH)"</h2>
             {move || match donnees.get() {
@@ -403,7 +408,7 @@ fn SujetsAesh() -> impl IntoView {
                 Some(Ok(l)) => view! { <ListeSujetsAesh l=l/> }.into_any(),
             }}
         </section>
-    }
+    })
 }
 
 #[component]
