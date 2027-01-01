@@ -1,0 +1,15 @@
+{
+  "route": "GET /cdi/infos",
+  "statut": 200,
+  "corps": {
+    "reglement": "Le CDI est un lieu calme : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+    "ressources": [
+      {
+        "id": "00000000-0000-4000-8000-000000000050",
+        "titre": "Encyclopédie en ligne : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+        "adresse": "https://exemple.test/encyclopedie",
+        "rubrique": "Recherche"
+      }
+    ]
+  }
+}

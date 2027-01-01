@@ -1,0 +1,62 @@
+{
+  "route": "GET /eleves/{id}/repas/calendrier",
+  "statut": 200,
+  "corps": [
+    {
+      "jour": "2027-01-04",
+      "activite_id": "00000000-0000-4000-8000-000000000020",
+      "service": "dejeuner",
+      "statut": "du",
+      "explication": "Repas compté, formule quatre jours : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+      "peut_reserver": false,
+      "reservation_id": null,
+      "peut_annuler_reservation": false,
+      "peut_prevenir": true,
+      "dispense_id": null,
+      "peut_reprendre": false,
+      "limite": "2027-01-04T09:00:00Z"
+    },
+    {
+      "jour": "2027-01-05",
+      "activite_id": "00000000-0000-4000-8000-000000000020",
+      "service": "dejeuner",
+      "statut": "du",
+      "explication": "Repas compté, formule quatre jours : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+      "peut_reserver": false,
+      "reservation_id": null,
+      "peut_annuler_reservation": false,
+      "peut_prevenir": true,
+      "dispense_id": null,
+      "peut_reprendre": false,
+      "limite": "2027-01-04T09:00:00Z"
+    },
+    {
+      "jour": "2027-01-06",
+      "activite_id": "00000000-0000-4000-8000-000000000020",
+      "service": "dejeuner",
+      "statut": "non_du",
+      "explication": "Repas compté, formule quatre jours : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+      "peut_reserver": false,
+      "reservation_id": null,
+      "peut_annuler_reservation": false,
+      "peut_prevenir": false,
+      "dispense_id": null,
+      "peut_reprendre": false,
+      "limite": "2027-01-04T09:00:00Z"
+    },
+    {
+      "jour": "2027-01-07",
+      "activite_id": "00000000-0000-4000-8000-000000000020",
+      "service": "dejeuner",
+      "statut": "du",
+      "explication": "Repas compté, formule quatre jours : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+      "peut_reserver": false,
+      "reservation_id": null,
+      "peut_annuler_reservation": false,
+      "peut_prevenir": false,
+      "dispense_id": null,
+      "peut_reprendre": false,
+      "limite": "2027-01-04T09:00:00Z"
+    }
+  ]
+}

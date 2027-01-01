@@ -20,16 +20,22 @@ private final class ServeurFixtures: Transport, @unchecked Sendable {
     private(set) var absentes = Set<String>()
     private(set) var dernierAppel = Date()
 
-    init(dossier: URL) {
+    private let panne: Bool
+
+    init(dossier: URL, donnees: [URL] = [], panne: Bool = false) {
+        self.panne = panne
         var vues = Set<String>()
         // Réponses propres aux essais (écrans sans fixture de contrat) : elles passent avant les fixtures dorées.
         for (route, json) in ReponsesEssais.toutes {
             if let re = try? NSRegularExpression(pattern: "^" + Self.motif(route) + "$") { routes.append((re, Data(json.utf8))) }
             vues.insert(route)
         }
-        let fichiers = (FileManager.default.enumerator(at: dossier, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
-            .filter { $0.pathExtension == "json" }
-            .sorted { $0.path < $1.path }
+        // Les données d'essai des captures passent avant les fixtures dorées : la première route vue gagne.
+        let fichiers = (donnees + [dossier]).flatMap { d in
+            (FileManager.default.enumerator(at: d, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
+                .filter { $0.pathExtension == "json" }
+                .sorted { $0.path < $1.path }
+        }
         for f in fichiers {
             guard let data = try? Data(contentsOf: f),
                   let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -54,6 +60,11 @@ private final class ServeurFixtures: Transport, @unchecked Sendable {
         let cle = "\(requete.methode) \(requete.url.path)"
         verrou.lock(); defer { verrou.unlock() }
         dernierAppel = Date()
+        // État d'erreur : toutes les lectures échouent, sauf de quoi entrer dans l'écran (identité, droits, enfants).
+        if panne, requete.methode == "GET", !["/auth/", "/roles/"].contains(where: { requete.url.path.hasPrefix($0) }), requete.url.path != "/famille/enfants" {
+            let corps = #"{"erreur":{"code":"service.indisponible","message":"Service momentanément indisponible. Réessayez dans quelques minutes.","champs":[],"trace":"essai"}}"#
+            return ReponseHttp(statut: 503, corps: Data(corps.utf8))
+        }
         let plage = NSRange(cle.startIndex..., in: cle)
         if let (_, corps) = routes.first(where: { $0.0.firstMatch(in: cle, range: plage) != nil }) {
             return ReponseHttp(statut: 200, corps: corps)
@@ -185,6 +196,26 @@ final class CapturesEcransTests: XCTestCase {
         "notifications.avis_voir", "notifications.diffuser", "notifications.diffusion.valider", "ia.utiliser",
     ].map { Droit(action: $0, portee: "etablissement") })
 
+    // Écrans du quotidien : textes longs et état d'erreur (miroir d'Android).
+    func test_quotidien_long_du_professeur() throws { try quotidien(Self.personas[0], "long", panne: false) }
+    func test_quotidien_long_de_la_famille() throws { try quotidien(Self.personas[3], "long", panne: false) }
+    func test_quotidien_long_de_l_eleve() throws { try quotidien(Self.personas[4], "long", panne: false) }
+    func test_quotidien_erreur_du_professeur() throws { try quotidien(Self.personas[0], "erreur", panne: true) }
+    func test_quotidien_erreur_de_la_famille() throws { try quotidien(Self.personas[3], "erreur", panne: true) }
+    func test_quotidien_erreur_de_l_eleve() throws { try quotidien(Self.personas[4], "erreur", panne: true) }
+
+    private static let ecransQuotidiens = Set(["aFaire", "appel", "messagerie", "notes", "cantine", "repas", "porte_monnaie",
+                                              "factures", "absences", "mesAbsences", "cdi"])
+
+    private func quotidien(_ p: Persona, _ variante: String, panne: Bool) throws {
+        try parcourir(p, prefixe: "\(variante)__\(p.nom)", variante: variante, panne: panne, seulement: Self.ecransQuotidiens)
+    }
+
+    /// Données d'essai partagées avec Android (`ent-rust/apps/captures`, voir `generer.py`).
+    private func donnees(_ variante: String) -> URL {
+        dossierContrat.appendingPathComponent("../../apps/captures/\(variante)").standardized
+    }
+
     func test_ecrans_recents() throws { try parcourir(Self.essais) }
     func test_ecrans_du_professeur() throws { try parcourir(Self.personas[0]) }
     func test_ecrans_de_la_vie_scolaire() throws { try parcourir(Self.personas[1]) }
@@ -193,29 +224,33 @@ final class CapturesEcransTests: XCTestCase {
     func test_ecrans_de_l_eleve() throws { try parcourir(Self.personas[4]) }
 
     /// Un persona : la coquille (barre d'onglets), puis chaque module que ses droits ouvrent, un par un.
-    private func parcourir(_ p: Persona) throws {
-        let api = ServeurFixtures(dossier: dossierContrat)
+    private func parcourir(_ p: Persona, prefixe: String? = nil, variante: String = "base", panne: Bool = false,
+                           seulement: Set<String>? = nil) throws {
+        let prefixe = prefixe ?? p.nom
+        let api = ServeurFixtures(dossier: dossierContrat, donnees: [donnees(variante), donnees("base")], panne: panne)
         let moi = me(p)
         let espace = Capacites.espace(me: moi, droits: p.droits)
         let modele = brancher(api, etat: { Self.etat($0!, p.droits) }, persona: p)
         var echecs: [String] = []
-        do { try capturer(Coquille(modele: modele, me: moi, espace: espace), nom: "\(p.nom)__COQUILLE", api: api) } catch { echecs.append("coquille : \(error)") }
-        for m in espace.modules {
+        if seulement == nil {
+            do { try capturer(Coquille(modele: modele, me: moi, espace: espace), nom: "\(prefixe)__COQUILLE", api: api) } catch { echecs.append("coquille : \(error)") }
+        }
+        for m in espace.modules where seulement?.contains(m.id) ?? true {
             do {
                 try capturer(
                     NavigationStack {
                         EcranModule(module: m, modele: modele, me: moi, espace: espace, ouvrir: { _ in })
                             .navigationTitle(m.titre)
                     },
-                    nom: "\(p.nom)__\(m.id)", api: api)
+                    nom: "\(prefixe)__\(m.id)", api: api)
             } catch {
                 echecs.append("\(m.id) : \(error)")
             }
         }
         let sans = api.routesAbsentes().joined(separator: "\n") + "\n"
-        try sans.write(to: sortie.appendingPathComponent("\(p.nom)__routes_sans_fixture.txt"), atomically: true, encoding: .utf8)
+        try sans.write(to: sortie.appendingPathComponent("\(prefixe)__routes_sans_fixture.txt"), atomically: true, encoding: .utf8)
         let liste = espace.modules.map(\.id).joined(separator: "\n") + "\n"
-        try liste.write(to: sortie.appendingPathComponent("\(p.nom)__modules.txt"), atomically: true, encoding: .utf8)
+        try liste.write(to: sortie.appendingPathComponent("\(prefixe)__modules.txt"), atomically: true, encoding: .utf8)
         XCTAssertTrue(echecs.isEmpty, "écrans non capturés : \(echecs.joined(separator: " ; "))")
     }
 }

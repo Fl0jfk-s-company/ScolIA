@@ -1,0 +1,7 @@
+{
+  "route": "GET /cdi/enfants/{id}/retards",
+  "statut": 200,
+  "corps": [
+    "Vendredi ou la vie sauvage"
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "route": "GET /menus-cantine",
+  "statut": 200,
+  "corps": [
+    {
+      "id": "00000000-0000-4000-8000-000000000010",
+      "jour": "2027-01-04",
+      "entree": "Salade de lentilles : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+      "plat": "Gratin de courgettes au chèvre : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+      "dessert": "Compote de pommes",
+      "notes": "Contient du lait et du gluten.",
+      "publie": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000011",
+      "jour": "2027-01-05",
+      "entree": "Carottes râpées",
+      "plat": "Gratin de courgettes au chèvre : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+      "dessert": "Compote de pommes",
+      "notes": "Contient du lait et du gluten.",
+      "publie": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000012",
+      "jour": "2027-01-06",
+      "entree": "Carottes râpées",
+      "plat": "Gratin de courgettes au chèvre : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+      "dessert": "Compote de pommes",
+      "notes": "Contient du lait et du gluten.",
+      "publie": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000013",
+      "jour": "2027-01-07",
+      "entree": "Carottes râpées",
+      "plat": "Gratin de courgettes au chèvre : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+      "dessert": "Compote de pommes",
+      "notes": "Contient du lait et du gluten.",
+      "publie": true
+    }
+  ]
+}
