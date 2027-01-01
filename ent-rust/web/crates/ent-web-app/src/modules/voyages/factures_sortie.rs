@@ -50,7 +50,7 @@ pub fn FacturesSortie(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
                                     <ul>
                                         {v.rattachees.into_iter().map(|f| {
                                             let fid = f.id;
-                                            let retirable = !close && !f.imputee;
+                                            let retirable = !close && !f.imputee && !f.reclassee;
                                             view! {
                                                 <li>
                                                     {libelle(&f)}

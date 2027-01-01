@@ -469,6 +469,7 @@ fn libelle_document(type_: &str) -> &'static str {
         "ordre_mission" => "Ordre de mission",
         "autorisation_adulte" => "Autorisation d'un adulte",
         "liste_nominative" => "Liste des participants",
+        "dossier_comptable" => "Dossier comptable",
         _ => "Document",
     }
 }
