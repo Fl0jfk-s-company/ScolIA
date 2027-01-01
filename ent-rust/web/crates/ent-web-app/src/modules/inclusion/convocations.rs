@@ -120,6 +120,20 @@ fn Convocation(c: MaConvocationDto, langue: Option<String>) -> impl IntoView {
         _ => TonEtat::Info,
     };
     let modele = modele_a_afficher(&c, langue.as_deref()).cloned();
+    let reunion = c.reunion_id;
+    let accuse_convocation = RwSignal::new(c.accuse_convocation);
+    let accuse_releve = RwSignal::new(c.accuse_releve);
+    let a_releve = c.releve.is_some();
+    let ecriture = crate::noyau::ecriture::Ecriture::nouveau(Callback::new(|_| {}));
+    let accuser = move |objet: &'static str, fait: RwSignal<bool>| {
+        ecriture.lancer(async move {
+            session::client()
+                .inclusion_convocation_accuser(reunion, objet)
+                .await?;
+            fait.set(true);
+            Ok("Réception notée.".to_string())
+        });
+    };
     view! {
         <article>
             <h3 class="vs-section-titre">{titre}</h3>
@@ -154,6 +168,17 @@ fn Convocation(c: MaConvocationDto, langue: Option<String>) -> impl IntoView {
                     <Alerte niveau=Niveau::Info titre="Traduction indicative : seul le texte français fait foi."/>
                     <div class="inc-texte" lang=m.langue.clone() dir=sens>{m.texte.clone()}</div>
                 }
+            })}
+            <crate::noyau::ecriture::RetourEcriture ecriture=ecriture/>
+            {move || (!accuse_convocation.get()).then(|| view! {
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| accuser("convocation", accuse_convocation))>
+                    "J'ai bien reçu la convocation"
+                </Bouton>
+            })}
+            {move || (a_releve && !accuse_releve.get()).then(|| view! {
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| accuser("releve", accuse_releve))>
+                    "J'ai pris connaissance du relevé"
+                </Bouton>
             })}
         </article>
     }

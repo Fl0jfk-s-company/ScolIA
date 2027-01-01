@@ -237,7 +237,7 @@ pub(super) fn MesuresConnues(ecriture: Ecriture, version: RwSignal<u32>) -> impl
 
 /// Agrégats de l'année pour le pilotage (effectifs de moins de cinq masqués).
 #[component]
-pub(super) fn StatistiquesSuivi() -> impl IntoView {
+pub fn StatistiquesSuivi() -> impl IntoView {
     let stats = LocalResource::new(|| async { session::client().suivi_statistiques().await });
     let n = |v: Option<i64>| {
         v.map(|v| v.to_string())

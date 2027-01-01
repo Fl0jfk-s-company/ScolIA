@@ -265,8 +265,10 @@ fn Election(d: ElectionDetail, ecr: Ecriture) -> impl IntoView {
             {(etat == "candidatures_arretees").then(|| view! { <Action ecr=ecr chemin=format!("{base}/etape/clore") libelle="Clore le vote" reussite="Vote clos."/> })}
             {["saisie", "departage_requis"].contains(&etat.as_str()).then(|| view! { <Action ecr=ecr chemin=format!("{base}/calcul") libelle="Calculer les sièges" reussite="Sièges calculés."/> })}
             {(etat == "calculee").then(|| view! { <Action ecr=ecr chemin=format!("{base}/proclamation") libelle="Proclamer les résultats" reussite="Résultats proclamés, mandats créés."/> })}
+            {(etat == "proclamee").then(|| view! { <Action ecr=ecr chemin=format!("{base}/reprise") libelle="Reprendre pour l'année en cours" reussite="Élection rouverte pour l'année en cours : choisissez les classes puis calculez le corps électoral."/> })}
             {(!["proclamee", "annulee"].contains(&etat.as_str())).then(|| view! { <Action ecr=ecr chemin=format!("{base}/etape/annuler") libelle="Annuler l'élection" reussite="Élection annulée."/> })}
         </div>
+        {(etat != "annulee").then(|| view! { <Action ecr=ecr chemin=format!("{base}/agenda") libelle="Inscrire les dates à l'agenda (brouillons)" reussite="Trois brouillons créés à l'agenda : publiez-les pour les rendre visibles."/> })}
         {(etat != "annulee").then(|| view! { <CorpsElectoral id=e.id etat=etat.clone() ecr=ecr urne=e.urne correspondance=e.correspondance/> })}
         {["ouverte", "liste_figee", "candidatures_arretees"].contains(&etat.as_str()).then(|| view! { <PersonneManquante id=e.id figee=etat != "ouverte" ecr=ecr/> })}
         <Candidatures d=d.clone() ecr=ecr/>
@@ -281,6 +283,8 @@ fn Election(d: ElectionDetail, ecr: Ecriture) -> impl IntoView {
         <Reclamations d=d.clone() ecr=ecr/>
         {["liste_figee", "candidatures_arretees", "proclamee"].contains(&etat.as_str()).then(|| view! { <crate::modules::instances_dossier::MaterielScrutin d=d.clone() ecr=ecr/> })}
         <crate::modules::instances_dossier::VieScrutin d=d.clone() ecr=ecr/>
+        <crate::modules::campagne_espace::CanalListes election=e.id organise=true/>
+        <crate::modules::instances_dem4::Conservation scrutin=e.date_scrutin/>
         {(etat == "proclamee").then(|| view! { <RecoursSection d=d.clone() ecr=ecr/> })}
         {["proclamee", "calculee"].contains(&etat.as_str()).then(|| view! { <ProcesVerbalElection id=e.id/> })}
     }
@@ -306,6 +310,28 @@ fn CorpsElectoral(
         }
     });
     let relire = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    let afficher = Callback::new(move |_| {
+        relire.lancer(async move {
+            let octets = session::client().election_affichage(id).await?;
+            crate::noyau::telechargement::enregistrer_telechargement(
+                "liste-electorale.txt",
+                "text/plain",
+                &octets,
+            )
+            .map_err(ApiError::Invalide)?;
+            Ok("Feuille d'affichage téléchargée.".to_string())
+        });
+    });
+    let journal = LocalResource::new(move || {
+        let voir = ouvert.get();
+        async move {
+            if voir {
+                session::client().election_acces(id).await.ok()
+            } else {
+                None
+            }
+        }
+    });
     let vote = etat == "candidatures_arretees" || etat == "close";
     let retirable = etat == "ouverte";
     let _ = ecr;
@@ -313,6 +339,16 @@ fn CorpsElectoral(
         <section class="fgc-section" aria-label="Liste électorale">
             <Case id="voir-liste" libelle="Afficher la liste électorale" coche=ouvert/>
             <RetourEcriture ecriture=relire/>
+            {move || ouvert.get().then(|| view! { <Bouton variante=Variante::Secondaire en_cours=relire.en_cours on_click=afficher>"Télécharger la feuille à afficher"</Bouton> })}
+            {move || match journal.get() {
+                Some(Some(l)) => Some(view! {
+                    <details>
+                        <summary>"Qui a ouvert cette liste (douze mois)"</summary>
+                        <ul>{l.into_iter().map(|a| view! { <li>{format!("{} : {}", crate::noyau::temps::date_heure_paris(a.cree_le), a.auteur)}</li> }).collect_view()}</ul>
+                    </details>
+                }),
+                _ => None,
+            }}
             {move || match liste.get() {
                 Some(Ok(Some(l))) if l.is_empty() => view! { <EtatVide titre="Liste vide" message="Calculez le corps électoral."/> }.into_any(),
                 Some(Ok(Some(l))) => view! {
@@ -858,6 +894,7 @@ fn SeanceVueEcran(d: SeanceDetail, ecr: Ecriture) -> impl IntoView {
             {(etat == "preparation").then(|| view! { <Action ecr=ecr chemin=format!("{base}/convocation") libelle="Convoquer les membres" reussite="Convocation envoyée."/> })}
             {(etat == "convoquee").then(|| view! { <Action ecr=ecr chemin=format!("{base}/ouverture") libelle="Ouvrir la séance" reussite="Séance ouverte."/> })}
             {preparable.then(|| view! { <Action ecr=ecr chemin=format!("{base}/ajournement") libelle="Ajourner" reussite="Séance ajournée."/> })}
+            {preparable.then(|| view! { <crate::modules::instances_suite::AgendaSeance seance=seance_id ecr=ecr/> })}
             {en_seance.then(|| view! { <Action ecr=ecr chemin=format!("{base}/cloture") libelle="Clore la séance" reussite="Séance close."/> })}
         </div>
         <section class="fgc-section" aria-label="Ordre du jour">
@@ -1207,6 +1244,9 @@ pub fn PageMesInstances() -> impl IntoView {
         <p><a href=crate::modules::espace_elu::ADRESSE_ANNUAIRE>"Annuaire des élus"</a></p>
         <p><a href=crate::modules::representants::ADRESSE_REPRESENTANTS>"Représentants des parents"</a></p>
         <RetourEcriture ecriture=ecr/>
+        <crate::modules::instances_suite::MesScrutins/>
+        <crate::modules::campagne_espace::EspacesDelegues/>
+        <crate::modules::instances_dem4::MesDonneesElectorales/>
         <crate::modules::representants::MesVotesSeance/>
         {move || match donnees.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
@@ -1228,6 +1268,7 @@ pub fn PageMesInstances() -> impl IntoView {
                                     <p><strong>{m.election.libelle.clone()}</strong>" "<Badge libelle=libelle_etat_election(&m.election.etat) ton=TonEtat::Info/></p>
                                     <p>{format!("Scrutin du {}", m.election.date_scrutin.format("%d/%m/%Y"))}</p>
                                     <ul>{m.listes.iter().map(|l| view! { <li>{texte_liste(l)}{l.profession_foi.clone().map(|p| view! { <details><summary>"Profession de foi"</summary><p class="inst-texte">{p}</p></details> })}</li> }).collect_view()}</ul>
+                                    <crate::modules::campagne_espace::CanalListes election=id organise=false/>
                                     {(!m.elus.is_empty()).then(|| view! { <p>"Élus : "{m.elus.iter().map(|x| x.nom.clone()).collect::<Vec<_>>().join(", ")}</p> })}
                                     {m.ma_reclamation.clone().map(|x| view! { <p>{format!("Votre réclamation : {x}")}</p> })}
                                     {m.accord_attendu.then(|| view! {

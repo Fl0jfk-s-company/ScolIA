@@ -1239,6 +1239,63 @@ impl PgEnt {
         Ok(v)
     }
 
+    /// DEM4 : reprend les élus du conseil de discipline tenus par les instances (socle 46) qui ne siègent pas encore ici.
+    /// La qualité vient du profil du compte ; le chef d'établissement et son adjoint s'ajoutent à la main. Renvoie
+    /// (ajoutés, laissés de côté).
+    pub async fn discipline_reprendre_elus_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(u32, u32), EntDbError> {
+        self.d5_gerer(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jour = aujourdhui(&mut tx, etab).await?;
+        let elus: Vec<(Option<Uuid>, Option<String>, String, bool)> = sqlx::query_as(
+            "SELECT p.user_id, \
+                    (SELECT ms.role FROM ent_membership ms WHERE ms.etablissement_id = p.etablissement_id AND ms.user_id = p.user_id \
+                        AND ms.etat = 'ouvert' ORDER BY ms.role LIMIT 1), \
+                    sg.qualite, \
+                    EXISTS (SELECT 1 FROM ent_dis_instance_membre d WHERE d.etablissement_id = p.etablissement_id AND d.user_id = p.user_id \
+                              AND (d.fin IS NULL OR d.fin >= $2)) \
+               FROM ent_instance i \
+               JOIN ref_instance_type rt ON rt.id = i.type_id AND rt.code = 'conseil_discipline' \
+               JOIN ent_annee_scolaire a ON a.etablissement_id = i.etablissement_id AND a.id = i.annee_id AND $2 BETWEEN a.date_debut AND a.date_fin \
+               JOIN ent_instance_siege sg ON sg.etablissement_id = i.etablissement_id AND sg.instance_id = i.id \
+               JOIN ent_mandat m ON m.etablissement_id = sg.etablissement_id AND m.siege_id = sg.id AND m.du <= $2 \
+                    AND (COALESCE(m.clos_le, m.au_prevu) IS NULL OR $2 < COALESCE(m.clos_le, m.au_prevu)) \
+               JOIN ent_personne p ON p.etablissement_id = m.etablissement_id AND p.id = m.personne_id \
+              WHERE i.etablissement_id = $1 ORDER BY sg.qualite DESC, sg.rang",
+        )
+        .bind(etab)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        drop(tx);
+        let (mut ajoutes, mut ecartes) = (0u32, 0u32);
+        for (user_id, profil, qualite_siege, deja) in elus {
+            if deja {
+                continue;
+            }
+            let qualite = match profil.as_deref() {
+                Some("parent") => Some(QualiteMembre::Parent),
+                Some("eleve") => Some(QualiteMembre::Eleve),
+                Some("prof") => Some(QualiteMembre::PersonnelEnseignement),
+                Some("cpe") => Some(QualiteMembre::Cpe),
+                Some("direction") | None => None,
+                Some(_) => Some(QualiteMembre::PersonnelAtss),
+            };
+            // Un suppléant se rattache à un titulaire : il se saisit à la main, avec son titulaire.
+            let (Some(user_id), Some(qualite), true) = (user_id, qualite, qualite_siege == "titulaire") else {
+                ecartes += 1;
+                continue;
+            };
+            let cmd = AjouterMembre { user_id, qualite, suppleant_de: None, debut: None, fin: None };
+            match self.discipline_ajouter_membre_conseil_for_actor(etab, acteur, role, cmd).await {
+                Ok(_) => ajoutes += 1,
+                Err(EntDbError::Refus(..)) => ecartes += 1,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok((ajoutes, ecartes))
+    }
+
     /// Termine un mandat (fin datée, motif).
     pub async fn discipline_terminer_membre_conseil_for_actor(
         &self,

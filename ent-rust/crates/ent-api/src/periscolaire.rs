@@ -50,14 +50,36 @@ pub fn routes() -> Router<AppState> {
         .route("/periscolaire/eleves/{id}/attestation.pdf", get(attestation_pdf))
         .route("/periscolaire/seances/{id}/remise", post(remettre))
         .route("/periscolaire/seances/{id}/depart", post(marquer_depart))
-        .route("/periscolaire/reglage-fin", get(reglage_fin).put(definir_reglage_fin))
-        .route("/periscolaire/seances/{id}/suppleant", post(poser_suppleant))
-        .route("/periscolaire/seances/{id}/remise/{eleve_id}", get(habilitees))
+        .route(
+            "/periscolaire/reglage-fin",
+            get(reglage_fin).put(definir_reglage_fin),
+        )
+        .route(
+            "/periscolaire/seances/{id}/suppleant",
+            post(poser_suppleant),
+        )
+        .route("/periscolaire/seances/{id}/encadrement", get(encadrement))
+        .route("/periscolaire/seances/{id}/renfort", post(poser_renfort))
+        .route(
+            "/periscolaire/seances/{id}/derogation-capacite",
+            post(deroger_capacite),
+        )
+        .route(
+            "/periscolaire/seances/{id}/remise/{eleve_id}",
+            get(habilitees),
+        )
         .route("/famille/periscolaire/activites", get(activites_famille))
         .route("/famille/periscolaire/activites/{id}/inscription", post(demander_inscription))
         .route("/famille/periscolaire/inscriptions/{id}/retrait", post(retirer_famille))
         .route("/famille/periscolaire/calendrier", get(calendrier_famille))
-        .route("/famille/periscolaire/seances/{id}/absence", post(absence_famille))
+        .route(
+            "/famille/periscolaire/seances/{id}/depart",
+            post(depart_famille),
+        )
+        .route(
+            "/famille/periscolaire/seances/{id}/absence",
+            post(absence_famille),
+        )
 }
 
 async fn activites(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<ActiviteDto>>> {
@@ -235,35 +257,153 @@ async fn poser_suppleant(State(s): State<AppState>, se: EntSession, Path(id): Pa
     s.ent.poser_suppleant_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
 }
 
+async fn encadrement(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<EncadrementDto>> {
+    s.ent
+        .encadrement_seance_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn poser_renfort(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RenfortBody>,
+) -> Res<Json<EncadrementDto>> {
+    s.ent
+        .poser_renfort_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn deroger_capacite(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DerogationCapaciteBody>,
+) -> Res<Json<EncadrementDto>> {
+    s.ent
+        .deroger_capacite_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
 #[derive(Deserialize)]
 struct JourQuery {
     jour: Option<NaiveDate>,
 }
 
-async fn perturbations(State(s): State<AppState>, se: EntSession, Query(q): Query<JourQuery>) -> Res<Json<Vec<PerturbationDto>>> {
-    s.ent.perturbations_transport_for_actor(se.etablissement_id, se.user_id, &se.role, q.jour).await.map(Json).map_err(map_db)
+async fn perturbations(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<JourQuery>,
+) -> Res<Json<Vec<PerturbationDto>>> {
+    s.ent
+        .perturbations_transport_for_actor(se.etablissement_id, se.user_id, &se.role, q.jour)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn attendus(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<AttenduDto>>> {
-    s.ent.attendus_seance_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+async fn attendus(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<AttenduDto>>> {
+    s.ent
+        .attendus_seance_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn poser_ponctuel(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<PoserPonctuelBody>) -> Res<Json<Vec<AttenduDto>>> {
-    s.ent.poser_ponctuel_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
+async fn poser_ponctuel(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<PoserPonctuelBody>,
+) -> Res<Json<Vec<AttenduDto>>> {
+    s.ent
+        .poser_ponctuel_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn grille(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<GrilleLigneDto>>> {
-    s.ent.grille_soir_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+async fn grille(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<GrilleLigneDto>>> {
+    s.ent
+        .grille_soir_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn poser_grille(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<PoserGrilleBody>) -> Res<Json<GrilleLigneDto>> {
-    s.ent.poser_grille_soir_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
+async fn poser_grille(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<PoserGrilleBody>,
+) -> Res<Json<GrilleLigneDto>> {
+    s.ent
+        .poser_grille_soir_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn hors_cours(State(s): State<AppState>, se: EntSession, Query(q): Query<JourQuery>) -> Res<Json<HorsCoursDto>> {
-    s.ent.hors_cours_for_actor(se.etablissement_id, se.user_id, &se.role, q.jour).await.map(Json).map_err(map_db)
+async fn hors_cours(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<JourQuery>,
+) -> Res<Json<HorsCoursDto>> {
+    s.ent
+        .hors_cours_for_actor(se.etablissement_id, se.user_id, &se.role, q.jour)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn absence_famille(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<AbsenceFamilleBody>) -> Res<StatusCode> {
-    s.ent.absence_famille_for_actor(se.etablissement_id, se.user_id, id, &b).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+async fn depart_famille(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DepartAnnonceBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .exiger_appareil_reconnu(se.etablissement_id, se.user_id, se.session_id)
+        .await
+        .map_err(map_db)?;
+    s.ent
+        .depart_annonce_for_actor(se.etablissement_id, se.user_id, id, &b)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn absence_famille(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<AbsenceFamilleBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .exiger_appareil_reconnu(se.etablissement_id, se.user_id, se.session_id)
+        .await
+        .map_err(map_db)?;
+    s.ent
+        .absence_famille_for_actor(se.etablissement_id, se.user_id, id, &b)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
 }

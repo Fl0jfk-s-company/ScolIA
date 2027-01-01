@@ -151,6 +151,25 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /discipline/suivis/{id}/entretien` : inscrit un entretien à l'agenda (DIS-234).
+    pub async fn discipline_planifier_entretien(
+        &self,
+        id: Uuid,
+        jour: chrono::NaiveDate,
+        debut: chrono::NaiveTime,
+        fin: chrono::NaiveTime,
+        lieu: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                &format!("/discipline/suivis/{id}/entretien"),
+                Some(serde_json::json!({ "jour": jour, "debut": debut, "fin": fin, "lieu": lieu })),
+            )
+            .await?;
+        Ok(())
+    }
+
     /// `POST /discipline/suivis/{id}/cloture`.
     pub async fn discipline_clore_suivi(
         &self,

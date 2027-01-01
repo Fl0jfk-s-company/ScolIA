@@ -188,7 +188,62 @@ pub struct DelegueApi {
     pub rang: i32,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MonScrutinApi {
+    pub id: Uuid,
+    pub classe: String,
+    pub date_scrutin: NaiveDate,
+    pub etat: String,
+    pub professeur_principal: bool,
+    pub candidat: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DelegationsApi {
+    #[serde(default)]
+    pub libres: bool,
+    pub objets: Vec<String>,
+    pub votee_le: Option<NaiveDate>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LigneTableauInstanceApi {
+    pub instance_id: Uuid,
+    pub libelle: String,
+    pub sieges_vacants: u32,
+    pub pv_a_approuver: i64,
+    pub actes_non_executoires: i64,
+    pub reunions_tenues: i64,
+    pub reunions_minimum: Option<i64>,
+}
+
 impl ApiClient {
+    pub async fn mes_scrutins(&self) -> Result<Vec<MonScrutinApi>, ApiError> {
+        self.appel(Methode::Get, "/mes-instances/scrutins", None)
+            .await
+    }
+
+    pub async fn instance_delegations(&self, instance: Uuid) -> Result<DelegationsApi, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/instances/{instance}/delegations"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn instances_tableau(
+        &self,
+        annee: Uuid,
+    ) -> Result<Vec<LigneTableauInstanceApi>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/instances/tableau?annee={annee}"),
+            None,
+        )
+        .await
+    }
+
     pub async fn instances_annee_courante(&self) -> Result<Option<AnneeCouranteApi>, ApiError> {
         self.appel(Methode::Get, "/instances/annee-courante", None)
             .await

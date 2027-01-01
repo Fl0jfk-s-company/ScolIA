@@ -2,10 +2,11 @@
 //! `/edt/annees/{id}/publications` d'`ent-api`, inchangées. Les droits (`edt.publication_lire`, `edt.publier`,
 //! `edt.revenir_version`, `edt.forcer_conflit`) sont décidés par le serveur ; les types sont ceux d'`ent-types::edt_t5`.
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use ent_types::edt_t5::{
-    ApercuPublicationDto, CmdPublierDto, DifferencesVersionsDto, RapportControlesDto,
-    ResultatPublicationDto, VersionHistoriqueDto,
+    AnnonceEdtDto, ApercuPublicationDto, CmdPublierDto, DifferencesVersionsDto,
+    RapportControlesDto, ResultatIndividuelleDto, ResultatPublicationDto, SignalementEdtDto,
+    SignalerBody, TraiterSignalementBody, VersionHistoriqueDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -38,6 +39,67 @@ fn fenetre(a_partir_du: Option<NaiveDate>, au: Option<NaiveDate>) -> String {
 }
 
 impl ApiClient {
+    /// `POST /edt/versions/{id}/diffusion` : avancer ou retarder la diffusion aux familles.
+    pub async fn edt_regler_diffusion(
+        &self,
+        version: Uuid,
+        diffusion_le: DateTime<Utc>,
+    ) -> Result<ResultatPublicationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/edt/versions/{version}/diffusion"),
+            Some(json!({ "diffusion_le": diffusion_le })),
+        )
+        .await
+    }
+
+    /// `POST /edt/individuelles` : version individuelle d'un élève.
+    pub async fn edt_publier_individuelle(
+        &self,
+        commande: &serde_json::Value,
+    ) -> Result<ResultatIndividuelleDto, ApiError> {
+        self.appel(Methode::Post, "/edt/individuelles", Some(commande.clone()))
+            .await
+    }
+
+    pub async fn edt_mes_annonces(&self) -> Result<Vec<AnnonceEdtDto>, ApiError> {
+        self.appel(Methode::Get, "/edt/annonces/moi", None).await
+    }
+
+    pub async fn edt_signalements(
+        &self,
+        version: Uuid,
+    ) -> Result<Vec<SignalementEdtDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/edt/versions/{version}/signalements"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn edt_signaler(&self, version: Uuid, texte: String) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/edt/versions/{version}/signalements"),
+            Some(json!(SignalerBody { texte })),
+        )
+        .await
+    }
+
+    pub async fn edt_traiter_signalement(
+        &self,
+        signalement: Uuid,
+        reponse: Option<String>,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/edt/signalements/{signalement}/traiter"),
+            Some(json!(TraiterSignalementBody { reponse })),
+        )
+        .await
+    }
+
     /// `GET /edt/annees/{id}/publications` : versions de l'année et leur historique de publication.
     pub async fn edt_publications(
         &self,

@@ -84,6 +84,12 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /cahier/c8/mon-export` de l'année courante.
+    pub async fn cdt_mon_export_courant(&self) -> Result<ExportApercuDto, ApiError> {
+        self.appel(Methode::Get, "/cahier/c8/mon-export", None)
+            .await
+    }
+
     /// `GET /cahier/c8/mon-export` (professeur) : aperçu, aucune écriture en base.
     pub async fn cdt_mon_export(&self, annee: Uuid) -> Result<ExportApercuDto, ApiError> {
         self.appel(

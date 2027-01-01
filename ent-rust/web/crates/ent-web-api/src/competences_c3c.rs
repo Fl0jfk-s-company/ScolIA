@@ -19,6 +19,22 @@ pub struct Projet {
     pub cours_ids: Vec<Uuid>,
 }
 
+/// Projet d'un élève, avec son appréciation (CMP-145).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct ProjetEleve {
+    #[serde(flatten)]
+    pub projet: Projet,
+    pub rattachement_id: Uuid,
+    pub appreciation: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct Appreciation<'a> {
+    eleve_id: Uuid,
+    rattachement_id: Uuid,
+    appreciation: &'a str,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct NouveauProjet {
     pub annee_id: Uuid,
@@ -60,7 +76,27 @@ impl ApiClient {
         .await
     }
 
-    pub async fn proj_eleve(&self, eleve: Uuid) -> Result<Vec<Projet>, ApiError> {
+    pub async fn proj_apprecier(
+        &self,
+        eleve_id: Uuid,
+        rattachement_id: Uuid,
+        appreciation: &str,
+    ) -> Result<(), ApiError> {
+        let a = Appreciation {
+            eleve_id,
+            rattachement_id,
+            appreciation,
+        };
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            "/competences/projets/appreciations",
+            corps(&a)?,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn proj_eleve(&self, eleve: Uuid) -> Result<Vec<ProjetEleve>, ApiError> {
         self.appel(
             Methode::Get,
             &format!("/competences/eleves/{eleve}/projets"),

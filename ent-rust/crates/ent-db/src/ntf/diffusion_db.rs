@@ -13,8 +13,9 @@
 //! **Confirmation par passkey** : pas encore de mécanisme générique d'élévation d'authentification ; le second geste serveur
 //! (empreinte) le remplace en attendant, à brancher avant tout envoi réel (signalé à la revue de sécurité).
 //!
-//! Hors de ce lot : programmation à une date (NTF-51), traduction (NTF-48), coupon-réponse et document joint (NTF-133,
-//! 134), modèles de messages (NTF-131), audiences par niveau, cours ou groupe, bilan par classe.
+//! Publics : établissement, classe, niveau, groupe ; départ programmable (NTF-51) ; correctif aux seuls destinataires
+//! (NTF-52). Hors de ce lot : traduction (NTF-48), coupon-réponse et document joint (NTF-133,
+//! 134), modèles de messages (NTF-131), audience par cours, bilan par classe.
 
 use chrono::{DateTime, Duration, Utc};
 use ent_auth::Action;
@@ -104,6 +105,26 @@ pub struct DiffusionVue {
     pub avertissements: Vec<&'static str>,
     /// `true` : aucun push, SMS ni e-mail ne part ; le message se lit dans l'ENT.
     pub remise_simulee: bool,
+}
+
+/// Qui a reçu une diffusion envoyée à tort, et qui l'a ouverte (NTF-79, CN-48).
+#[derive(Debug, Clone, Serialize)]
+pub struct RapportEnvoi {
+    pub titre: String,
+    pub texte: String,
+    pub lancee_le: Option<DateTime<Utc>>,
+    pub etabli_le: DateTime<Utc>,
+    pub lignes: Vec<LigneRapport>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LigneRapport {
+    pub destinataire: String,
+    pub role: String,
+    pub eleve: Option<String>,
+    pub canaux: String,
+    pub envoye_le: Option<DateTime<Utc>>,
+    pub ouvert_le: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -335,16 +356,57 @@ async fn resoudre(
             .map_err(db)?;
             v.extend(familles_de(conn, etab, eleves, maintenant).await?);
         }
-        AudienceType::NonLecteurs => {
+        AudienceType::Niveau | AudienceType::Groupe => {
+            let par_niveau = s.audience == AudienceType::Niveau;
+            let id = s.reference.ok_or_else(|| invalide("choisissez un niveau ou un groupe"))?;
+            let existe: bool = sqlx::query_scalar(if par_niveau {
+                "SELECT EXISTS (SELECT 1 FROM ent_niveau WHERE etablissement_id = $1 AND id = $2)"
+            } else {
+                "SELECT EXISTS (SELECT 1 FROM ent_groupe WHERE etablissement_id = $1 AND id = $2)"
+            })
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db)?;
+            if !existe {
+                return Err(conflit(if par_niveau { "niveau introuvable" } else { "groupe introuvable" }));
+            }
+            let eleves: Vec<Uuid> = sqlx::query_scalar(if par_niveau {
+                "SELECT DISTINCT e.id FROM ent_affectation a
+                   JOIN ent_eleve e ON e.id = a.eleve_id AND e.etablissement_id = a.etablissement_id
+                   JOIN ent_classe c ON c.id = a.classe_id AND c.etablissement_id = a.etablissement_id
+                  WHERE a.etablissement_id = $1 AND c.niveau_id = $2 AND e.status = 'actif'
+                    AND a.date_debut <= ent_aujourdhui_etab($1, $3)
+                    AND (a.date_fin IS NULL OR a.date_fin >= ent_aujourdhui_etab($1, $3))
+                  ORDER BY e.id"
+            } else {
+                "SELECT DISTINCT e.id FROM ent_affectation a
+                   JOIN ent_eleve e ON e.id = a.eleve_id AND e.etablissement_id = a.etablissement_id
+                  WHERE a.etablissement_id = $1 AND a.groupe_id = $2 AND e.status = 'actif'
+                    AND a.date_debut <= ent_aujourdhui_etab($1, $3)
+                    AND (a.date_fin IS NULL OR a.date_fin >= ent_aujourdhui_etab($1, $3))
+                  ORDER BY e.id"
+            })
+            .bind(etab)
+            .bind(id)
+            .bind(maintenant)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            v.extend(familles_de(conn, etab, eleves, maintenant).await?);
+        }
+        AudienceType::NonLecteurs | AudienceType::Correctif => {
             let origine = s.relance_de.ok_or_else(|| conflit("diffusion d'origine introuvable"))?;
             let lignes: Vec<(String, Option<Uuid>, Option<Uuid>, Option<Uuid>, String)> = sqlx::query_as(
                 "SELECT role, compte_id, personne_id, eleve_id, canaux
                    FROM ent_ntf_diffusion_cible
-                  WHERE etablissement_id = $1 AND diffusion_id = $2 AND lu_le IS NULL
+                  WHERE etablissement_id = $1 AND diffusion_id = $2 AND ($3 OR lu_le IS NULL)
                     AND statut IN ('simule', 'envoye')",
             )
             .bind(etab)
             .bind(origine)
+            .bind(s.audience == AudienceType::Correctif)
             .fetch_all(&mut *conn)
             .await
             .map_err(db)?;
@@ -402,6 +464,9 @@ fn source_de(l: &Ligne) -> Result<Source, EntDbError> {
     let audience = match l.audience_type.as_str() {
         "etablissement" => AudienceType::Etablissement,
         "classe" => AudienceType::Classe,
+        "niveau" => AudienceType::Niveau,
+        "groupe" => AudienceType::Groupe,
+        "correctif" => AudienceType::Correctif,
         _ => AudienceType::NonLecteurs,
     };
     Ok(Source {
@@ -450,7 +515,7 @@ fn chiffrer(l: &Ligne, s: &Source, r: &Resolue) -> Chiffres {
 
 /// Relance des non-lecteurs dont l'audience a diminué ou est restée la même depuis l'aperçu.
 fn audience_reduite(s: &Source, c: &Chiffres, l: &Ligne) -> bool {
-    s.audience == AudienceType::NonLecteurs && c.personnes <= i64::from(l.nb_personnes)
+    matches!(s.audience, AudienceType::NonLecteurs | AudienceType::Correctif) && c.personnes <= i64::from(l.nb_personnes)
 }
 
 /// Contrôles bloquants communs à l'aperçu et à la confirmation.
@@ -485,21 +550,24 @@ impl PgEnt {
         let audience = match d.audience_type.as_str() {
             "etablissement" => AudienceType::Etablissement,
             "classe" => AudienceType::Classe,
+            "niveau" => AudienceType::Niveau,
+            "groupe" => AudienceType::Groupe,
             _ => return Err(invalide("audience inconnue")),
         };
         let cible = Cible::depuis(&d.cible).ok_or_else(|| invalide("cible inconnue"))?;
-        if audience == AudienceType::Classe && cible == Cible::Personnels {
-            return Err(invalide("une classe se joint par ses familles"));
+        let par_eleves = audience != AudienceType::Etablissement;
+        if par_eleves && cible == Cible::Personnels {
+            return Err(invalide("une classe, un niveau ou un groupe se joignent par leurs familles"));
         }
-        if (audience == AudienceType::Classe) != d.audience_ref.is_some() {
-            return Err(invalide(if audience == AudienceType::Classe {
-                "choisissez une classe"
+        if par_eleves != d.audience_ref.is_some() {
+            return Err(invalide(if par_eleves {
+                "choisissez une classe, un niveau ou un groupe"
             } else {
                 "un établissement entier n'a pas de référence"
             }));
         }
-        // Une classe n'a que des familles : « tous » est ramené à « familles » (aperçu exact).
-        let cible = if audience == AudienceType::Classe { Cible::Familles } else { cible };
+        // Ces publics n'ont que des familles : « tous » est ramené à « familles » (aperçu exact).
+        let cible = if par_eleves { Cible::Familles } else { cible };
         if !(d.canal_push || d.canal_email || d.canal_sms) && d.texte_c0 {
             return Err(invalide("déclarer le texte sans donnée sensible n'a de sens que pour un canal externe"));
         }
@@ -569,9 +637,16 @@ impl PgEnt {
         role: &str,
         id: Uuid,
         empreinte_vue: &str,
+        programmee_le: Option<DateTime<Utc>>,
     ) -> Result<DiffusionVue, EntDbError> {
         self.exiger_action_etab(etab, acteur, role, Action::NotificationsDiffuser).await?;
         let maintenant = Utc::now();
+        // NTF-51 : départ à une date choisie, annulable jusque-là. Jamais avant le délai d'annulation ordinaire.
+        let delai_ordinaire = maintenant + Duration::minutes(DELAI_ANNULATION_MINUTES);
+        if programmee_le.is_some_and(|p| p < delai_ordinaire || p > maintenant + Duration::days(PROGRAMMATION_MAX_JOURS)) {
+            return Err(invalide("choisissez une date entre dans dix minutes et dans trois mois"));
+        }
+        let depart = programmee_le.unwrap_or(delai_ordinaire);
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let l: Option<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM ent_ntf_diffusion WHERE etablissement_id = $1 AND id = $2 AND statut = 'apercu' FOR UPDATE",
@@ -609,9 +684,10 @@ impl PgEnt {
             return Err(invalide("le message ne peut pas partir en l'état : corrigez les points signalés"));
         }
         let (statut, delai) = if c.quatre_yeux {
-            ("en_attente_validation", None)
+            // La date choisie attend la validation.
+            ("en_attente_validation", programmee_le)
         } else {
-            ("en_delai", Some(maintenant + Duration::minutes(DELAI_ANNULATION_MINUTES)))
+            ("en_delai", Some(depart))
         };
         sqlx::query(
             "UPDATE ent_ntf_diffusion SET statut = $3, confirme_le = $4, annulable_jusqua = $5, empreinte = $6,
@@ -684,7 +760,8 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         sqlx::query(
-            "UPDATE ent_ntf_diffusion SET statut = 'en_delai', valide_par = $3, valide_le = $4, annulable_jusqua = $5
+            "UPDATE ent_ntf_diffusion SET statut = 'en_delai', valide_par = $3, valide_le = $4,
+                    annulable_jusqua = GREATEST(annulable_jusqua, $5)
               WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
@@ -806,22 +883,59 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<DiffusionVue, EntDbError> {
+        self.preparer_suite(etab, acteur, role, id, None).await
+    }
+
+    /// NTF-52 : correctif d'un message parti, adressé aux seules personnes qui l'ont reçu. Revient « à confirmer ».
+    pub async fn ntf_diffusion_corriger_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        texte: &str,
+    ) -> Result<DiffusionVue, EntDbError> {
+        let texte = texte.trim();
+        if !(3..=TEXTE_MAX).contains(&texte.chars().count()) {
+            return Err(invalide("le texte du correctif fait entre 3 et 2 000 caractères"));
+        }
+        self.preparer_suite(etab, acteur, role, id, Some(texte.to_string())).await
+    }
+
+    async fn preparer_suite(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        correctif: Option<String>,
+    ) -> Result<DiffusionVue, EntDbError> {
         self.exiger_action_etab(etab, acteur, role, Action::NotificationsDiffuser).await?;
         let valideur = self
             .a_action_etablissement(etab, acteur, role, Action::NotificationsDiffusionValider)
             .await?;
         let maintenant = Utc::now();
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        // Deux préparations simultanées (double clic, deux onglets) ne doivent pas donner deux relances à confirmer :
+        // la diffusion d'origine est verrouillée avant de chercher une relance déjà en cours.
+        sqlx::query("SELECT 1 FROM ent_ntf_diffusion WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+            .bind(etab)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         let origine = charger(&mut tx, etab, id).await?.ok_or(conflit("diffusion introuvable"))?;
-        if origine.statut != "terminee" {
-            return Err(conflit("on relance une diffusion terminée"));
+        let audience = if correctif.is_some() { AudienceType::Correctif } else { AudienceType::NonLecteurs };
+        // Un envoi arrêté en cours de route se corrige aussi ; il ne se relance pas.
+        if origine.statut != "terminee" && !(correctif.is_some() && origine.statut == "suspendue") {
+            return Err(conflit("on relance ou corrige une diffusion partie"));
         }
         if origine.auteur != acteur && !valideur {
             return Err(EntDbError::Forbidden);
         }
         let deja: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_ntf_diffusion
-                             WHERE etablissement_id = $1 AND relance_de = $2
+                             WHERE etablissement_id = $1 AND relance_de = $2 AND audience_type = $4
                                AND (statut IN ('en_attente_validation', 'en_delai', 'en_cours')
                                     OR (statut = 'apercu' AND apercu_le > $3)))",
         )
@@ -829,25 +943,28 @@ impl PgEnt {
         .bind(id)
         // Un aperçu périmé ne se confirme plus : il ne bloque pas une nouvelle relance.
         .bind(maintenant - Duration::minutes(VALIDITE_APERCU_MINUTES))
+        .bind(audience.code())
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
         if deja {
-            return Err(conflit("une relance est déjà en préparation"));
+            return Err(conflit("une relance ou un correctif est déjà en préparation"));
         }
-        let mut titre = format!("Relance : {}", origine.titre);
+        let prefixe = if correctif.is_some() { "Correctif" } else { "Relance" };
+        let mut titre = format!("{prefixe} : {}", origine.titre);
         titre.truncate(titre.char_indices().nth(TITRE_MAX).map_or(titre.len(), |(i, _)| i));
         let mut ligne = Ligne {
             id: Uuid::new_v4(),
             titre,
-            texte: origine.texte.clone(),
-            audience_type: AudienceType::NonLecteurs.code().into(),
+            // Un correctif porte son propre texte, classé comme donnée sensible tant qu'il n'est pas redéclaré.
+            texte_c0: origine.texte_c0 && correctif.is_none(),
+            texte: correctif.clone().unwrap_or_else(|| origine.texte.clone()),
+            audience_type: audience.code().into(),
             audience_ref: None,
             cible: origine.cible.clone(),
             canal_push: origine.canal_push,
             canal_email: origine.canal_email,
             canal_sms: origine.canal_sms,
-            texte_c0: origine.texte_c0,
             statut: "apercu".into(),
             empreinte: String::new(),
             apercu_le: maintenant,
@@ -869,7 +986,7 @@ impl PgEnt {
         let r = resoudre(&mut tx, etab, &s, maintenant).await?;
         let c = chiffrer(&ligne, &s, &r);
         if c.personnes == 0 {
-            return Err(conflit("tout le monde a déjà lu ce message"));
+            return Err(conflit(if correctif.is_some() { "personne n'a reçu ce message" } else { "tout le monde a déjà lu ce message" }));
         }
         ligne.empreinte = c.empreinte.clone();
         ligne.nb_personnes = c.personnes as i32;
@@ -962,6 +1079,98 @@ impl PgEnt {
             exclus,
             non_joignables: nj,
             relancable,
+        }))
+    }
+
+    /// Le rapport d'un envoi à tort : les remises exactes et les ouvertures. Réservé à qui pilote les envois ; chaque
+    /// lecture est inscrite au journal des accès ; les dossiers protégés restent tus.
+    pub async fn ntf_diffusion_rapport_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<Option<RapportEnvoi>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::NotificationsGerer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let Some(l) = charger(&mut tx, etab, id).await? else {
+            return Ok(None);
+        };
+        let lancee_le: Option<DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT lancee_le FROM ent_ntf_diffusion WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        type Cible = (
+            String,
+            String,
+            Option<Uuid>,
+            Option<String>,
+            String,
+            Option<DateTime<Utc>>,
+            Option<DateTime<Utc>>,
+        );
+        let cibles: Vec<Cible> = sqlx::query_as(
+            "SELECT COALESCE(
+                      (SELECT p.prenom || ' ' || p.nom FROM ent_personne p
+                        WHERE p.etablissement_id = c.etablissement_id AND p.id = c.personne_id),
+                      (SELECT u.display_name FROM ent_user u WHERE u.id = c.compte_id),
+                      'Personne effacée'),
+                    c.role, c.eleve_id,
+                    (SELECT e.prenom || ' ' || e.nom FROM ent_eleve e
+                      WHERE e.etablissement_id = c.etablissement_id AND e.id = c.eleve_id),
+                    c.canaux, c.envoye_le, c.lu_le
+               FROM ent_ntf_diffusion_cible c
+              WHERE c.etablissement_id = $1 AND c.diffusion_id = $2 AND c.statut IN ('simule', 'envoye')
+              ORDER BY 1, c.id",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let eleves: Vec<Uuid> = cibles.iter().filter_map(|x| x.2).collect();
+        let caches = self
+            .eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &eleves)
+            .await?;
+        tx.commit().await.map_err(db)?;
+        self.tracer_acces_sensible(
+            etab,
+            acteur,
+            role,
+            None,
+            "notifications",
+            "rapport_envoi",
+            "Rapport d'un envoi (destinataires et ouvertures) consulté",
+        )
+        .await?;
+        Ok(Some(RapportEnvoi {
+            titre: l.titre.clone(),
+            texte: l.texte.clone(),
+            lancee_le,
+            etabli_le: Utc::now(),
+            lignes: cibles
+                .into_iter()
+                .map(|(destinataire, role, eleve_id, eleve, canaux, envoye_le, ouvert_le)| {
+                    let cache = eleve_id.is_some_and(|e| caches.contains(&e));
+                    LigneRapport {
+                        destinataire: if cache {
+                            "Dossier protégé : voir la direction".into()
+                        } else {
+                            destinataire
+                        },
+                        role,
+                        eleve: eleve.filter(|_| !cache),
+                        canaux,
+                        envoye_le,
+                        ouvert_le,
+                    }
+                })
+                .collect(),
         }))
     }
 
@@ -1108,6 +1317,28 @@ pub(crate) async fn executer_dues(
     .map_err(db)?;
     for id in ids {
         let Some(l) = charger(&mut tx, etab, id).await? else { continue };
+        // CN-77 : un message programmé dont l'auteur n'a plus accès à l'établissement ne part pas tout seul.
+        let auteur_present: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_membership
+                             WHERE etablissement_id = $1 AND user_id = $2 AND etat = 'ouvert'
+                               AND (date_fin IS NULL OR date_fin >= ent_aujourdhui_etab($1, $3)))",
+        )
+        .bind(etab)
+        .bind(l.auteur)
+        .bind(maintenant)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !auteur_present {
+            sqlx::query("UPDATE ent_ntf_diffusion SET statut = 'suspendue', clos_le = $3 WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(id)
+                .bind(maintenant)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            continue;
+        }
         let s = source_de(&l)?;
         let r = resoudre(&mut tx, etab, &s, maintenant).await?;
         let c = chiffrer(&l, &s, &r);

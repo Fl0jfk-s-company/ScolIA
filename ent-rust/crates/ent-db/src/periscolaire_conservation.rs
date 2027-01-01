@@ -1,4 +1,4 @@
-//! **Purges du périscolaire, des transports et du covoiturage** (socle 43, PS12 ; PSC-239 ; §21.3). Migration 7986.
+//! **Purges du périscolaire, des transports, du covoiturage et de la cantine** (socle 43, PS12 ; PSC-239 ; §21.3). Migration 7986.
 //!
 //! Même règle que l'internat : la durée est celle de la règle de conservation `vie.pratique` validée par
 //! l'établissement (socle 27) ; sans règle validée, rien n'est détruit. La purge est un geste humain
@@ -14,20 +14,39 @@ use crate::internat_nuit::{db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
-pub const CATEGORIES_PURGE_PERISCOLAIRE: [&str; 3] = ["presences", "transports", "covoiturage"];
+pub const CATEGORIES_PURGE_PERISCOLAIRE: [&str; 5] = [
+    "presences",
+    "transports",
+    "covoiturage",
+    "cantine_passages",
+    "cantine_consignes",
+];
+
+/// Les lectures de consignes sont un journal : durée glissante ; le reste suit l'année scolaire.
+fn regle_de_date(categorie: &str) -> &str {
+    if categorie == "cantine_consignes" {
+        "journal_lectures"
+    } else {
+        categorie
+    }
+}
 
 /// Suppressions d'une catégorie, enfants d'abord (`$1` établissement, `$2` date limite). La table est écrite en clair
 /// dans chaque ordre (garde des écritures financières) ; l'aperçu compte avec la même condition.
 fn etapes(categorie: &str) -> Vec<String> {
     let seances = "SELECT s.id FROM ent_per_seance s WHERE s.etablissement_id = $1 AND s.jour <= $2";
     let dans_les_seances = |table: &str| {
-        format!("etablissement_id = $1 AND seance_id IN ({seances}) AND {}", libre(&format!("{table}.eleve_id")))
+        format!(
+            "seance_id IN ({seances}) AND {}",
+            libre(&format!("{table}.eleve_id"))
+        )
     };
     match categorie {
         "presences" => vec![
-            format!("DELETE FROM ent_per_depart WHERE {}", dans_les_seances("ent_per_depart")),
-            format!("DELETE FROM ent_per_ponctuel WHERE {}", dans_les_seances("ent_per_ponctuel")),
-            format!("DELETE FROM ent_per_presence WHERE {}", dans_les_seances("ent_per_presence")),
+            format!("DELETE FROM ent_per_depart WHERE etablissement_id = $1 AND {}", dans_les_seances("ent_per_depart")),
+            format!("DELETE FROM ent_per_ponctuel WHERE etablissement_id = $1 AND {}", dans_les_seances("ent_per_ponctuel")),
+            format!("DELETE FROM ent_per_annonce WHERE etablissement_id = $1 AND {}", dans_les_seances("ent_per_annonce")),
+            format!("DELETE FROM ent_per_presence WHERE etablissement_id = $1 AND {}", dans_les_seances("ent_per_presence")),
         ],
         "transports" => vec![
             format!(
@@ -50,6 +69,15 @@ fn etapes(categorie: &str) -> Vec<String> {
                 format!("DELETE FROM ent_covoit_annonce WHERE etablissement_id = $1 AND id IN ({annonces})"),
             ]
         }
+        // RES-227 : les quantités mensuelles restent avec les pièces (`ent_repas_mois`), seul le détail part.
+        "cantine_passages" => vec![format!(
+            "DELETE FROM ent_repas_passage WHERE etablissement_id = $1 AND jour <= $2 AND {}",
+            libre("ent_repas_passage.eleve_id")
+        )],
+        "cantine_consignes" => vec![format!(
+            "DELETE FROM ent_repas_consigne_lecture WHERE etablissement_id = $1 AND (lu_le AT TIME ZONE 'Europe/Paris')::date <= $2 AND {}",
+            libre("ent_repas_consigne_lecture.eleve_id")
+        )],
         _ => Vec::new(),
     }
 }
@@ -62,7 +90,7 @@ impl PgEnt {
         let mois = self.internat_duree_validee(etab, "vie.pratique").await?;
         let mut sortie = Vec::new();
         for categorie in CATEGORIES_PURGE_PERISCOLAIRE {
-            let limite = mois.and_then(|m| date_limite(categorie, jour, m));
+            let limite = mois.and_then(|m| date_limite(regle_de_date(categorie), jour, m));
             let mut lignes = 0i64;
             if let Some(limite) = limite {
                 let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -98,7 +126,7 @@ impl PgEnt {
             return Err(refus("aucune règle de conservation validée : rien n'est détruit"));
         };
         let jour = domain_eleve::horloge::date_paris(maintenant);
-        let Some(limite) = date_limite(categorie, jour, mois) else {
+        let Some(limite) = date_limite(regle_de_date(categorie), jour, mois) else {
             return Err(refus("durée de conservation inexploitable"));
         };
         // Les demandes de droit ouvertes protègent les données de leur élève.

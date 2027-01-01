@@ -23,7 +23,7 @@ async fn commentaires_et_export_suivent_les_droits() {
     ent.pilotage_recalculer(etab, dir, "direction", code, periode).await.unwrap();
 
     assert!(matches!(ent.pilotage_commenter(etab, prof, "prof", periode, None, "grève").await, Err(EntDbError::Forbidden)));
-    assert!(matches!(ent.pilotage_exporter(etab, prof, "prof", code, periode).await, Err(EntDbError::Forbidden)));
+    assert!(matches!(ent.pilotage_exporter(etab, prof, "prof", code, periode, None).await, Err(EntDbError::Forbidden)));
     assert!(ent.pilotage_commenter(etab, dir, "direction", periode, None, "   ").await.is_err());
     assert!(ent.pilotage_commenter(etab, dir, "direction", Uuid::new_v4(), None, "texte").await.is_err());
 
@@ -33,7 +33,7 @@ async fn commentaires_et_export_suivent_les_droits() {
     ent.pilotage_commentaire_retirer(etab, dir, "direction", id).await.unwrap();
     assert!(!ent.pilotage_commentaires(etab, dir, "direction", periode).await.unwrap().iter().any(|c| c.id == id));
 
-    let csv = ent.pilotage_exporter(etab, dir, "direction", code, periode).await.unwrap();
+    let csv = ent.pilotage_exporter(etab, dir, "direction", code, periode, None).await.unwrap();
     assert!(csv.starts_with("indicateur;début;fin;cellule;valeur;taux;calculé le\n"), "{csv}");
     let valeurs = ent.pilotage_valeur(etab, dir, "direction", code, periode).await.unwrap();
     assert_eq!(csv.lines().count(), valeurs.len() + 1);
@@ -41,4 +41,24 @@ async fn commentaires_et_export_suivent_les_droits() {
     assert_eq!(csv.matches("non diffusé").count(), masquees);
     assert!(ent.pilotage_exports(etab, dir, "direction").await.unwrap().iter().any(|e| e.indicateur_code == code));
     assert!(matches!(ent.pilotage_exports(etab, prof, "prof").await, Err(EntDbError::Forbidden)));
+
+    // Destinataires externes : liste fermée avec base légale, tracée sur l'export.
+    assert!(matches!(ent.pilotage_destinataire_ajouter(etab, prof, "prof", "OGEC", "statuts").await, Err(EntDbError::Forbidden)));
+    assert!(ent.pilotage_destinataire_ajouter(etab, dir, "direction", "OGEC", " ").await.is_err());
+    ent.pilotage_destinataire_ajouter(etab, dir, "direction", "OGEC", "convention").await.unwrap();
+    let ogec = ent.pilotage_destinataires(etab, dir, "direction").await.unwrap()[0].id;
+    assert!(ent.pilotage_exporter(etab, dir, "direction", code, periode, Some(Uuid::new_v4())).await.is_err());
+    ent.pilotage_exporter(etab, dir, "direction", code, periode, Some(ogec)).await.unwrap();
+    assert!(ent.pilotage_exports(etab, dir, "direction").await.unwrap().iter().any(|e| e.destinataire.as_deref() == Some("OGEC")));
+    ent.pilotage_destinataire_retirer(etab, dir, "direction", ogec).await.unwrap();
+    assert!(ent.pilotage_exporter(etab, dir, "direction", code, periode, Some(ogec)).await.is_err());
+
+    // Signalement : tout lecteur signale, seule la personne qui règle le pilotage lit et clôt.
+    ent.pilotage_signaler(etab, prof, "prof", code, "une seule élève dans cette case").await.unwrap();
+    assert!(matches!(ent.pilotage_signalements(etab, prof, "prof").await, Err(EntDbError::Forbidden)));
+    let s = ent.pilotage_signalements(etab, dir, "direction").await.unwrap()[0].id;
+    ent.pilotage_signalement_traiter(etab, dir, "direction", s, "seuil relevé").await.unwrap();
+    assert_eq!(ent.pilotage_signalements(etab, dir, "direction").await.unwrap()[0].reponse.as_deref(), Some("seuil relevé"));
+    assert!(matches!(ent.pilotage_consultations(etab, prof, "prof").await, Err(EntDbError::Forbidden)));
+    ent.pilotage_consultations(etab, dir, "direction").await.unwrap();
 }

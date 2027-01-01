@@ -19,11 +19,12 @@
 
 use chrono::{DateTime, NaiveDate, Utc};
 use ent_auth::Action;
+use ent_pdf::{Document, Meta};
 use ent_types::paiements_public::*;
 use uuid::Uuid;
 
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
-use crate::finances::{aujourd_hui, conflit, db, introuvable, invalide, prochain_numero, verrou_foyer};
+use crate::finances::{aujourd_hui, conflit, db, euros, introuvable, invalide, prochain_numero, verrou_foyer};
 use crate::paiements_creancier::{evt, motif_valide, nom_foyer};
 use crate::paiements_surendettement::etat_de_creance;
 use crate::service::{EntDbError, PgEnt};
@@ -447,6 +448,48 @@ impl PgEnt {
         journaliser_tx(&mut tx, &Acte::new(etab, Some(actor), role, Chemin::Finances, "organisme.recu", "organisme").objet(id)).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
+    }
+
+    /// PAY-222 : courrier de relance à l'organisme, seulement après le délai de mandatement et tant que rien n'est reçu.
+    /// Il part à l'organisme, jamais à la famille ni à l'élève (R-P31).
+    pub async fn organisme_relance_pdf_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<Vec<u8>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        let habillage = self.habillage_finances(etab).await?;
+        let mut tx = self.fin_tx(etab).await?;
+        exiger_public(&mut tx, etab).await?;
+        let (organisme, objet, montant, attendu, recu, facture): (String, String, i64, NaiveDate, Option<NaiveDate>, Option<String>) =
+            sqlx::query_as(
+                "SELECT a.organisme, a.objet, a.montant_centimes, a.mandatement_attendu_le, a.recu_le, f.numero
+                   FROM ent_pay_organisme_attente a
+                   LEFT JOIN ent_fac_facture f ON f.etablissement_id = a.etablissement_id AND f.id = a.facture_id
+                  WHERE a.etablissement_id = $1 AND a.id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
+        let jour = aujourd_hui();
+        if !relance_organisme_possible(recu, attendu, jour) {
+            return Err(conflit("le délai de mandatement n'est pas dépassé ou la somme est déjà reçue"));
+        }
+        journaliser_tx(&mut tx, &Acte::new(etab, Some(actor), role, Chemin::Finances, "organisme.relance_courrier", "organisme").objet(id).montant(montant)).await?;
+        tx.commit().await.map_err(db)?;
+        let mut d = Document::habille(Meta { titre: "Relance à un organisme".into(), ..Meta::default() }, &habillage);
+        d.paragraphe(&organisme);
+        d.espace(24.0);
+        d.paragraphe(&format!("Le {}", jour.format("%d/%m/%Y")));
+        d.titre("Somme en attente de mandatement");
+        d.paragraphe("Madame, Monsieur,");
+        d.paragraphe(&format!(
+            "La somme de {} ({objet}{}) était attendue pour le {}. Sauf erreur de notre part, elle ne nous est pas parvenue.",
+            euros(montant),
+            facture.map(|n| format!(", facture {n}")).unwrap_or_default(),
+            attendu.format("%d/%m/%Y")
+        ));
+        d.paragraphe("Nous vous remercions de nous indiquer la date prévue de son mandatement.");
+        Ok(d.octets())
     }
 
     pub async fn organismes_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<OrganismeAttenteDto>, EntDbError> {

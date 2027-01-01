@@ -86,6 +86,12 @@ struct VisasQuery {
 }
 
 #[derive(Deserialize)]
+struct MonExportQuery {
+    /// Année courante par défaut.
+    annee_id: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
 struct AnneeQuery {
     annee_id: Uuid,
 }
@@ -206,11 +212,15 @@ async fn chronologie(
 async fn mon_export(
     State(s): State<AppState>,
     session: EntSession,
-    Query(q): Query<AnneeQuery>,
+    Query(q): Query<MonExportQuery>,
 ) -> Res<Json<ExportApercuDto>> {
+    let annee = match q.annee_id {
+        Some(a) => a,
+        None => s.ent.referentiel_annee_courante_assuree(acteur(&session).etablissement_id).await.map_err(map_db)?.id,
+    };
     Ok(Json(
         s.ent
-            .cdt_c8_export_professeur(&acteur(&session), q.annee_id)
+            .cdt_c8_export_professeur(&acteur(&session), annee)
             .await
             .map_err(map_db)?,
     ))

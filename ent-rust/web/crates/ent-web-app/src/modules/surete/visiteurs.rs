@@ -6,6 +6,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 
 use super::acces::{AccesAccueil, PostureAccueil};
+use super::courrier::{Livraisons, Rapprochements, Rattacher};
 use super::modele::{corps_visite, libelle, MOTIFS_VISITE};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -56,7 +57,9 @@ pub fn PageVisiteurs() -> impl IntoView {
             }.into_any(),
         }}
         <Arrivee ecriture=ecriture/>
+        <Rapprochements version=version/>
         <AccesAccueil version=version/>
+        <Livraisons/>
         <section aria-labelledby="vis-registre">
             <h2 id="vis-registre" class="vs-section-titre">"Exporter le registre"</h2>
             <div class="dis-ligne">
@@ -98,6 +101,7 @@ fn Visite(v: VisiteDto, ecriture: Ecriture) -> impl IntoView {
             <div class="dis-actions">
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(depart)>"Enregistrer le départ"</Bouton>
             </div>
+            <Rattacher visite=id ecriture=ecriture/>
         </li>
     }
 }

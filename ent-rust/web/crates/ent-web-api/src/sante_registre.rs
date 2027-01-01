@@ -61,6 +61,14 @@ pub struct EtatFermetures {
     pub fermetures_a_venir: Vec<FermetureInfirmerie>,
 }
 
+/// Réglage des avis aux familles par issue d'un passage.
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+pub struct InfoFamille {
+    pub rentre: bool,
+    pub secours: bool,
+    pub retour_classe: bool,
+}
+
 /// Ce que l'établissement dit de son infirmerie (SAN-105).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct DeclarationInfirmerie {
@@ -129,6 +137,22 @@ impl ApiClient {
     ) -> Result<DeclarationInfirmerie, ApiError> {
         let corps = serde_json::to_value(d).map_err(|e| ApiError::Decodage(e.to_string()))?;
         self.appel(Methode::Put, "/sante/infirmerie/declaration", Some(corps))
+            .await
+    }
+
+    /// `GET /sante/infirmerie/info-famille` : issues qui préviennent la famille.
+    pub async fn sante_info_famille(&self) -> Result<InfoFamille, ApiError> {
+        self.appel(Methode::Get, "/sante/infirmerie/info-famille", None)
+            .await
+    }
+
+    /// `PUT /sante/infirmerie/info-famille`.
+    pub async fn sante_regler_info_famille(
+        &self,
+        n: &InfoFamille,
+    ) -> Result<InfoFamille, ApiError> {
+        let corps = serde_json::to_value(n).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Put, "/sante/infirmerie/info-famille", Some(corps))
             .await
     }
 

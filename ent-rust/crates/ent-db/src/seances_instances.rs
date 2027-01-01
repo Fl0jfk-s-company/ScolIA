@@ -274,7 +274,10 @@ impl PgEnt {
             return Err(refus(RefusMetier::Invalide, "un point soumis au vote a un objet, les autres n'en ont pas"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        exiger_etat(&mut tx, etab, seance_id, &["preparation", "convoquee"], "l'ordre du jour ne change plus").await?;
+        let s = exiger_etat(&mut tx, etab, seance_id, &["preparation", "convoquee"], "l'ordre du jour ne change plus").await?;
+        if let Some(objet) = cmd.objet_type.as_deref() {
+            crate::seances_suite::exiger_delegation(&mut tx, etab, s.instance_id, objet).await?;
+        }
         sqlx::query(
             "INSERT INTO ent_seance_point (id, etablissement_id, seance_id, ordre, intitule, nature, objet_type, objet_id, projet_texte)
              SELECT $1, $2, $3, COALESCE(max(ordre), 0) + 1, $4, $5, $6, $7, $8 FROM ent_seance_point WHERE etablissement_id = $2 AND seance_id = $3",
@@ -675,6 +678,32 @@ impl PgEnt {
         self.sea_exiger(etab, acteur, role, Action::InstancesLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         registre_tx(&mut tx, etab, instance_id, false).await
+    }
+
+    /// DEM9 (IVD-235) : décisions exécutoires de l'organisme de gestion (tarifs, budget), lues par la facturation et la
+    /// comptabilité. Ni avis, ni actes nominatifs, ni actes non exécutoires.
+    pub async fn deliberations_organisme_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<DeliberationVue>, EntDbError> {
+        let mut permis = false;
+        for action in [Action::InstancesLire, Action::FacturationVoter, Action::FacturationTarifs, Action::BudgetLire] {
+            permis |= self.a_action_etablissement(etab, acteur, role, action).await?;
+        }
+        if !permis {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let rows = sqlx::query(
+            "SELECT d.*, i.libelle AS instance_libelle FROM ent_deliberation d \
+               JOIN ent_instance i ON i.etablissement_id = d.etablissement_id AND i.id = d.instance_id \
+               JOIN ref_instance_type rt ON rt.id = i.type_id AND rt.regime = 'organisme' \
+              WHERE d.etablissement_id = $1 AND d.portee = 'decision' AND NOT d.nominative AND d.etat IN ('adoptee', 'transmise') AND d.executoire_le <= $2 \
+              ORDER BY d.exercice DESC, d.numero DESC LIMIT 100",
+        )
+        .bind(etab)
+        .bind(domain_eleve::horloge::jour_paris())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(rows.iter().map(deliberation_de).collect())
     }
 
     /// Registre public : actes publiés, non nominatifs (R-IVD22). Lisible par tout compte de l'établissement.

@@ -13,9 +13,11 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use ent_events::{AggregateKind, MetierEventDraft};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::documents_pieces::{DepotPiece, SujetPiece};
 use crate::examens_ex12::{lien_avec_eleve, texte_ok};
 use crate::outbox::Publier;
 use crate::ref_commun::db;
@@ -184,6 +186,32 @@ impl PgEnt {
         evenement(&mut tx, etab, types::ATTESTATION_GENEREE, passage, eleve, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
+    }
+
+    /// EXA-363 : le PDF déposé est versé au dossier de l'élève (socle 7) et devient la nouvelle version de l'attestation.
+    pub async fn examens_certification_attestation_deposer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, passage: Uuid, pdf: Vec<u8>) -> Result<Uuid, EntDbError> {
+        self.exa_gestion(etab, acteur, role).await?;
+        if !pdf.starts_with(b"%PDF-") {
+            return Err(refus(RefusMetier::Invalide, "L'attestation est un fichier PDF."));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let p: Option<(Uuid, String, bool)> = sqlx::query_as("SELECT eleve_id, resultat, annule_le IS NOT NULL FROM ent_exa_certification_passage WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(passage).fetch_optional(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let (eleve, resultat, annule) = p.ok_or_else(introuvable)?;
+        if resultat != "reussi" || annule {
+            return Err(refus(RefusMetier::Conflit, "Une attestation n'existe que pour une réussite enregistrée."));
+        }
+        let empreinte: String = Sha256::digest(&pdf).iter().map(|o| format!("{o:02x}")).collect();
+        let a = crate::ref_commun::Acteur { etablissement_id: etab, user_id: acteur, role };
+        let piece = self.deposer_piece_for_actor(&a, DepotPiece {
+            type_code: "attestation_certification".into(),
+            sujet: SujetPiece::Eleve(eleve),
+            demande_id: None,
+            motif_autre: None,
+            fichiers: vec![pdf],
+        }).await?;
+        self.examens_certification_attestation_generer_for_actor(etab, acteur, role, passage, NouvelleAttestation { fichier_ref: format!("piece:{}", piece.piece_id), empreinte }).await
     }
 
     /// EXA-364 : l'élève ou un de ses titulaires lit les passages non annulés de l'élève (et la dernière attestation).

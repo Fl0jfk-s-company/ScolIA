@@ -5,6 +5,13 @@ import fr.scolia.mobile.core.noteEspace
 import fr.scolia.mobile.core.NoteEspace
 import android.content.Context
 import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import androidx.activity.result.PickVisualMediaRequest
+import fr.scolia.mobile.core.PdfPhotos
+import java.io.ByteArrayOutputStream
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -190,6 +197,18 @@ private fun DossierOuvert(
         }
     }
 
+    // ET13 : plusieurs photos deviennent un seul PDF (la réécriture en JPEG retire aussi le lieu de prise de vue).
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PdfPhotos.MAX)) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        lancer {
+            val octets = withContext(Dispatchers.IO) { PdfPhotos.assembler(uris.map { photoPourPdf(contexte, it) }) }
+            val nom = PdfPhotos.nom(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HHmm")))
+            Espaces.refus(nom, octets.size)?.let { throw IllegalStateException(it) }
+            client.envoyerFichierEspace(lieu.espaceId, lieu.dossierId, nom, "application/pdf", octets)
+            "« $nom » envoyé. L'antivirus le vérifie avant qu'il soit visible des autres."
+        }
+    }
+
     message?.let { Text(it, Modifier.testTag("espace-message")) }
     MessageErreur(erreur)
     if (occupe) Text("Un instant…")
@@ -201,6 +220,7 @@ private fun DossierOuvert(
                 OutlinedButton(onClick = { choisir.launch(arrayOf("*/*")) }, enabled = !occupe, modifier = Modifier.heightIn(min = 48.dp).testTag("espace-envoyer")) { Text("Envoyer un fichier") }
                 OutlinedButton(onClick = { nouveauDossier = true }, enabled = !occupe, modifier = Modifier.heightIn(min = 48.dp)) { Text("Nouveau dossier") }
             }
+            OutlinedButton(onClick = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !occupe, modifier = Modifier.heightIn(min = 48.dp).testTag("espace-photos")) { Text("Photos en un PDF") }
         }
         if (lieu.dossierId == null && c.role != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -427,3 +447,14 @@ private fun lireFichier(contexte: Context, uri: Uri): Pair<String, ByteArray> {
 
 /** Écran du module (registre). */
 val ecranEspaces = EcranDeclare(MODULE_ESPACES) { m, _, _ -> EcranEspaces(m) }
+
+/** Photo réduite (grand côté 1600 points) et réencodée en JPEG ; `ImageDecoder` applique l'orientation. */
+private fun photoPourPdf(contexte: Context, uri: Uri): PdfPhotos.Photo {
+    val image = ImageDecoder.decodeBitmap(ImageDecoder.createSource(contexte.contentResolver, uri)) { decodeur, info, _ ->
+        val grand = maxOf(info.size.width, info.size.height)
+        if (grand > 1600) decodeur.setTargetSize(info.size.width * 1600 / grand, info.size.height * 1600 / grand)
+        decodeur.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+    }
+    val jpeg = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+    return PdfPhotos.Photo(jpeg, image.width, image.height).also { image.recycle() }
+}

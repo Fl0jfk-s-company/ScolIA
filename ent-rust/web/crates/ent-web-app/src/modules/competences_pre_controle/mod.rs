@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use ent_types::evaluations::PeriodeNotesDto;
 use ent_web_api::competences_c8a::{ElementsTravailles, ManqueMatiere, PreControle};
 use ent_web_api::{ApiError, ClasseApi};
-use ent_web_ui::{Bouton, EnTetePage, EtatVide, Selection, Squelette, ZoneTexte};
+use ent_web_ui::{Bouton, EnTetePage, EtatVide, Selection, Squelette, Variante, ZoneTexte};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
@@ -86,6 +86,7 @@ fn Choix(classes: Vec<ClasseApi>, periodes: Vec<PeriodeNotesDto>) -> impl IntoVi
         .iter()
         .map(|p| (p.id.to_string(), p.libelle.clone()))
         .collect();
+    provide_context(StoredValue::new(options_classes.clone()));
     view! {
         <Selection id="pc-classe".to_string() libelle="Classe".to_string() valeur=classe options=options_classes/>
         <Selection id="pc-periode".to_string() libelle="Période".to_string() valeur=periode options=options_periodes/>
@@ -211,9 +212,45 @@ fn Elements(
             Ok("Éléments travaillés enregistrés.".to_string())
         });
     };
+    // CMP-144 : reprendre le texte d'une autre classe, puis l'ajuster.
+    let classes = use_context::<StoredValue<Vec<(String, String)>>>()
+        .map(|c| c.get_value())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(v, _)| *v != classe.to_string())
+        .collect::<Vec<_>>();
+    let autre = RwSignal::new(String::new());
+    let reprendre = Callback::new(move |_| {
+        let Ok(source) = Uuid::parse_str(&autre.get_untracked()) else {
+            erreur.set(Some("Choisissez la classe à reprendre.".to_string()));
+            return;
+        };
+        leptos::task::spawn_local(async move {
+            match session::client()
+                .cmp_elements_de_classe(source, periode)
+                .await
+            {
+                Ok(l) => match l.into_iter().find(|t| t.matiere_id == id) {
+                    Some(t) => {
+                        erreur.set(None);
+                        texte.set(t.texte);
+                    }
+                    None => erreur.set(Some(
+                        "Cette classe n'a rien de saisi pour cette matière.".to_string(),
+                    )),
+                },
+                Err(_) => erreur.set(Some(
+                    "Lecture impossible : vous n'enseignez peut-être pas à cette classe."
+                        .to_string(),
+                )),
+            }
+        });
+    });
     view! {
         <details open=ouvert>
             <summary>{matiere.matiere_libelle.clone()}</summary>
+            <Selection id=format!("pc-rep-{id}") libelle="Reprendre d'une autre classe".to_string() valeur=autre options=classes/>
+            <Bouton variante=Variante::Secondaire on_click=reprendre>"Reprendre le texte"</Bouton>
             <ZoneTexte
                 id=format!("pc-el-{id}")
                 libelle="Ce qui a été travaillé sur la période".to_string()

@@ -364,6 +364,8 @@ pub const VOYAGES_REPRISE: &str = "/web/voyages/reprise";
 pub const MATERIEL: &str = "/web/materiel";
 /// Socle 44 : ce qui m'est prêté, à moi ou à mes enfants.
 pub const MON_MATERIEL: &str = "/web/materiel/mon-materiel";
+/// Enseignants et responsables de mon enfant ou de ma classe (socle 6, PRS-70).
+pub const LES_ENSEIGNANTS: &str = "/web/les-enseignants";
 /// Socle 44 : clés et casiers.
 pub const CLES_CASIERS: &str = "/web/materiel/cles";
 /// Socle 44 (RM7) : sécurité des locaux.
@@ -691,6 +693,19 @@ fn entree(libelle: &str, href: &str, icone: NomIcone) -> EntreeNav {
         icone,
         badge: None,
     }
+}
+
+/// FAC-253 : « Factures » n'est proposé à un élève que s'il a un compte à payer, ce que le serveur n'accorde qu'à un
+/// élève majeur dont la désignation a pris effet.
+pub fn avec_factures_majeur(mut entrees: Vec<EntreeNav>, a_un_compte: bool) -> Vec<EntreeNav> {
+    if a_un_compte && !entrees.iter().any(|e| e.href == MES_FACTURES) {
+        entrees.push(entree(
+            "Factures (élève majeur)",
+            MES_FACTURES,
+            NomIcone::Annonce,
+        ));
+    }
+    entrees
 }
 
 /// « Mon BTS » : proposé à l'étudiant (et aux titulaires d'un étudiant mineur) qui a un dossier de BTS. Le serveur dit s'il
@@ -2351,6 +2366,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     // Socle 44 (RM6) : famille et élève déclarent une perte ou contestent une facturation.
     if droits.portail_famille || droits.mes_absences {
+        v.push(entree(
+            "Les enseignants",
+            LES_ENSEIGNANTS,
+            NomIcone::Personne,
+        ));
         v.push(entree("Mon matériel", MON_MATERIEL, NomIcone::Ecole));
         v.push(entree("Pertes et dégradations", PERTES, NomIcone::Ecole));
     }
@@ -3203,6 +3223,7 @@ mod tests {
                 FICHES_DIALOGUE,
                 MESSAGES,
                 SORTIES_EXCEPTIONNELLES,
+                LES_ENSEIGNANTS,
                 MON_MATERIEL,
                 PERTES,
                 MON_ASSOCIATION_SPORTIVE,
@@ -3318,6 +3339,7 @@ mod tests {
                 FILS_CLASSE,
                 MESSAGES,
                 SORTIES_EXCEPTIONNELLES,
+                LES_ENSEIGNANTS,
                 MON_MATERIEL,
                 PERTES,
                 MON_ASSOCIATION_SPORTIVE,
@@ -3956,6 +3978,7 @@ mod tests {
                 FICHES_DIALOGUE,
                 MESSAGES,
                 SORTIES_EXCEPTIONNELLES,
+                LES_ENSEIGNANTS,
                 MON_MATERIEL,
                 PERTES,
                 MON_ASSOCIATION_SPORTIVE,
@@ -4449,6 +4472,16 @@ mod tests_inclusion {
         // Chemins disjoints : l'inclusion ne s'allume pas sur l'accompagnement ni l'inverse.
         assert!(!ent_web_ui::lien_actif(ACCOMPAGNEMENT, INCLUSION));
         assert!(!ent_web_ui::lien_actif(INCLUSION, ACCOMPAGNEMENT));
+    }
+
+    #[test]
+    fn les_factures_d_un_eleve_seulement_s_il_a_un_compte() {
+        use crate::noyau::droits::droits_du_role;
+        let a = |v: &[EntreeNav]| v.iter().any(|e| e.href == MES_FACTURES);
+        let eleve = entrees(droits_du_role("eleve"));
+        assert!(!a(&eleve));
+        assert!(!a(&avec_factures_majeur(eleve.clone(), false)));
+        assert!(a(&avec_factures_majeur(eleve, true)));
     }
 
     #[test]

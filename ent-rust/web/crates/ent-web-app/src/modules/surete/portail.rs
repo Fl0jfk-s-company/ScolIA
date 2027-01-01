@@ -3,7 +3,8 @@
 
 use ent_types::accueil::RemiseSaisieDto;
 use ent_types::sorties_portail::{
-    DemandeSortiePortailDto, DepartSaisieDto, RestrictionSaisieDto, SortieImperieuseSaisieDto,
+    ControleApresCoupDto, DemandeSortiePortailDto, DepartSaisieDto, RestrictionSaisieDto,
+    SortieImperieuseSaisieDto,
 };
 use ent_web_ui::{
     Alerte, Bouton, Case, ChampTexte, Confirmation, EnTetePage, EtatVide, LienBouton, Niveau,
@@ -81,6 +82,35 @@ fn Controle() -> impl IntoView {
             Ok("Contrôle enregistré.".to_string())
         });
     };
+    let jour_passe = RwSignal::new(String::new());
+    let heure_passee = RwSignal::new(String::new());
+    let motif_saisie = RwSignal::new(String::new());
+    Effect::new(move |_| jour_passe.set(aujourdhui().to_string()));
+    let saisir_apres_coup = move |_| {
+        let Some((e, _)) = eleve.get_untracked() else {
+            ecriture.erreur.set(Some("Choisissez l'élève.".into()));
+            return;
+        };
+        let Ok(jour) = jour_passe.get_untracked().parse() else {
+            ecriture
+                .erreur
+                .set(Some("Indiquez le jour du passage.".into()));
+            return;
+        };
+        let b = ControleApresCoupDto {
+            eleve_id: e,
+            creneau: creneau.get_untracked(),
+            jour,
+            heure: heure_passee.get_untracked(),
+            motif: motif_saisie.get_untracked(),
+        };
+        ecriture.lancer(async move {
+            let r = session::client().controle_apres_coup(&b).await?;
+            verdict.try_set(Some((r.verdict.clone(), r.motif.clone())));
+            motif_saisie.try_set(String::new());
+            Ok("Passage enregistré.".to_string())
+        });
+    };
     view! {
         <section aria-labelledby="por-controle">
             <h2 id="por-controle" class="vs-section-titre">"Contrôler une sortie"</h2>
@@ -91,6 +121,15 @@ fn Controle() -> impl IntoView {
             <div class="dis-actions">
                 <Bouton variante=Variante::Primaire on_click=Callback::new(controler)>"Contrôler"</Bouton>
             </div>
+            <details>
+                <summary>"Saisir un passage après coup"</summary>
+                <ChampTexte id="por-jour" libelle="Jour du passage" valeur=jour_passe genre="date"/>
+                <ChampTexte id="por-heure" libelle="Heure du passage" valeur=heure_passee genre="time"/>
+                <ChampTexte id="por-motif" libelle="Pourquoi la saisie est faite maintenant" valeur=motif_saisie/>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(saisir_apres_coup)>
+                    "Enregistrer ce passage"
+                </Bouton>
+            </details>
             {move || verdict.get().map(|(v, m)| view! {
                 <Alerte niveau=if v.starts_with("autoris") { Niveau::Succes } else { Niveau::Erreur } titre={libelle_verdict(&v).to_string()}>{m}</Alerte>
             })}
@@ -326,8 +365,26 @@ fn DuJour(controler: bool) -> impl IntoView {
                     }).collect_view()}</ul>
                 }.into_any(),
             }}
+            <Anticipees/>
             <Imperieuse version=version/>
         </section>
+    }
+}
+
+/// Journées écourtées par l'emploi du temps : qui peut partir plus tôt, qui reste.
+#[component]
+fn Anticipees() -> impl IntoView {
+    let liste = LocalResource::new(|| async { session::client().sorties_anticipees().await });
+    view! {
+        {move || liste.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
+            <h3>"Cours annulés en fin de journée"</h3>
+            <ul>{l.into_iter().map(|s| view! {
+                <li>{match s.peut_sortir_a {
+                    Some(h) => format!("{} · peut sortir à {}", s.eleve_label, h.format("%H:%M")),
+                    None => format!("{} · reste jusqu'à {}", s.eleve_label, s.fin_prevue.format("%H:%M")),
+                }}</li>
+            }).collect_view()}</ul>
+        })}
     }
 }
 

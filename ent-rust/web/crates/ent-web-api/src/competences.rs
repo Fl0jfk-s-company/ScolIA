@@ -10,7 +10,48 @@ use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode};
 
+/// Correspondance entre une version et la précédente (CMP-114).
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct ElementRefDto {
+    pub id: Uuid,
+    pub code: String,
+    pub libelle: String,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct LigneCorrespondanceDto {
+    pub ancien: ElementRefDto,
+    pub propose: Option<Uuid>,
+    pub retenu: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct CorrespondanceDto {
+    pub lignes: Vec<LigneCorrespondanceDto>,
+    pub nouveaux: Vec<ElementRefDto>,
+}
+
 impl ApiClient {
+    pub async fn cmp_correspondance(&self, version: Uuid) -> Result<CorrespondanceDto, ApiError> {
+        let chemin = format!("/competences/versions/{version}/correspondance");
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `paires` : (ancien élément, nouvel élément).
+    pub async fn cmp_poser_correspondance(
+        &self,
+        version: Uuid,
+        paires: &[(Uuid, Uuid)],
+    ) -> Result<u32, ApiError> {
+        let paires: Vec<_> = paires
+            .iter()
+            .map(|(a, n)| serde_json::json!({ "ancien": a, "nouveau": n }))
+            .collect();
+        let chemin = format!("/competences/versions/{version}/correspondance");
+        let corps = serde_json::json!({ "paires": paires });
+        self.appel(Methode::Post, &chemin, Some(corps)).await
+    }
+
     /// `GET /competences/national` : composantes, échelles et attestations fournies par ScolIA (lecture seule).
     pub async fn cmp_national(&self) -> Result<ReferentielNationalDto, ApiError> {
         self.appel(Methode::Get, "/competences/national", None)

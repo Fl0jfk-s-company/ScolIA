@@ -22,6 +22,7 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_query_map;
 use uuid::Uuid;
 
+use super::contrat::ContratFamille;
 use super::decision_famille::DecisionFamille;
 use super::modele::{
     code_saisi, corps_preinscription, email_plausible, erreurs_formulaire, filiere_retenue,
@@ -528,6 +529,7 @@ fn SuiviDossier(
                         <p><Badge libelle=libelle_statut(&d.statut) ton=ton_statut(&d.statut)/></p>
                         {d.decision_motif.clone().map(|m| view! { <p>{format!("Motif : {m}")}</p> })}
                         <DecisionFamille client=client dossier=id apres=Callback::new(move |_| charger())/>
+                        <ContratFamille client=client dossier=id apres=Callback::new(move |_| charger())/>
                         <h3>"Pièces"</h3>
                         <ul class="liste">
                             {d.pieces.iter().map(|p| view! {

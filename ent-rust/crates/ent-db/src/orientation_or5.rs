@@ -39,6 +39,9 @@ pub struct OuvertureCampagne {
     pub annee_id: Option<Uuid>,
     /// Paramètre de la campagne (jamais codé en dur) ; 10 par défaut.
     pub nb_voeux_max: Option<i16>,
+    /// Prévenir les élèves de 3ᵉ et leurs responsables de l'ouverture (oui par défaut).
+    #[serde(default)]
+    pub prevenir: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -163,6 +166,31 @@ async fn campagne_de(conn: &mut PgConnection, etab: Uuid, annee: Option<Uuid>) -
     Ok((id, annee, nb))
 }
 
+/// Avis d'ouverture de la campagne d'affectation aux élèves de 3ᵉ inscrits cette année-là et à leurs responsables.
+async fn prevenir_ouverture(conn: &mut PgConnection, etab: Uuid, campagne: Uuid, annee: Uuid) -> Result<(), EntDbError> {
+    let eleves: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT a.eleve_id FROM ent_affectation a
+           JOIN ent_classe c ON c.etablissement_id = a.etablissement_id AND c.id = a.classe_id AND c.annee_id = $2
+           JOIN ent_niveau n ON n.etablissement_id = c.etablissement_id AND n.id = c.niveau_id
+          WHERE a.etablissement_id = $1 AND lower(n.code) IN ('3e', '3eme', '3ème') AND (a.date_fin IS NULL OR a.date_fin >= ent_aujourdhui_etab($1))
+          ORDER BY a.eleve_id")
+        .bind(etab).bind(annee).fetch_all(&mut *conn).await.map_err(db)?;
+    for eleve in eleves {
+        let comptes = crate::notif_modules::comptes_convoques(conn, etab, eleve).await?;
+        let avis = crate::notif_modules::Avis {
+            etablissement_id: etab,
+            kind: "orientation.affectation_ouverte",
+            titre: "Affectation après la 3ᵉ",
+            corps: "La campagne d'affectation est ouverte : les vœux se saisissent et se suivent avec l'établissement.",
+            eleve_id: Some(eleve),
+            objet_id: campagne,
+            cle: format!("orientation.affectation:{campagne}:{eleve}"),
+        };
+        crate::notif_modules::notifier_comptes(conn, &avis, &comptes).await?;
+    }
+    Ok(())
+}
+
 impl PgEnt {
     // ── Campagne (ORI-200) ──
 
@@ -178,6 +206,9 @@ impl PgEnt {
         sqlx::query("INSERT INTO ent_ori_aff_campagne (id, etablissement_id, annee_id, nb_voeux_max, ouverte_par) VALUES ($1, $2, $3, $4, $5)")
             .bind(id).bind(etab).bind(annee).bind(nb).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;
         ori_evenement(&mut tx, etab, types::AFF_CAMPAGNE, id, acteur).await?;
+        if o.prevenir.unwrap_or(true) {
+            prevenir_ouverture(&mut tx, etab, id, annee).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(id)
     }

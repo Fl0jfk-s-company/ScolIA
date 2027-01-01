@@ -414,6 +414,16 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
         .await
         .is_err());
     assert!(ent.lien_tuteur_evaluer(etab, &j, avis).await.is_err());
+    // Note certificative proposée aux professeurs : bornée, lue par eux, jamais saisie dans les notes d'office.
+    let note = |n| crate::stages_note::PropositionNote { note: n };
+    assert!(matches!(ent.stage_note_proposer_for_actor(&adm, stage, note(Some(12.0))).await, Err(EntDbError::Forbidden)));
+    assert!(ent.stage_note_proposer_for_actor(&prof, stage, note(Some(21.0))).await.is_err());
+    ent.stage_note_proposer_for_actor(&prof, stage, note(Some(14.5))).await.unwrap();
+    assert_eq!(ent.stage_note_proposee_for_actor(&prof, stage).await.unwrap(), Some(14.5));
+    ent.stage_notes_proposees_for_actor(&prof).await.unwrap();
+    ent.stage_note_proposer_for_actor(&prof, stage, note(None)).await.unwrap();
+    assert_eq!(ent.stage_note_proposee_for_actor(&prof, stage).await.unwrap(), None);
+
     // Le tuteur ne voit ni le bilan ni la décision du référent.
     let e = ent
         .lien_tuteur_lire(etab, &j)

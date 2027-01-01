@@ -55,6 +55,42 @@ fn non_vide(s: Option<String>) -> Option<String> {
     s.map(|x| x.trim().to_string()).filter(|x| !x.is_empty())
 }
 
+/// Lignes de coordonnées et pied de page d'un document, depuis le profil et l'identité réglés.
+fn coordonnees_et_pied(
+    adresse: Option<String>,
+    telephone: Option<String>,
+    courriel: Option<String>,
+    mentions: Option<String>,
+    uai: Option<String>,
+) -> (Vec<String>, String) {
+    let contact: Vec<String> = [non_vide(telephone), non_vide(courriel)].into_iter().flatten().collect();
+    let mut coordonnees = Vec::new();
+    if let Some(a) = non_vide(adresse) {
+        coordonnees.push(a.replace('\n', ", "));
+    }
+    if !contact.is_empty() {
+        coordonnees.push(contact.join(" — "));
+    }
+    let mut pied = Vec::new();
+    if let Some(m) = non_vide(mentions) {
+        pied.push(m);
+    }
+    if let Some(u) = non_vide(uai) {
+        pied.push(format!("UAI {u}"));
+    }
+    (coordonnees, pied.join(" — "))
+}
+
+/// Ce que l'émetteur d'une pièce financière affiche : coordonnées et pied de page, dans la transaction d'émission.
+pub(crate) async fn coordonnees_emetteur_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<(Vec<String>, String), EntDbError> {
+    let identite = crate::documents_repo::lire_identite(conn, etab).await?.0;
+    let p = lire_profil(conn, etab).await?;
+    Ok(coordonnees_et_pied(p.adresse, p.telephone, p.courriel_contact, identite.mentions_pied, p.uai))
+}
+
 impl PgEnt {
     /// L'habillage des documents de l'établissement. Rien n'est obligatoire : un établissement qui n'a rien réglé a
     /// quand même un document propre (style contemporain, couleur de départ, son nom).
@@ -76,24 +112,7 @@ impl PgEnt {
             Some(c) => self.objet_get(&c).await.ok(),
             None => None,
         };
-        let contact: Vec<String> = [non_vide(p.telephone), non_vide(p.courriel_contact)]
-            .into_iter()
-            .flatten()
-            .collect();
-        let mut coordonnees = Vec::new();
-        if let Some(a) = non_vide(p.adresse) {
-            coordonnees.push(a.replace('\n', ", "));
-        }
-        if !contact.is_empty() {
-            coordonnees.push(contact.join(" — "));
-        }
-        let mut pied = Vec::new();
-        if let Some(m) = non_vide(identite.mentions_pied) {
-            pied.push(m);
-        }
-        if let Some(u) = non_vide(p.uai) {
-            pied.push(format!("UAI {u}"));
-        }
+        let (coordonnees, mentions_pied) = coordonnees_et_pied(p.adresse, p.telephone, p.courriel_contact, identite.mentions_pied, p.uai);
         Ok(Habillage {
             style: Style::depuis_code(&identite.style_code),
             couleur: identite
@@ -106,7 +125,7 @@ impl PgEnt {
                 .unwrap_or_else(|| "Établissement".to_string()),
             coordonnees,
             logo,
-            mentions_pied: pied.join(" — "),
+            mentions_pied,
             fenetre_gauche: identite.fenetre_enveloppe == "gauche",
         })
     }

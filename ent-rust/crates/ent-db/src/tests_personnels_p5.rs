@@ -1578,6 +1578,30 @@ async fn familles_et_eleves_ne_lisent_que_l_equipe_de_leur_enfant_avec_identite_
             .await
             .unwrap_err()
     ));
+    // PRS-115 : réglé « non », la famille ne voit plus l'équipe ; le personnel la voit toujours.
+    let reglage = crate::ref_commun::Acteur {
+        etablissement_id: c.etab,
+        user_id: c.dir,
+        role: "direction",
+    };
+    c.ent
+        .structure_parametre_definir(
+            &reglage,
+            "personnels.equipe_familles",
+            serde_json::json!(false),
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(est_interdit(
+        &c.equipe(parent, "parent", "eleve", c.e1, None)
+            .await
+            .unwrap_err()
+    ));
+    assert!(c
+        .equipe(c.dir, "direction", "eleve", c.e1, None)
+        .await
+        .is_ok());
 }
 
 #[tokio::test]

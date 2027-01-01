@@ -268,6 +268,25 @@ impl PgEnt {
         .await
         .map_err(db)?
         .rows_affected();
+        // Le signal traité entre dans la main courante (ACS-234).
+        if n > 0 {
+            let (kind, lieu): (String, String) =
+                sqlx::query_as("SELECT kind, lieu FROM ent_accueil_danger WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(db)?;
+            crate::accueil_ac6::inscrire_fait_depuis(
+                &mut tx,
+                etab,
+                actor,
+                "securite",
+                &format!("Signal de danger traité ({}) : {lieu}", libelle_kind(&kind)),
+                maintenant,
+            )
+            .await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(n > 0)
     }

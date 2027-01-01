@@ -51,7 +51,9 @@ fn Contenu() -> impl IntoView {
             surtitre="Cahier de textes".to_string()
             titre="Progressions".to_string()
             sous_titre="Votre plan de l'année, privé par défaut. Planifier crée des brouillons sur les séances libres : rien n'est publié.".to_string()
-        />
+        >
+            <ent_web_ui::LienBouton href="/web/cahier/visa" variante=Variante::Secondaire taille=Taille::Compacte>"Visas de mes cahiers et export"</ent_web_ui::LienBouton>
+        </EnTetePage>
         <RetourEcriture ecriture=ecriture/>
         {move || match (liste.get(), cours.get()) {
             (None, _) | (_, None) => view! { <Squelette lignes=3 libelle="Chargement de vos progressions…"/> }.into_any(),
@@ -99,6 +101,7 @@ fn Ligne(p: ProgressionResumeDto, cours: Vec<CoursSaisieDto>, ecriture: Ecriture
         })
         .collect();
     let jusqu = RwSignal::new(String::new());
+    let ouvert = RwSignal::new(false);
     let detail = format!(
         "{} · modifiée le {}",
         phrase_taille(&p),
@@ -171,7 +174,17 @@ fn Ligne(p: ProgressionResumeDto, cours: Vec<CoursSaisieDto>, ecriture: Ecriture
                 <Bouton taille=Taille::Compacte en_cours=ecriture.en_cours on_click=Callback::new(move |_| planifier(false))>"Planifier sur les séances libres"</Bouton>
                 {mienne.then(|| view! { <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours on_click=Callback::new(partager)>"Partager avec ce cours"</Bouton> })}
                 <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours on_click=Callback::new(reconduire)>"Reconduire (copie sans dates)"</Bouton>
+                {mienne.then(|| view! {
+                    <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>{move || if ouvert.get() { "Fermer" } else { "Ouvrir" }}</Bouton>
+                    <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        ecriture.lancer(async move {
+                            session::client().cdt_progression_archiver(id).await?;
+                            Ok("Progression archivée.".to_string())
+                        });
+                    })>"Archiver"</Bouton>
+                })}
             </div>
+            {move || ouvert.get().then(|| view! { <Detail id=id ecriture=ecriture/> })}
         </article>
     }
 }
@@ -260,5 +273,68 @@ fn Nouvelle(ecriture: Ecriture) -> impl IntoView {
                 <Bouton en_cours=ecriture.en_cours on_click=Callback::new(creer)>"Créer la progression"</Bouton>
             </div>
         </section>
+    }
+}
+
+/// Modifier les étapes d'une progression et retirer ses partages.
+#[component]
+fn Detail(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let detail =
+        LocalResource::new(move || async move { session::client().cdt_progression(id).await });
+    let retrait = Ecriture::nouveau(Callback::new(move |_| detail.refetch()));
+    view! {
+        <RetourEcriture ecriture=retrait/>
+        {move || match detail.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement de la progression…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| detail.refetch())/> }.into_any(),
+            Some(Ok(p)) => {
+                let titre = RwSignal::new(p.resume.titre.clone());
+                let etapes = RwSignal::new(
+                    p.etapes
+                        .iter()
+                        .map(|e| format!("{} | {} | {}", e.titre, e.notions, e.duree_seances))
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                );
+                let (matiere_id, niveau_id, annee_id) = (p.matiere_id, p.niveau_id, p.resume.annee_id);
+                let enregistrer = move |_| match corps_progression(&titre.get_untracked(), &etapes.get_untracked()) {
+                    Err(m) => ecriture.erreur.set(Some(m)),
+                    Ok(mut b) => {
+                        b.matiere_id = matiere_id;
+                        b.niveau_id = niveau_id;
+                        b.annee_id = annee_id;
+                        ecriture.lancer(async move {
+                            session::client().cdt_progression_modifier(id, &b).await?;
+                            Ok("Progression enregistrée.".to_string())
+                        })
+                    }
+                };
+                view! {
+                    <div class="cdt-form">
+                        <ChampTexte id=format!("prog-titre-{id}") libelle="Titre" valeur=titre requis=true/>
+                        <ZoneTexte id=format!("prog-etapes-{id}") libelle="Étapes, une par ligne : titre | notions | durée en séances" valeur=etapes requis=true/>
+                        <Bouton en_cours=ecriture.en_cours on_click=Callback::new(enregistrer)>"Enregistrer"</Bouton>
+                    </div>
+                    <ul class="cdt-liste">
+                        {p.partages.into_iter().map(|g| {
+                            let partage = g.id;
+                            let nom = g.cours_libelle.or(g.matiere_libelle).unwrap_or_else(|| "Partage".to_string());
+                            view! {
+                                <li>
+                                    <span>{format!("Partagée avec {nom}")}</span>
+                                    <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=retrait.en_cours on_click=Callback::new(move |_| {
+                                        retrait.lancer(async move {
+                                            session::client().cdt_progression_partage_retirer(id, partage).await?;
+                                            Ok("Partage retiré.".to_string())
+                                        });
+                                    })>"Retirer"</Bouton>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }
+                .into_any()
+            }
+        }}
     }
 }

@@ -20,6 +20,9 @@ final class NotificationsTests: XCTestCase {
             // Le personnel a aussi « Mon repas au self » juste avant « Mon compte ».
             if m.role == "prof" {
                 XCTAssertEqual(Array(e.modules.suffix(5)), [.notifications, .monRepas, .signalerDanger, .signalementHarcelement, .profil])
+            } else if m.role == "parent" {
+                // La famille a aussi « Mes démarches » juste avant « Mon compte ».
+                XCTAssertEqual(Array(e.modules.suffix(5)), [.notifications, .consultationsDossier, .signalementHarcelement, .demarches, .profil])
             } else {
                 XCTAssertEqual(Array(e.modules.suffix(4)), [.notifications, .consultationsDossier, .signalementHarcelement, .profil])
             }

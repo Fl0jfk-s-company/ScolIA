@@ -28,7 +28,7 @@ fn lien_invalide() -> EntDbError {
     refus("lien invalide ou expiré")
 }
 
-fn deriver(domaine: &str, message: &[u8]) -> Result<String, EntDbError> {
+pub(crate) fn deriver(domaine: &str, message: &[u8]) -> Result<String, EntDbError> {
     ent_auth::SecretBox::from_env()
         .and_then(|sb| sb.hmac_hex(domaine, message))
         .map_err(|_| conflit("secret du serveur indisponible"))
@@ -47,11 +47,11 @@ fn code_lien(id: Uuid, compteur: i16) -> Result<String, EntDbError> {
 }
 
 /// Comparaison sans fuite de durée : on compare les empreintes.
-fn egaux(a: &str, b: &str) -> bool {
+pub(crate) fn egaux(a: &str, b: &str) -> bool {
     ent_object::sha256_hex(a.as_bytes()) == ent_object::sha256_hex(b.as_bytes())
 }
 
-fn base_publique() -> String {
+pub(crate) fn base_publique() -> String {
     std::env::var("ENT_PUBLIC_BASE_URL")
         .ok()
         .filter(|v| !v.trim().is_empty())

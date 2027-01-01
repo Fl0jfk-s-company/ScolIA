@@ -158,7 +158,24 @@ async fn apercu_puis_separation_sans_rien_perdre() {
     assert_eq!(vu.foyers.len(), 2);
     assert_eq!(foyer_du_lien(&l, f.lien_pere).await, f.foyer, "l'aperçu n'écrit rien");
 
+    let mandat = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_fac_sepa_mandat (id, etablissement_id, foyer_id, rum, iban, titulaire, statut, signe_at)
+         VALUES ($1, $2, $3, 'S-' || $1::text, 'FR7630006000011234567890189', 'M. et Mme', 'actif', now())",
+    )
+    .bind(mandat)
+    .bind(l.etab)
+    .bind(f.foyer)
+    .execute(l.ent.pool_verif())
+    .await
+    .unwrap();
     let fait = separer(&l, &f, &saisie(&f, false)).await.expect("séparation");
+    let (invite,): (bool,) = sqlx::query_as("SELECT invitation_resigner_le IS NOT NULL FROM ent_fac_sepa_mandat WHERE id = $1")
+        .bind(mandat)
+        .fetch_one(l.ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(invite, "PAY-221 : le mandat du foyer d'origine fait l'objet d'une invitation");
     let neuf = fait.foyers[1].foyer_id;
     assert_eq!(fait.foyers[0].foyer_id, f.foyer, "le débiteur d'origine reste");
     assert_eq!(foyer_du_lien(&l, f.lien_pere).await, neuf);

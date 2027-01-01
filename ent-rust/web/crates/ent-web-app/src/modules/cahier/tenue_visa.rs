@@ -39,11 +39,18 @@ pub(crate) fn ton(t: Ton) -> TonEtat {
 #[component]
 pub fn PageTenueVisa() -> impl IntoView {
     let moteur = use_droits_moteur();
+    let droits = crate::noyau::coquille::use_droits();
     view! {
         <Title text="Tenue et visa"/>
         {move || {
             if moteur.get().a("cahier.viser") {
-                view! { <Contenu/> }.into_any()
+                view! {
+                    <Contenu/>
+                    {move || moteur.get().a("cahier.parametrer").then(|| view! { <ReglageAmenagements/> <Panne/> })}
+                    <super::reprise::Quarantaine/>
+                }.into_any()
+            } else if droits.get().cahier_ecrire {
+                view! { <MesVisas/> }.into_any()
             } else {
                 view! { <AccesRefuse message="Le tableau de tenue et le visa sont réservés à la direction."/> }.into_any()
             }
@@ -165,5 +172,136 @@ fn LigneCours(
                 </div>
             })}
         </article>
+    }
+}
+
+/// Panne du service : les rendus en ligne dont l'échéance tombait pendant l'interruption sont prolongés.
+#[component]
+fn Panne() -> impl IntoView {
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let debut = RwSignal::new(String::new());
+    let fin = RwSignal::new(String::new());
+    let declarer = move |_| {
+        // Heure de Paris saisie, convertie en instant.
+        let lire = |s: String| {
+            chrono::NaiveDateTime::parse_from_str(&s, "%Y-%m-%dT%H:%M")
+                .ok()
+                .map(crate::noyau::temps::paris_vers_utc)
+        };
+        let (Some(d), Some(f)) = (lire(debut.get_untracked()), lire(fin.get_untracked())) else {
+            ecriture
+                .erreur
+                .set(Some("Indiquez le début et la fin de la panne.".into()));
+            return;
+        };
+        let b = ent_web_api::cahier_c5_types::PanneBody {
+            debut_le: d,
+            fin_le: f,
+        };
+        ecriture.lancer(async move {
+            let r = session::client().cdt_panne_declarer(&b).await?;
+            Ok(format!(
+                "Panne notée : {} travaux prolongés.",
+                r.travaux_prolonges
+            ))
+        });
+    };
+    view! {
+        <details class="cdt-seance__saisie">
+            <summary>"Déclarer une panne du service"</summary>
+            <RetourEcriture ecriture=ecriture/>
+            <ent_web_ui::ChampTexte id="cdt-panne-debut" libelle="Début" valeur=debut genre="datetime-local"/>
+            <ent_web_ui::ChampTexte id="cdt-panne-fin" libelle="Fin" valeur=fin genre="datetime-local"/>
+            <ent_web_ui::Bouton en_cours=ecriture.en_cours on_click=Callback::new(declarer)>"Prolonger les rendus touchés"</ent_web_ui::Bouton>
+        </details>
+    }
+}
+
+/// Réglage de l'établissement (CDT-266) : les aménagements de délai s'appliquent d'eux-mêmes aux travaux publiés.
+#[component]
+fn ReglageAmenagements() -> impl IntoView {
+    let actif = LocalResource::new(|| async { session::client().cdt_amenagements_auto().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| actif.refetch()));
+    view! {
+        <section class="cdt-seance" aria-label="Aménagements par défaut">
+            <RetourEcriture ecriture=ecriture/>
+            {move || actif.get().and_then(Result::ok).map(|a| view! {
+                <p>{if a {
+                    "Les délais majorés des aménagements s'appliquent d'eux-mêmes à chaque travail publié."
+                } else {
+                    "Les délais majorés s'appliquent seulement quand le professeur le demande."
+                }}</p>
+                <ent_web_ui::Bouton variante=ent_web_ui::Variante::Secondaire en_cours=ecriture.en_cours
+                    on_click=Callback::new(move |_| ecriture.lancer(async move {
+                        session::client().cdt_amenagements_auto_regler(!a).await?;
+                        Ok("Réglage enregistré.".to_string())
+                    }))>
+                    {if a { "Appliquer seulement à la demande" } else { "Appliquer par défaut" }}
+                </ent_web_ui::Bouton>
+            })}
+        </section>
+    }
+}
+
+/// CDT-216 à 218 : le professeur visé lit les visas de ses cahiers, répond aux observations et exporte son cahier.
+#[component]
+fn MesVisas() -> impl IntoView {
+    let visas = LocalResource::new(|| async { session::client().cdt_visas(None).await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| visas.refetch()));
+    let apercu = RwSignal::new(None::<ent_web_api::cahier_c8_types::ExportApercuDto>);
+    let preparer = move |_| {
+        ecriture.lancer(async move {
+            let e = session::client().cdt_mon_export_courant().await?;
+            let phrase = format!(
+                "Export prêt : {} entrées, {} travaux.",
+                e.nb_entrees, e.nb_travaux
+            );
+            apercu.set(Some(e));
+            Ok(phrase)
+        });
+    };
+    view! {
+        <EnTetePage surtitre="Cahier de textes".to_string() titre="Visas de mes cahiers".to_string()
+            sous_titre="Ce que la direction a visé, ses observations et vos réponses.".to_string()/>
+        <RetourEcriture ecriture=ecriture/>
+        {move || match visas.get() {
+            None => view! { <ent_web_ui::Squelette lignes=3 libelle="Chargement des visas…"/> }.into_any(),
+            Some(Err(e)) => view! { <crate::noyau::erreurs::ErreurChargement erreur=e on_reessayer=Callback::new(move |_| visas.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <ent_web_ui::EtatVide titre="Aucun visa" message="Aucun de vos cahiers n'a encore été visé."/> }.into_any(),
+            Some(Ok(l)) => view! {
+                <ul class="cdt-liste">
+                    {l.into_iter().map(|v| view! {
+                        <li class="cdt-travail">
+                            <p class="cdt-travail__titre">{v.libelle_cible.clone()}</p>
+                            <p class="cdt-travail__detail">{format!("Du {} au {}, visé par {} · {} élément(s), {} modifié(s) depuis", v.du.format("%d/%m/%Y"), v.au.format("%d/%m/%Y"), v.vise_par, v.nb_elements, v.modifies_apres_visa)}</p>
+                            {v.observations.into_iter().map(|o| {
+                                let id = o.id;
+                                let reponse = RwSignal::new(String::new());
+                                view! {
+                                    <div class="cdt-seance__saisie">
+                                        <p>{format!("{} : {}", o.par, o.texte)}</p>
+                                        {o.reponses.into_iter().map(|r| view! { <p class="cdt-travail__consigne">{format!("{} : {}", r.par, r.texte)}</p> }).collect_view()}
+                                        <ent_web_ui::ZoneTexte id=format!("visa-rep-{id}") libelle="Votre réponse" valeur=reponse/>
+                                        <ent_web_ui::Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                            let t = reponse.get_untracked().trim().to_string();
+                                            if t.is_empty() { ecriture.erreur.set(Some("Écrivez votre réponse.".into())); return; }
+                                            ecriture.lancer(async move { session::client().cdt_repondre(id, t).await?; Ok("Réponse envoyée à la direction.".to_string()) });
+                                        })>"Répondre"</ent_web_ui::Bouton>
+                                    </div>
+                                }
+                            }).collect_view()}
+                        </li>
+                    }).collect_view()}
+                </ul>
+            }.into_any(),
+        }}
+        <section class="cdt-seance" aria-label="Mon export">
+            <h2 class="cdt-travail__titre">"Exporter mon cahier de l'année"</h2>
+            <ent_web_ui::Bouton variante=ent_web_ui::Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(preparer)>"Préparer l'export"</ent_web_ui::Bouton>
+            {move || apercu.get().map(|e| view! {
+                <p class="cdt-travail__titre">{e.titre.clone()}</p>
+                <pre class="cdt-export">{e.contenu}</pre>
+            })}
+        </section>
     }
 }

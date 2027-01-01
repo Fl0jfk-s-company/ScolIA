@@ -55,6 +55,14 @@ async fn ex14_passages_et_attestations() {
 
     // Annulation : motif obligatoire, une seule fois ; l'attestation ne se génère plus ; une nouvelle réussite redevient possible.
     assert!(refus(ent.examens_certification_passage_annuler_for_actor(etab, adm, "administratif", ok, "  ".into()).await));
+    // Le PDF déposé est versé au dossier de l'élève et devient la version suivante de l'attestation.
+    let pdf = include_bytes!("../fixtures/messagerie/certificat_medical.pdf").to_vec();
+    assert!(interdit(ent.examens_certification_attestation_deposer_for_actor(etab, cpe, "cpe", ok, pdf.clone()).await));
+    assert!(refus(ent.examens_certification_attestation_deposer_for_actor(etab, adm, "administratif", ok, b"texte".to_vec()).await));
+    ent.examens_certification_attestation_deposer_for_actor(etab, adm, "administratif", ok, pdf).await.unwrap();
+    let pieces: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_doc_piece WHERE etablissement_id = $1 AND type_code = 'attestation_certification' AND eleve_id = $2")
+        .bind(etab).bind(lea).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(pieces, 1);
     assert!(interdit(ent.examens_certification_passage_annuler_for_actor(etab, cpe, "cpe", ok, "erreur".into()).await));
     ent.examens_certification_passage_annuler_for_actor(etab, adm, "administratif", ok, "saisi pour le mauvais élève".into()).await.unwrap();
     assert!(conflit(ent.examens_certification_passage_annuler_for_actor(etab, adm, "administratif", ok, "encore".into()).await));

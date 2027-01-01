@@ -1,6 +1,8 @@
 //! Modèle d'écran de l'atelier (pur, testé en natif).
 
-use ent_types::edt_t1::{ConflitPlanDto, PlacementEdtDto, PositionPlacementDto, RapportRepriseDto};
+use ent_types::edt_t1::{
+    ConflitPlanDto, PieceBesoinDto, PlacementEdtDto, PositionPlacementDto, RapportRepriseDto,
+};
 use ent_types::edt_t8::{GenerationEdtDto, ManqueGenerationDto, ReglageCalculDto};
 use ent_types::referentiel_admin::{AnneeStatutDto, CreneauGrilleDto};
 use ent_types::structure_cours::CoursDto;
@@ -290,6 +292,8 @@ pub enum Geste {
         id: Uuid,
         avant: PositionPlacementDto,
         apres: PositionPlacementDto,
+        /// Les cours de la barrette ont suivi : l'annulation les ramène aussi.
+        barrette: bool,
     },
     /// Placements dont le verrou a changé, et l'état posé.
     Verrou {
@@ -306,10 +310,16 @@ impl Geste {
     /// Le geste qui défait celui-ci.
     pub fn inverse(&self) -> Self {
         match self.clone() {
-            Self::Deplacement { id, avant, apres } => Self::Deplacement {
+            Self::Deplacement {
+                id,
+                avant,
+                apres,
+                barrette,
+            } => Self::Deplacement {
                 id,
                 avant: apres,
                 apres: avant,
+                barrette,
             },
             Self::Verrou { ids, verrouille } => Self::Verrou {
                 ids,
@@ -371,6 +381,55 @@ pub fn reprise_partielle(
             .collect()
     };
     (ids(false), ids(true))
+}
+
+/// « 2 + 1 + 1A » : une séance de deux créneaux, une d'un créneau, une d'un créneau en semaine A.
+pub fn lire_decoupage(texte: &str) -> Option<Vec<PieceBesoinDto>> {
+    let morceaux: Vec<&str> = texte
+        .split('+')
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .collect();
+    if morceaux.is_empty() {
+        return None;
+    }
+    morceaux
+        .into_iter()
+        .map(|m| {
+            let chiffres: String = m.chars().take_while(char::is_ascii_digit).collect();
+            let semaine = m[chiffres.len()..].trim().to_uppercase();
+            let duree = chiffres
+                .parse::<i16>()
+                .ok()
+                .filter(|d| (1..=12).contains(d))?;
+            if !matches!(semaine.as_str(), "" | "A" | "B") {
+                return None;
+            }
+            Some(PieceBesoinDto {
+                duree_creneaux: duree,
+                semaine_type: if semaine.is_empty() {
+                    "toutes".into()
+                } else {
+                    semaine
+                },
+                placee: false,
+            })
+        })
+        .collect()
+}
+
+pub fn ecrire_decoupage(pieces: &[PieceBesoinDto]) -> String {
+    pieces
+        .iter()
+        .map(|p| {
+            let semaine = match p.semaine_type.as_str() {
+                "toutes" => "",
+                s => s,
+            };
+            format!("{}{semaine}", p.duree_creneaux)
+        })
+        .collect::<Vec<_>>()
+        .join(" + ")
 }
 
 #[cfg(test)]
@@ -459,5 +518,20 @@ mod tests {
         assert!(h.faits.is_empty() && h.annules.len() == 1);
         h.retablit();
         assert_eq!(h.faits, vec![g]);
+    }
+
+    #[test]
+    fn le_decoupage_se_lit_et_se_reecrit() {
+        let p = lire_decoupage("2 + 1+1a").unwrap();
+        assert_eq!(
+            p.iter()
+                .map(|p| (p.duree_creneaux, p.semaine_type.as_str()))
+                .collect::<Vec<_>>(),
+            [(2, "toutes"), (1, "toutes"), (1, "A")]
+        );
+        assert_eq!(ecrire_decoupage(&p), "2 + 1 + 1A");
+        for faux in ["", "0", "13", "1C", "a"] {
+            assert!(lire_decoupage(faux).is_none(), "{faux}");
+        }
     }
 }

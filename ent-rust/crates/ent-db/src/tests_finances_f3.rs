@@ -8876,3 +8876,275 @@ async fn p6_perte_exclut_organisme_attendu_et_report() {
     ent.passer_en_perte_for_actor(etab, dir.0, dir.1, &corps).await.unwrap();
     assert_eq!(ent.creances_perte_for_actor(etab, u, r).await.unwrap().len(), 1);
 }
+
+/// F5 : la pièce porte le SIREN de l'émetteur, le motif d'exonération et la période des prestations.
+#[tokio::test]
+async fn f5_mentions_siren_et_tva_de_la_piece() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let (u, r) = compta(&c);
+    let el = el_regime(&ent, &c, "Mention", "demi_pension").await;
+    facturer(&ent, etab, el).await;
+    let (facture, total): (Uuid, i64) = sqlx::query_as(
+        "SELECT f.id, f.total_centimes FROM ent_fac_facture f
+          WHERE f.id IN (SELECT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2)",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_fin_entite_facturation SET siren = '123456789' WHERE etablissement_id = $1")
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let m = ent.mentions_facture(etab, facture).await.unwrap();
+    assert_eq!(m.siren.as_deref(), Some("123456789"));
+    let lignes = domain_eleve::mentions_tva(&m.tva, total);
+    assert!(lignes.iter().any(|l| l.contains("261-4-4")), "{lignes:?}");
+}
+
+/// FAC-237 : la balance range le retard dans sa tranche et ne se lit qu'avec le droit de lire la facturation.
+#[tokio::test]
+async fn f9_balance_agee_range_le_retard_par_compte() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let (u, r) = compta(&c);
+    let el = el_regime(&ent, &c, "Balance", "demi_pension").await;
+    facturer(&ent, etab, el).await;
+    let (facture, foyer, total): (Uuid, Uuid, i64) = sqlx::query_as(
+        "SELECT f.id, f.foyer_id, f.total_centimes FROM ent_fac_facture f
+          WHERE f.id IN (SELECT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2)",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    crate::tests_finances::exec_corrige(
+        &ent,
+        "UPDATE ent_fac_echeance SET date_echeance = (now() - interval '40 days')::date WHERE facture_id = $1",
+        &[facture],
+    )
+    .await;
+    let b = ent.balance_agee_for_actor(etab, u, r).await.unwrap();
+    let compte = b.comptes.iter().find(|x| x.foyer_id == foyer).unwrap();
+    assert_eq!(compte.retards_centimes, [0, total, 0, 0]);
+    assert_eq!(compte.total_centimes(), total);
+    assert!(refuse(ent.balance_agee_for_actor(etab, Uuid::new_v4(), Role::Eleve.as_str()).await));
+}
+
+/// FAC-239 et FAC-249 : le dossier contient les pièces émises et leur index ; le rapport ne nomme personne.
+#[tokio::test]
+async fn f9_dossier_de_pieces_et_rapport_annuel() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let (u, r) = compta(&c);
+    let el = el_regime(&ent, &c, "Dossier", "demi_pension").await;
+    facturer(&ent, etab, el).await;
+    let (facture, annee): (Uuid, String) = sqlx::query_as(
+        "SELECT f.id, f.annee_scolaire FROM ent_fac_facture f
+          WHERE f.id IN (SELECT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2)",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    let jour = crate::finances::aujourd_hui();
+    let zip = ent.dossier_pieces_for_actor(etab, u, r, jour, jour).await.unwrap();
+    assert!(zip.starts_with(b"PK\x03\x04"));
+    assert!(zip.windows(9).any(|w| w == b"index.csv"));
+    assert!(ent.dossier_pieces_for_actor(etab, u, r, jour, jour.pred_opt().unwrap()).await.is_err());
+    let pdf = ent.rapport_annuel_finances_for_actor(etab, c.direction.user_id, Role::Direction.as_str(), &annee).await.unwrap();
+    assert!(pdf.starts_with(b"%PDF"));
+    assert!(refuse(ent.dossier_pieces_for_actor(etab, Uuid::new_v4(), Role::Eleve.as_str(), jour, jour).await));
+}
+
+/// F5 : corriger prépare un avoir de tout le reste et un brouillon qui reprend les lignes ; l'émetteur est figé à
+/// l'émission, même si l'établissement change ensuite.
+#[tokio::test]
+async fn f5_correction_en_un_geste_et_emetteur_fige() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let (u, r) = compta(&c);
+    let el = el_regime(&ent, &c, "Corrige", "demi_pension").await;
+    facturer(&ent, etab, el).await;
+    let (facture, total): (Uuid, i64) = sqlx::query_as(
+        "SELECT f.id, f.total_centimes FROM ent_fac_facture f
+          WHERE f.id IN (SELECT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2)",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(ent.corriger_facture_for_actor(etab, u, r, facture, "Erreur").await.is_err(), "brouillon");
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    let nom: (String,) = sqlx::query_as("SELECT nom FROM ent_fin_emetteur_piece WHERE facture_id = $1")
+        .bind(facture)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(!nom.0.is_empty());
+    let brouillon = ent.corriger_facture_for_actor(etab, u, r, facture, "Erreur de tarif").await.unwrap();
+    assert_eq!(brouillon.facture.statut, "brouillon");
+    assert_eq!(brouillon.facture.total_centimes, total);
+    assert_eq!(brouillon.facture.facture_origine_id, Some(facture));
+    let (avoirs,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM ent_fac_facture WHERE facture_origine_id = $1 AND type_piece = 'avoir' AND total_centimes = -$2",
+    )
+    .bind(facture)
+    .bind(total)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(avoirs, 1);
+    assert!(ent.corriger_facture_for_actor(etab, u, r, facture, "Encore").await.is_err(), "déjà créditée");
+}
+
+#[tokio::test]
+async fn f7_releve_et_avis_trois_jours_avant() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let (u, r) = compta(&c);
+    let el = el_regime(&ent, &c, "Avise", "demi_pension").await;
+    facturer(&ent, etab, el).await;
+    let (facture, foyer): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT f.id, f.foyer_id FROM ent_fac_facture f
+          WHERE f.id IN (SELECT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2)",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    let (premiere, montant): (NaiveDate, i64) = sqlx::query_as(
+        "SELECT date_echeance, montant_centimes FROM ent_fac_echeance WHERE facture_id = $1 ORDER BY date_echeance, rang LIMIT 1",
+    )
+    .bind(facture)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let mut tx = ent.pool_verif().begin().await.unwrap();
+    let releve = crate::finances_famille_vue::releves_simplifies(&mut tx, etab, &[foyer], premiere)
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!((releve.en_retard_centimes, releve.prochaine_date), (0, Some(premiere)));
+    let trop_tot = premiere - chrono::Duration::days(4);
+    assert_eq!(crate::finances_sepa::informer_echeances_proches_tx(&mut tx, etab, trop_tot).await.unwrap(), 0);
+    let a_temps = premiere - chrono::Duration::days(3);
+    assert!(crate::finances_sepa::informer_echeances_proches_tx(&mut tx, etab, a_temps).await.unwrap() > 0);
+    // Rejouable : le lendemain, pas de second avis pour la même échéance.
+    crate::finances_sepa::informer_echeances_proches_tx(&mut tx, etab, premiere - chrono::Duration::days(2))
+        .await
+        .unwrap();
+    let avis: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT destinataire_user_id, corps FROM ent_notification WHERE kind = 'fin.echeance_proche' AND etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    let personnes: std::collections::HashSet<Uuid> = avis.iter().map(|a| a.0).collect();
+    assert_eq!(avis.len(), personnes.len(), "un avis par payeur");
+    assert!(avis[0].1.contains(&crate::finances::euros(montant)));
+}
+
+#[tokio::test]
+async fn p6_courriers_papier_et_orientation() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let (u, r) = compta(&c);
+    let el = el_regime(&ent, &c, "Courrier", "demi_pension").await;
+    facturer(&ent, etab, el).await;
+    let (facture, foyer): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT f.id, f.foyer_id FROM ent_fac_facture f
+          WHERE f.id IN (SELECT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2)",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    assert!(ent.courriers_relance_pdf_for_actor(etab, u, r, 2, None).await.is_err(), "aucune relance envoyée");
+    assert!(ent.orienter_vers_aide_for_actor(etab, u, r, Uuid::new_v4()).await.is_err(), "foyer inconnu");
+    ent.orienter_vers_aide_for_actor(etab, u, r, foyer).await.unwrap();
+    ent.orienter_vers_aide_for_actor(etab, u, r, foyer).await.unwrap();
+    let (avis, personnes): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(DISTINCT destinataire_user_id) FROM ent_notification
+          WHERE kind = 'fin.orientation_sociale' AND etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(avis, personnes, "un seul avis par mois et par payeur");
+    assert!(ent.orienter_vers_aide_for_actor(etab, Uuid::new_v4(), Role::Eleve.as_str(), foyer).await.is_err());
+    // Relance envoyée : le courrier sort, mais jamais au nom d'un payeur décédé.
+    crate::tests_finances::exec_corrige(
+        &ent,
+        "UPDATE ent_fac_echeance SET date_echeance = (now() - interval '40 days')::date WHERE facture_id = $1",
+        &[facture],
+    )
+    .await;
+    let rel = ent.proposer_relances_for_actor(etab, u, r).await.unwrap();
+    crate::tests_finances::exec_corrige(
+        &ent,
+        "UPDATE ent_fin_relance SET statut = 'envoyee', decide_le = now() WHERE id = $1",
+        &[rel.proposees[0].id],
+    )
+    .await;
+    assert!(ent.courriers_relance_pdf_for_actor(etab, u, r, 1, None).await.unwrap().starts_with(b"%PDF"));
+    sqlx::query(
+        "INSERT INTO ent_pay_cosignataire_deces (etablissement_id, personne_id, date_deces, constate_par)
+         SELECT DISTINCT $1::uuid, personne_id, ent_aujourdhui_etab($1), $3::uuid FROM ent_fin_payeur_compte
+          WHERE etablissement_id = $1 AND foyer_id = $2",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .bind(u)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(ent.courriers_relance_pdf_for_actor(etab, u, r, 1, None).await.is_err());
+    // PAY-222 : courrier à l'organisme seulement après le délai de mandatement, en établissement public.
+    crate::tests_finances::exec_corrige(&ent, "UPDATE ent_fin_entite_facturation SET regime = 'public_eple' WHERE etablissement_id = $1", &[etab]).await;
+    let dans = |jours| (chrono::Utc::now() + chrono::Duration::days(jours)).date_naive();
+    let attente = |le| ent_types::paiements_public::AttendreOrganismeBody {
+        organisme: "Région".into(),
+        objet: "Aide à la restauration".into(),
+        montant_centimes: 12_000,
+        mandatement_attendu_le: le,
+        facture_numero: None,
+    };
+    let tot = ent.organisme_attendre_for_actor(etab, u, r, &attente(dans(30))).await.unwrap();
+    assert!(ent.organisme_relance_pdf_for_actor(etab, u, r, tot.id).await.is_err(), "pas avant le délai");
+    let tard = ent.organisme_attendre_for_actor(etab, u, r, &attente(dans(-10))).await.unwrap();
+    assert!(ent.organisme_relance_pdf_for_actor(etab, u, r, tard.id).await.unwrap().starts_with(b"%PDF"));
+}

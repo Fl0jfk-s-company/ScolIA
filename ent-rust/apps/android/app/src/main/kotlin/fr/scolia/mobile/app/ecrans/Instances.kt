@@ -27,6 +27,9 @@ import fr.scolia.mobile.core.octetsPieceSeance
 import fr.scolia.mobile.core.PieceSeanceMobile
 import fr.scolia.mobile.core.accepterCandidature
 import fr.scolia.mobile.core.mesElections
+import fr.scolia.mobile.core.mesScrutins
+import fr.scolia.mobile.core.meporterCandidat
+import fr.scolia.mobile.core.MonScrutinMobile
 import fr.scolia.mobile.core.MonElectionMobile
 import fr.scolia.mobile.core.MaSeanceMobile
 import fr.scolia.mobile.core.anneeCouranteInstances
@@ -277,6 +280,23 @@ private fun MesElectionsEtSeances(modele: AppModele) {
                     }
                 }
             }) { Text("J'accepte ma candidature") }
+        }
+    }
+    Chargeur("instances-mes-scrutins-$version", modele::sessionPerdue, { directe(sansOracle<List<MonScrutinMobile>>(emptyList()) { client.mesScrutins() }) }) { liste, _ ->
+        if (liste.isNotEmpty()) Text("Délégués de classe", style = MaterialTheme.typography.titleSmall)
+        liste.forEach { s ->
+            Ligne(s.classe, "Scrutin du ${dateFr(s.dateScrutin)}", droite = if (s.candidat) "Candidat" else "")
+            if (s.candidatureOuverte) TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = {
+                portee.launch {
+                    erreur = try {
+                        client.meporterCandidat(s.id)
+                        version++
+                        null
+                    } catch (e: ErreurApi) {
+                        "Enregistrement impossible."
+                    }
+                }
+            }) { Text("Je me porte candidat") }
         }
     }
     Text("Mes séances", style = MaterialTheme.typography.titleSmall)

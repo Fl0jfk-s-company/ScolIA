@@ -93,6 +93,18 @@ impl PgEnt {
     pub async fn ppms_supprimer_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<bool, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::AccueilAlerte).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Les plans joints partent avec l'élément (cascade) : leurs objets sont à retirer du stockage.
+        let cles: Vec<String> = sqlx::query_scalar(
+            "SELECT object_key FROM ent_accueil_ppms_fichier WHERE etablissement_id = $1 AND element_id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for cle in &cles {
+            crate::objets::marquer_objet_supprime(&mut *tx, etab, cle).await?;
+        }
         let n = sqlx::query("DELETE FROM ent_accueil_ppms WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
@@ -101,6 +113,11 @@ impl PgEnt {
             .map_err(db)?
             .rows_affected();
         tx.commit().await.map_err(db)?;
+        for cle in &cles {
+            if let Err(e) = self.objet_supprimer(cle).await {
+                tracing::warn!(erreur = %e, "plan PPMS non retiré du stockage");
+            }
+        }
         Ok(n > 0)
     }
 }

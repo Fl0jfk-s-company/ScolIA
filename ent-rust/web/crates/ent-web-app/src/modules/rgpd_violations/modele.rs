@@ -14,7 +14,7 @@ use crate::noyau::temps::paris_vers_utc;
 /// Catégories de données proposées à la qualification : un sous-ensemble des codes du catalogue de conservation
 /// (`ent-db::conservation::CATALOGUE`, le serveur refuse un code inconnu), avec un libellé court. Les catégories particulières (santé, handicap, social, discipline…) pèsent
 /// dans la grille du serveur.
-pub const CATEGORIES: [(&str, &str); 16] = [
+pub const CATEGORIES: [(&str, &str); 18] = [
     ("scol.registre", "Identité et listes d'élèves"),
     ("scol.dossier", "Dossier scolaire"),
     ("scol.bulletin", "Bulletins et conseils de classe"),
@@ -29,7 +29,18 @@ pub const CATEGORIES: [(&str, &str); 16] = [
         "Décisions de justice (autorité parentale)",
     ),
     ("fin.piece", "Factures et paiements"),
-    ("fin.iban", "Coordonnées bancaires"),
+    (
+        "fin.iban_mandat_actif",
+        "Coordonnées bancaires (mandat actif)",
+    ),
+    (
+        "fin.iban_mandat_revoque",
+        "Coordonnées bancaires (mandat révoqué)",
+    ),
+    (
+        "fin.iban_sans_mandat",
+        "Coordonnées bancaires (sans mandat)",
+    ),
     ("fin.bourse", "Dossiers de bourse"),
     ("msg.conversation", "Messagerie"),
     ("cpt.securite", "Comptes : connexions et sessions"),

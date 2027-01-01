@@ -13,12 +13,18 @@
 
 pub mod modele;
 
+mod lien;
+pub use lien::PageCeremonieLien;
+
 use ent_web_api::{Enfant, Moi};
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
     Squelette, TonEtat, Variante,
 };
 use leptos::prelude::*;
+
+use crate::modules::postbac_crous::DepotPiece;
+use ent_web_api::cahier_types::FichierDepotBody;
 use leptos_meta::Title;
 use uuid::Uuid;
 
@@ -313,35 +319,15 @@ fn ListePassages(passages: Vec<ent_web_api::PassageDto>, ecriture: Ecriture) -> 
 /// Enregistre l'attestation d'une réussite : référence du PDF et son empreinte.
 #[component]
 fn Attestation(passage: Uuid, ecriture: Ecriture) -> impl IntoView {
-    let reference = RwSignal::new(String::new());
-    let empreinte = RwSignal::new(String::new());
-    let erreur = RwSignal::new(None::<String>);
-    let soumettre = move |ev: leptos::ev::SubmitEvent| {
-        ev.prevent_default();
-        let r = reference.get_untracked().trim().to_string();
-        let e = empreinte.get_untracked().trim().to_lowercase();
-        if r.is_empty() || e.len() != 64 || !e.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return erreur.set(Some(
-                "Indiquez la référence du PDF et son empreinte SHA-256 (64 caractères).".into(),
-            ));
-        }
-        erreur.set(None);
-        ecriture.lancer(async move {
-            session::client()
-                .examens_attestation(passage, &r, &e)
-                .await?;
-            Ok("Attestation enregistrée.".to_string())
-        });
-    };
     view! {
         <details>
-            <summary>"Enregistrer une attestation"</summary>
-            <form class="exa-formulaire" on:submit=soumettre novalidate=true>
-                <ChampTexte id=format!("exa-att-r-{passage}") libelle="Référence du PDF" valeur=reference requis=true/>
-                <ChampTexte id=format!("exa-att-e-{passage}") libelle="Empreinte SHA-256" valeur=empreinte requis=true/>
-                {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
-                <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer"</Bouton>
-            </form>
+            <summary>"Déposer l'attestation (PDF)"</summary>
+            <DepotPiece id=format!("exa-att-{passage}") libelle="Attestation en PDF, versée au dossier de l'élève" envoyer=Callback::new(move |f: FichierDepotBody| {
+                ecriture.lancer(async move {
+                    session::client().examens_attestation_pdf(passage, &f).await?;
+                    Ok("Attestation versée au dossier.".to_string())
+                });
+            })/>
         </details>
     }
 }
@@ -497,6 +483,11 @@ fn LigneCeremonie(c: ent_web_api::CeremonieDto, ecriture: Ecriture) -> impl Into
                     }))
                 >{libelle}</Bouton>
             }).collect_view()}
+            {(etat == "convoquee").then(|| view! {
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                    session::client().examens_ceremonie_liens_envoyer(id).await.map(|n| format!("{n} lien(s) envoyé(s) aux invités sans compte."))
+                }))>"Envoyer les liens aux invités sans compte"</Bouton>
+            })}
             {ouvert_invites.then(|| view! {
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ajout.update(|a| *a = !*a))>"Inviter un élève"</Bouton>
             })}

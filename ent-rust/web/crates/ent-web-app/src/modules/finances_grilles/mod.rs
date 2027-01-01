@@ -14,6 +14,7 @@
 
 mod hausse;
 pub mod modele;
+mod tranches;
 
 use chrono::NaiveDate;
 use ent_types::finances_grilles::{
@@ -61,6 +62,11 @@ pub fn PageGrilles() -> impl IntoView {
         />
         {move || if moteur.get().peut_lire_facturation() {
             view! {
+                <p>
+                    <a href="/web/comptabilite/simulateur">"Simulateur de tarifs et familles types"</a>
+                    " · "
+                    <a href="/web/comptabilite/articles">"Articles et modèles"</a>
+                </p>
                 <SectionReglages/>
                 <SectionVersions version=version/>
                 <SectionContributions/>
@@ -358,6 +364,12 @@ fn DetailGrille(
             let tarifs = detail.tarifs.clone();
             move || (gerer() && a.modifier_tarifs && !tarifs.is_empty()).then(|| view! {
                 <hausse::AugmenterTarifs id=id tarifs=tarifs.clone() ecriture=ecriture/>
+            })
+        }
+        {
+            let tranches = detail.tranches.clone();
+            move || (gerer() && a.modifier_tarifs).then(|| view! {
+                <tranches::SaisieTranches id=id tranches=tranches.clone() ecriture=ecriture/>
             })
         }
         <Controles id=id version=version/>

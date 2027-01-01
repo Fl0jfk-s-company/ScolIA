@@ -121,3 +121,28 @@ pub struct VerrousBody {
 pub struct EchangePlacementBody {
     pub avec: Uuid,
 }
+
+/// Une séance du découpage d'un cours.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PieceBesoinDto {
+    pub duree_creneaux: i16,
+    /// `toutes` ou étiquette de semaine (`A`, `B`…).
+    pub semaine_type: String,
+    #[serde(default)]
+    pub placee: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BesoinEdtDto {
+    pub cours_id: Uuid,
+    pub heures_hebdo: f64,
+    /// Découpage fixé à la main.
+    pub ajuste: bool,
+    pub pieces: Vec<PieceBesoinDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglerBesoinBody {
+    /// Vide : revenir au volume du cours.
+    pub pieces: Vec<PieceBesoinDto>,
+}

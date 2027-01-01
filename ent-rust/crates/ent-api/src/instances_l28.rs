@@ -11,6 +11,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_db::elections_materiel::MaterielVote;
+use ent_db::seances_suite::{Delegations, LigneTableauInstance};
 use ent_db::elections_ca::{Departager, DeposerListe, ElecteurVue, ElectionDetail, ElectionVue, MonElection, OuvrirElection, ProcesVerbal, SaisirElection};
 use ent_db::seances_instances::{AjouterPoint, CreerSeance, DelaiActe, DeliberationVue, Presence, SeanceDetail, SeanceVue, Voter};
 use ent_db::EntDbError;
@@ -27,9 +28,28 @@ pub fn routes() -> Router<AppState> {
     let up = ent_db::upload::PolitiqueFichiers::depuis_env();
     let corps_fichier = DefaultBodyLimit::max(up.limite_corps_base64(ent_db::upload::UsageFichier::Document));
     Router::new()
+        .route("/referents-eleves", get(referents).post(designer_referent))
+        .route("/referents-eleves/{id}/retrait", post(retirer_referent))
+        .route("/elections-enchainement", get(enchainement))
+        .route("/instances-reglages", get(reglage).put(regler))
+        .route("/elections-ca/{id}/canal", get(canal).post(deposer_message))
+        .route("/elections-ca/{id}/canal/diffusion", post(diffuser_canal))
+        .route("/espaces-delegues", get(espaces))
+        .route("/espaces-delegues/{id}", post(ecrire_espace))
+        .route("/espaces-delegues/messages/{id}", post(decider_message))
+        .route("/mes-donnees-electorales", get(mes_donnees))
+        .route("/instances-alertes", get(alertes_instances))
+        .route("/engagements-a-proposer", get(engagements_a_proposer))
+        .route("/elections-ca/{id}/agenda", post(election_agenda))
+        .route("/elections-ca/{id}/acces", get(acces_liste))
+        .route("/elections-ca/{id}/affichage", get(affichage_liste))
+        .route("/elections-ca/{id}/reprise", post(reprendre))
         .route("/elections-ca/{id}/incidents", post(incident))
         .route("/elections-ca/{id}/report", post(reporter))
         .route("/elections-ca/{id}/rappel", post(rappeler))
+        .route("/instances/{id}/delegations", get(delegations).post(poser_delegations))
+        .route("/instances/tableau", get(tableau))
+        .route("/seances/{id}/agenda", post(mettre_a_l_agenda))
         .route("/elections-ca/{id}/materiel", get(materiel).post(envoyer_materiel))
         .route("/elections-ca/{id}/accord", post(accepter))
         .route("/elections-ca/listes/{id}/accord", post(accord))
@@ -77,6 +97,7 @@ pub fn routes() -> Router<AppState> {
         .route("/seances/{id}/pv", post(pv_seance))
         .route("/deliberations", get(deliberations))
         .route("/deliberations/publiees", get(publiees))
+        .route("/deliberations/organisme", get(deliberations_organisme))
         .route("/deliberations/export", get(deliberations_csv))
         .route("/deliberations/delais", get(delais).post(regler_delai))
         .route("/deliberations/{id}/transmission", post(transmettre))
@@ -466,6 +487,39 @@ async fn rappeler(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid
     json(st.ent.election_rappeler_for_actor(e, u, r, id).await.map(|prevenus| Diffusion { prevenus }))
 }
 
+async fn delegations(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Delegations>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.instance_delegations_for_actor(e, u, r, id).await)
+}
+
+#[derive(Debug, Deserialize)]
+struct PoserDelegations {
+    objets: Vec<String>,
+    votee_le: NaiveDate,
+    #[serde(default)]
+    libres: bool,
+}
+
+async fn poser_delegations(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<PoserDelegations>) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(s);
+    fait(st.ent.instance_delegations_poser_for_actor(e, u, r, id, &c.objets, c.votee_le, c.libres).await)
+}
+
+#[derive(Debug, Deserialize)]
+struct FiltreAnnee {
+    annee: Uuid,
+}
+
+async fn tableau(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreAnnee>) -> Res<Json<Vec<LigneTableauInstance>>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.instances_tableau_for_actor(e, u, r, f.annee).await)
+}
+
+async fn mettre_a_l_agenda(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(s);
+    fait(st.ent.seance_agenda_for_actor(e, u, r, id).await.map(|_| ()))
+}
+
 #[derive(Debug, Serialize)]
 struct Diffusion {
     prevenus: u32,
@@ -534,6 +588,145 @@ async fn diffuser_pv(State(st): State<AppState>, s: EntSession, Path(id): Path<U
 async fn deliberations(State(st): State<AppState>, s: EntSession, Query(f): Query<Filtre>) -> Res<Json<Vec<DeliberationVue>>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.deliberations_for_actor(e, u, r, f.instance).await)
+}
+
+async fn deliberations_organisme(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<DeliberationVue>>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.deliberations_organisme_for_actor(e, u, r).await)
+}
+
+async fn referents(State(st): State<AppState>, s: EntSession) -> Res<Json<ent_db::delegues_libres::Referents>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.referents_for_actor(e, u, r).await)
+}
+
+#[derive(serde::Deserialize)]
+struct DesignerReferent {
+    nature: String,
+    eleve_id: Uuid,
+}
+
+async fn designer_referent(State(st): State<AppState>, s: EntSession, Json(b): Json<DesignerReferent>) -> Res<StatusCode> {
+    st.ent.referent_designer_for_actor(s.etablissement_id, s.user_id, &s.role, &b.nature, b.eleve_id).await.map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn retirer_referent(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.referent_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn enchainement(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::delegues_libres::EtapeElection>>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.elections_enchainement_for_actor(e, u, r).await)
+}
+
+async fn alertes_instances(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<String>>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.instances_alertes_for_actor(e, u, r).await)
+}
+
+async fn engagements_a_proposer(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::vie_lyceenne_suivi::EngagementPropose>>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.engagements_a_proposer_for_actor(e, u, r).await)
+}
+
+async fn election_agenda(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<u32>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.election_agenda_for_actor(e, u, r, id).await)
+}
+
+async fn mes_donnees(State(st): State<AppState>, s: EntSession) -> Res<axum::response::Response> {
+    use axum::response::IntoResponse;
+    let texte = st.ent.mes_donnees_electorales(s.etablissement_id, s.user_id).await.map_err(map_db)?;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (axum::http::header::CACHE_CONTROL, "private, no-store"),
+        ],
+        texte,
+    )
+        .into_response())
+}
+
+async fn reglage(State(st): State<AppState>, s: EntSession) -> Res<Json<ent_db::campagne_espace::ReglageInstances>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.instance_reglage_for_actor(e, u, r).await)
+}
+
+async fn regler(State(st): State<AppState>, s: EntSession, Json(b): Json<ent_db::campagne_espace::ReglageInstances>) -> Res<StatusCode> {
+    st.ent.instance_reglage_regler_for_actor(s.etablissement_id, s.user_id, &s.role, b).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn canal(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::campagne_espace::Canal>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.election_canal_for_actor(e, u, r, id).await)
+}
+
+#[derive(serde::Deserialize)]
+struct MessageCanal {
+    liste_id: Uuid,
+    texte: String,
+}
+
+async fn deposer_message(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<MessageCanal>) -> Res<StatusCode> {
+    st.ent.election_message_deposer_for_actor(s.etablissement_id, s.user_id, &s.role, id, b.liste_id, &b.texte).await.map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn diffuser_canal(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.election_canal_diffuser_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn espaces(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::campagne_espace::EspaceClasse>>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.espaces_delegues_for_actor(e, u, r).await)
+}
+
+#[derive(serde::Deserialize)]
+struct MessageEspace {
+    texte: String,
+}
+
+async fn ecrire_espace(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<MessageEspace>) -> Res<StatusCode> {
+    st.ent.espace_delegues_ecrire_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b.texte).await.map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+#[derive(serde::Deserialize)]
+struct DecisionMessage {
+    valider: bool,
+}
+
+async fn decider_message(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<DecisionMessage>) -> Res<StatusCode> {
+    st.ent.espace_delegues_decider_for_actor(s.etablissement_id, s.user_id, &s.role, id, b.valider).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn acces_liste(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::elections_listes::AccesListe>>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.election_acces_for_actor(e, u, r, id).await)
+}
+
+async fn affichage_liste(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<axum::response::Response> {
+    use axum::response::IntoResponse;
+    let (e, u, r) = acteur!(s);
+    let texte = st.ent.election_affichage_for_actor(e, u, r, id).await.map_err(map_db)?;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (axum::http::header::CACHE_CONTROL, "private, no-store"),
+        ],
+        texte,
+    )
+        .into_response())
+}
+
+async fn reprendre(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::elections_ca::ElectionVue>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.election_reprendre_for_actor(e, u, r, id).await)
 }
 
 /// IVD-210 : le registre des actes en tableau. Le texte d'un acte nominatif n'est jamais exporté (R-IVD22).

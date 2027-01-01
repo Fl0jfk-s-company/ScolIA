@@ -66,6 +66,18 @@ public struct FicheAvenir: Decodable, Equatable, Sendable {
     public let valeurs: [ValeurFicheAvenir]?
 }
 
+/// `GET /orientation/parcoursup/fiche/demandes` : les demandes de correction de l'élève, avec la réponse reçue.
+public struct DemandeCorrectionFiche: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let texte: String
+    public let reponse: String?
+}
+
+public struct NouvelleDemandeCorrection: Encodable, Equatable, Sendable {
+    public let texte: String
+    public init(texte: String) { self.texte = texte }
+}
+
 public struct ValeurFicheAvenir: Decodable, Equatable, Sendable {
     public let libelle: String
     public let texte: String?
@@ -155,6 +167,14 @@ public extension ApiClient {
 
     func retirerVoeuParcoursup(_ id: String, cle: String? = nil) async throws {
         _ = try await envoyer("POST", "/orientation/parcoursup/voeux/\(seg(id))/retrait", corps: Data("{}".utf8), cle: cle)
+    }
+
+    func demandesCorrectionFiche() async throws -> [DemandeCorrectionFiche] {
+        try await get("/orientation/parcoursup/fiche/demandes")
+    }
+
+    func demanderCorrectionFiche(_ demande: NouvelleDemandeCorrection, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/orientation/parcoursup/fiche/demandes", corps: try Self.encodeur.encode(demande), cle: cle)
     }
 
     /// Rien tant que la date nationale de consultation n'est pas atteinte (le serveur rend `null`).

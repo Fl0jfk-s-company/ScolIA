@@ -92,6 +92,8 @@ fn w2b_mesure_et_convocation_se_relisent_cote_web() {
         qualite: "famille".into(),
         releve: Some(vec![DecisionVue { decision: "mesure_ajoutee".into(), mesure_code: Some("tiers_temps".into()), mesure_libelle: Some("Tiers-temps".into()) }]),
         modele_traduit: Some(ModeleVue { id: Uuid::from_u128(8), code: "convocation_reunion".into(), langue: "ar".into(), version: 2, texte: "نص".into(), valide_le }),
+        accuse_convocation: true,
+        accuse_releve: false,
     };
     let w: web::MaConvocationDto = serde_json::from_value(serde_json::to_value(&c).unwrap()).unwrap();
     assert_eq!((w.nature.as_str(), w.statut.as_str(), w.qualite.as_str()), ("ess", "planifiee", "famille"));

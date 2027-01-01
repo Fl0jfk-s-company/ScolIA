@@ -18,6 +18,16 @@ fn corps<T: serde::Serialize>(valeur: &T) -> Result<serde_json::Value, ApiError>
 
 impl ApiClient {
     /// `POST /structure/matieres/{id}/fusionner` (STR-38).
+    /// `POST /structure/matieres/importer` : aperçu, puis création des codes retenus.
+    pub async fn importer_matieres(
+        &self,
+        d: &ent_types::structure_offre::ImporterMatieresDto,
+    ) -> Result<ent_types::structure_offre::RapportImportMatieresDto, ApiError> {
+        let corps = serde_json::to_value(d).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, "/structure/matieres/importer", Some(corps))
+            .await
+    }
+
     pub async fn fusionner_matieres(
         &self,
         source: Uuid,

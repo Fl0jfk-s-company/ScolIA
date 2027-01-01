@@ -297,6 +297,40 @@ private struct GestesEntreeCarnetVue: View {
     }
 }
 
+/// Demande de correction de la fiche Avenir par l'élève, et les réponses reçues.
+private struct CorrectionFicheVue: View {
+    let modele: AppModele
+    @State private var version = 0
+    @State private var texte = ""
+    @State private var envoi = false
+    @State private var erreur: String?
+
+    var body: some View {
+        if let erreur, !erreur.isEmpty { Text(erreur).foregroundStyle(.red) }
+        Chargeur(modele: modele, cle: "orientation-correction-\(version)", charger: {
+            do { return direct(try await modele.client!.demandesCorrectionFiche()) }
+            catch ErreurApi.interdit { return direct([DemandeCorrectionFiche]()) }
+            catch ErreurApi.introuvable { return direct([DemandeCorrectionFiche]()) }
+        }) { demandes, _ in
+            ForEach(demandes) { Ligne(titre: $0.texte, detail: $0.reponse.map { "Réponse : \($0)" } ?? "En attente de réponse") }
+        }
+        TextField("Correction demandée", text: $texte, axis: .vertical)
+        Button("Demander une correction") { Task { await demander() } }
+            .disabled(envoi || texte.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || texte.count > 1000)
+    }
+
+    @MainActor
+    private func demander() async {
+        envoi = true
+        defer { envoi = false }
+        let t = texte.trimmingCharacters(in: .whitespacesAndNewlines)
+        erreur = await gesteOrientation(modele, "fiche-correction:\(t)") { k in
+            try await modele.client!.demanderCorrectionFiche(NouvelleDemandeCorrection(texte: t), cle: k)
+        }
+        if erreur == nil { texte = ""; version += 1 }
+    }
+}
+
 /// Parcoursup : vœux que l'élève choisit de déclarer (facultatif), puis fiche Avenir et avis à partir de la date nationale.
 private struct ParcoursupVue: View {
     let modele: AppModele
@@ -334,6 +368,7 @@ private struct ParcoursupVue: View {
             }) { fiche, _ in
                 if !fiche.isEmpty { Text("Fiche Avenir").font(.headline) }
                 ForEach(fiche, id: \.libelle) { Ligne(titre: $0.libelle, detail: $0.texte ?? "") }
+                if !fiche.isEmpty && profil == .eleve { CorrectionFicheVue(modele: modele) }
             }
             Chargeur(modele: modele, cle: "orientation-avis-\(eleve)", charger: {
                 do { return direct(try await modele.client!.avisChefOrientation(eleve)) }

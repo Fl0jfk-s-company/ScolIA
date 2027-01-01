@@ -4,10 +4,17 @@ use chrono::NaiveDate;
 use ent_types::structure_previsions::{
     CombinaisonsDemandeDto, CombinaisonsDto, ScenarioSaisieDto, ScenariosDto,
 };
+use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode};
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct FichierPdf {
+    pub nom: String,
+    pub pdf_base64: String,
+}
 
 impl ApiClient {
     /// `POST /structure/combinaisons` : lecture et simulation, rien n'est écrit.
@@ -61,6 +68,26 @@ impl ApiClient {
             Methode::Post,
             &format!("/structure/scenarios/{id}/retenir"),
             Some(json!({ "presente_le": presente_le })),
+        )
+        .await
+    }
+
+    /// `GET /structure/scenarios/{id}/presentation` : la trame à présenter, en PDF.
+    pub async fn presentation_scenario(&self, id: Uuid) -> Result<FichierPdf, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/structure/scenarios/{id}/presentation"),
+            None,
+        )
+        .await
+    }
+
+    /// Inscrit le scénario à l'ordre du jour d'une séance d'instance.
+    pub async fn inscrire_scenario(&self, id: Uuid, seance: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/structure/scenarios/{id}/seances/{seance}"),
+            None,
         )
         .await
     }

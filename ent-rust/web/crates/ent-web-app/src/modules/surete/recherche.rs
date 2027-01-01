@@ -167,9 +167,24 @@ fn Fiche(d: RechercheDetailDto, ecriture: Ecriture) -> impl IntoView {
         });
     };
     let close = d.recherche.cloture_le.is_some();
+    let eleve_id = d.recherche.eleve_id;
+    // Pas de photo (ou pas le droit de la voir) : rien à la place.
+    let photo_ok = RwSignal::new(true);
     view! {
         <section aria-labelledby="rec-fiche">
             <h2 id="rec-fiche" class="vs-section-titre">{format!("Recherche : {}", d.recherche.eleve_label)}</h2>
+            {(!close).then(|| view! {
+                <Show when=move || photo_ok.get()>
+                    <img class="fiche-photo__image" alt="Photo de l'élève recherché" width="120"
+                        src=ent_web_api::adresse_photo_eleve(eleve_id) on:error=move |_| photo_ok.set(false)/>
+                </Show>
+            })}
+            {close.then(|| view! {
+                <p class="dis-actions">
+                    <crate::modules::suivi_protection::LienPreoccupation origine="direct" eleve_id=d.recherche.eleve_id/>
+                    <a class="ui-btn ui-btn--discret" href="/web/discipline">"Noter un incident"</a>
+                </p>
+            })}
             <h3>"Dernières traces du jour"</h3>
             {if d.lieux.is_empty() {
                 view! { <p>"Aucune trace enregistrée aujourd'hui."</p> }.into_any()

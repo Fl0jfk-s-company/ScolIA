@@ -66,10 +66,29 @@ data class CompteFamille(
     val echeances: List<EcheanceFamille> = emptyList(),
     val mandats: List<MandatFamille> = emptyList(),
     @SerialName("soldes_comptabilite") val soldesComptabilite: List<SoldeComptabilite> = emptyList(),
+    @SerialName("foyer_id") val foyerId: String = "",
 )
 
 @Serializable
-data class EspaceFinancesFamille(val comptes: List<CompteFamille> = emptyList())
+data class EspaceFinancesFamille(
+    val comptes: List<CompteFamille> = emptyList(),
+    val releves: List<ReleveSimplifie> = emptyList(),
+)
+
+/** FAC-252 : combien payer, comment et qui appeler, en mots simples. */
+@Serializable
+data class ReleveSimplifie(
+    @SerialName("foyer_id") val foyerId: String,
+    @SerialName("du_centimes") val duCentimes: Long = 0,
+    @SerialName("comment_payer") val commentPayer: String = "",
+    val contact: String = "",
+) {
+    /** Les lignes à afficher sous le solde ; rien à dire sur le paiement quand rien n'est dû. */
+    fun lignes(): List<String> = listOfNotNull(
+        commentPayer.takeIf { duCentimes > 0 && it.isNotBlank() },
+        contact.takeIf { it.isNotBlank() }?.let { "Une question ? $it" },
+    )
+}
 
 /** `GET /finances/famille/accord-credit` : l'accord de chaque foyer pour déduire son avance d'une facture. */
 @Serializable

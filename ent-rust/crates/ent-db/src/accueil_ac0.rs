@@ -396,7 +396,7 @@ impl PgEnt {
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
-            "UPDATE ent_accueil_visite SET nom = NULL, prenom = NULL, organisme = NULL, anonymise_le = $3 \
+            "UPDATE ent_accueil_visite SET nom = NULL, prenom = NULL, organisme = NULL, visiteur_user_id = NULL, anonymise_le = $3 \
               WHERE etablissement_id = $1 AND anonymise_le IS NULL AND arrivee_le < $2",
         )
         .bind(etab)
@@ -406,6 +406,12 @@ impl PgEnt {
         .await
         .map_err(db)?
         .rows_affected();
+        sqlx::query("DELETE FROM ent_accueil_livraison WHERE etablissement_id = $1 AND retiree_le < $2::timestamptz - interval '6 months'")
+            .bind(etab)
+            .bind(maintenant)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(n)
     }
@@ -422,6 +428,15 @@ impl PgEnt {
         {
             total += self.anonymiser_visites_a(etab, Utc::now()).await?;
             total += self.effacer_main_courante_a(etab, Utc::now()).await?;
+            if let Err(e) = async { self.sorties_anticipees_prevenir(etab, self.maintenant_etablissement(etab).await?).await }.await {
+                tracing::warn!(%etab, "sorties anticipées : {e}");
+            }
+            if let Err(e) = self.accueil_escalader_recherches(etab, Utc::now()).await {
+                tracing::warn!(%etab, "escalade des recherches : {e}");
+            }
+            if let Err(e) = async { self.accueil_alertes(etab, self.maintenant_etablissement(etab).await?).await }.await {
+                tracing::warn!(%etab, "alertes de l'accueil : {e}");
+            }
         }
         Ok(total)
     }
