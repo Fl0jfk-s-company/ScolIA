@@ -74,7 +74,8 @@ pub(crate) fn suivre_le_flux(relire: Callback<()>) {
                 if let Ok(f) = session::client().flux_messagerie(apres.as_deref()).await {
                     let nouveau = apres.is_some() && (f.resynchro || !f.fils.is_empty());
                     if curseur.try_set(Some(f.curseur)).is_none() && nouveau {
-                        relire.run(());
+                        // L'écran a pu être quitté pendant la demande.
+                        relire.try_run(());
                     }
                 }
             });
