@@ -60,5 +60,15 @@ async fn or10_tableaux_et_fil() {
         .bind(etab).bind(mission).bind(classe).execute(pool).await.unwrap();
     let miens = ent.orientation_tableau_pp_for_actor(etab, prof, "prof", false).await.unwrap();
     assert!(miens.iter().any(|l| l.nom == "Fil"), "le professeur principal voit son élève");
-    ent.orientation_entretiens_a_traiter_for_actor(etab, prof, "prof").await.unwrap();
+    // Les demandes d'entretien : celles de ses élèves seulement.
+    let autre = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, date_naissance, created_at, updated_at) VALUES ($1, $2, 'Ailleurs', 'Or10', 'actif', (now() - interval '15 years')::date, now(), now())")
+        .bind(autre).bind(etab).execute(pool).await.unwrap();
+    for eleve in [nv, autre] {
+        sqlx::query("INSERT INTO ent_ori_entretien (id, etablissement_id, eleve_id, annee_id, demande_par, demande_origine, motif) VALUES (gen_random_uuid(), $1, $2, $3, $4, 'famille', 'Vœux')")
+            .bind(etab).bind(eleve).bind(annee).bind(par).execute(pool).await.unwrap();
+    }
+    let demandes = ent.orientation_entretiens_a_traiter_for_actor(etab, prof, "prof").await.unwrap();
+    assert!(demandes.iter().any(|x| x.eleve_id == nv) && demandes.iter().all(|x| x.eleve_id != autre));
+    assert!(interdit(ent.orientation_entretiens_a_traiter_for_actor(etab, cpe, "cpe").await), "ni gestion ni professeur principal");
 }
