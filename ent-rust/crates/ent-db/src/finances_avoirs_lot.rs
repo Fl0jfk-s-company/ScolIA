@@ -314,15 +314,7 @@ impl PgEnt {
                 "un avoir de la liste est déjà émis ou supprimé : rien n'a été retiré, actualisez la liste",
             ));
         }
-        let retirees: Vec<(Uuid, i64)> = sqlx::query_as(
-            "DELETE FROM ent_fac_ligne WHERE etablissement_id = $1 AND facture_id = ANY($2) AND source_cle LIKE 'avoir:%'
-             RETURNING facture_id, -(quantite::BIGINT * montant_unitaire_centimes)::BIGINT",
-        )
-        .bind(etab)
-        .bind(&pieces)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
+        let retirees = crate::finances_auto::retirer_lignes_avoirs_brouillons(&mut tx, etab, &pieces).await?;
         let total: i64 = retirees.iter().map(|r| r.1).sum();
         crate::finances_auto::solder_brouillons(&mut tx, etab, &pieces).await?;
         journaliser_tx(
