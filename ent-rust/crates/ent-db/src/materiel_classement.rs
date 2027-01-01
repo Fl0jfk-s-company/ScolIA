@@ -31,6 +31,16 @@ impl PgEnt {
         }
         let libelle = texte(&s.libelle, 80)?;
         let mut t = tx(self, a).await?;
+        // « Tablette » et « tablette » sont la même : on reprend celle qui existe.
+        let existante: Option<Uuid> = sqlx::query_scalar(
+            "UPDATE ent_materiel_sous_categorie SET actif = true
+              WHERE etablissement_id = $1 AND categorie = $2 AND lower(libelle) = lower($3) RETURNING id")
+            .bind(a.etablissement_id).bind(&s.categorie).bind(&libelle)
+            .fetch_optional(&mut *t).await.map_err(db)?;
+        if let Some(id) = existante {
+            t.commit().await.map_err(db)?;
+            return Ok(id);
+        }
         let id: Uuid = sqlx::query_scalar(
             "INSERT INTO ent_materiel_sous_categorie (id, etablissement_id, categorie, libelle)
              VALUES ($1, $2, $3, $4)

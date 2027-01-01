@@ -41,7 +41,9 @@ pub fn PageMateriel() -> impl IntoView {
         LocalResource::new(|| async { session::client().materiel_reservables().await });
     let reservations =
         LocalResource::new(|| async { session::client().materiel_reservations(false).await });
+    let inventaire_version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        inventaire_version.update(|v| *v += 1);
         reservables.refetch();
         reservations.refetch();
         biens.refetch();
@@ -103,12 +105,12 @@ pub fn PageMateriel() -> impl IntoView {
             <suivi::DureesPret/>
             <inventaire::Tableau ecriture=ecriture/>
             <Inventaire biens=biens ecriture=ecriture/>
-            <sortie::SortieInventaire recharger_inventaire=Callback::new(move |_| biens.refetch())/>
+            <sortie::SortieInventaire inventaire=inventaire_version recharger_inventaire=Callback::new(move |_| biens.refetch())/>
             <inventaire::ImportTableur ecriture=ecriture/>
             <inventaire::InventairePointage ecriture=ecriture/>
             <inventaire::Etiquettes/>
             <CodesSalles/>
-            <classement::Classement/>
+            <classement::Classement inventaire=inventaire_version/>
             <Preter biens=biens ecriture=ecriture/>
             <section aria-labelledby="mat-prets">
                 <h2 id="mat-prets" class="vs-section-titre">"Prêts en cours"</h2>
@@ -252,7 +254,12 @@ fn Signaler(ecriture: Ecriture) -> impl IntoView {
                     Ok(s) => {
                         erreur.set(None);
                         ecriture.lancer(async move {
-                            session::client().materiel_intervention_ouvrir(&s).await?;
+                            session::client().materiel_intervention_ouvrir(&s).await.map_err(|e| match e {
+                                ent_web_api::ApiError::Introuvable(_) if s.salle_code.is_some() => ent_web_api::ApiError::Conflit(
+                                    "aucune salle ne porte ce code, vérifiez l'affiche sur la porte".into(),
+                                ),
+                                autre => autre,
+                            })?;
                             Ok("Demande transmise au gestionnaire.".to_string())
                         })
                     }

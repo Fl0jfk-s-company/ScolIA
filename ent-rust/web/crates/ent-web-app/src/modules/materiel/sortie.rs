@@ -14,8 +14,15 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
 #[component]
-pub fn SortieInventaire(recharger_inventaire: Callback<()>) -> impl IntoView {
-    let biens = LocalResource::new(|| async { session::client().materiel_sortie_biens().await });
+pub fn SortieInventaire(
+    inventaire: RwSignal<u32>,
+    recharger_inventaire: Callback<()>,
+) -> impl IntoView {
+    // Un bien ajouté plus haut dans la page paraît ici sans recharger.
+    let biens = LocalResource::new(move || {
+        let _ = inventaire.get();
+        async { session::client().materiel_sortie_biens().await }
+    });
     let registre = LocalResource::new(|| async { session::client().materiel_sorties().await });
     let reglages =
         LocalResource::new(|| async { session::client().materiel_sortie_reglages().await });

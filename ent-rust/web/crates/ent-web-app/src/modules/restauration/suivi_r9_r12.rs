@@ -323,7 +323,10 @@ fn SignalCpe() -> impl IntoView {
         {move || actuel.get().and_then(Result::ok).map(|j| {
             let jours = RwSignal::new(j.to_string());
             let enregistrer = Callback::new(move |_| {
-                let n = jours.get_untracked().trim().parse::<i64>().unwrap_or(-1);
+                let Some(n) = jours.get_untracked().trim().parse::<i64>().ok().filter(|n| (0..=15).contains(n)) else {
+                    ecriture.erreur.set(Some("Indiquez un nombre de jours entre 0 et 15.".into()));
+                    return;
+                };
                 ecriture.lancer(async move {
                     session::client().repas_signal_cpe_regler(n).await?;
                     Ok("Réglage enregistré.".to_string())
