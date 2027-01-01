@@ -73,6 +73,7 @@ pub fn ComptesPayeurs(rendu: Callback<FoyersPayeurs, AnyView>) -> impl IntoView 
 #[component]
 fn AuGuichet(rendu: Callback<FoyersPayeurs, AnyView>) -> impl IntoView {
     let preuve = RwSignal::new(String::new());
+    let motif = RwSignal::new(String::new());
     let nom = RwSignal::new(String::new());
     let prenom = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
@@ -122,7 +123,10 @@ fn AuGuichet(rendu: Callback<FoyersPayeurs, AnyView>) -> impl IntoView {
         let Some(p) = preuve_choisie() else { return };
         en_cours.set(true);
         spawn_local(async move {
-            match session::client().guichet_compte(id, &p).await {
+            match session::client()
+                .guichet_compte(id, &p, &motif.get_untracked())
+                .await
+            {
                 Ok(c) => ouvert.set(Some((c.foyer_id, c.libelle))),
                 Err(e) => traiter(e),
             }
@@ -154,6 +158,7 @@ fn AuGuichet(rendu: Callback<FoyersPayeurs, AnyView>) -> impl IntoView {
                     <Selection id="cpg-preuve" libelle="Comment le payeur est-il identifié ?" valeur=preuve options=options requis=true/>
                     <ChampTexte id="cpg-nom" libelle="Nom complet du payeur" valeur=nom requis=true autocomplete="off"/>
                     <ChampTexte id="cpg-prenom" libelle="Prénom complet du payeur" valeur=prenom requis=true autocomplete="off"/>
+                    <ChampTexte id="cpg-motif" libelle="Motif (seulement pour un compte protégé)" valeur=motif autocomplete="off"/>
                     <Bouton variante=Variante::Primaire soumettre=true en_cours=en_cours>"Chercher"</Bouton>
                 </form>
                 {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}

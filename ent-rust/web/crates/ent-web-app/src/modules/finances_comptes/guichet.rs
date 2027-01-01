@@ -48,6 +48,7 @@ pub fn PageGuichet() -> impl IntoView {
 #[component]
 fn Contenu() -> impl IntoView {
     let preuve = RwSignal::new(String::new());
+    let motif = RwSignal::new(String::new());
     let nom = RwSignal::new(String::new());
     let prenom = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
@@ -115,7 +116,10 @@ fn Contenu() -> impl IntoView {
         erreur.set(None);
         en_cours.set(true);
         spawn_local(async move {
-            match session::client().guichet_compte(id, &p).await {
+            match session::client()
+                .guichet_compte(id, &p, &motif.get_untracked())
+                .await
+            {
                 Ok(c) => compte.set(Some(c)),
                 Err(e) => traiter(e),
             }
@@ -141,6 +145,7 @@ fn Contenu() -> impl IntoView {
             <ChampTexte id="fgc-nom" libelle="Nom complet du payeur" valeur=nom requis=true autocomplete="off"/>
             <ChampTexte id="fgc-prenom" libelle="Prénom complet du payeur" valeur=prenom requis=true autocomplete="off"
                 aide="Nom et prénom entiers : une recherche partielle est refusée."/>
+            <ChampTexte id="fgc-motif" libelle="Motif (seulement pour un compte protégé)" valeur=motif autocomplete="off"/>
             {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
             <div class="fgc-actions">
                 <Bouton variante=Variante::Primaire soumettre=true en_cours=en_cours>"Chercher"</Bouton>

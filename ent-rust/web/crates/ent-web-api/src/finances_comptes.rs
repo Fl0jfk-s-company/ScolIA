@@ -134,13 +134,35 @@ impl ApiClient {
         &self,
         compte: Uuid,
         auth: &str,
+        motif: &str,
     ) -> Result<GuichetCompteDto, ApiError> {
+        let motif = match motif.trim() {
+            "" => String::new(),
+            m => format!("&motif={}", crate::communication::encoder_requete(m)),
+        };
         self.appel(
             Methode::Get,
-            &format!("/finances/guichet/comptes/{compte}?auth={auth}"),
+            &format!("/finances/guichet/comptes/{compte}?auth={auth}{motif}"),
             None,
         )
         .await
+    }
+
+    /// `GET /finances/comptes-proteges` : comptes désignés et protection d'office des familles du personnel.
+    pub async fn finances_protections(
+        &self,
+    ) -> Result<ent_types::finances::ProtectionsDto, ApiError> {
+        self.appel(Methode::Get, "/finances/comptes-proteges", None)
+            .await
+    }
+
+    pub async fn finances_regler_protection(
+        &self,
+        b: &ent_types::finances::ProtectionCompteBody,
+    ) -> Result<ent_types::finances::ProtectionsDto, ApiError> {
+        let corps = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, "/finances/comptes-proteges", Some(corps))
+            .await
     }
 
     /// `GET /finances/comptes?pour_choix=true` : tous les comptes débiteurs, pour choisir un foyer (`facturation.lire`).
@@ -482,10 +504,14 @@ impl ApiClient {
 
     /// `GET /finances/journal?limite=` : le journal financier (ajout seul). `facturation.journal` voit tout ; un autre
     /// membre de la facturation ne voit que ses propres gestes. 500 lignes au plus.
-    pub async fn finances_journal(&self, limite: u32) -> Result<Vec<JournalLigneDto>, ApiError> {
+    pub async fn finances_journal(
+        &self,
+        limite: u32,
+        iban: bool,
+    ) -> Result<Vec<JournalLigneDto>, ApiError> {
         self.appel(
             Methode::Get,
-            &format!("/finances/journal?limite={limite}"),
+            &format!("/finances/journal?limite={limite}&iban={iban}"),
             None,
         )
         .await

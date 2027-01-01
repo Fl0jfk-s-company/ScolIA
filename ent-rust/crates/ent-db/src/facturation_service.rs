@@ -46,6 +46,8 @@ pub const FICHIERS_DU_SERVICE: &[&str] = &[
     "facturation_service.rs",
     "finances.rs",
     "finances_auto.rs",
+    // Comptes protégés (F15) : désignations et réglage, aucun montant ; chaque geste est journalisé.
+    "finances_comptes_proteges.rs",
     "finances_ajustements.rs",
     // Cohabitation avec la comptabilité externe (F14) : aucune écriture comptable, chaque geste est journalisé.
     "finances_cohabitation.rs",
