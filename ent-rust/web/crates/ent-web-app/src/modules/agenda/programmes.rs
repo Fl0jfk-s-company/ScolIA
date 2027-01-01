@@ -596,7 +596,6 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                             <ChampTexte id="prg-lieu" libelle="Salle ou lieu" valeur=champs.lieu/>
                             <SallesLibres
                                 choix=champs.choix
-                                ecriture=ecriture
                                 id="prg-salle"
                                 creneau=Callback::new(move |_| salle_libre::creneau(&champs.jour.get_untracked(), &champs.debut.get_untracked(), &champs.fin.get_untracked()))
                             />

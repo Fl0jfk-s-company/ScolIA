@@ -153,7 +153,6 @@ pub fn ModificationFormulaire(d: EvenementDetail, ecriture: Ecriture) -> impl In
                 <salle_libre::SallesLibres
                     choix=choix
                     creneau=Callback::new(move |()| salle_libre::creneau(&jour.get_untracked(), &debut.get_untracked(), &fin.get_untracked()))
-                    ecriture=ecriture
                     id="agd-mod-salle"
                 />
                 {en_serie.then(|| view! {

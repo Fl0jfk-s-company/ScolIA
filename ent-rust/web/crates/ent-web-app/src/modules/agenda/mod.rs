@@ -744,7 +744,6 @@ fn FormulaireEvenement(
             {move || (!repeter.get()).then(|| view! {
                 <salle_libre::SallesLibres
                     choix=choix
-                    ecriture=ecriture
                     id="agd-salle"
                     creneau=Callback::new(move |_| salle_libre::creneau(&jour.get_untracked(), &h_debut.get_untracked(), &h_fin.get_untracked()))
                 />
