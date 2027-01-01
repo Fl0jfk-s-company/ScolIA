@@ -109,6 +109,7 @@ impl PgEnt {
                    AND l.personne_id IS NOT NULL AND l.suspendu_le IS NULL \
                 UNION SELECT c.personne_id FROM ent_eleve_contact_urgence c \
                  WHERE c.etablissement_id = $1 AND c.eleve_id = $2 AND c.peut_recuperer AND c.statut = 'valide' \
+                   AND (cardinality(c.jours_recuperation) = 0 OR EXTRACT(ISODOW FROM ent_aujourdhui_etab($1))::smallint = ANY(c.jours_recuperation)) \
                 UNION SELECT t.personne_id FROM ent_internat_tiers_autorise t \
                  WHERE t.etablissement_id = $1 AND t.eleve_id = $2 AND t.statut = 'actif' \
                 UNION SELECT pr.personne_id FROM ent_procuration pr \

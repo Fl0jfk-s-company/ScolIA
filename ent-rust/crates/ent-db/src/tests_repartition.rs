@@ -107,6 +107,16 @@ async fn avis_calcul_placement_et_publication() {
     assert_eq!(usize::from(un.is_ok()) + usize::from(deux.is_ok()), 1);
     let publie = ent.repartitions_for_actor(etab, dir, "direction").await.unwrap();
     assert_eq!(publie.campagnes[0].etat, "publiee");
+    // Le niveau noté par le professeur principal ne survit pas à la publication.
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let (restants,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_rep_eleve WHERE etablissement_id = $1 AND campagne_id = $2 AND niveau IS NOT NULL")
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(restants, 0);
+    drop(tx);
     assert_eq!(exportables().await, 1);
     // Le journal ne se réécrit pas.
     for sql in ["UPDATE ent_rep_journal SET detail = 'x' WHERE campagne_id = $1", "DELETE FROM ent_rep_journal WHERE campagne_id = $1"] {

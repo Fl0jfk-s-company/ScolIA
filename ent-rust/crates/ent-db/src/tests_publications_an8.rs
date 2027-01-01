@@ -135,4 +135,7 @@ async fn association_publie_se_suspend_et_ne_passe_pas_par_les_routes_du_personn
         .await
         .unwrap();
     assert!(!etat(ent.pub_rep_liste_for_actor(etab, parent, "parent", false).await.unwrap()));
+    // R-PB64 : sous cinq lectures, le nombre exact n'est pas montré.
+    let liste = ent.pub_rep_liste_for_actor(etab, parent, "parent", false).await.unwrap();
+    assert_eq!(liste.into_iter().find(|p| p.id == id).unwrap().nb_lues, None);
 }

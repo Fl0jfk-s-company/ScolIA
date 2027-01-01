@@ -581,6 +581,7 @@ fn Justificatifs(
 ) -> impl IntoView {
     view! {
         <h3>"Justificatifs"</h3>
+        <JournalLectures episode=id/>
         {move || match justifs.get() {
             None => view! { <Squelette lignes=1 libelle="Chargement des justificatifs…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_) | ApiError::Introuvable(_))) => view! { <p class="texte-attenue">"Les justificatifs ne sont pas accessibles avec votre profil."</p> }.into_any(),
@@ -588,7 +589,7 @@ fn Justificatifs(
             Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucun justificatif déposé."</p> }.into_any(),
             Some(Ok(l)) => view! {
                 <ul class="asd-justifs">
-                    {l.into_iter().map(|j| view! { <LigneJustificatif episode=id j=j/> }).collect_view()}
+                    {l.into_iter().map(|j| view! { <LigneJustificatif episode=id j=j justifs=justifs/> }).collect_view()}
                 </ul>
             }
                 .into_any(),
@@ -597,7 +598,13 @@ fn Justificatifs(
 }
 
 #[component]
-fn LigneJustificatif(episode: Uuid, j: JustificatifDto) -> impl IntoView {
+fn LigneJustificatif(
+    episode: Uuid,
+    j: JustificatifDto,
+    justifs: LocalResource<Result<Vec<JustificatifDto>, ApiError>>,
+) -> impl IntoView {
+    let confirmer = RwSignal::new(false);
+    let retirable = j.presente != "retire";
     let lien = RwSignal::new(None::<String>);
     let erreur = RwSignal::new(None::<String>);
     let jid = j.id;
@@ -617,6 +624,18 @@ fn LigneJustificatif(episode: Uuid, j: JustificatifDto) -> impl IntoView {
         libelle_depose_par(&j.depose_qualite),
         date_heure_paris(j.cree_le)
     );
+    let retirer = move || {
+        erreur.set(None);
+        spawn_local(async move {
+            match session::client()
+                .retirer_piece_justificative(episode, jid)
+                .await
+            {
+                Ok(_) => justifs.refetch(),
+                Err(e) => erreur.set(Some(message_echec(e))),
+            }
+        });
+    };
     view! {
         <li>
             <strong>{titre}</strong>
@@ -634,8 +653,59 @@ fn LigneJustificatif(episode: Uuid, j: JustificatifDto) -> impl IntoView {
                     "Télécharger la pièce (lien valable quelques minutes)"
                 </a>
             })}
+            {retirable.then(|| view! {
+                <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| confirmer.set(true))>
+                    "Retirer (déposé par erreur)"
+                </Bouton>
+            })}
+            {move || confirmer.get().then(|| view! {
+                <div class="carte">
+                    <p>"La pièce ne sera plus présentée à personne. Le dépôt et le retrait restent tracés."</p>
+                    <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| retirer())>"Confirmer le retrait"</Bouton>
+                </div>
+            })}
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
         </li>
+    }
+}
+
+/// Journal des lectures des pièces (le serveur le réserve à qui peut lire le médical).
+#[component]
+fn JournalLectures(episode: Uuid) -> impl IntoView {
+    let lignes = RwSignal::new(None::<Result<Vec<String>, String>>);
+    let voir = move || {
+        spawn_local(async move {
+            lignes.set(Some(
+                session::client()
+                    .lectures_justificatifs(episode)
+                    .await
+                    .map(|l| {
+                        l.into_iter()
+                            .map(|x| {
+                                format!(
+                                    "{} · {}{}",
+                                    date_heure_paris(x.quand),
+                                    x.lecteur,
+                                    if x.medical {
+                                        " · pièce médicale"
+                                    } else {
+                                        ""
+                                    }
+                                )
+                            })
+                            .collect()
+                    })
+                    .map_err(message_echec),
+            ));
+        });
+    };
+    view! {
+        <p><Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| voir())>"Qui a lu les pièces"</Bouton></p>
+        {move || lignes.get().map(|r| match r {
+            Err(m) => view! { <Alerte niveau=Niveau::Erreur titre=m/> }.into_any(),
+            Ok(l) if l.is_empty() => view! { <p class="texte-attenue">"Aucune lecture enregistrée."</p> }.into_any(),
+            Ok(l) => view! { <ul>{l.into_iter().map(|t| view! { <li>{t}</li> }).collect_view()}</ul> }.into_any(),
+        })}
     }
 }
 

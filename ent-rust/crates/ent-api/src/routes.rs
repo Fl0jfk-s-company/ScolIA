@@ -14678,6 +14678,14 @@ pub struct PolitiqueSecuriteDto {
     /// l'écriture : inchangé.
     #[serde(default)]
     pub passkey_reset_delai_heures: Option<i32>,
+    /// `AAAA-MM-JJ` : jour à partir duquel la passkey est obligatoire ; `""` : tout de suite. Absent à
+    /// l'écriture : inchangé.
+    #[serde(default)]
+    pub passkey_obligatoire_le: Option<String>,
+}
+
+fn date_passkey(le: Option<chrono::NaiveDate>) -> Option<String> {
+    Some(le.map(|d| d.to_string()).unwrap_or_default())
 }
 
 async fn get_politique_securite(
@@ -14695,6 +14703,7 @@ async fn get_politique_securite(
     Ok(Json(PolitiqueSecuriteDto {
         passkey_obligatoire_roles: p.passkey_obligatoire_roles,
         passkey_reset_delai_heures: Some(p.passkey_reset_delai_heures),
+        passkey_obligatoire_le: date_passkey(p.passkey_obligatoire_le),
     }))
 }
 
@@ -14703,6 +14712,18 @@ async fn put_politique_securite(
     session: EntSession,
     Json(body): Json<PolitiqueSecuriteDto>,
 ) -> Result<Json<PolitiqueSecuriteDto>, (StatusCode, String)> {
+    if let Some(t) = body.passkey_obligatoire_le.as_deref().map(str::trim) {
+        let le = if t.is_empty() {
+            None
+        } else {
+            Some(t.parse::<chrono::NaiveDate>().map_err(|_| (StatusCode::BAD_REQUEST, "date attendue : AAAA-MM-JJ".to_string()))?)
+        };
+        state
+            .ent
+            .definir_date_passkey_for_actor(session.etablissement_id, &session.role, le)
+            .await
+            .map_err(map_db)?;
+    }
     let p = state
         .ent
         .definir_politique_securite_for_actor(
@@ -14717,6 +14738,7 @@ async fn put_politique_securite(
     Ok(Json(PolitiqueSecuriteDto {
         passkey_obligatoire_roles: p.passkey_obligatoire_roles,
         passkey_reset_delai_heures: Some(p.passkey_reset_delai_heures),
+        passkey_obligatoire_le: date_passkey(p.passkey_obligatoire_le),
     }))
 }
 

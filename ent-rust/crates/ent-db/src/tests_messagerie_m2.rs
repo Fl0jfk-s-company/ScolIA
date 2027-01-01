@@ -890,4 +890,16 @@ async fn m2_majorite_les_responsables_sortent_des_fils_ouverts_a_propos_de_l_ele
     );
     // Idempotent.
     assert_eq!(ent.appliquer_majorite_eleve(etab, eleve).await.unwrap(), 0);
+    // Date de naissance saisie par erreur puis corrigée : la tâche rouvre la lecture.
+    let mut tx = ent.pool().begin().await.unwrap();
+    sqlx::query("SELECT set_config('ent.identite_projection', 'on', true)").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE ent_eleve SET date_naissance = $2 WHERE id = $1")
+        .bind(eleve)
+        .bind(domain_eleve::horloge::jour_paris() - Duration::days(365 * 12))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    ent.appliquer_majorite_messagerie_tache().await.unwrap();
+    assert!(lit(&ent, etab, mere, Role::Parent, a_propos).await, "erreur rattrapée");
 }

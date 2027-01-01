@@ -2598,7 +2598,7 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : rien ne 
         token: &str,
         public_base_url: &str,
     ) -> Result<DateTime<Utc>, EntDbError> {
-        self.demarrer_recuperation_passkey(token, public_base_url, crate::recuperation_repo::delai_securite_heures())
+        self.demarrer_recuperation_passkey(token, public_base_url, crate::recuperation_repo::delai_securite_heures(), false)
             .await
     }
 
@@ -2608,6 +2608,7 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : rien ne 
         token: &str,
         public_base_url: &str,
         delai: i64,
+        par_direction: bool,
     ) -> Result<DateTime<Utc>, EntDbError> {
         if public_base_url.trim().is_empty() || !self.mailer.is_ready() {
             return Err(EntDbError::EnvoiImpossible);
@@ -2616,26 +2617,36 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : rien ne 
         let (final_raw, final_hash) = generate_reset_token();
         let demande = self
             .recup
-            .confirmer(&hash_token(token.trim()), &annul_hash, &final_hash, delai)
+            .confirmer(&hash_token(token.trim()), &annul_hash, &final_hash, delai, par_direction)
             .await?
             .ok_or(EntDbError::RecuperationLienInvalide)?;
         let to = self.auth.resolve_user_email(demande.user_id).await?;
         let base = public_base_url.trim_end_matches('/');
         let quand = demande.effective_at.format("%d/%m/%Y à %H:%M UTC");
-        let envoi = self
-            .mailer
-            .send(OutgoingMail {
-                to: to.clone(),
-                subject: "Récupération de passkey en cours — annulez si ce n'est pas vous".into(),
-                body_text: format!(
-                    "Bonjour,\n\nUne récupération de votre passkey est en cours. Ce n'est pas vous ? \
+        let corps = if par_direction {
+            format!(
+                "Bonjour,\n\nVotre établissement a demandé le retrait des passkeys de votre compte (appareil perdu ou volé). \
+Il s'appliquera automatiquement à partir du {quand} : vos sessions seront fermées et vous vous reconnecterez par mot de passe \
+(si vous n'en avez pas de connu, utilisez « mot de passe oublié »).\n\n\
+Pour l'empêcher, si l'établissement se trompe :\n{base}/recuperation-passkey/annuler?token={annul_raw}\n"
+            )
+        } else {
+            format!(
+                "Bonjour,\n\nUne récupération de votre passkey est en cours. Ce n'est pas vous ? \
 Annulez-la immédiatement :\n{base}/recuperation-passkey/annuler?token={annul_raw}\n\n\
 Si c'est bien vous : à partir du {quand}, ouvrez ce lien pour supprimer vos passkeys et vous reconnecter \
 par mot de passe (toutes vos sessions seront fermées ; si vous n'avez pas de mot de passe connu, utilisez \
 « mot de passe oublié » ensuite) :\n{base}/recuperation-passkey/finaliser?token={final_raw}\n\n\
 Ce dernier lien reste valable {} h après cette date. Une connexion réussie par passkey annule aussi la récupération.\n",
-                    crate::recuperation_repo::FINALISATION_FENETRE_HEURES,
-                ),
+                crate::recuperation_repo::FINALISATION_FENETRE_HEURES,
+            )
+        };
+        let envoi = self
+            .mailer
+            .send(OutgoingMail {
+                to: to.clone(),
+                subject: "Récupération de passkey en cours — annulez si ce n'est pas vous".into(),
+                body_text: corps,
                 attachments: vec![],
             })
             .await;
@@ -2701,6 +2712,28 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
                 Ok(())
             }
         }
+    }
+
+    /// Socle 1 A8 : applique les retraits de passkeys demandés par la direction dont le délai est écoulé.
+    pub async fn appliquer_retraits_passkeys_echus(&self) -> Result<usize, EntDbError> {
+        let mut n = 0;
+        for id in self.recup.retraits_direction_echus().await? {
+            let Some((user_id, etab, passkeys, sessions)) = self.recup.appliquer_retrait_direction(id).await? else {
+                continue;
+            };
+            n += 1;
+            self.securite_comptes.supprimer_codes(user_id).await?;
+            let email = self.auth.resolve_user_email(user_id).await.unwrap_or_default();
+            self.audit_recuperation_passkey(
+                user_id,
+                &email,
+                "passkey_recuperation_finalisee",
+                "Passkeys retirées à l'échéance demandée par la direction",
+                json!({ "etablissement_id": etab, "passkeys_retirees": passkeys, "sessions_revoquees": sessions }),
+            )
+            .await;
+        }
+        Ok(n)
     }
 
     /// Purge les demandes de récupération closes/périmées (maintenance boot).
@@ -5965,7 +5998,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             // secret aléatoire que personne ne connaît ; le responsable définit
             // le sien via le lien d'activation (flux « mot de passe oublié »).
             let pwd_alea = ent_auth::generate_temp_password();
-            let created = self
+            let created = match self
                 .register_user(
                     email,
                     pwd_alea.as_str(),
@@ -5973,7 +6006,67 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     etablissement_id,
                     Role::Parent.as_str(),
                 )
-                .await?;
+                .await
+            {
+                Ok(u) => u,
+                // C1 : adresse connue dans un **autre** établissement. Même réponse qu'un succès (pas d'oracle
+                // d'existence) ; le responsable est noté ici **sans compte**, aucun compte n'est touché.
+                Err(EntDbError::Auth(ent_auth::AuthError::EmailTaken))
+                    if !self.auth.email_membre_de(etablissement_id, email).await? =>
+                {
+                    let nom = display_name.map(str::trim).filter(|n| !n.is_empty()).unwrap_or_else(|| {
+                        email.split('@').next().unwrap_or("responsable")
+                    });
+                    let ajout = crate::dossier_personnes::AjoutResponsable {
+                        nouvelle_personne: Some(crate::dossier_personnes::PersonneSaisie {
+                            nom: nom.to_string(),
+                            prenom: None,
+                            civilite: None,
+                            email: Some(email.to_string()),
+                            telephone: telephone.map(str::to_string),
+                            telephone_2: None,
+                            adresse: None,
+                        }),
+                        lien: crate::dossier_personnes::LienSaisie {
+                            personne_id: None,
+                            foyer_id: Some(foyer_id),
+                            lien: lien.to_string(),
+                            autorite_parentale: true,
+                            garde: None,
+                            date_debut: None,
+                            date_fin: None,
+                            peut_voir_notes,
+                            peut_voir_vs,
+                            peut_justifier_absence,
+                            peut_autoriser_sorties,
+                        },
+                    };
+                    if let Err(e) = self
+                        .ajouter_responsable_for_actor(etablissement_id, actor_user_id, role, eleve_id, &ajout)
+                        .await
+                    {
+                        tracing::warn!("rattachement sans compte non enregistré : {e}");
+                    }
+                    return Ok((
+                        EleveLien {
+                            id: Uuid::new_v4(),
+                            etablissement_id,
+                            eleve_id,
+                            user_id: Uuid::new_v4(),
+                            foyer_id: Some(foyer_id),
+                            lien: lien.to_string(),
+                            peut_voir_notes,
+                            peut_voir_vs,
+                            peut_justifier_absence,
+                            peut_autoriser_sorties,
+                            est_payeur,
+                            part_paiement,
+                        },
+                        Some(true),
+                    ));
+                }
+                Err(e) => return Err(e),
+            };
             self.auth.marquer_activation_attendue(created.id).await?;
             compte_cree = true;
             created.id

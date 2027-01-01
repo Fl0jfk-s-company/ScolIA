@@ -224,6 +224,16 @@ async fn la_direction_reinitialise_tout_de_suite_ou_apres_le_delai_choisi() {
         ent.reset_passkeys_direction(etab, dir.id, "direction", prof.id, BASE).await,
         Err(EntDbError::ConflitDossier(_))
     ));
+    // Avant l'échéance : rien. Après : le retrait s'applique sans que personne ne clique.
+    ent.appliquer_retraits_passkeys_echus().await.unwrap();
+    assert_eq!(ent.count_passkeys_for_user(prof.id).await.unwrap(), 1);
+    sqlx::query("UPDATE ent_recuperation_passkey SET effective_at = now() - interval '1 minute' WHERE user_id = $1 AND statut = 'en_attente'")
+        .bind(prof.id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.appliquer_retraits_passkeys_echus().await.unwrap();
+    assert_eq!(ent.count_passkeys_for_user(prof.id).await.unwrap(), 0);
 }
 
 #[tokio::test]
@@ -336,4 +346,20 @@ async fn acces_de_secours_ici_seulement_une_fois_et_clos_avec_la_recuperation() 
     ent.secours_clore_for_actor(etab, dir.id, "direction", c.id).await.unwrap();
     assert!(ent.resolve_session(&format!("Bearer {}", s.token)).await.is_err());
     assert!(ent.secours_clore_for_actor(etab, dir.id, "direction", c.id).await.is_err_and(|e| conflit(&e)));
+}
+
+/// Socle 1 A2 : avant la date fixée, l'obligation de passkey ne bloque personne ; le jour venu, elle vaut.
+#[tokio::test]
+async fn passkey_obligatoire_a_partir_d_une_date() {
+    let Some(ent) = ent().await else { return };
+    let etab = Uuid::new_v4();
+    let dir = compte(&ent, etab, Role::Direction).await;
+    let demain = chrono::Utc::now().date_naive() + chrono::Duration::days(3);
+    assert!(matches!(ent.definir_date_passkey_for_actor(etab, "prof", Some(demain)).await, Err(EntDbError::Forbidden)));
+    ent.definir_date_passkey_for_actor(etab, "direction", Some(demain)).await.unwrap();
+    ent.definir_politique_securite_for_actor(etab, dir.id, "direction", &["prof".into()], None).await.unwrap();
+    assert!(!ent.passkey_obligatoire(etab, "prof").await.unwrap(), "pas avant la date");
+    let hier = chrono::Utc::now().date_naive() - chrono::Duration::days(3);
+    ent.definir_date_passkey_for_actor(etab, "direction", Some(hier)).await.unwrap();
+    assert!(ent.passkey_obligatoire(etab, "prof").await.unwrap());
 }
