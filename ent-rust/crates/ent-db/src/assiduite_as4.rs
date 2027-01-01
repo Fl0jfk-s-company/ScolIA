@@ -1222,8 +1222,8 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let mut lignes: Vec<ent_types::assiduite::LigneClasseJourDto> = Vec::new();
-        fn ligne<'a>(l: &'a mut Vec<ent_types::assiduite::LigneClasseJourDto>, id: Uuid, nom: String)
-            -> &'a mut ent_types::assiduite::LigneClasseJourDto {
+        fn ligne(l: &mut Vec<ent_types::assiduite::LigneClasseJourDto>, id: Uuid, nom: String)
+            -> &mut ent_types::assiduite::LigneClasseJourDto {
             let i = l.iter().position(|x| x.eleve_id == id).unwrap_or_else(|| {
                 l.push(ent_types::assiduite::LigneClasseJourDto {
                     eleve_id: id, nom, absences: Vec::new(), retards: Vec::new(), etat: None, motif: None,
