@@ -3904,6 +3904,93 @@ pub(crate) async fn comptes_payeurs(
     Ok(rows.into_iter().map(|r| r.0).collect())
 }
 
+/// Payeurs du foyer visés par une interdiction de communication (ou une ordonnance de protection) : on ne leur écrit pas.
+/// La facture du compte porte tous ses enfants : interdit pour l'un, rien ne part (même règle que le courriel).
+pub(crate) async fn payeurs_interdits(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+) -> Result<std::collections::HashSet<Uuid>, EntDbError> {
+    let rows: Vec<(Uuid,)> = sqlx::query_as(
+        "SELECT DISTINCT l.user_id
+           FROM ent_fin_payeur_compte pc
+           JOIN ent_eleve_lien l ON l.etablissement_id = pc.etablissement_id AND l.id = pc.lien_id
+          CROSS JOIN LATERAL ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id, l.created_at) x
+          WHERE pc.etablissement_id = $1 AND pc.foyer_id = $2 AND l.user_id IS NOT NULL
+            AND ('communication' = ANY (x.objet) OR x.fondement = 'ordonnance_protection')",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(rows.into_iter().map(|r| r.0).collect())
+}
+
+/// Un payeur écarté ne disparaît pas en silence : la comptabilité est prévenue, sans le motif. `cle` dédoublonne.
+pub(crate) async fn signaler_avis_non_envoye(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+    cle: &str,
+    titre: &str,
+) -> Result<(), EntDbError> {
+    let mut comptes: Vec<Uuid> = Vec::new();
+    for role in ["compta", "direction"] {
+        comptes = sqlx::query_scalar(
+            "SELECT DISTINCT user_id FROM ent_membership WHERE etablissement_id = $1 AND role = $2",
+        )
+        .bind(etab)
+        .bind(role)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        if !comptes.is_empty() {
+            break;
+        }
+    }
+    let famille: Option<String> =
+        sqlx::query_scalar("SELECT libelle FROM ent_foyer WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(foyer)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
+    let corps = format!(
+        "Avis non envoyé, à traiter à la main : « {titre} », un payeur du foyer {}.",
+        famille.unwrap_or_default()
+    );
+    let avis = crate::notif_modules::Avis {
+        etablissement_id: etab,
+        kind: "fin.avis_non_envoye",
+        titre: "Avis non envoyé à un payeur",
+        corps: &corps,
+        eleve_id: None,
+        objet_id: foyer,
+        cle: format!("avis-non-envoye:{cle}"),
+    };
+    crate::notif_modules::notifier_comptes(conn, &avis, &comptes).await?;
+    Ok(())
+}
+
+/// Les comptes à prévenir parmi `comptes`, pour le foyer ; ceux qu'une interdiction écarte sont signalés à la
+/// comptabilité.
+pub(crate) async fn payeurs_a_prevenir(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+    comptes: Vec<Uuid>,
+    cle: &str,
+    titre: &str,
+) -> Result<Vec<Uuid>, EntDbError> {
+    let interdits = payeurs_interdits(conn, etab, foyer).await?;
+    let (ecartes, gardes): (Vec<Uuid>, Vec<Uuid>) = comptes.into_iter().partition(|c| interdits.contains(c));
+    if !ecartes.is_empty() {
+        signaler_avis_non_envoye(conn, etab, foyer, cle, titre).await?;
+    }
+    Ok(gardes)
+}
+
 /// Mandats du foyer dont le compte est payeur ou signataire (le plus récent d'abord, avec « actif »). Un mandat sans
 /// payeur désigné (ancien) ne se montre que s'il n'y a aucun autre compte payeur.
 pub(crate) async fn mandats_de_l_acteur(
@@ -3941,6 +4028,7 @@ pub(crate) async fn notifier_payeurs(
     corps: &str,
 ) -> Result<i64, EntDbError> {
     let comptes = comptes_payeurs(conn, etab, foyer).await?;
+    let comptes = payeurs_a_prevenir(conn, etab, foyer, comptes, &format!("{evenement}:{kind}"), titre).await?;
     let avis = crate::notif_modules::Avis {
         etablissement_id: etab,
         kind,

@@ -1017,6 +1017,7 @@ impl PgEnt {
             Some(p) => vec![p],
             None => comptes_payeurs(&mut tx, etab, l.foyer_id).await?,
         };
+        let destinataires = crate::finances::payeurs_a_prevenir(&mut tx, etab, l.foyer_id, destinataires, &format!("mandat:{e}"), "Signez votre mandat de prélèvement en ligne").await?;
         for u in destinataires {
             notifier(&mut tx, etab, u, e, "paiements.mandat_invitation", "Signez votre mandat de prélèvement en ligne",
                 "Votre mandat de prélèvement reste valable ; nous vous invitons à le signer en ligne depuis votre espace famille.").await?;
@@ -1100,6 +1101,7 @@ impl PgEnt {
                         Some(p) => vec![p],
                         None => comptes_payeurs(&mut tx, etab, foyer).await?,
                     };
+                    let dest = crate::finances::payeurs_a_prevenir(&mut tx, etab, foyer, dest, &format!("caducite:{e}"), "Votre mandat de prélèvement va expirer").await?;
                     for u in dest {
                         notifier(&mut tx, etab, u, e, "paiements.mandat_avis_caducite", "Votre mandat de prélèvement va expirer",
                             "Faute de prélèvement depuis 36 mois, votre mandat sera caduc dans 30 jours ; un nouveau mandat sera nécessaire.").await?;

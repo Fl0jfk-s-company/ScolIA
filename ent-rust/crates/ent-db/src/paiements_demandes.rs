@@ -385,6 +385,7 @@ impl PgEnt {
         .map_err(db)?;
         evt(&mut tx, etab, "paiements.demande_reponse", id, Some(actor), &[]).await?;
         let payeurs = crate::finances::comptes_payeurs(&mut tx, etab, foyer).await?;
+        let payeurs = crate::finances::payeurs_a_prevenir(&mut tx, etab, foyer, payeurs, &format!("demande:{id}"), "Réponse sur une échéance").await?;
         notifier_comptes(
             &mut tx,
             &Avis {
@@ -452,6 +453,7 @@ impl PgEnt {
         .map_err(db)?;
         evt(&mut tx, etab, "paiements.demande_levee", id, Some(actor), &[]).await?;
         let payeurs = crate::finances::comptes_payeurs(&mut tx, etab, foyer).await?;
+        let payeurs = crate::finances::payeurs_a_prevenir(&mut tx, etab, foyer, payeurs, &format!("demande:{id}"), "Réponse sur une échéance").await?;
         notifier_comptes(
             &mut tx,
             &Avis {
