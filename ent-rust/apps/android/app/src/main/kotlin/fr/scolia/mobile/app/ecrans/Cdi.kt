@@ -47,6 +47,8 @@ import fr.scolia.mobile.core.annulerPlaceCdi
 import fr.scolia.mobile.core.placesCdi
 import fr.scolia.mobile.core.reserverPlaceCdi
 import fr.scolia.mobile.core.reserverNoticeCdi
+import fr.scolia.mobile.core.demanderTitresCdi
+import fr.scolia.mobile.core.titresEnRetardCdi
 import kotlinx.coroutines.launch
 
 /** Déclaration de l'écran « CDI » (une ligne dans [RegistreEcrans]). */
@@ -67,9 +69,19 @@ fun EcranCdi(modele: AppModele, c: EtatConnexion.Connecte) {
                 AvecEnfants(modele) { e ->
                     Chargeur("cdi-enfant-${e.id}", modele::sessionPerdue, { directCdi(modele.client!!.pretsEnfantCdi(e.id)) }) { p, _ ->
                         Ligne(e.prenom, Cdi.libelleFamille(p), p.prochaineEcheance?.let { "prochaine échéance ${Cdi.jour(it)}" })
+                        if (p.enCours > 0) {
+                            BoutonEnvoi(modele, "cdi-titres-${e.id}", "Demander les titres au documentaliste", "cdi-titres:${e.id}", "Demande envoyée au documentaliste, qui vous répondra par la messagerie.") { k ->
+                                modele.client!!.demanderTitresCdi(e.id, k)
+                            }
+                        }
+                    }
+                    Chargeur("cdi-retards-${e.id}", modele::sessionPerdue, {
+                        directCdi(try { modele.client!!.titresEnRetardCdi(e.id) } catch (x: ErreurApi.Introuvable) { emptyList() })
+                    }) { titres, _ ->
+                        if (titres.isNotEmpty()) Text("En retard depuis plus de trois semaines : ${titres.joinToString(", ")}", Modifier.testTag("cdi-retards-${e.id}"))
                     }
                 }
-                Text("Les titres ne sont pas montrés aux familles.", style = MaterialTheme.typography.bodySmall)
+                Text(Cdi.PHRASE_VIE_PRIVEE, style = MaterialTheme.typography.bodySmall)
             }
             else -> MesPretsCdi(modele, c.espace.profil == Profil.ELEVE)
         }

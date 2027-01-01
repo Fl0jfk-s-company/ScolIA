@@ -3,6 +3,7 @@ package fr.scolia.mobile.core
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 
 // ---------- CDI : mes prêts, réservations, prolongation (socle 45, lot BIB3) ----------
 // Sources : `ent-db/src/cdi_reservation.rs` (`MesPrets`, `ReservationVue`, `PretsEnfant`), `cdi_pret.rs` (`PretVue`),
@@ -131,6 +132,9 @@ object Cdi {
     /** Une réservation n'a de sens que si tous les exemplaires sont sortis (le serveur refuse sinon). */
     fun reservable(n: NoticeCdi): Boolean = n.exemplaires > 0 && n.disponibles == 0L
 
+    const val PHRASE_VIE_PRIVEE =
+        "Pour sa vie privée, le titre des documents empruntés par votre enfant n'est pas affiché, sauf, avant 15 ans, après un long retard."
+
     fun libelleFamille(p: PretsEnfantCdi): String = when {
         p.enCours == 0L -> "Aucun prêt en cours"
         p.enRetard > 0 -> "${p.enCours} prêt${if (p.enCours > 1) "s" else ""} en cours, dont ${p.enRetard} en retard"
@@ -199,4 +203,13 @@ suspend fun ApiClient.reserverNoticeCdi(noticeId: String, cle: String? = null): 
 
 suspend fun ApiClient.annulerReservationCdi(reservationId: String, cle: String? = null) {
     envoyerSansReponse("POST", "/cdi/moi/reservations/${ApiClient.seg(reservationId)}/annulation", "{}", cle)
+}
+
+/** Titres en retard de plus de trois semaines, seulement avant 15 ans et si l'établissement l'a réglé (le serveur décide). */
+suspend fun ApiClient.titresEnRetardCdi(eleveId: String): List<String> =
+    get("/cdi/enfants/${ApiClient.seg(eleveId)}/retards", ListSerializer(String.serializer()))
+
+/** Le parent demande les titres empruntés : le documentaliste répond par la messagerie. */
+suspend fun ApiClient.demanderTitresCdi(eleveId: String, cle: String? = null) {
+    postSansReponse("/cdi/enfants/${ApiClient.seg(eleveId)}/titres/demande", cle = cle)
 }

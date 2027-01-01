@@ -19,8 +19,19 @@ struct EcranCdi: View {
                 List {
                     Chargeur(modele: modele, cle: "cdi-enfant-\(enfant.id)", charger: { direct(try await modele.client!.pretsEnfantCdi(enfant.id)) }) { p, _ in
                         Ligne(titre: enfant.prenom, detail: Cdi.libelleFamille(p), droite: p.prochaineEcheance.map { "prochaine échéance \(Cdi.jour($0))" })
+                        if p.enCours > 0 {
+                            BoutonEnvoi(modele: modele, id: "cdi-titres-\(enfant.id)", libelle: "Demander les titres au documentaliste",
+                                        intention: "cdi-titres:\(enfant.id)", fait: "Demande envoyée au documentaliste, qui vous répondra par la messagerie.") { k in
+                                try await modele.client!.demanderTitresCdi(enfant.id, cle: k)
+                            }
+                        }
                     }
-                    Text("Les titres ne sont pas montrés aux familles.").font(Academie.police(.footnote))
+                    Chargeur(modele: modele, cle: "cdi-retards-\(enfant.id)", charger: { () async throws -> Lecture<[String]> in
+                        do { return direct(try await modele.client!.titresEnRetardCdi(enfant.id)) } catch ErreurApi.introuvable { return direct([String]()) }
+                    }) { titres, _ in
+                        if !titres.isEmpty { Text("En retard depuis plus de trois semaines : \(titres.joined(separator: ", "))") }
+                    }
+                    Text(Cdi.phraseViePrivee).font(Academie.police(.footnote))
                 }
             }
             .navigationTitle("CDI")

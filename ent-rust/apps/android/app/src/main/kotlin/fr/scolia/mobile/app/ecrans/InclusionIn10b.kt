@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import fr.scolia.mobile.app.AppModele
+import fr.scolia.mobile.core.accuserConvocation
 import fr.scolia.mobile.app.ui.Chargeur
 import fr.scolia.mobile.app.ui.Ligne
 import fr.scolia.mobile.app.ui.Titre
@@ -81,13 +82,13 @@ fun EcranMesConvocations(modele: AppModele) {
         Titre("Convocations")
         Chargeur("mes-convocations-${langue ?: "fr"}", modele::sessionPerdue, { directe(sansOracle<List<MaConvocation>>(emptyList()) { client.mesConvocations(langue) }) }) { liste, _ ->
             if (liste.isEmpty()) Text("Aucune convocation.")
-            liste.forEach { c -> Convocation(c, langue) }
+            liste.forEach { c -> Convocation(modele, c, langue) }
         }
     }
 }
 
 @Composable
-private fun Convocation(c: MaConvocation, langue: String?) {
+private fun Convocation(modele: AppModele, c: MaConvocation, langue: String?) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Ligne(
             "${InclusionIn10b.libelleNature(c.nature)} — ${c.prenom} ${c.nom}",
@@ -104,6 +105,16 @@ private fun Convocation(c: MaConvocation, langue: String?) {
         c.releve?.takeIf { it.isNotEmpty() }?.let { r ->
             Text("Décisions prises", style = MaterialTheme.typography.titleSmall)
             r.forEach { Text("• ${InclusionIn10b.libelleDecision(it)}") }
+        }
+        if (!c.accuseConvocation) {
+            BoutonEnvoi(modele, "convocation-accuse-${c.reunionId}", "J'ai bien reçu la convocation", "convocation-accuse:${c.reunionId}", "Réception notée.") { k ->
+                modele.client!!.accuserConvocation(c.reunionId, "convocation", k)
+            }
+        }
+        if (c.releve != null && !c.accuseReleve) {
+            BoutonEnvoi(modele, "releve-accuse-${c.reunionId}", "J'ai pris connaissance du relevé", "releve-accuse:${c.reunionId}", "Réception notée.") { k ->
+                modele.client!!.accuserConvocation(c.reunionId, "releve", k)
+            }
         }
         HorizontalDivider(Modifier.padding(top = 4.dp))
     }
