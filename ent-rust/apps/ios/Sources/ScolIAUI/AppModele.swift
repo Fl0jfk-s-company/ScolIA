@@ -29,6 +29,8 @@ public final class AppModele {
     public private(set) var client: ApiClient?
     /// Clés d'idempotence gardées par intention pour les nouveaux essais (§5.5).
     @ObservationIgnored public let cles = ClesIntention()
+    /// Comptoir du CDI pendant une coupure (CDI-258).
+    @ObservationIgnored public private(set) lazy var fileComptoir = FileComptoir(cache: cache)
     public private(set) var lecteur: LecteurHorsLigne?
 
     /// Phrases de l'interface dans la langue choisie (socle 29) ; `nil` : français. Jamais gardé sur l'appareil.

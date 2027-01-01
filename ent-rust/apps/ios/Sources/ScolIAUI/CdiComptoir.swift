@@ -25,6 +25,9 @@ struct EcranCdiComptoir: View {
     @State private var scanner = false
     @State private var derogation: OuvrirPretCdiBody?
     @State private var raison = ""
+    // Carte lue pendant une coupure : les prêts sont gardés jusqu'au retour du réseau.
+    @State private var horsLigne = false
+    @State private var file = EtatFileComptoir()
 
     private static let formats: [AVMetadataObject.ObjectType] = [.code128, .code39, .ean13, .qr]
 
@@ -57,6 +60,26 @@ struct EcranCdiComptoir: View {
                 .disabled(occupe || saisie.trimmingCharacters(in: .whitespaces).isEmpty)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("cdi-valider-saisie")
+            }
+            if !file.attente.isEmpty {
+                Section("\(file.attente.count) opération(s) en attente d'envoi") {
+                    ForEach(file.attente, id: \.cle) { Text(FileComptoir.libelle($0)) }
+                    Button("Envoyer maintenant") { envoyerFile() }
+                        .disabled(occupe)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("cdi-envoyer")
+                }
+            }
+            if !file.conflits.isEmpty {
+                Section("Refusés à l'envoi : à régler au comptoir") {
+                    ForEach(Array(file.conflits.enumerated()), id: \.offset) { Text(FileComptoir.libelleConflit($0.element)) }
+                    Button("C'est réglé") { modele.fileComptoir.oublierConflits(); file = modele.fileComptoir.etat() }
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("cdi-conflits-vus")
+                }
+            }
+            if emprunteur == nil && horsLigne {
+                Button("Terminer ce passage") { terminer() }.frame(minHeight: 44)
             }
             if let e = emprunteur {
                 Section("Emprunteur") {
@@ -101,6 +124,10 @@ struct EcranCdiComptoir: View {
             Text("Le catalogage, les cartes et les séries de classe se font sur le web.").font(Academie.police(.footnote))
         }
         .navigationTitle("Comptoir du CDI")
+        .task {
+            file = modele.fileComptoir.etat()
+            if !file.attente.isEmpty { envoyerFile() }
+        }
         .sheet(isPresented: $scanner) {
             ScannerQR(consigne: emprunteur == nil && mode == "pret" ? "Caméra : visez la carte de l'emprunteur" : "Caméra : visez le code-barres de l'exemplaire",
                       formats: Self.formats) { code in
@@ -170,6 +197,24 @@ struct EcranCdiComptoir: View {
         prets = []
         derogation = nil
         raison = ""
+        horsLigne = false
+    }
+
+    private func garder(_ genre: String, _ code: String, _ j: String?, _ cle: String) {
+        let op = OperationComptoir(cle: cle, genre: genre, code: code, jeton: j)
+        if modele.fileComptoir.ajouter(op) {
+            info = "Pas de réseau : \(FileComptoir.libelle(op).lowercased()) gardé sur l'appareil, envoi au retour du réseau."
+        } else {
+            erreur = "Trop d'opérations en attente : retrouvez le réseau avant de continuer."
+        }
+        file = modele.fileComptoir.etat()
+    }
+
+    private func envoyerFile() {
+        agir {
+            file = try await modele.fileComptoir.synchroniser { try await modele.client!.envoyerOperationComptoir($0) }
+            if file.attente.isEmpty { info = "Tout est envoyé." }
+        }
     }
 
     private func rafraichir(_ j: String) async throws {
@@ -181,16 +226,27 @@ struct EcranCdiComptoir: View {
     private func identifier(_ j: String) {
         agir {
             terminer()
-            try await rafraichir(j)
-            jeton = j
             mode = "pret"
             exemplaire = nil
+            do {
+                try await rafraichir(j)
+            } catch ErreurApi.horsLigne {
+                horsLigne = true
+                info = "Carte lue sans réseau : les prêts seront vérifiés à l'envoi."
+            }
+            jeton = j
         }
     }
 
     private func preter(_ code: String, motif: String? = nil) {
-        guard let j = jeton, let e = emprunteur else {
+        guard let j = jeton, emprunteur != nil || horsLigne else {
             erreur = "Scannez d'abord la carte de l'emprunteur."
+            return
+        }
+        guard let e = emprunteur else {
+            info = nil
+            erreur = nil
+            garder("pret", code, j, UUID().uuidString.lowercased())
             return
         }
         let corps = OuvrirPretCdiBody(jeton: j, codeBarres: code, derogationMotif: motif)
@@ -205,6 +261,10 @@ struct EcranCdiComptoir: View {
                 if motif == nil && ComptoirCdi.derogationPossible(error) {
                     erreur = error.localizedDescription
                     derogation = corps
+                } else if motif == nil, case ErreurApi.horsLigne = error {
+                    let intention = ComptoirCdi.intentionPret(e.personneId, code)
+                    garder("pret", code, j, modele.cles.cle(intention))
+                    modele.cles.oublier(intention)
                 } else {
                     throw error
                 }
@@ -214,9 +274,15 @@ struct EcranCdiComptoir: View {
 
     private func rendre(_ code: String) {
         agir {
-            let r = try await modele.cles.executer(ComptoirCdi.intentionRetour(code)) { k in try await modele.client!.retourCdi(code, cle: k) }
-            info = ComptoirCdi.libelleRetour(r)
-            if let j = jeton { try await rafraichir(j) }
+            let intention = ComptoirCdi.intentionRetour(code)
+            do {
+                let r = try await modele.cles.executer(intention) { k in try await modele.client!.retourCdi(code, cle: k) }
+                info = ComptoirCdi.libelleRetour(r)
+                if let j = jeton { try await rafraichir(j) }
+            } catch ErreurApi.horsLigne {
+                garder("retour", code, nil, modele.cles.cle(intention))
+                modele.cles.oublier(intention)
+            }
         }
     }
 

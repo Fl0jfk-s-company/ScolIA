@@ -27,6 +27,7 @@ import fr.scolia.mobile.core.envoyerEnAttente
 import fr.scolia.mobile.core.FicheAppelVoyage
 import fr.scolia.mobile.core.JournalAppelsVoyage
 import fr.scolia.mobile.core.ClesIntention
+import fr.scolia.mobile.core.FileComptoir
 import fr.scolia.mobile.core.CoffreFichesSecours
 import fr.scolia.mobile.core.fichesSecours
 import fr.scolia.mobile.core.EntreeCache
@@ -145,6 +146,8 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         private set
     /** Clés d'idempotence gardées par intention pour les nouveaux essais (§5.5). */
     val cles = ClesIntention()
+    /** Comptoir du CDI pendant une coupure (CDI-258) : gardé dans le cache chiffré, effacé à la déconnexion. */
+    val fileComptoir = FileComptoir(cache)
 
     /** M12 : brouillon d'une réponse, gardé chiffré sur le téléphone (24 h au plus, effacé à la déconnexion). */
     private fun cleBrouillon(filId: String) =
