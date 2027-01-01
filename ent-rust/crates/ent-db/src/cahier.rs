@@ -1528,13 +1528,22 @@ impl PgEnt {
         if !(3..=500).contains(&motif.chars().count()) {
             return Err(invalide("indiquez le motif du retrait (3 à 500 caractères)"));
         }
-        if !self
-            .droits_effectifs(a.etablissement_id, a.user_id, a.role)
-            .await?
-            .iter()
-            .any(|d| d.action == Action::CahierViser && d.portee == Portee::Etablissement)
-        {
+        if !self.cdt_droit_etab(a, Action::CahierViser).await? && !self.cdt_droit_etab(a, Action::CahierRetirer).await? {
             return Err(EntDbError::Forbidden);
+        }
+        // Un travail donné depuis le nouveau cahier n'est ici que recopié : c'est l'original qu'on retire, sinon il
+        // resterait publié. Les travaux repris de l'ancien cahier ont un identifiant d'origine différent.
+        let original: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ent_cdt_travail WHERE etablissement_id = $1 AND (id = $2 OR ancien_id = $2)
+              ORDER BY (ancien_id = $2) DESC NULLS LAST LIMIT 1",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .fetch_optional(&mut *TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?)
+        .await
+        .map_err(db)?;
+        if let Some(original) = original {
+            return self.cdt_travail_retirer(a, original, motif).await.map(|_| ());
         }
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
         let t: TravailRow = sqlx::query_as(&format!(

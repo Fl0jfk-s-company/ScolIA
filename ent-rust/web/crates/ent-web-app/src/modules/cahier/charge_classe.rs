@@ -112,7 +112,7 @@ fn RetraitTravaux(classe: Uuid) -> impl IntoView {
                                                 return;
                                             }
                                             ecriture.lancer(async move {
-                                                session::client().cdt_travail_retirer(id, m.trim()).await?;
+                                                session::client().cahier_retirer_travail(id, m.trim()).await?;
                                                 Ok("Travail retiré de la diffusion.".to_string())
                                             });
                                         })>"Retirer"</Bouton>
