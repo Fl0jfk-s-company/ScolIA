@@ -99,8 +99,15 @@ async fn echus_tx(
 
 /// Anonymise un dossier et ce qui en dépend. La démarche (courriel du déposant) n'est anonymisée que
 /// lorsqu'aucun autre de ses dossiers ne reste vivant.
-async fn effacer_tx(conn: &mut PgConnection, etab: Uuid, dossier: Uuid) -> Result<(), EntDbError> {
-    let demarche: Option<Uuid> = sqlx::query_scalar(
+///
+/// Geste sans retour : les conditions sont relues dans l'écriture elle-même. `false` : le dossier a été rouvert,
+/// admis ou déjà effacé entre-temps, rien n'est touché.
+async fn effacer_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    dossier: Uuid,
+) -> Result<bool, EntDbError> {
+    let pris: Option<(Option<Uuid>,)> = sqlx::query_as(
         "UPDATE ent_inscription_dossier
             SET eleve_prenom = 'Candidat', eleve_nom = 'effacé ' || left(id::text, 8),
                 eleve_date_naissance = NULL, eleve_ine = NULL, eleve_lieu_naissance = NULL,
@@ -109,13 +116,23 @@ async fn effacer_tx(conn: &mut PgConnection, etab: Uuid, dossier: Uuid) -> Resul
                 deposant_email = NULL, deposant_user_id = NULL, decision_motif = NULL,
                 efface_le = now()
           WHERE etablissement_id = $1 AND id = $2
+            AND eleve_id IS NULL AND efface_le IS NULL AND etat = ANY($3)
           RETURNING demarche_id",
     )
     .bind(etab)
     .bind(dossier)
-    .fetch_one(&mut *conn)
+    .bind(
+        ETATS
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect::<Vec<_>>(),
+    )
+    .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
+    let Some((demarche,)) = pris else {
+        return Ok(false);
+    };
     for requete in [
         "UPDATE ent_inscription_responsable
             SET nom = 'Effacé', prenom = NULL, civilite = NULL, email = NULL, telephone = NULL, adresse = NULL,
@@ -148,7 +165,7 @@ async fn effacer_tx(conn: &mut PgConnection, etab: Uuid, dossier: Uuid) -> Resul
             .map_err(db)?;
     }
     let Some(demarche) = demarche else {
-        return Ok(());
+        return Ok(true);
     };
     let reste: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_inscription_dossier
@@ -160,7 +177,7 @@ async fn effacer_tx(conn: &mut PgConnection, etab: Uuid, dossier: Uuid) -> Resul
     .await
     .map_err(db)?;
     if reste {
-        return Ok(());
+        return Ok(true);
     }
     for requete in [
         "UPDATE ent_inscription_declaration_responsable
@@ -177,7 +194,7 @@ async fn effacer_tx(conn: &mut PgConnection, etab: Uuid, dossier: Uuid) -> Resul
             .await
             .map_err(db)?;
     }
-    Ok(())
+    Ok(true)
 }
 
 impl PgEnt {
@@ -201,8 +218,9 @@ impl PgEnt {
         for (dossier_id, eleve, etat, clos_le) in echus {
             let retenu = retenue_tx(&mut tx, etab, dossier_id).await?;
             if effacer && retenu.is_none() && choisis.contains(&dossier_id) {
-                effacer_tx(&mut tx, etab, dossier_id).await?;
-                effaces += 1;
+                if effacer_tx(&mut tx, etab, dossier_id).await? {
+                    effaces += 1;
+                }
                 continue;
             }
             candidats.push(CandidatAEffacerDto {

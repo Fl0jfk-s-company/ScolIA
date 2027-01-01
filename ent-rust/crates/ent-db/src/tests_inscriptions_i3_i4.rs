@@ -771,6 +771,62 @@ async fn i3_purge_des_non_aboutis() {
     assert!(intact);
 }
 
+/// L'effacement est sans retour : seul le dossier refusé part. Un dossier en cours, un dossier admis (même sans élève encore
+/// créé) et leurs responsables restent intacts, même anciens et même désignés par erreur.
+#[tokio::test]
+async fn i16_effacement_epargne_admis_et_en_cours() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (a, ar) = adm(&c);
+    let (d, dr) = dir(&c);
+    let camp = campagne_avec(&ent, &c, "un_seul", &[regle("livret_famille", "Livret de famille", true, "dossier", vec![])]).await;
+    let mut dossiers = Vec::new();
+    for (nom, decision) in [("Refuse", Some("refuse")), ("Admis", Some("admis")), ("Encours", None)] {
+        let j = verifier(&ent, etab, &email(&nom.to_lowercase())).await;
+        let id = deposer(&ent, etab, &j, camp, nom, None).await;
+        ent.changer_statut_for_actor(etab, a, ar, id, &mise_en_en_instruction(id)).await.unwrap();
+        if let Some(decision) = decision {
+            ent.deposer_reel(etab, &j, id, "livret_famille").await;
+            ent.controler_piece_inscription_for_actor(etab, a, ar, id, "livret_famille", &controle("accepter", None)).await.unwrap();
+            let motif = (decision == "refuse").then(|| "classe complète".to_string());
+            ent.decider_for_actor(etab, d, dr, id, &DecisionBody { decision: decision.into(), motif }).await.unwrap();
+        }
+        dossiers.push(id);
+    }
+    sqlx::query("UPDATE ent_inscription_dossier SET clos_le = now() - interval '900 days' WHERE etablissement_id = $1 AND id = ANY($2)")
+        .bind(etab)
+        .bind(&dossiers)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let empreinte = || async {
+        sqlx::query_as::<_, (Uuid, String)>(
+            "SELECT d.id, md5(d::text || COALESCE((SELECT string_agg(r::text, '|' ORDER BY r.id) FROM ent_inscription_responsable r
+                                                    WHERE r.etablissement_id = d.etablissement_id AND r.dossier_id = d.id), '')
+                          || COALESCE((SELECT m::text FROM ent_inscription_demarche m
+                                        WHERE m.etablissement_id = d.etablissement_id AND m.id = d.demarche_id), ''))
+               FROM ent_inscription_dossier d WHERE d.etablissement_id = $1 AND d.id = ANY($2) ORDER BY d.id",
+        )
+        .bind(etab)
+        .bind(&dossiers[1..])
+        .fetch_all(ent.pool_verif())
+        .await
+        .unwrap()
+    };
+    let avant = empreinte().await;
+    assert_eq!(avant.len(), 2);
+    let ap = ent.effacement_candidats_for_actor(etab, d, dr, false, &[]).await.unwrap();
+    assert_eq!(ap.candidats.iter().map(|x| x.dossier_id).collect::<Vec<_>>(), vec![dossiers[0]]);
+    let r = ent.effacement_candidats_for_actor(etab, d, dr, true, &dossiers).await.unwrap();
+    assert_eq!(r.effaces, 1);
+    assert_eq!(empreinte().await, avant, "un dossier admis ou en cours a été touché");
+    // Rejoué : rien de plus.
+    assert_eq!(ent.effacement_candidats_for_actor(etab, d, dr, true, &dossiers).await.unwrap().effaces, 0);
+}
+
 #[tokio::test]
 async fn i3_droits_et_isolation() {
     let Some((ent, c)) = labo().await else {
