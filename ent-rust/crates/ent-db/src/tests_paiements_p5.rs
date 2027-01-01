@@ -257,13 +257,12 @@ async fn rapprochement_certain_seulement_exceptions_suggestions_et_rejeu_sans_ef
     let res2 = ent.rapprocher_for_actor(etab, u, r, &RapprocherBody { releve_id: Some(releve) }).await.unwrap();
     assert_eq!((res2.examinees, res2.virements_imputes, res2.frais_bancaires), (1, 0, 0));
     assert_eq!(compter(&ent, "SELECT count(*) FROM ent_fin_reglement WHERE etablissement_id = $1", etab).await, avant_reg);
-    // Le lien est vivant, unique et non supprimable ; un lien créé avec son règlement ne s'annule pas seul.
+    // Le lien est vivant, unique et non supprimable.
     let lignes = ent.lignes_releve_for_actor(etab, u, r, releve, Some("rapprochees")).await.unwrap();
     assert_eq!(lignes.len(), 2);
     let lien_virement = lignes.iter().find(|l| l.montant_centimes == virement).and_then(|l| l.rapprochement.clone()).unwrap();
     assert_eq!((lien_virement.mode.as_str(), lien_virement.regle.as_str()), ("auto", "reference_facture"));
     assert!(sqlx::query("DELETE FROM ent_fin_rapprochement WHERE id = $1").bind(lien_virement.id).execute(ent.pool_verif()).await.is_err());
-    assert!(ent.annuler_rapprochement_for_actor(etab, u, r, lien_virement.id, "erreur de saisie").await.is_err());
     // Événements sans montant ni IBAN.
     let (n,): (i64,) = sqlx::query_as(
         "SELECT count(*) FROM ent_outbox WHERE etablissement_id = $1 AND type_name LIKE 'paiements.%' AND (payload::text ~ 'montant' OR payload::text ~ 'FR14')",
@@ -290,6 +289,27 @@ async fn rapprochement_certain_seulement_exceptions_suggestions_et_rejeu_sans_ef
     // État du mois.
     let etat = ent.etat_rapprochement_for_actor(etab, u, r, Some("2026-03")).await.unwrap();
     assert!(etat.lignes >= 3 && etat.rapprochees_auto >= 2);
+    // Virement imputé à tort, défait par un double clic : un seul geste passe, une seule contre-passation.
+    let (reglement,): (Uuid,) = sqlx::query_as("SELECT objet_id FROM ent_fin_rapprochement WHERE id = $1").bind(lien_virement.id).fetch_one(ent.pool_verif()).await.unwrap();
+    let (a, b) = tokio::join!(
+        ent.annuler_rapprochement_for_actor(etab, u, r, lien_virement.id, "mauvaise famille"),
+        ent.annuler_rapprochement_for_actor(etab, u, r, lien_virement.id, "mauvaise famille"),
+    );
+    assert_eq!(usize::from(a.is_ok()) + usize::from(b.is_ok()), 1, "{a:?} {b:?}");
+    let (lignes_enc, solde): (i64, i64) = sqlx::query_as("SELECT count(*), coalesce(sum(montant_centimes), 0)::BIGINT FROM ent_fac_encaissement WHERE reglement_id = $1")
+        .bind(reglement)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!((lignes_enc, solde), (2, 0), "l'encaissement reste, avec sa contre-passation");
+    let (statut,): (String,) = sqlx::query_as("SELECT statut FROM ent_fac_facture WHERE id = $1").bind(facture).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(statut, "emise", "la pièce redevient due");
+    let (motif,): (String,) = sqlx::query_as("SELECT annule_motif FROM ent_fin_rapprochement WHERE id = $1").bind(lien_virement.id).fetch_one(ent.pool_verif()).await.unwrap();
+    assert!(motif.contains("saisi à tort : mauvaise famille"), "{motif}");
+    // La passe automatique ne refait pas l'erreur : la ligne reste à la comptabilité.
+    let res3 = ent.rapprocher_for_actor(etab, u, r, &RapprocherBody { releve_id: Some(releve) }).await.unwrap();
+    assert_eq!((res3.virements_imputes, res3.examinees), (0, 0));
+    assert_eq!(ent.exceptions_for_actor(etab, u, r, Some(releve)).await.unwrap().len(), 2, "les deux lignes défaites sont dans la file");
 }
 
 #[tokio::test]
@@ -476,13 +496,32 @@ async fn frais_bancaires_vont_au_48_une_seule_ecriture_equilibree() {
     ent.rapprocher_for_actor(etab, u, r, &RapprocherBody { releve_id: None }).await.unwrap();
     let n2: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_cg_ecriture WHERE etablissement_id = $1 AND origine_type = 'frais_bancaires'").bind(etab).fetch_one(ent.pool_verif()).await.unwrap();
     assert_eq!(n1, n2);
-    // L'écriture ne se défait pas par un simple « défaire le rapprochement » (elle se contrepasse au 48).
+    // Défaire des frais déjà écrits : l'écriture reste et reçoit son inverse.
+    donner(&ent, etab, u, &["comptabilite.valider"]).await;
+    // L'inverse est datée du jour : il faut un exercice ouvert aujourd'hui (déjà ouvert : refus sans effet).
+    let _ = ent.cg_ouvrir_exercice_a(etab, sec, SEC, &OuvrirExerciceBody { du: NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(), au: NaiveDate::from_ymd_opt(2027, 8, 31).unwrap() }, t(9, 9)).await;
     let lien: Uuid = sqlx::query_scalar("SELECT id FROM ent_fin_rapprochement WHERE etablissement_id = $1 AND objet_type = 'frais_bancaires' AND ecriture_id IS NOT NULL AND annule_le IS NULL LIMIT 1")
         .bind(etab)
         .fetch_one(ent.pool_verif())
         .await
         .unwrap();
-    assert!(ent.annuler_rapprochement_for_actor(etab, u, r, lien, "erreur de rapprochement").await.is_err());
+    let (ligne, ecriture): (Uuid, Uuid) = sqlx::query_as("SELECT ligne_id, ecriture_id FROM ent_fin_rapprochement WHERE id = $1").bind(lien).fetch_one(ent.pool_verif()).await.unwrap();
+    ent.annuler_rapprochement_for_actor(etab, u, r, lien, "erreur de rapprochement").await.unwrap();
+    let solde: i64 = sqlx::query_scalar(
+        "SELECT coalesce(sum(l.debit_centimes - l.credit_centimes), 0)::BIGINT FROM ent_cg_ecriture e
+           JOIN ent_cg_ecriture_ligne l ON l.ecriture_id = e.id JOIN ent_cg_compte c ON c.id = l.compte_id
+          WHERE (e.id = $1 OR e.contrepasse_ecriture_id = $1) AND c.numero LIKE '6%'",
+    )
+    .bind(ecriture)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(solde, 0, "la charge est annulée par son inverse");
+    let inverses: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_cg_ecriture WHERE contrepasse_ecriture_id = $1").bind(ecriture).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(inverses, 1);
+    // Rapprochés de nouveau à la main : une nouvelle écriture, pas l'ancienne.
+    let nouveau = ent.affecter_ligne_for_actor(etab, u, r, ligne, &AffecterBody { cible: "frais_bancaires".into(), objet_id: None, motif: None }).await.unwrap();
+    assert!(nouveau.ecriture_id.is_some_and(|e| e != ecriture), "{nouveau:?}");
 }
 
 /// Contre-revue (I1, I3) : une pièce payée au guichet avant le crédit du prélèvement part en exception et n'arrête pas les lignes
