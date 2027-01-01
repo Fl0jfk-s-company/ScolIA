@@ -113,7 +113,8 @@ public final class AppModele {
         if e.echue(Date()) || (try? journalAppel.importer(e.json)) == nil { cache.effacer(Self.cleJournalAppel) }
     }
 
-    private func effacerJournalAppel() {
+    /// `garderExamen` : session expirée, les pointages d'examen non partis restent sur le téléphone pour la même personne.
+    private func effacerJournalAppel(garderExamen: Bool = false) {
         journalAppel.toutEffacer()
         journalRetenue.toutEffacer()
         cache.effacer(Self.cleJournalRetenue)
@@ -122,7 +123,7 @@ public final class AppModele {
         journalNuit.toutEffacer()
         cache.effacer("internat.appel_nuit.journal")
         journalExamen.toutEffacer()
-        cache.effacer(Self.cleJournalExamen)
+        if !garderExamen, let cle = cleJournalExamen() { cache.effacer(cle) }
         effacerSelf()
         effacerVoyages()
     }
@@ -148,18 +149,22 @@ public final class AppModele {
     public let journalExamen = JournalExamen()
     private static let cleJournalExamen = "journal-emargement-examen"
 
+    /// Une copie par personne et par établissement : nulle hors session.
+    private func cleJournalExamen() -> String? { proprietaireFiches.map { "\(Self.cleJournalExamen)|\($0)" } }
+
     public func enregistrerJournalExamen() {
+        guard let cle = cleJournalExamen() else { return }
         guard !journalExamen.enAttente().isEmpty, let data = try? journalExamen.exporter() else {
-            cache.effacer(Self.cleJournalExamen)
+            cache.effacer(cle)
             return
         }
         let maintenant = Date()
-        cache.ecrire(Self.cleJournalExamen, EntreeCache(json: data, horodatage: maintenant, expire: maintenant.addingTimeInterval(2 * DureeCache.max)))
+        cache.ecrire(cle, EntreeCache(json: data, horodatage: maintenant, expire: maintenant.addingTimeInterval(2 * DureeCache.max)))
     }
 
     public func relireJournalExamen() {
-        guard journalExamen.enAttente().isEmpty, let e = cache.lire(Self.cleJournalExamen) else { return }
-        if e.echue(Date()) || (try? journalExamen.importer(e.json)) == nil { cache.effacer(Self.cleJournalExamen) }
+        guard journalExamen.enAttente().isEmpty, let cle = cleJournalExamen(), let e = cache.lire(cle) else { return }
+        if e.echue(Date()) || (try? journalExamen.importer(e.json)) == nil { cache.effacer(cle) }
     }
 
     /// Self sans réseau (socle 40, R10) : passages gardés (48 h) et liste du jour, chiffrés sur le téléphone.
@@ -557,7 +562,15 @@ public final class AppModele {
 
     /// Reprise de session ; annule une reprise en cours pour un autre établissement.
     /// Gestes gardés sur le téléphone et non envoyés (écran « Sur ce téléphone »).
-    public func gestesNonEnvoyes() -> Int { journalAppel.nbEnAttente() + journalRetenue.nbEnAttente() + journalAppelsVoyage.nbEnAttente() }
+    public func gestesNonEnvoyes() -> Int {
+        relireJournalNuit()
+        relireJournalExamen()
+        return journalAppel.nbEnAttente() + journalRetenue.nbEnAttente() + journalAppelsVoyage.nbEnAttente()
+            + journalNuit.enAttente().count + journalExamen.enAttente().count
+    }
+
+    /// Non nul : une déconnexion demandée attend confirmation, avec ce nombre de gestes pas encore envoyés.
+    public var deconnexionAConfirmer: Int?
 
     /// MB7 : tout effacer (ordre à distance, ou geste de la personne) : lectures, journaux et fiches de secours.
     public func effacerHorsLigne() {
@@ -635,6 +648,16 @@ public final class AppModele {
     }
 
     public func deconnexion() {
+        let attente = gestesNonEnvoyes()
+        if attente > 0 { deconnexionAConfirmer = attente } else { deconnecter() }
+    }
+
+    public func confirmerDeconnexion() {
+        deconnexionAConfirmer = nil
+        deconnecter()
+    }
+
+    private func deconnecter() {
         effacerJournalAppel()
         action {
             await self.service?.deconnexion()
@@ -646,7 +669,7 @@ public final class AppModele {
 
     /// Session refusée (révoquée à distance, expirée) : tout est oublié localement.
     public func sessionPerdue() {
-        effacerJournalAppel()
+        effacerJournalAppel(garderExamen: true)
         service?.oublier()
         oublierPortail()
         etat = .deconnecte

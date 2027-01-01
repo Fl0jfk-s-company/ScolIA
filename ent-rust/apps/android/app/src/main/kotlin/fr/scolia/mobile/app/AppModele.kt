@@ -239,7 +239,8 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun effacerJournalAppel() {
+    /** `garderExamen` : session expirée, les pointages d'examen non partis restent sur le téléphone pour la même personne. */
+    private fun effacerJournalAppel(garderExamen: Boolean = false) {
         journalAppel.toutEffacer()
         journalRetenue.toutEffacer()
         cache.effacer(CLE_JOURNAL_RETENUE)
@@ -248,7 +249,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         journalNuit.importer("[]")
         cache.effacer("journal-appel-nuit")
         journalExamen.vider()
-        cache.effacer(CLE_JOURNAL_EXAMEN)
+        if (!garderExamen) cleJournalExamen()?.let { cache.effacer(it) }
         effacerSelf()
         effacerVoyages()
     }
@@ -276,21 +277,26 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     /** Émargement d'examen (EXA-421) : gestes pris sans réseau, chiffrés sur le téléphone, 48 h au plus (délai du serveur). */
     val journalExamen = fr.scolia.mobile.core.JournalExamen()
 
+    /** Une copie par personne et par établissement : nul hors session. */
+    private fun cleJournalExamen(): String? = proprietaireFiches()?.let { "$CLE_JOURNAL_EXAMEN|$it" }
+
     fun enregistrerJournalExamen() {
+        val cle = cleJournalExamen() ?: return
         if (journalExamen.enAttente().isEmpty()) {
-            cache.effacer(CLE_JOURNAL_EXAMEN)
+            cache.effacer(cle)
             return
         }
         val maintenant = System.currentTimeMillis()
         val duree = 2 * DureeCache.MAX_MS
-        cache.ecrire(CLE_JOURNAL_EXAMEN, EntreeCache(journalExamen.exporter(), maintenant, maintenant + duree, duree))
+        cache.ecrire(cle, EntreeCache(journalExamen.exporter(), maintenant, maintenant + duree, duree))
     }
 
     fun relireJournalExamen() {
         if (journalExamen.enAttente().isNotEmpty()) return
-        val e = cache.lire(CLE_JOURNAL_EXAMEN) ?: return
+        val cle = cleJournalExamen() ?: return
+        val e = cache.lire(cle) ?: return
         if (e.echue(System.currentTimeMillis()) || runCatching { journalExamen.importer(e.json) }.isFailure) {
-            cache.effacer(CLE_JOURNAL_EXAMEN)
+            cache.effacer(cle)
         }
     }
 
@@ -654,7 +660,15 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     private var reprise: kotlinx.coroutines.Job? = null
 
     /** Gestes et lectures gardés sur le téléphone et non envoyés (écran « Sur ce téléphone »). */
-    fun gestesNonEnvoyes(): Int = journalAppel.nbEnAttente() + journalRetenue.nbEnAttente() + journalAppelsVoyage.nbEnAttente()
+    fun gestesNonEnvoyes(): Int {
+        relireJournalNuit()
+        relireJournalExamen()
+        return journalAppel.nbEnAttente() + journalRetenue.nbEnAttente() + journalAppelsVoyage.nbEnAttente() +
+            journalNuit.enAttente().size + journalExamen.enAttente().size
+    }
+
+    /** Non nul : une déconnexion demandée attend confirmation, avec ce nombre de gestes pas encore envoyés. */
+    var deconnexionAConfirmer by mutableStateOf<Int?>(null)
 
     /** MB7 : tout effacer (ordre à distance, ou geste de la personne) : lectures, journaux et fiches de secours. */
     fun effacerHorsLigne() {
@@ -784,7 +798,17 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         etat = service!!.reprendre()
     }
 
-    fun deconnexion() = action {
+    fun deconnexion() {
+        val attente = gestesNonEnvoyes()
+        if (attente > 0) deconnexionAConfirmer = attente else deconnecter()
+    }
+
+    fun confirmerDeconnexion() {
+        deconnexionAConfirmer = null
+        deconnecter()
+    }
+
+    private fun deconnecter() = action {
         effacerJournalAppel()
         oublierPortail()
         service?.deconnexion()
@@ -794,7 +818,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
 
     /** Session refusée par le serveur (révocation à distance, expiration). */
     fun sessionPerdue() {
-        effacerJournalAppel()
+        effacerJournalAppel(garderExamen = true)
         oublierPortail()
         service?.oublier()
         etat = EtatConnexion.Deconnecte

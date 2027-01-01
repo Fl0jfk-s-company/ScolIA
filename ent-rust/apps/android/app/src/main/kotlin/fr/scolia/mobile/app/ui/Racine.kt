@@ -109,6 +109,15 @@ fun RacineScolIA(modele: AppModele, onDeverrouiller: () -> Unit) {
             }
         }
     }
+    modele.deconnexionAConfirmer?.let { n ->
+        AlertDialog(
+            onDismissRequest = { modele.deconnexionAConfirmer = null },
+            title = { Text("Se déconnecter ?") },
+            text = { Text("$n saisie(s) ou pointage(s) pas encore envoyé(s) seront perdus.") },
+            confirmButton = { TextButton(onClick = { modele.confirmerDeconnexion() }) { Text("Se déconnecter quand même") } },
+            dismissButton = { TextButton(onClick = { modele.deconnexionAConfirmer = null }) { Text("Rester connecté") } },
+        )
+    }
 }
 
 /** L'ENT n'est pas encore ouvert à cette personne : une page claire, jamais une suite d'erreurs. */
