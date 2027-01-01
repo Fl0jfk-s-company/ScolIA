@@ -4,10 +4,10 @@
 use ent_types::cdi_campagne::PlancheCdiDto;
 use ent_types::materiel::EmprunteurDto;
 use ent_types::materiel::{
-    BienDto, BienSaisieDto, EtiquetteDto, ImportRapportDto, InterventionDto, InterventionSaisieDto,
-    InventaireDto, MonPretDto, PointageDto, PretDto, ReservableDto, ReservationDto,
-    ReservationSaisieDto, SortieBienDto, SortieReglagesDto, SortieSaisieDto, SortieTraceDto,
-    TableauDto,
+    BienDto, BienSaisieDto, ClassementDto, ClassementSaisieDto, EtiquetteDto, ImportRapportDto,
+    InterventionDto, InterventionSaisieDto, InventaireDto, MonPretDto, PointageDto, PretDto,
+    ReservableDto, ReservationDto, ReservationSaisieDto, SortieBienDto, SortieReglagesDto,
+    SortieSaisieDto, SortieTraceDto, SousCategorieDto, SousCategorieSaisieDto, TableauDto,
 };
 use ent_types::materiel_suivi::*;
 use serde_json::json;
@@ -152,6 +152,50 @@ impl ApiClient {
     pub async fn materiel_salles_etiquettes(&self) -> Result<PlancheCdiDto, ApiError> {
         self.appel(Methode::Get, "/materiel/salles/etiquettes", None)
             .await
+    }
+
+    pub async fn materiel_sous_categories(&self) -> Result<Vec<SousCategorieDto>, ApiError> {
+        self.appel(Methode::Get, "/materiel/sous-categories", None)
+            .await
+    }
+
+    pub async fn materiel_sous_categorie_creer(
+        &self,
+        s: &SousCategorieSaisieDto,
+    ) -> Result<Uuid, ApiError> {
+        self.appel(Methode::Post, "/materiel/sous-categories", Some(corps(s)?))
+            .await
+    }
+
+    pub async fn materiel_sous_categorie_retirer(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/materiel/sous-categories/{id}/retrait"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn materiel_classement(&self) -> Result<Vec<ClassementDto>, ApiError> {
+        self.appel(Methode::Get, "/materiel/classement", None).await
+    }
+
+    pub async fn materiel_classer(&self, s: &ClassementSaisieDto) -> Result<(), ApiError> {
+        self.appel::<()>(Methode::Post, "/materiel/classement", Some(corps(s)?))
+            .await
+    }
+
+    pub async fn materiel_badge_desactivation(
+        &self,
+        bien: Uuid,
+        faite: bool,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/materiel/badges/{bien}/desactivation"),
+            Some(json!({ "faite": faite })),
+        )
+        .await
     }
 
     /// Demandes ouvertes à traiter (toutes pour qui gère, sinon les siennes).

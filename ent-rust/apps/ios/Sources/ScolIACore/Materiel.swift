@@ -53,6 +53,8 @@ public struct DemandeMateriel: Codable, Identifiable, Sendable {
     public let version: Int?
     public let creeLe: String
     public let mienne: Bool?
+    public let salleId: String?
+    public let salleFermee: Bool?
 }
 
 /// Logique d'écran pure (testée hors iOS). Aucune règle métier : le serveur valide.

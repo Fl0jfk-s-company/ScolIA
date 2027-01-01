@@ -2,6 +2,7 @@
 //! L'écran n'ajoute aucune règle (droits, états, unicité du prêt, doublons : serveur). Rien n'est envoyé : les retards
 //! sont listés, le rappel reste un geste humain. Lot M3 : tout le personnel réserve le matériel mobile marqué réservable.
 
+mod classement;
 mod inventaire;
 mod materiel_astreinte;
 pub use materiel_astreinte::PageAstreinte;
@@ -107,6 +108,7 @@ pub fn PageMateriel() -> impl IntoView {
             <inventaire::InventairePointage ecriture=ecriture/>
             <inventaire::Etiquettes/>
             <CodesSalles/>
+            <classement::Classement/>
             <Preter biens=biens ecriture=ecriture/>
             <section aria-labelledby="mat-prets">
                 <h2 id="mat-prets" class="vs-section-titre">"Prêts en cours"</h2>

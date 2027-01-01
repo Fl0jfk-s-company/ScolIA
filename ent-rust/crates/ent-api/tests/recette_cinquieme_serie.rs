@@ -155,3 +155,38 @@ fn salle_signalee_par_son_code_fermee_puis_rouverte() {
         assert!(r.json["nombre"].as_i64().unwrap() >= 1, "{}", r.texte);
     });
 }
+
+#[test]
+fn sous_categorie_et_badge_perdu_a_desactiver() {
+    let Some(m) = monde() else { return };
+    rt().block_on(async {
+        let dir = m.jeton(Acteur::Direction);
+        let prof = m.jeton(Acteur::Prof);
+        let nom = json!({ "categorie": "cle", "libelle": "Badge portail" });
+        assert_eq!(m.appel("POST", "/materiel/sous-categories", Some(&prof), Some(&nom)).await.statut, StatusCode::FORBIDDEN);
+        let r = m.appel("POST", "/materiel/sous-categories", Some(&dir), Some(&nom)).await;
+        assert_eq!(r.statut, StatusCode::CREATED, "{}", r.texte);
+        let sc = r.json.clone();
+        let bien = json!({ "etiquette": "BDG-001", "categorie": "cle", "libelle": "Badge 1" });
+        let r = m.appel("POST", "/materiel/biens", Some(&dir), Some(&bien)).await;
+        assert!(r.statut.is_success(), "{} {}", r.statut, r.texte);
+        let id = r.json["id"].as_str().unwrap().to_string();
+        let version = r.json["version"].clone();
+        let classer = json!({ "etiquette": "BDG-001", "sous_categorie_id": sc, "badge": true });
+        let r = m.appel("POST", "/materiel/classement", Some(&dir), Some(&classer)).await;
+        assert_eq!(r.statut, StatusCode::NO_CONTENT, "{}", r.texte);
+        let r = m.appel("GET", "/materiel/classement", Some(&dir), None).await;
+        assert_eq!(r.json[0]["a_desactiver"], json!(false), "{}", r.texte);
+        let desactivation = format!("/materiel/badges/{id}/desactivation");
+        assert_eq!(m.appel("POST", &desactivation, Some(&prof), Some(&json!({ "faite": true }))).await.statut, StatusCode::FORBIDDEN);
+        let r = m.appel("POST", &desactivation, Some(&dir), Some(&json!({ "faite": false }))).await;
+        assert_eq!(r.statut, StatusCode::NO_CONTENT, "{} (version {version})", r.texte);
+        let r = m.appel("GET", "/materiel/classement", Some(&dir), None).await;
+        assert_eq!(r.json[0]["a_desactiver"], json!(true), "{}", r.texte);
+        let r = m.appel("POST", &desactivation, Some(&dir), Some(&json!({ "faite": true }))).await;
+        assert_eq!(r.statut, StatusCode::NO_CONTENT, "{}", r.texte);
+        assert_eq!(m.appel("POST", &desactivation, Some(&dir), Some(&json!({ "faite": true }))).await.statut, StatusCode::CONFLICT);
+        let r = m.appel("GET", "/materiel/classement", Some(&dir), None).await;
+        assert_eq!(r.json[0]["desactive"], json!(true), "{}", r.texte);
+    });
+}

@@ -290,3 +290,39 @@ pub struct MonPretDto {
     /// Prénom de l'enfant quand le prêt est le sien (espace famille).
     pub enfant: Option<String>,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SousCategorieDto {
+    pub id: Uuid,
+    /// Famille fournie par ENT (les barèmes et durées de prêt s'appliquent à elle).
+    pub categorie: String,
+    pub libelle: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SousCategorieSaisieDto {
+    pub categorie: String,
+    pub libelle: String,
+}
+
+/// Un bien classé ou un badge d'accès.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClassementDto {
+    pub bien_id: Uuid,
+    pub etiquette: String,
+    pub libelle: String,
+    pub sous_categorie: Option<String>,
+    pub badge: bool,
+    /// Désactivation à faire dans le système d'accès (demandée, ou badge perdu).
+    pub a_desactiver: bool,
+    pub desactive: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClassementSaisieDto {
+    pub etiquette: String,
+    #[serde(default)]
+    pub sous_categorie_id: Option<Uuid>,
+    #[serde(default)]
+    pub badge: bool,
+}

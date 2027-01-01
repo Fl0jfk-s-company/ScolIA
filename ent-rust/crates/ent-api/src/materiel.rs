@@ -16,6 +16,7 @@ use ent_db::materiel_m4::{
     PointageVue,
 };
 use ent_db::materiel_m5::TableauVue;
+use ent_types::materiel::{ClassementDto, ClassementSaisieDto, SousCategorieDto, SousCategorieSaisieDto};
 use ent_types::materiel_suivi::*;
 use ent_types::materiel::{SortieBienDto, SortieReglagesDto, SortieSaisieDto, SortieTraceDto};
 use serde::Deserialize;
@@ -77,6 +78,10 @@ pub fn routes() -> Router<AppState> {
         .route("/materiel/interventions/{id}/fermeture-salle", post(salle_fermer))
         .route("/materiel/interventions/{id}/reouverture-salle", post(salle_rouvrir))
         .route("/materiel/salles/etiquettes", get(salles_etiquettes))
+        .route("/materiel/sous-categories", get(sous_categories).post(sous_categorie_creer))
+        .route("/materiel/sous-categories/{id}/retrait", post(sous_categorie_retirer))
+        .route("/materiel/classement", get(classement).post(classer))
+        .route("/materiel/badges/{id}/desactivation", post(desactivation))
         .route("/materiel/traitements", get(traitements))
         .route("/materiel/interventions/{id}/traitement", post(traiter))
         .route("/materiel/salles", get(salles))
@@ -283,6 +288,45 @@ async fn salle_rouvrir(
 
 async fn salles_etiquettes(State(s): State<AppState>, session: EntSession) -> Res<Json<ent_types::cdi_campagne::PlancheCdiDto>> {
     Ok(Json(s.ent.materiel_salles_etiquettes(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn sous_categories(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<SousCategorieDto>>> {
+    Ok(Json(s.ent.materiel_sous_categories(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn sous_categorie_creer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<SousCategorieSaisieDto>,
+) -> Res<(StatusCode, Json<Uuid>)> {
+    let id = s.ent.materiel_sous_categorie_creer(&acteur(&session), b).await.map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(id)))
+}
+
+async fn sous_categorie_retirer(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.materiel_sous_categorie_retirer(&acteur(&session), id).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn classement(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<ClassementDto>>> {
+    Ok(Json(s.ent.materiel_classement(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn classer(State(s): State<AppState>, session: EntSession, Json(b): Json<ClassementSaisieDto>) -> Res<StatusCode> {
+    s.ent.materiel_classer(&acteur(&session), b).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+#[derive(serde::Deserialize)]
+struct DesactivationBody {
+    faite: bool,
+}
+
+async fn desactivation(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DesactivationBody>,
+) -> Res<StatusCode> {
+    s.ent.materiel_badge_desactivation(&acteur(&session), id, b.faite).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
 }
 
 async fn salles(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<SalleMaterielDto>>> {

@@ -51,6 +51,8 @@ data class DemandeMateriel(
     val version: Int = 0,
     @SerialName("cree_le") val creeLe: String,
     val mienne: Boolean = false,
+    @SerialName("salle_id") val salleId: String? = null,
+    @SerialName("salle_fermee") val salleFermee: Boolean = false,
 )
 
 /** `GET /materiel/traitements` : une demande ouverte vue par qui la traite (l'agent : celles qu'on lui confie). */

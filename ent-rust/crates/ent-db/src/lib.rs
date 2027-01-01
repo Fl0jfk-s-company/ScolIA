@@ -1621,6 +1621,7 @@ pub mod materiel_pilotage;
 pub mod materiel_rentree;
 pub mod materiel_resa;
 pub mod materiel_salle;
+pub mod materiel_classement;
 pub mod materiel_sortie;
 pub mod materiel_conventions_preventif;
 pub mod voyages_repercussions;
