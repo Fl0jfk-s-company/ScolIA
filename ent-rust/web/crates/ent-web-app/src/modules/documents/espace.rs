@@ -130,9 +130,21 @@ pub fn PageEspace() -> impl IntoView {
 fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
     let detail =
         LocalResource::new(move || async move { session::client().espace_detail(id).await });
+    // « Voir comme un élève » (animateur d'un espace avec élèves) : même page, contenu filtré par le serveur.
+    let comme_eleve = RwSignal::new(false);
     let contenu = LocalResource::new(move || {
         let d = dossier.get();
-        async move { session::client().espace_contenu(id, d).await }
+        let vue = comme_eleve.get();
+        async move { session::client().espace_contenu(id, d, vue).await }
+    });
+    let propose_vue_eleve = Memo::new(move |_| {
+        detail.get().and_then(Result::ok).is_some_and(|d| {
+            d.espace.role == "animateur"
+                && matches!(
+                    d.espace.type_espace.as_str(),
+                    "cours" | "groupe" | "classe" | "delegues" | "instance" | "projet"
+                )
+        })
     });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
         contenu.refetch();
@@ -448,11 +460,19 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvrir_nouvelle("lien"))>"Ajouter un lien"</Bouton>
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvrir_nouvelle("page"))>"Nouvelle page"</Bouton>
             </Show>
-            <Show when=move || role.get().is_some()>
+            <Show when=move || propose_vue_eleve.get()>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| comme_eleve.update(|v| *v = !*v))>
+                    {move || if comme_eleve.get() { "Revenir à ma vue" } else { "Voir comme un élève" }}
+                </Bouton>
+            </Show>
+            <Show when=move || role.get().is_some() && !comme_eleve.get()>
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| membres_ouvert.set(true))>"Membres"</Bouton>
                 <Bouton variante=Variante::Discret on_click=Callback::new(move |_| corbeille_ouvert.set(true))>"Corbeille"</Bouton>
             </Show>
         </div>
+        <Show when=move || comme_eleve.get()>
+            <p role="status">"Vous voyez ce qu'un élève voit ici : les règles des dossiers sont appliquées et rien n'est modifiable."</p>
+        </Show>
         {move || match contenu.get() {
             None => view! { <Squelette lignes=6 libelle="Chargement du dossier…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| contenu.refetch())/> }.into_any(),
@@ -469,6 +489,11 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
                     .and_then(Result::ok)
                     .is_some_and(|d| d.espace.role == "animateur");
                 let active = bureautique.get().and_then(Result::ok).is_some_and(|r| r.conversion == "simulee");
+                let (anime_partage, anime, active) = if comme_eleve.get_untracked() {
+                    (false, false, false)
+                } else {
+                    (anime_partage, anime, active)
+                };
                 let actions = Actions {
                     regle: anime_partage.then_some(ouvrir_regle),
                     convertir: active.then_some(convertir),

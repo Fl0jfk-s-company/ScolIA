@@ -954,6 +954,7 @@ pub mod ia_incidents;
 pub mod ia_exclusion;
 pub mod ia_journal;
 pub mod ia_metiers;
+pub mod ia_observation;
 pub mod ia_plans;
 pub mod ia_repo;
 pub mod ia_retours;

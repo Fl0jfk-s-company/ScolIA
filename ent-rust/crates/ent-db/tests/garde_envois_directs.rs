@@ -10,6 +10,17 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+// Pourquoi ils restent directs (état au 1er janvier 2027) :
+// - destinataire sans compte, donc sans préférence à lire : activation_lettre (codes d'activation), personnels_acces
+//   (invitation), orientation_courriers / externes / liens (familles et intervenants sans compte), stages_convention
+//   (signataires extérieurs), visio_classe_invites, accueil_public (visiteurs), voyages_prestataires_repo (prestataires) ;
+// - sécurité ou vie du compte, qu'aucun réglage ne doit couper : comptes_securite, comptes_inactifs, dossier_coordonnees
+//   et eleve_coordonnee (code de vérification) ;
+// - exploitation et plateforme : etat_service (alerte à l'équipe), contrat (factures de la plateforme), portes (essai
+//   demandé à la mise en service) ;
+// - famille, déjà soumis à ses réglages par `courriel_voulu` ou gardé direct pour une raison précise (pièce jointe,
+//   obligation immédiate) : service, documents_demarches, suivi_inscriptions, departs (adresse sans compte) ;
+// - reste à examiner avant de basculer : inscriptions, inscriptions_reactions, voyages_restauration_repo.
 const ENVOIS_DIRECTS: &[(&str, usize)] = &[
     ("ent-db/src/accueil_public.rs", 1),
     ("ent-db/src/activation_lettre.rs", 2),

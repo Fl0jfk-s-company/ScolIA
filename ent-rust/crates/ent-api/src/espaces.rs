@@ -357,10 +357,20 @@ async fn transferer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uu
 struct DossierQuery {
     #[serde(default)]
     dossier_id: Option<Uuid>,
+    /// « Voir comme un élève » (animateur).
+    #[serde(default)]
+    comme_eleve: bool,
 }
 
 async fn contenu(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Query(q): Query<DossierQuery>) -> Res<Json<Contenu>> {
-    s.ent.espaces_parcourir(se.etablissement_id, se.user_id, &se.role, id, q.dossier_id, Utc::now()).await.map(Json).map_err(map_db)
+    let (etab, user, role, maintenant) = (se.etablissement_id, se.user_id, &se.role, Utc::now());
+    if q.comme_eleve {
+        s.ent.espaces_parcourir_comme_eleve(etab, user, role, id, q.dossier_id, maintenant).await
+    } else {
+        s.ent.espaces_parcourir(etab, user, role, id, q.dossier_id, maintenant).await
+    }
+    .map(Json)
+    .map_err(map_db)
 }
 
 #[derive(Debug, Deserialize)]

@@ -426,17 +426,38 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         for to in adresses.into_iter().filter(|a| a.0.is_none()).map(|a| a.1) {
-            let envoi = self
+            let sujet = "Réinscription de votre enfant";
+            let corps = format!("Bonjour,\n\n{message}\n");
+            let recu = match self
                 .mailer()
-                .send(OutgoingMail {
-                    to,
-                    subject: "Réinscription de votre enfant".into(),
-                    body_text: format!("Bonjour,\n\n{message}\n"),
-                    attachments: vec![],
+                .send(OutgoingMail { to: to.clone(), subject: sujet.into(), body_text: corps.clone(), attachments: vec![] })
+                .await
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    tracing::warn!("départ : un responsable n'a pas pu être prévenu : {e}");
+                    continue;
+                }
+            };
+            // Trace gardée comme pour tout courriel à une famille.
+            let trace = self
+                .mail_outbox
+                .insert(crate::mail_repo::InsertMailOutbox {
+                    etablissement_id: etab,
+                    eleve_id: Some(eleve),
+                    kind: "inscriptions.depart".into(),
+                    to_email: to,
+                    subject: sujet.into(),
+                    body_text: corps,
+                    status: recu.status,
+                    error: recu.error,
+                    source_aggregate: Some("eleve".into()),
+                    source_id: Some(eleve),
+                    message_id: recu.message_id,
                 })
                 .await;
-            if let Err(e) = envoi {
-                tracing::warn!("départ : un responsable n'a pas pu être prévenu : {e}");
+            if let Err(e) = trace {
+                tracing::warn!("départ : courriel non journalisé : {e}");
             }
         }
         Ok(())
