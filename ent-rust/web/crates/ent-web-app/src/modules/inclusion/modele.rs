@@ -110,7 +110,7 @@ mod tests {
         // La gestion ouvre aussi les réglages ; le coordonnateur seul a son dispositif et les modèles.
         assert_eq!(
             liens(&dto(|d| d.gestion = Some("referent".into()))).len(),
-            14
+            15
         );
         assert!(liens(&dto(|d| d.coordonnateur_upe2a = true)).len() == 2);
         // La famille n'a pas les modèles traduits (ses écrans sont « mes aménagements » et « mes convocations »).
@@ -131,6 +131,7 @@ mod tests {
         assert_eq!(
             l,
             vec![
+                ("Signaler un besoin", "/web/inclusion/signaler"),
                 ("Mes élèves à aménagement", "/web/inclusion/mes-eleves"),
                 ("Mes bilans à rédiger", "/web/inclusion/mes-bilans"),
                 ("Mes tutorés", "/web/inclusion/mes-tutores"),
@@ -139,7 +140,10 @@ mod tests {
         let l = liens(&dto(|d| d.accompagnant = true));
         assert_eq!(
             l,
-            vec![("Mes accompagnés", "/web/inclusion/mes-accompagnes")]
+            vec![
+                ("Signaler un besoin", "/web/inclusion/signaler"),
+                ("Mes accompagnés", "/web/inclusion/mes-accompagnes"),
+            ]
         );
         // La famille et l'élève ont leurs deux écrans, pas ceux du personnel.
         for f in [
@@ -147,6 +151,8 @@ mod tests {
             |d| d.eleve = true,
         ] {
             let l = liens(&dto(f));
+            // Ni la famille ni l'élève ne signalent un besoin : c'est un geste du personnel.
+            assert!(!l.iter().any(|(_, h)| h.ends_with("/signaler")));
             assert_eq!(
                 l,
                 vec![
