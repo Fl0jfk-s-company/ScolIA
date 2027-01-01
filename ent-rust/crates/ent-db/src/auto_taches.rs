@@ -542,6 +542,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "repas.rappels",
+        40,
+        "Rappel du jeudi aux familles qui n'ont rien réservé pour la semaine suivante",
+        3600,
+        true,
+    ),
+    t(
         "repas.signal_cpe",
         40,
         "Information au CPE quand un demi-pensionnaire présent ne passe plus au self (désactivée par défaut)",
