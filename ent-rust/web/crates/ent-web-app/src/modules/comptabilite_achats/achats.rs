@@ -2,7 +2,7 @@
 
 use ent_types::comptabilite_achats::{
     CommandeDetailDto, CommandeDto, CreerCommandeBody, DemandeDetailDto, DemandeDto,
-    LigneDemandeBody,
+    LigneDemandeBody, LigneDemandeDto,
 };
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
@@ -206,6 +206,148 @@ impl LigneSaisie {
     }
 }
 
+impl LigneSaisie {
+    /// Reprend une ligne enregistrée pour la corriger.
+    fn depuis(cle: u32, l: &LigneDemandeDto) -> Self {
+        let decimal = |v: i64| format!("{},{:02}", v / 100, v % 100);
+        let s = Self::nouvelle(cle);
+        s.designation.set(l.designation.clone());
+        s.quantite.set(l.quantite.to_string());
+        s.pu.set(decimal(l.pu_ht_centimes));
+        s.tva.set(decimal(i64::from(l.tva_bp)));
+        s.compte.set(l.compte_numero.clone());
+        s.categorie
+            .set(l.categorie_code.clone().unwrap_or_default());
+        s
+    }
+}
+
+#[component]
+fn ModifierDemande(
+    demande: DemandeDto,
+    lignes_actuelles: Vec<LigneDemandeDto>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let id = demande.id;
+    let objet = RwSignal::new(demande.objet.clone());
+    let fournisseur = RwSignal::new(
+        demande
+            .fournisseur_id
+            .map(|f| f.to_string())
+            .unwrap_or_default(),
+    );
+    let suggere = RwSignal::new(demande.fournisseur_suggere.clone().unwrap_or_default());
+    let date = RwSignal::new(
+        demande
+            .date_souhaitee
+            .map(|d| d.to_string())
+            .unwrap_or_default(),
+    );
+    let lieu = RwSignal::new(demande.lieu_livraison.clone().unwrap_or_default());
+    let justification = RwSignal::new(demande.justification.clone().unwrap_or_default());
+    let remplacer = RwSignal::new(false);
+    let saisies: Vec<LigneSaisie> = lignes_actuelles
+        .iter()
+        .zip(0u32..)
+        .map(|(l, k)| LigneSaisie::depuis(k, l))
+        .collect();
+    let prochaine = RwSignal::new(saisies.len() as u32);
+    // L'unité et l'article d'une ligne ne se saisissent pas ici : on les garde.
+    let origine = StoredValue::new(lignes_actuelles);
+    let lignes = RwSignal::new(saisies);
+    let erreur = RwSignal::new(None::<String>);
+    let categories = LocalResource::new(|| async { session::client().cg_categories_achat().await });
+    let fournisseurs = LocalResource::new(|| async {
+        session::client()
+            .cg_fournisseurs(Some("actif"), Some(""))
+            .await
+    });
+    view! {
+        <details>
+            <summary>"Modifier la demande"</summary>
+            <ChampTexte id="ac-m-objet" libelle="Objet" valeur=objet requis=true/>
+            {move || {
+                let mut options = vec![(String::new(), "— inchangé —".to_string())];
+                if let Some(Ok(f)) = fournisseurs.get() {
+                    options.extend(f.into_iter().map(|f| (f.id.to_string(), f.raison_sociale)));
+                }
+                view! { <Selection id="ac-m-fournisseur" libelle="Fournisseur enregistré" valeur=fournisseur options=options/> }
+            }}
+            <ChampTexte id="ac-m-suggere" libelle="Fournisseur suggéré" valeur=suggere/>
+            <ChampTexte id="ac-m-date" libelle="Date souhaitée" valeur=date genre="date"/>
+            <ChampTexte id="ac-m-lieu" libelle="Lieu de livraison" valeur=lieu/>
+            <ZoneTexte id="ac-m-justif" libelle="Justification" valeur=justification/>
+            <Case id="ac-m-remplacer" libelle="Corriger aussi les lignes" coche=remplacer/>
+            <div hidden=move || !remplacer.get()>
+                <For each=move || lignes.get() key=|l| l.cle let:l>
+                    <fieldset class="ui-champ">
+                        <legend class="ui-champ__libelle">{format!("Ligne {}", l.cle + 1)}</legend>
+                        <ChampTexte id=format!("ac-m-des-{}", l.cle) libelle="Désignation" valeur=l.designation/>
+                        <ChampTexte id=format!("ac-m-q-{}", l.cle) libelle="Quantité" valeur=l.quantite inputmode="numeric"/>
+                        <ChampTexte id=format!("ac-m-pu-{}", l.cle) libelle="Prix unitaire HT (€)" valeur=l.pu inputmode="decimal"/>
+                        <ChampTexte id=format!("ac-m-tva-{}", l.cle) libelle="TVA (%)" valeur=l.tva inputmode="decimal"/>
+                        {move || {
+                            let mut options = vec![(String::new(), "— choisir —".to_string())];
+                            if let Some(Ok(c)) = categories.get() {
+                                options.extend(c.into_iter().filter(|c| c.actif).map(|c| (c.code, c.libelle)));
+                            }
+                            view! { <Selection id=format!("ac-m-cat-{}", l.cle) libelle="Catégorie d'achat" valeur=l.categorie options=options/> }
+                        }}
+                        <ChampTexte id=format!("ac-m-cpt-{}", l.cle) libelle="Compte (facultatif)" valeur=l.compte inputmode="numeric"/>
+                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                            lignes.update(|v| v.retain(|x| x.cle != l.cle));
+                        })>"Retirer cette ligne"</Bouton>
+                    </fieldset>
+                </For>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                    let k = prochaine.get_untracked();
+                    prochaine.set(k + 1);
+                    lignes.update(|v| v.push(LigneSaisie::nouvelle(k)));
+                })>"Ajouter une ligne"</Bouton>
+            </div>
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let nouvelles = if remplacer.get_untracked() {
+                    let avant = origine.get_value();
+                    let mut composees = Vec::new();
+                    for l in lignes.get_untracked() {
+                        match l.composer() {
+                            Ok(mut c) => {
+                                if let Some(a) = avant.get(l.cle as usize) {
+                                    c.unite = Some(a.unite.clone());
+                                    c.article_code = a.article_code.clone();
+                                }
+                                composees.push(c);
+                            }
+                            Err(m) => { erreur.set(Some(format!("Ligne {} : {m}", l.cle + 1))); return; }
+                        }
+                    }
+                    if composees.is_empty() {
+                        erreur.set(Some("Gardez au moins une ligne.".to_string()));
+                        return;
+                    }
+                    Some(composees)
+                } else {
+                    None
+                };
+                match composer_modification_demande(
+                    &objet.get_untracked(), Uuid::parse_str(&fournisseur.get_untracked()).ok(), &suggere.get_untracked(),
+                    &date.get_untracked(), &lieu.get_untracked(), &justification.get_untracked(), nouvelles,
+                ) {
+                    Err(m) => erreur.set(Some(m)),
+                    Ok(b) => {
+                        erreur.set(None);
+                        ecriture.lancer(async move {
+                            let d = session::client().cg_modifier_demande(id, &b).await?;
+                            Ok(format!("Demande {} mise à jour.", d.demande.numero))
+                        })
+                    }
+                }
+            })>"Enregistrer les corrections"</Bouton>
+        </details>
+    }
+}
+
 #[component]
 fn NouvelleDemande(ecriture: Ecriture) -> impl IntoView {
     let objet = RwSignal::new(String::new());
@@ -301,6 +443,9 @@ fn DetailDemande(detail: DemandeDetailDto, ecriture: Ecriture) -> impl IntoView 
                         euros(l.pu_ht_centimes), l.compte_numero, euros(l.total_ht_centimes))}</li>
                 }).collect_view()}
             </ul>
+            {peut_devis.then(|| view! {
+                <ModifierDemande demande=d.clone() lignes_actuelles=detail.lignes.clone() ecriture=ecriture/>
+            })}
             {alertes.into_iter().map(|a| view! { <Alerte niveau=Niveau::Avertissement titre=a/> }).collect_view()}
             <h3>"Disponible des enveloppes concernées"</h3>
             <ul class="voy-liste voy-liste--simple">
