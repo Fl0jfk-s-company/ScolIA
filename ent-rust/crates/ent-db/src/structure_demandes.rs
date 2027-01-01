@@ -139,6 +139,8 @@ impl PgEnt {
             Some(Role::Parent | Role::Eleve) => Err(introuvable()),
             _ => {
                 self.exiger_referentiel(a, Action::ReferentielGerer).await?;
+                // Élève protégé : absent pour un agent qui n'a pas accès à sa fiche.
+                self.exiger_eleve_visible(etab, a.user_id, a.role, eleve).await?;
                 Ok("personnel")
             }
         }
@@ -266,7 +268,10 @@ impl PgEnt {
         .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?)
         .await
         .map_err(db)?;
-        Ok(l.into_iter().map(dto).collect())
+        let mut v: Vec<DemandeStructureDto> = l.into_iter().map(dto).collect();
+        // La demande porte le nom et le motif : un élève protégé en sort pour qui ne voit pas sa fiche.
+        self.retirer_eleves_caches(etab, a.user_id, a.role, &mut v, |d| d.eleve_id).await?;
+        Ok(v)
     }
 
     pub async fn demande_structure_avis(
@@ -390,6 +395,7 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         let (eleve, annee, nature, ajout, retrait, motif_demande, etat) = d;
+        self.exiger_eleve_visible(etab, a.user_id, a.role, eleve).await?;
         if etat != "deposee" {
             return Err(conflit());
         }
