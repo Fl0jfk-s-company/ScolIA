@@ -183,7 +183,7 @@ pub fn PageEcranHall() -> impl IntoView {
                         <article>
                             <h2>{a.titre}</h2>
                             {a.chapeau.map(|c| view! { <p><strong>{c}</strong></p> })}
-                            <p style="white-space: pre-line">{a.corps}</p>
+                            <p class="texte-lignes">{a.corps}</p>
                         </article>
                     }).collect_view()}
                 }.into_any(),

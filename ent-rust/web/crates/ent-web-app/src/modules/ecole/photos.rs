@@ -151,7 +151,7 @@ fn Classe(classe: Uuid) -> impl IntoView {
                     let alt = if p.legende.is_empty() { "Photo de la classe".to_string() } else { p.legende.clone() };
                     view! {
                         <figure>
-                            <img src=ent_web_api::lien_photo_classe(id, None) alt=alt loading="lazy" style="max-width:20rem;height:auto"/>
+                            <img src=ent_web_api::lien_photo_classe(id, None) alt=alt loading="lazy" class="image-moyenne"/>
                             <figcaption>
                                 {format!("{} ({}) ", p.legende, p.publiee_le.format("%d/%m/%Y"))}
                                 {(!p.visible_familles).then(|| view! { <Alerte niveau=Niveau::Avertissement titre="Autorisation retirée : les familles ne la voient plus.".to_string()/> })}

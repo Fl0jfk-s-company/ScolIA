@@ -51,12 +51,12 @@ fn Projet(p: ProjetEleves) -> impl IntoView {
         </p>
         <p>{format!("{} · déposé par {} le {} · réponse attendue au plus tard le {}",
             p.instance_libelle, p.porteur_nom, p.depose_le.format("%d/%m/%Y"), p.echeance.format("%d/%m/%Y"))}</p>
-        <p style="white-space:pre-line">{p.description.clone()}</p>
+        <p class="texte-lignes">{p.description.clone()}</p>
         {p.porteurs_texte.clone().map(|t| view! { <p>{format!("Avec : {t}")}</p> })}
         {p.avis_favorable.map(|f| view! { <p>{format!("Avis de l'instance : {}{}", if f { "favorable" } else { "défavorable" },
             p.avis.clone().map(|a| format!(" ({a})")).unwrap_or_default())}</p> })}
         {p.transmis_le.map(|d| view! { <p>{format!("Inscrit à l'ordre du jour du conseil d'administration le {}", d.format("%d/%m/%Y"))}</p> })}
-        {p.reponse.clone().map(|r| view! { <p style="white-space:pre-line">{format!("Réponse{} : {r}",
+        {p.reponse.clone().map(|r| view! { <p class="texte-lignes">{format!("Réponse{} : {r}",
             p.repondu_le.map(|d| format!(" du {}", d.format("%d/%m/%Y"))).unwrap_or_default())}</p> })}
     }
 }
