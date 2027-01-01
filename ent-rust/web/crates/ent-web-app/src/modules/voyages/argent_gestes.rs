@@ -3,14 +3,17 @@
 //! décide de tout ; chaque écriture d'argent demande une confirmation, et un second envoi n'écrit rien de plus.
 
 use ent_web_api::{ApiError, ContournementVoyage, FraisReelVoyage, LignePaiementVoyage};
-use ent_web_ui::{Bouton, ChampTexte, Confirmation, Selection, Squelette, Taille, Variante};
+use ent_web_ui::{
+    Alerte, Bouton, ChampTexte, Confirmation, Niveau, Selection, Squelette, Taille, Variante,
+};
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 use uuid::Uuid;
 
 use super::argent::{
     euros, lire_part, montant_renseigne, nom_de, options_parts, sans_doublon, Noms,
 };
-use crate::noyau::ecriture::Ecriture;
+use crate::noyau::ecriture::{message_echec, Ecriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
@@ -138,7 +141,6 @@ pub fn PanneauPlan(
 #[component]
 pub fn PanneauFrais(
     id: Uuid,
-    lignes: Vec<LignePaiementVoyage>,
     noms: StoredValue<Noms>,
     version: RwSignal<u32>,
     ecriture: Ecriture,
@@ -147,20 +149,17 @@ pub fn PanneauFrais(
         version.get();
         async move { session::client().voyage_argent_frais(id).await }
     });
-    let mut vus: Vec<Uuid> = Vec::new();
-    let participants: Vec<(String, String)> =
-        std::iter::once((String::new(), "Choisir…".to_string()))
-            .chain(lignes.iter().filter_map(|l| {
-                if vus.contains(&l.participant_id) {
-                    return None;
-                }
-                vus.push(l.participant_id);
-                Some((
-                    l.participant_id.to_string(),
-                    format!("{} {}", l.eleve_prenom, l.eleve_nom),
-                ))
-            }))
-            .collect();
+    // Les frais ne se retiennent qu'à un élève parti : il n'a plus de part, la liste vient des participants.
+    let partis = LocalResource::new(move || {
+        version.get();
+        async move {
+            session::client().voyage_participants(id).await.map(|v| {
+                v.into_iter()
+                    .filter(|p| p.etat == "desiste" || p.etat == "retire")
+                    .collect::<Vec<_>>()
+            })
+        }
+    });
     let participant = RwSignal::new(String::new());
     let nature = RwSignal::new(NATURES_FRAIS[0].0.to_string());
     let libelle = RwSignal::new(String::new());
@@ -230,7 +229,10 @@ pub fn PanneauFrais(
                         {actifs.into_iter().map(|f| {
                             let fid = f.id;
                             let annule = annules.contains(&fid);
-                            let texte = format!("{} · {} · {} · {}", nom_de(&noms.get_value(), f.participant_id),
+                            let nom = partis.get_untracked().and_then(Result::ok)
+                                .and_then(|l| l.into_iter().find(|p| p.id == f.participant_id))
+                                .map_or_else(|| nom_de(&noms.get_value(), f.participant_id), |p| format!("{} {}", p.prenom, p.nom));
+                            let texte = format!("{} · {} · {} · {}", nom,
                                 libelle_de(&NATURES_FRAIS, &f.nature), f.libelle, euros(f.montant_centimes));
                             view! {
                                 <li class="voy-carte">
@@ -256,7 +258,18 @@ pub fn PanneauFrais(
         }}
         <details>
             <summary>"Retenir des frais"</summary>
-            <Selection id="voy-frais-eleve" libelle="Élève" valeur=participant options=participants requis=true/>
+            <p class="voy-note">"Réservé à un élève désisté ou retiré du voyage."</p>
+            {move || match partis.get() {
+                None => view! { <Squelette lignes=1 libelle="Chargement des élèves partis…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| partis.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p class="voy-note">"Aucun élève désisté ou retiré pour l'instant."</p> }.into_any(),
+                Some(Ok(l)) => {
+                    let choix: Vec<(String, String)> = std::iter::once((String::new(), "Choisir…".to_string()))
+                        .chain(l.into_iter().map(|p| (p.id.to_string(), format!("{} {}", p.prenom, p.nom))))
+                        .collect();
+                    view! { <Selection id="voy-frais-eleve" libelle="Élève" valeur=participant options=choix requis=true/> }.into_any()
+                }
+            }}
             <Selection id="voy-frais-nature" libelle="Nature" valeur=nature options=options_de(&NATURES_FRAIS)/>
             <ChampTexte id="voy-frais-libelle" libelle="Libellé" valeur=libelle requis=true/>
             <ChampTexte id="voy-frais-montant" libelle="Montant en euros" valeur=montant inputmode="decimal" requis=true/>
@@ -474,17 +487,28 @@ pub fn PanneauContournements(
 
 /// Export comptable du suivi : un fichier à durée de vie courte, consultation journalisée.
 #[component]
-pub fn PanneauExport(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+pub fn PanneauExport(id: Uuid) -> impl IntoView {
+    // Pas d'`Ecriture` : elle relit le panneau entier, et le lien obtenu disparaîtrait avec lui.
     let lien = RwSignal::new(None::<(String, usize)>);
+    let en_cours = RwSignal::new(false);
+    let erreur = RwSignal::new(None::<String>);
     view! {
         <h3 class="vs-section-titre">"Export comptable"</h3>
-        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-            ecriture.lancer(async move {
-                let r = session::client().voyage_argent_exporter(id).await?;
-                lien.set(Some((r.lien, r.nb_lignes)));
-                Ok("Fichier prêt.".to_string())
+        <Bouton variante=Variante::Secondaire en_cours=en_cours on_click=Callback::new(move |_| {
+            if en_cours.get_untracked() {
+                return;
+            }
+            en_cours.set(true);
+            erreur.set(None);
+            spawn_local(async move {
+                match session::client().voyage_argent_exporter(id).await {
+                    Ok(r) => lien.set(Some((r.lien, r.nb_lignes))),
+                    Err(e) => erreur.set(Some(message_echec(e))),
+                }
+                en_cours.set(false);
             });
         })>"Préparer le fichier (CSV)"</Bouton>
+        {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
         {move || lien.get().map(|(url, n)| view! {
             <p><a href=url download rel="external">{format!("Télécharger le fichier ({n} ligne(s))")}</a></p>
         })}

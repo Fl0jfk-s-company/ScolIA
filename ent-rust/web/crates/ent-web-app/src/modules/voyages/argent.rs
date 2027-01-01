@@ -205,10 +205,10 @@ fn Detail(id: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView
                     <argent_suite::PanneauReports id=id lignes=l.clone() ecriture=ecriture/>
                     <argent_suite::PanneauAvoirs id=id noms=noms ecriture=ecriture/>
                     <argent_gestes::PanneauPlan id=id lignes=l.clone() ecriture=ecriture/>
-                    <argent_gestes::PanneauFrais id=id lignes=l.clone() noms=noms version=version ecriture=ecriture/>
+                    <argent_gestes::PanneauFrais id=id noms=noms version=version ecriture=ecriture/>
                     <argent_suite::PanneauAcomptes id=id version=version autorisations=autorisations ecriture=ecriture/>
                     <argent_gestes::PanneauContournements id=id version=version autorisations=autorisations ecriture=ecriture/>
-                    <argent_gestes::PanneauExport id=id ecriture=ecriture/>
+                    <argent_gestes::PanneauExport id=id/>
                     <argent_suite::PanneauBordereaux id=id lignes=l recevoir=true ecriture=ecriture/>
                 }.into_any()
             }
