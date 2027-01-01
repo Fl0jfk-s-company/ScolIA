@@ -144,6 +144,13 @@ pub const TACHES: &[TacheDeclaree] = &[
     ),
     t("cdi.non_arrives", 45, "Alerte à la vie scolaire des élèves attendus au CDI et non arrivés", 300, false),
     t(
+        "comptabilite.faits",
+        48,
+        "Comptabilisation des factures et règlements, contrôle des pièces sans écriture",
+        3600,
+        false,
+    ),
+    t(
         "comptes.relances_activation",
         28,
         "Rappel des comptes invités jamais activés (trois puis dix jours après), fermeture des invitations sans suite",

@@ -459,6 +459,8 @@ pub(crate) async fn creer_avoir_tx(
     role: &str,
     facture_id: Uuid,
     b: &AvoirBody,
+    // Clé commune aux avoirs nés d'un même clic : elle permet de les supprimer ensemble tant qu'ils sont en brouillon.
+    cle: Uuid,
 ) -> Result<FactureDetailDto, EntDbError> {
         let motif = texte(&b.motif, 160, "motif d'avoir obligatoire (160 caractères)")?;
                 let f = facture_row(conn, etab, facture_id).await?;
@@ -521,7 +523,6 @@ pub(crate) async fn creer_avoir_tx(
         .collect();
         // Avoir total : chaque ligne pour son restant. Partiel : au prorata des
         // lignes positives (plus fort reste, somme exacte).
-        let cle = Uuid::new_v4();
         let credits: Vec<(usize, i64)> = if !choisies.is_empty() {
             choisies
         } else if montant == restant {
@@ -5716,7 +5717,7 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::FacturationAvoirs)
             .await?;
         let mut tx = self.fin_tx(etab).await?;
-        let d = creer_avoir_tx(&mut tx, etab, actor, role, facture_id, b).await?;
+        let d = creer_avoir_tx(&mut tx, etab, actor, role, facture_id, b, Uuid::new_v4()).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
@@ -5755,7 +5756,7 @@ impl PgEnt {
             montant_centimes: None,
             lignes: Vec::new(),
         };
-        creer_avoir_tx(&mut tx, etab, actor, role, facture_id, &avoir).await?;
+        creer_avoir_tx(&mut tx, etab, actor, role, facture_id, &avoir, Uuid::new_v4()).await?;
         let brouillon = piece_brouillon(
             &mut tx,
             etab,

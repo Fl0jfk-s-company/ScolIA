@@ -1107,6 +1107,9 @@ mod orientation_b8a;
 /// Socle 23, lots B8b, B8c et B9 : fiches de dialogue (familles, conseil, décision, appel).
 mod orientation_fiches;
 mod orientation_preuve;
+mod orientation_commission;
+mod conseils_pv_document;
+mod comptabilite_auto;
 mod orientation_liens;
 mod orientation_courriers;
 mod orientation_modeles;

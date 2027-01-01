@@ -166,7 +166,7 @@ async fn effacer_lignes_brouillon(
 }
 
 /// Recalcule le total de brouillons et supprime ceux qui n'ont plus de ligne.
-async fn solder_brouillons(
+pub(crate) async fn solder_brouillons(
     conn: &mut PgConnection,
     etab: Uuid,
     pieces: &[Uuid],

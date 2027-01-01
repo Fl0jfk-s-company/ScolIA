@@ -391,17 +391,20 @@ fn Reglages(reglages: ReglagesCloture, ecriture: Ecriture) -> impl IntoView {
     let double = RwSignal::new(reglages.inventaire_double_validation);
     let extourne = RwSignal::new(reglages.extourne_automatique);
     let exige = RwSignal::new(reglages.cloture_exige_inventaire);
+    let auto = RwSignal::new(reglages.comptabilisation_auto);
     view! {
         <details>
-            <summary>"Réglages de la clôture"</summary>
+            <summary>"Réglages de la comptabilité"</summary>
             <Case id="cg-reg-double" libelle="Une écriture d'inventaire ne se valide pas par son auteur" coche=double/>
             <Case id="cg-reg-extourne" libelle="Extourner d'office les rattachements au début de l'exercice suivant" coche=extourne/>
             <Case id="cg-reg-exige" libelle="Refuser la clôture tant que des livraisons sans facture ne sont pas rattachées" coche=exige/>
+            <Case id="cg-reg-auto" libelle="Comptabiliser chaque jour les factures et règlements (en brouillard, à relire) et signaler les oublis" coche=auto/>
             <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                 let b = ReglagesCloture {
                     inventaire_double_validation: double.get_untracked(),
                     extourne_automatique: extourne.get_untracked(),
                     cloture_exige_inventaire: exige.get_untracked(),
+                    comptabilisation_auto: auto.get_untracked(),
                 };
                 ecriture.lancer(async move {
                     session::client().cg_regler_cloture(&b).await?;

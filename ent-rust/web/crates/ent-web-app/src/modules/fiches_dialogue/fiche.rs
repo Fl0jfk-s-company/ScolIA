@@ -4,7 +4,7 @@ use chrono::NaiveDate;
 use ent_types::orientation::{
     AppelDto, AvisSaisieDto, DepotSaisieDto, EntretienSaisieDto, FicheDto, PreuvePasskeyDto,
     RedoublementSaisieDto, RemiseSaisieDto, ReponsePapierDto, ReponseQuestionSaisieDto,
-    TitulaireDecisionDto, VoeuSaisieDto,
+    TitulaireDecisionDto, VoeuSaisieDto, INFORMATION_ORIENTATION,
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
@@ -81,6 +81,7 @@ fn Contenu(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
                 {decision.is_some().then(|| view! { <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| telecharger(id, "decision", ecriture.erreur))>"Notification de décision (PDF)"</Bouton> })}
                 {appel.is_some().then(|| view! { <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| telecharger(id, "appel", ecriture.erreur))>"Dossier d'appel (PDF)"</Bouton> })}
             </div>
+            <InformationDonnees/>
             <Calendrier f=f.clone()/>
             {actions.deposer.clone().map(|etape| if f.depots.iter().any(|d| d.etape == etape) {
                 // Des vœux sont déjà là : on les montre d'abord, la nouvelle saisie se déplie.
@@ -99,6 +100,17 @@ fn Contenu(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
             {(actions.preparer_avis || actions.decider || actions.gerer).then(|| view! { <Entretiens f=f.clone() ecriture=ecriture/> })}
             {actions.gerer.then(|| view! { <Retrait id=id ecriture=ecriture/> })}
         </section>
+    }
+}
+
+/// L'information des familles sur leurs données (RGPD art. 13), toujours à portée de la fiche.
+#[component]
+pub(super) fn InformationDonnees() -> impl IntoView {
+    view! {
+        <details>
+            <summary>"Vos données personnelles"</summary>
+            <p>{INFORMATION_ORIENTATION}</p>
+        </details>
     }
 }
 
@@ -562,6 +574,7 @@ pub(super) fn Decision(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
                 <h3 class="vs-sous-titre">"Décision d'orientation"</h3>
                 <p><strong>{d.destination}</strong> " · le " {date_heure_paris(d.decide_le)}</p>
                 {d.motivation.map(|m| view! { <p>"Motivation : " {m}</p> })}
+                {d.signature.map(|s| view! { <p>"Signé : " {s}</p> })}
                 {f.accompagnement.clone().map(|a| view! { <p>"Accompagnement prévu en cas de redoublement : " {a}</p> })}
                 {d.motif_avenant.map(|m| view! { <p>"Avenant : " {m}</p> })}
                 {d.ma_limite.map(|l| view! { <p>"Votre réponse est attendue avant le " {date_fr(l)} "."</p> })}
@@ -634,16 +647,36 @@ fn Redoublement(
 ) -> impl IntoView {
     let texte = RwSignal::new(initial.unwrap_or_default());
     let piece = RwSignal::new(None::<String>);
+    let deja = RwSignal::new(String::new());
+    let verification = RwSignal::new(String::new());
+    let choix: Vec<(String, String)> = [
+        ("", "Déjà indiqué par l'historique, ou hors collège"),
+        ("non", "Non, il n'a jamais redoublé"),
+        ("oui", "Oui, il a déjà redoublé"),
+    ]
+    .map(|(c, l)| (c.to_string(), l.to_string()))
+    .to_vec();
     view! {
         <details>
             <summary>"Redoublement : dossier à compléter avant de le décider"</summary>
             <p>"Il faut aussi un entretien tracé avec l'élève et ses responsables, et un avis du conseil publié."</p>
             <ZoneTexte id="fdo-red" libelle="Dispositif d'accompagnement prévu" valeur=texte/>
+            <Selection id="fdo-red-deja" libelle="Au collège, a-t-il déjà redoublé ?" valeur=deja options=choix/>
+            <ChampTexte id="fdo-red-verif" libelle="Comment l'avez-vous vérifié ?" valeur=verification/>
             {accord.then(|| view! { <p>"L'accord du DASEN est au dossier."</p> })}
             <ChampPdf id="fdo-red-dasen".to_string() libelle="Accord du DASEN (second redoublement au collège)" piece=piece/>
             <div class="fgc-actions">
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                    let s = RedoublementSaisieDto { accompagnement: texte.get_untracked(), accord_dasen: piece.get_untracked() };
+                    let s = RedoublementSaisieDto {
+                        accompagnement: texte.get_untracked(),
+                        accord_dasen: piece.get_untracked(),
+                        deja_redouble: match deja.get_untracked().as_str() {
+                            "oui" => Some(true),
+                            "non" => Some(false),
+                            _ => None,
+                        },
+                        verification: facultatif(&verification.get_untracked()),
+                    };
                     ecriture.lancer(async move {
                         session::client().fdo_redoublement(id, &s).await?;
                         Ok("Dossier de redoublement enregistré.".to_string())
@@ -782,6 +815,7 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
     let membres = a.membres.clone();
     let membre_nom = RwSignal::new(String::new());
     let membre_qualite = RwSignal::new(String::new());
+    let membre_courriel = RwSignal::new(String::new());
     let pieces = a.pieces.clone();
     view! {
         <section class="fgc-section">
@@ -797,9 +831,19 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
                     {pieces.into_iter().map(|p| {
                         let pid = p.id;
                         let recue = p.recue_le;
+                        let sous_pli = p.sous_pli;
                         view! {
                             <li>
                                 {p.libelle} " : " {recue.map(|d| format!("reçue le {}", date_fr(d))).unwrap_or_else(|| "attendue".into())}
+                                {sous_pli.then_some(", sous pli (santé)")}
+                                {(conduire && ouvert).then(|| view! {
+                                    " " <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                        ecriture.lancer(async move {
+                                            session::client().fdo_piece_sous_pli(id, pid, !sous_pli).await?;
+                                            Ok("Pièce mise à jour.".to_string())
+                                        });
+                                    })>{if sous_pli { "Joindre au dossier" } else { "Santé : sous pli" }}</Bouton>
+                                })}
                                 {(conduire && ouvert && recue.is_none()).then(|| view! {
                                     " " <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                                         ecriture.lancer(async move {
@@ -818,9 +862,19 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
                 <ul>
                     {membres.into_iter().map(|m| {
                         let mid = m.id;
+                        let a_un_courriel = m.courriel.is_some();
+                        let envoye = m.envoye_le.map(|d| format!(" · accès envoyé le {}, {} consultation(s)", date_heure_paris(d), m.consultations));
                         view! {
                             <li>
-                                {m.nom} " (" {m.qualite} ")"
+                                {m.nom} " (" {m.qualite} ")" {envoye}
+                                {(conduire && a_un_courriel).then(|| view! {
+                                    " " <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                        ecriture.lancer(async move {
+                                            session::client().fdo_commission_envoyer(id, mid).await?;
+                                            Ok("Lien envoyé au membre.".to_string())
+                                        });
+                                    })>"Envoyer l'accès au dossier"</Bouton>
+                                })}
                                 {(conduire && ouvert).then(|| view! {
                                     " " <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                                         ecriture.lancer(async move {
@@ -902,12 +956,14 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
                     </div>
                     <ChampTexte id="fdo-membre" libelle="Membre de la commission" valeur=membre_nom/>
                     <ChampTexte id="fdo-membre-q" libelle="Qualité du membre" valeur=membre_qualite/>
+                    <ChampTexte id="fdo-membre-mail" libelle="Adresse du membre (accès au dossier jusqu'à 7 jours après la séance)" valeur=membre_courriel genre="email"/>
                     <div class="fgc-actions">
                         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            let c = facultatif(&membre_courriel.get_untracked());
                             let n = membre_nom.get_untracked();
                             let q = membre_qualite.get_untracked();
                             ecriture.lancer(async move {
-                                session::client().fdo_commission_ajouter(id, n.trim(), q.trim()).await?;
+                                session::client().fdo_commission_ajouter(id, n.trim(), q.trim(), c).await?;
                                 Ok("Membre ajouté.".to_string())
                             });
                         })>"Ajouter le membre"</Bouton>

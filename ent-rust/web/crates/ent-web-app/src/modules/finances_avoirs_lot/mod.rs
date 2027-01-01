@@ -1,7 +1,10 @@
 //! Avoirs préparés en lot (socle 24, F12) : `/web/comptabilite/avoirs-en-lot`. On choisit, on vérifie la liste, puis on
 //! crée des avoirs en brouillon.
 
-use ent_web_api::types_finances::{ApercuAvoirsLotDto, AppliquerAvoirsLotBody, CriteresAvoirsLot};
+use ent_web_api::types_finances::{
+    ApercuAvoirsLotDto, AppliquerAvoirsLotBody, AvoirBrouillonDto, CriteresAvoirsLot,
+    SupprimerAvoirsBrouillonsBody,
+};
 use ent_web_ui::{AccesRefuse, Bouton, ChampTexte, EnTetePage, Variante};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -87,9 +90,15 @@ fn Lot() -> impl IntoView {
     let pourcent = RwSignal::new(String::new());
     let motif = RwSignal::new(String::new());
     let vu = RwSignal::new(None::<(CriteresAvoirsLot, ApercuAvoirsLotDto)>);
-    let ecriture = Ecriture::nouveau(Callback::new(move |_| vu.set(None)));
+    let a_confirmer = RwSignal::new(false);
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        vu.set(None);
+        version.update(|v| *v += 1);
+    }));
     let verifier = move |_| {
         vu.set(None);
+        a_confirmer.set(false);
         ecriture.erreur.set(None);
         let c = match lire_criteres(
             &annee.get_untracked(),
@@ -162,12 +171,108 @@ fn Lot() -> impl IntoView {
                 </ul>
                 {(a.nb_pieces > 0).then(|| view! {
                     <ChampTexte id="lot-motif" libelle="Motif des avoirs" valeur=motif/>
-                    <Bouton desactive=Signal::derive(move || ecriture.en_cours.get())
-                        on_click=Callback::new(creer)>"Créer les avoirs en brouillon"</Bouton>
+                    {move || if a_confirmer.get() {
+                        view! {
+                            <p role="alert">{format!("Préparer {} avoir(s), {} ?", a.nb_pieces, euros(a.total_centimes))}</p>
+                            <Bouton desactive=Signal::derive(move || ecriture.en_cours.get())
+                                on_click=Callback::new(move |e| { a_confirmer.set(false); creer(e) })>"Confirmer"</Bouton>
+                            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| a_confirmer.set(false))>"Annuler"</Bouton>
+                        }.into_any()
+                    } else {
+                        view! {
+                            <Bouton desactive=Signal::derive(move || ecriture.en_cours.get())
+                                on_click=Callback::new(move |_| a_confirmer.set(true))>"Créer les avoirs en brouillon"</Bouton>
+                        }.into_any()
+                    }}
                 })}
             </section>
         })}
+        <Brouillons ecriture=ecriture version=version/>
     }
+}
+
+/// Avoirs en brouillon, réunis par clic de création : on les retire un par un ou tout un lot, tant qu'ils ne sont pas émis.
+#[component]
+fn Brouillons(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let liste = LocalResource::new(move || {
+        version.track();
+        async move { session::client().avoirs_brouillons().await }
+    });
+    // Les pièces dont la suppression attend confirmation.
+    let a_supprimer = RwSignal::new(Vec::<uuid::Uuid>::new());
+    let supprimer = move || {
+        let b = SupprimerAvoirsBrouillonsBody {
+            pieces: a_supprimer.get_untracked(),
+        };
+        a_supprimer.set(Vec::new());
+        ecriture.lancer(async move {
+            let r = session::client().supprimer_avoirs_brouillons(&b).await?;
+            Ok(format!(
+                "{} avoir(s) en brouillon supprimé(s), {}.",
+                r.nb_avoirs,
+                euros(r.total_centimes)
+            ))
+        });
+    };
+    view! {
+        <section class="pile" aria-labelledby="avoirs-brouillons">
+            <h2 id="avoirs-brouillons">"Avoirs en brouillon"</h2>
+            {move || {
+                let choisis = a_supprimer.get();
+                (!choisis.is_empty()).then(|| view! {
+                    <div class="carte pile" role="alert">
+                        <p>{format!("Supprimer {} avoir(s) en brouillon ? Rien n'a été émis.", choisis.len())}</p>
+                        <Bouton desactive=Signal::derive(move || ecriture.en_cours.get())
+                            on_click=Callback::new(move |_| supprimer())>"Confirmer la suppression"</Bouton>
+                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| a_supprimer.set(Vec::new()))>"Annuler"</Bouton>
+                    </div>
+                })
+            }}
+            {move || liste.get().map(|r| match r {
+                Err(e) => view! { <p role="alert">{message_echec(e)}</p> }.into_any(),
+                Ok(l) if l.is_empty() => view! { <p>"Aucun avoir en brouillon."</p> }.into_any(),
+                Ok(l) => par_lot(l).into_iter().map(|lot| {
+                    let ids: Vec<_> = lot.iter().map(|a| a.piece_id).collect();
+                    let total: i64 = lot.iter().map(|a| a.montant_centimes).sum();
+                    let nb = lot.len();
+                    let titre = format!("{} · {nb} avoir(s), {}", lot[0].cree_le, euros(total));
+                    view! {
+                        <section class="carte pile">
+                            <h3>{titre}</h3>
+                            {(nb > 1).then(|| view! {
+                                <Bouton variante=Variante::Secondaire
+                                    on_click=Callback::new(move |_| a_supprimer.set(ids.clone()))>{format!("Supprimer les {nb}")}</Bouton>
+                            })}
+                            <ul class="pile">
+                                {lot.into_iter().map(|a| {
+                                    let id = a.piece_id;
+                                    view! {
+                                        <li>
+                                            <span>{format!("{} · facture {} · {}", a.compte, a.facture, euros(a.montant_centimes))}</span>" "
+                                            <Bouton variante=Variante::Secondaire
+                                                on_click=Callback::new(move |_| a_supprimer.set(vec![id]))>"Supprimer"</Bouton>
+                                        </li>
+                                    }
+                                }).collect_view()}
+                            </ul>
+                        </section>
+                    }
+                }).collect_view().into_any(),
+            })}
+        </section>
+    }
+}
+
+/// La liste, déjà triée par date puis par lot, coupée à chaque changement de lot.
+pub(crate) fn par_lot(liste: Vec<AvoirBrouillonDto>) -> Vec<Vec<AvoirBrouillonDto>> {
+    let mut lots: Vec<Vec<AvoirBrouillonDto>> = Vec::new();
+    for a in liste {
+        match lots.last_mut() {
+            Some(l) if l[0].lot == a.lot => l.push(a),
+            _ => lots.push(vec![a]),
+        }
+    }
+    lots
 }
 
 #[cfg(test)]

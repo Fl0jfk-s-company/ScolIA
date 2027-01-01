@@ -2579,4 +2579,23 @@ async fn avoirs_en_lot_verifies_puis_brouillons_et_jour_de_prelevement() {
         .bind(brouillon).fetch_one(ent.pool_verif()).await.unwrap();
     assert_eq!(statut, "brouillon");
     assert!(ent.appliquer_avoirs_lot_for_actor(etab, cu, cr, &ok).await.is_err(), "rejouer la même confirmation : refusé");
+
+    // Les brouillons se retirent tant qu'ils ne sont pas émis, et le reste à créditer revient.
+    let liste = ent.avoirs_brouillons_for_actor(etab, cu, cr).await.unwrap();
+    let mien = liste.iter().find(|a| a.compte == "Foyer Lot").expect("l'avoir du lot est listé").clone();
+    assert!(mien.montant_centimes > 0 && !mien.facture.is_empty());
+    let corps = SupprimerAvoirsBrouillonsBody { pieces: vec![mien.piece_id] };
+    assert!(ent.supprimer_avoirs_brouillons_for_actor(etab, c.parent_lea.user_id, "parent", &corps).await.is_err());
+    let retire = ent.supprimer_avoirs_brouillons_for_actor(etab, cu, cr, &corps).await.unwrap();
+    assert_eq!((retire.nb_avoirs, retire.total_centimes), (1, mien.montant_centimes));
+    let relu = ent.apercu_avoirs_lot_for_actor(etab, cu, cr, &ok.criteres).await.unwrap();
+    assert_eq!(relu.empreinte, vu.empreinte, "le reste à créditer est celui d'avant le lot");
+    assert!(ent.supprimer_avoirs_brouillons_for_actor(etab, cu, cr, &corps).await.is_err(), "déjà retiré : refusé");
+    // Un avoir émis ne se supprime plus.
+    ent.appliquer_avoirs_lot_for_actor(etab, cu, cr, &ok).await.unwrap();
+    let liste = ent.avoirs_brouillons_for_actor(etab, cu, cr).await.unwrap();
+    let emis = liste.iter().find(|a| a.compte == "Foyer Lot").unwrap().piece_id;
+    ent.emettre_for_actor(etab, cu, cr, &EmissionBody { factures: vec![emis] }).await.unwrap();
+    let corps = SupprimerAvoirsBrouillonsBody { pieces: vec![emis] };
+    assert!(ent.supprimer_avoirs_brouillons_for_actor(etab, cu, cr, &corps).await.is_err(), "émis : figé");
 }

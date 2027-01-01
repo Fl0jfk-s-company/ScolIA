@@ -1559,6 +1559,8 @@ async fn modele_prerempli_et_regles_du_redoublement() {
         RedoublementSaisieDto {
             accompagnement: "PPRE en français".into(),
             accord_dasen: None,
+            deja_redouble: None,
+            verification: None,
         },
     )
     .await
@@ -1575,6 +1577,27 @@ async fn modele_prerempli_et_regles_du_redoublement() {
         .execute(ent.pool_verif())
         .await
         .unwrap();
+    // R-B32 : un historique muet ne vaut pas « jamais redoublé ».
+    assert!(refus(decider().await), "antériorité non déclarée");
+    let declarer = |deja: bool, verification: Option<&str>| {
+        ent.orientation_redoublement_for_actor(
+            etab,
+            dir,
+            DIR,
+            c.fiche,
+            RedoublementSaisieDto {
+                accompagnement: "PPRE en français".into(),
+                accord_dasen: None,
+                deja_redouble: Some(deja),
+                verification: verification.map(str::to_string),
+            },
+        )
+    };
+    assert!(refus(declarer(true, None).await), "sans dire comment");
+    declarer(true, Some("Bulletins de l'ancien collège"))
+        .await
+        .unwrap();
+    assert!(refus(decider().await), "déclaré redoublant : accord exigé");
     sqlx::query("UPDATE ent_eleve SET redoublant = true WHERE id = $1")
         .bind(c.eleve)
         .execute(ent.pool_verif())
@@ -1590,11 +1613,15 @@ async fn modele_prerempli_et_regles_du_redoublement() {
         RedoublementSaisieDto {
             accompagnement: "PPRE en français".into(),
             accord_dasen: Some(pdf),
+            deja_redouble: None,
+            verification: None,
         },
     )
     .await
     .unwrap();
     decider().await.unwrap();
+    let signee = lu(p1, PAR).await.unwrap().decision.unwrap().signature;
+    assert!(signee.is_some_and(|s| !s.is_empty()), "la décision est signée");
     assert!(
         lu(p1, PAR).await.unwrap().accompagnement.is_some(),
         "la décision le fait connaître"
@@ -1607,7 +1634,9 @@ async fn modele_prerempli_et_regles_du_redoublement() {
             c.fiche,
             RedoublementSaisieDto {
                 accompagnement: "Autre texte".into(),
-                accord_dasen: None
+                accord_dasen: None,
+                deja_redouble: None,
+                verification: None,
             }
         )
         .await
@@ -1622,6 +1651,8 @@ async fn modele_prerempli_et_regles_du_redoublement() {
             RedoublementSaisieDto {
                 accompagnement: "Autre texte".into(),
                 accord_dasen: None,
+                deja_redouble: None,
+                verification: None,
             },
         )
     };
@@ -1641,9 +1672,10 @@ async fn modele_prerempli_et_regles_du_redoublement() {
 
 #[tokio::test]
 async fn commission_et_maintien_apres_appel() {
-    let Some((ent, cast)) = labo().await else {
+    let Some((mut ent, cast)) = labo().await else {
         return;
     };
+    ent.install_mail_dry_run();
     let (etab, dir, adm, p1, p2) = (
         cast.etablissement_id,
         cast.direction.user_id,
@@ -1685,6 +1717,7 @@ async fn commission_et_maintien_apres_appel() {
     let membre = |nom: &str| MembreSaisieDto {
         nom: nom.into(),
         qualite: "Professeur d'un autre établissement".into(),
+        courriel: None,
     };
     let parent: String = sqlx::query_scalar(
         "SELECT btrim(concat_ws(' ', p.prenom, p.nom)) FROM ent_eleve_lien_famille l JOIN ent_personne p ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id WHERE l.eleve_id = $1 LIMIT 1",
@@ -1707,6 +1740,7 @@ async fn commission_et_maintien_apres_appel() {
     )
     .await
     .unwrap();
+    acces_borne_de_la_commission(&ent, etab, dir, adm, c.fiche, t).await;
     let vue = || ent.orientation_dialogue_fiche_for_actor(etab, dir, DIR, c.fiche, t);
     let v = vue().await.unwrap();
     assert!(
@@ -1755,4 +1789,110 @@ async fn commission_et_maintien_apres_appel() {
         p.get(&c.eleve).copied(),
         Some(crate::orientation_fiches::Passage::Maintien)
     );
+}
+
+/// Un membre sans compte lit le dossier par son lien et son code, jusqu'à la séance + 7 jours, puis plus.
+async fn acces_borne_de_la_commission(
+    ent: &PgEnt,
+    etab: Uuid,
+    dir: Uuid,
+    adm: Uuid,
+    fiche: Uuid,
+    t: chrono::DateTime<Utc>,
+) {
+    let mel = format!("commission.{}@example.test", &Uuid::new_v4().simple().to_string()[..8]);
+    ent.orientation_commission_ajouter_for_actor(
+        etab,
+        adm,
+        ADM,
+        fiche,
+        MembreSaisieDto {
+            nom: "Marc Lointain".into(),
+            qualite: "Chef d'un autre établissement".into(),
+            courriel: Some(mel.clone()),
+        },
+        t,
+    )
+    .await
+    .unwrap();
+    let vue = || ent.orientation_dialogue_fiche_for_actor(etab, dir, DIR, fiche, t);
+    let membre = vue()
+        .await
+        .unwrap()
+        .appel
+        .unwrap()
+        .membres
+        .into_iter()
+        .find(|m| m.courriel.is_some())
+        .unwrap()
+        .id;
+    let envoyer = || ent.orientation_commission_envoyer_for_actor(etab, adm, ADM, fiche, membre, t);
+    assert!(refus(envoyer().await), "sans date de séance");
+    let seance = t.date_naive() + Duration::days(3);
+    ent.orientation_appel_completer_for_actor(
+        etab,
+        adm,
+        ADM,
+        fiche,
+        Some("Commission privée".into()),
+        Some(seance),
+        Some("Certificat médical".into()),
+        None,
+        t,
+    )
+    .await
+    .unwrap();
+    let piece = vue().await.unwrap().appel.unwrap().pieces[0].id;
+    ent.orientation_appel_piece_sous_pli_for_actor(etab, adm, ADM, fiche, piece, true)
+        .await
+        .unwrap();
+    assert!(vue().await.unwrap().appel.unwrap().pieces[0].sous_pli);
+    envoyer().await.unwrap();
+    let corps = ent
+        .mailer()
+        .dry_run_corps()
+        .into_iter()
+        .rev()
+        .find(|(a, _, c)| a == &mel && c.contains("/web/commission-appel#l="))
+        .expect("lien envoyé")
+        .2;
+    let q = corps.split("/web/commission-appel#l=").nth(1).unwrap();
+    let jeton = q.split("&j=").nth(1).unwrap().split_whitespace().next().unwrap().to_string();
+    let public = ent
+        .orientation_commission_consulter(etab, membre, &jeton, t)
+        .await
+        .unwrap();
+    assert!(!format!("{public:?}").contains("Camille"), "rien sur l'enfant avant le code");
+    assert!(refus(ent.orientation_commission_consulter(etab, membre, "faux", t).await));
+    assert!(refus(
+        ent.orientation_commission_consulter(Uuid::new_v4(), membre, &jeton, t)
+            .await
+    ));
+    assert!(refus(
+        ent.orientation_commission_dossier(etab, membre, &jeton, "000000", t)
+            .await
+    ));
+    ent.orientation_commission_code(etab, membre, &jeton, t)
+        .await
+        .unwrap();
+    let code = super::tests_inscriptions_i3_i4::dernier_code(ent, &mel);
+    let (_, pdf) = ent
+        .orientation_commission_dossier(etab, membre, &jeton, &code, t)
+        .await
+        .unwrap();
+    assert!(pdf.starts_with(b"%PDF-"));
+    let membres = vue().await.unwrap().appel.unwrap().membres;
+    let lui = membres.iter().find(|m| m.id == membre).unwrap();
+    assert_eq!(lui.consultations, 1);
+    assert!(lui.envoye_le.is_some());
+    assert!(refus(
+        ent.orientation_commission_consulter(etab, membre, &jeton, t + Duration::days(12))
+            .await
+    ));
+    ent.orientation_commission_retirer_for_actor(etab, adm, ADM, fiche, membre)
+        .await
+        .unwrap();
+    assert!(refus(
+        ent.orientation_commission_consulter(etab, membre, &jeton, t).await
+    ));
 }
