@@ -90,6 +90,9 @@ pub struct ContournementVue {
     pub demande_par_user_id: Uuid,
     #[serde(skip)]
     pub decide_par_user_id: Option<Uuid>,
+    /// La demande est la mienne : l'écran ne me propose pas de l'autoriser (le serveur le refuse de toute façon).
+    #[sqlx(default)]
+    pub demande_par_moi: bool,
 }
 
 const LECTURE: &str = "SELECT c.id, c.action, c.motif, c.demande_le, c.demande_par_user_id,
@@ -537,7 +540,7 @@ impl PgEnt {
         if !peut_argent(&acces) {
             return Err(introuvable());
         }
-        let v: Vec<ContournementVue> = sqlx::query_as(&format!(
+        let mut v: Vec<ContournementVue> = sqlx::query_as(&format!(
             "{LECTURE} WHERE c.etablissement_id = $1 AND c.sortie_id = $2 ORDER BY c.demande_le DESC, c.id"
         ))
         .bind(a.etablissement_id)
@@ -547,6 +550,9 @@ impl PgEnt {
         .fetch_all(&mut *t)
         .await
         .map_err(db)?;
+        for c in &mut v {
+            c.demande_par_moi = crate::individu::meme_individu(&mut t, a.etablissement_id, c.demande_par_user_id, a.user_id).await?;
+        }
         t.commit().await.map_err(db)?;
         Ok(v)
     }
