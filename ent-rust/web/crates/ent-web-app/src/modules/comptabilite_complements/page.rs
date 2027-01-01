@@ -4,7 +4,8 @@ use ent_types::comptabilite::SaisirUniteBody;
 use ent_types::comptabilite_achats::LigneDemandeBody;
 use ent_types::comptabilite_complements::*;
 use ent_web_ui::{
-    Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Variante, ZoneTexte,
+    AccesRefuse, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Variante,
+    ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -41,6 +42,9 @@ pub fn PageComplementsCompta() -> impl IntoView {
         {move || a(&["achats.demander", "comptabilite.saisir"]).then(|| view! { <Devises/> })}
         {move || a(&["comptabilite.lire"]).then(|| view! { <Analytique/> })}
         {move || a(&["comptabilite.lire"]).then(|| view! { <DossierProcedures/> })}
+        {move || (!a(&["achats.demander", "fournisseurs.gerer", "budget.voter", "comptabilite.parametrer", "fournisseurs.iban.valider",
+                      "paiements_fournisseurs.preparer", "paiements_fournisseurs.valider", "comptabilite.lire", "comptabilite.saisir"]))
+            .then(|| view! { <AccesRefuse message="Cette page est réservée à la comptabilité et à qui demande des achats."/> })}
     }
 }
 
@@ -74,7 +78,10 @@ fn DemandesPartagees() -> impl IntoView {
     let erreur = RwSignal::new(None::<String>);
     let id_choisi = move || choisie.get_untracked().parse::<Uuid>().ok();
     let importer = move |apercu: bool| {
-        let Some(id) = id_choisi() else { return };
+        let Some(id) = id_choisi() else {
+            ecriture.manque("Choisissez d'abord une demande en préparation.");
+            return;
+        };
         let b = ImporterLignesBody {
             texte: devis.get_untracked(),
             compte_numero: texte_ou_rien(compte.get_untracked()),
@@ -146,7 +153,7 @@ fn DemandesPartagees() -> impl IntoView {
                         {coordonne.then(|| view! {
                             <Selection id="cpl-qui" libelle="Ouvrir la demande à" valeur=qui options=options/>
                             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                                let Ok(user_id) = qui.get_untracked().parse::<Uuid>() else { return };
+                                let Ok(user_id) = qui.get_untracked().parse::<Uuid>() else { ecriture.manque("Choisissez la personne à qui ouvrir la demande."); return };
                                 ecriture.lancer(async move {
                                     session::client().cg_ajouter_contributeur(demande, &AjouterContributeurBody { user_id }).await?;
                                     qui.set(String::new());
@@ -182,7 +189,7 @@ fn DemandesPartagees() -> impl IntoView {
                 <ChampTexte id="cpl-cpt" libelle="Compte d'imputation (vaut aussi pour l'import)" valeur=compte/>
                 {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
                 <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                    let Some(id) = id_choisi() else { return };
+                    let Some(id) = id_choisi() else { ecriture.manque("Choisissez d'abord une demande en préparation."); return };
                     let q = quantite.get_untracked().trim().parse::<i32>();
                     let pu = centimes_depuis_saisie(&prix.get_untracked());
                     let (Ok(q), Ok(pu)) = (q, pu) else {
@@ -467,7 +474,7 @@ fn Suppleance() -> impl IntoView {
                         <ol>{s.chaine.into_iter().map(|p| view! { <li>{p.nom}</li> }).collect_view()}</ol>
                         <Selection id="cpl-suppleant" libelle="Ajouter à la suite" valeur=choix options=options/>
                         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                            let Ok(nouveau) = choix.get_untracked().parse::<Uuid>() else { return };
+                            let Ok(nouveau) = choix.get_untracked().parse::<Uuid>() else { ecriture.manque("Choisissez le suppléant à ajouter."); return };
                             let mut user_ids = pour_ajout.clone();
                             user_ids.push(nouveau);
                             ecriture.lancer(async move {
@@ -523,7 +530,7 @@ fn ReglagePaiements() -> impl IntoView {
                         {modifiable.then(|| view! {
                             <ChampTexte id="cpl-delai" libelle="Délai avant de solliciter un suppléant (heures)" valeur=delai inputmode="numeric"/>
                             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                                let Ok(h) = delai.get_untracked().trim().parse::<i32>() else { return };
+                                let Ok(h) = delai.get_untracked().trim().parse::<i32>() else { ecriture.manque("Indiquez le délai en heures (un nombre entier)."); return };
                                 envoyer(ModifierPaiementReglageBody { delai_suppleance_heures: Some(h), ..Default::default() })
                             })>"Enregistrer le délai"</Bouton>
                         })}
@@ -731,7 +738,7 @@ fn Analytique() -> impl IntoView {
                 <ChampTexte id="cpl-prefixe" libelle="Début de compte (ou)" valeur=prefixe inputmode="numeric"/>
                 <ChampTexte id="cpl-categorie" libelle="Nature d'article (code)" valeur=categorie/>
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                    let Ok(section_id) = section.get_untracked().parse::<Uuid>() else { return };
+                    let Ok(section_id) = section.get_untracked().parse::<Uuid>() else { ecriture.manque("Choisissez d'abord une section."); return };
                     let b = CreerRegleAnalytiqueBody {
                         compte_prefixe: texte_ou_rien(prefixe.get_untracked()),
                         categorie_article: texte_ou_rien(categorie.get_untracked()),
@@ -752,7 +759,7 @@ fn Analytique() -> impl IntoView {
                         exercice.get_untracked().parse::<Uuid>(),
                         section.get_untracked().parse::<Uuid>(),
                         quantite.get_untracked().trim().parse::<i64>(),
-                    ) else { return };
+                    ) else { ecriture.manque("Choisissez l'exercice et la section, puis indiquez une quantité entière."); return };
                     let b = SaisirUniteBody { section_id, code: unite.get_untracked(), quantite: q };
                     ecriture.lancer(async move {
                         session::client().cg_saisir_unite(ex, &b).await?;
@@ -810,7 +817,7 @@ fn DossierProcedures() -> impl IntoView {
                     _ => ().into_any(),
                 }}
                 <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                    let Ok(id) = exercice.get_untracked().parse::<Uuid>() else { return };
+                    let Ok(id) = exercice.get_untracked().parse::<Uuid>() else { ecriture.manque("Choisissez l'exercice à décrire."); return };
                     ecriture.lancer(async move {
                         let d = session::client().cg_generer_dossier_procedures(id).await?;
                         Ok(format!("Version {} générée.", d.version))

@@ -627,7 +627,9 @@ async fn profs_principaux(
     eleve: Uuid,
 ) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
-        "SELECT DISTINCT m.agent_id FROM ent_mission m
+        "SELECT DISTINCT pe.user_id FROM ent_mission m
+           JOIN ent_agent ag ON ag.etablissement_id = m.etablissement_id AND ag.id = m.agent_id
+           JOIN ent_personne pe ON pe.etablissement_id = ag.etablissement_id AND pe.id = ag.personne_id AND pe.user_id IS NOT NULL
            JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'professeur_principal'
            JOIN ent_mission_perimetre p ON p.etablissement_id = m.etablissement_id AND p.mission_id = m.id
            JOIN ent_affectation a ON a.etablissement_id = m.etablissement_id AND a.classe_id = p.cible_id
@@ -1311,7 +1313,7 @@ impl PgEnt {
                 JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'professeur_principal' \
                 JOIN ent_mission_perimetre p ON p.etablissement_id = m.etablissement_id AND p.mission_id = m.id AND p.nature = 'classe' \
                 JOIN ent_affectation a ON a.etablissement_id = m.etablissement_id AND a.classe_id = p.cible_id \
-               WHERE m.etablissement_id = $1 AND m.agent_id = $2 AND m.annule_le IS NULL AND m.du <= ent_aujourdhui_etab($1) \
+               WHERE m.etablissement_id = $1 AND m.agent_id IN (SELECT ag.id FROM ent_agent ag JOIN ent_personne pe ON pe.etablissement_id = ag.etablissement_id AND pe.id = ag.personne_id WHERE ag.etablissement_id = $1 AND pe.user_id = $2) AND m.annule_le IS NULL AND m.du <= ent_aujourdhui_etab($1) \
                  AND (m.au IS NULL OR m.au >= ent_aujourdhui_etab($1)) AND a.date_debut <= ent_aujourdhui_etab($1) \
                  AND (a.date_fin IS NULL OR a.date_fin >= ent_aujourdhui_etab($1)))",
             None => return Err(EntDbError::Forbidden),

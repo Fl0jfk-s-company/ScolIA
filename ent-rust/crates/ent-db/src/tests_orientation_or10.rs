@@ -45,4 +45,20 @@ async fn or10_tableaux_et_fil() {
     assert!(equipe.contains(&"Demande de réorientation".to_string()));
     assert!(ent.orientation_fil_for_actor(etab, par, "parent", Some(Uuid::new_v4())).await.is_err(), "élève sans lien");
     assert!(ent.orientation_fil_for_actor(etab, par, "parent", None).await.is_err());
+
+    // ── Le professeur principal désigné par une mission voit ses élèves : la mission porte la fiche agent, pas le compte.
+    let prof = cast.prof.user_id;
+    let agent = crate::tests_suivi_so1::agent(&ent, etab, prof).await;
+    assert!(interdit(ent.orientation_tableau_pp_for_actor(etab, prof, "prof", false).await), "sans mission, aucun accès");
+    let classe: Uuid = sqlx::query_scalar("SELECT c.id FROM ent_annee_scolaire a JOIN ent_classe c ON c.etablissement_id = a.etablissement_id AND c.annee_id = a.id WHERE a.etablissement_id = $1 AND a.courante LIMIT 1")
+        .bind(etab).fetch_one(pool).await.unwrap();
+    sqlx::query("INSERT INTO ent_affectation (id, etablissement_id, annee_id, eleve_id, classe_id, date_debut) VALUES (gen_random_uuid(), $1, $2, $3, $4, ent_aujourdhui_etab($1) - 1)")
+        .bind(etab).bind(annee).bind(nv).bind(classe).execute(pool).await.unwrap();
+    let mission: Uuid = sqlx::query_scalar("INSERT INTO ent_mission (id, etablissement_id, type_id, agent_id, du) SELECT gen_random_uuid(), $1, t.id, $2, ent_aujourdhui_etab($1) - 30 FROM ent_mission_type t WHERE t.code = 'professeur_principal' AND t.etablissement_id IS NULL RETURNING id")
+        .bind(etab).bind(agent).fetch_one(pool).await.unwrap();
+    sqlx::query("INSERT INTO ent_mission_perimetre (id, etablissement_id, mission_id, nature, cible_id) VALUES (gen_random_uuid(), $1, $2, 'classe', $3)")
+        .bind(etab).bind(mission).bind(classe).execute(pool).await.unwrap();
+    let miens = ent.orientation_tableau_pp_for_actor(etab, prof, "prof", false).await.unwrap();
+    assert!(miens.iter().any(|l| l.nom == "Fil"), "le professeur principal voit son élève");
+    ent.orientation_entretiens_a_traiter_for_actor(etab, prof, "prof").await.unwrap();
 }

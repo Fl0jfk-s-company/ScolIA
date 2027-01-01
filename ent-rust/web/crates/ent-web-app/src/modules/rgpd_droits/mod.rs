@@ -432,7 +432,8 @@ fn FormulaireSaisie() -> impl IntoView {
                 valeur=eleve_id
                 aide="Laissez vide si la personne n'est pas (encore) rapprochée d'un dossier.".to_string()/>
             <ChampTexte id="rgpd-concernee".to_string() libelle="Personne concernée, telle qu'écrite".to_string()
-                valeur=concernee/>
+                valeur=concernee
+                aide="Obligatoire tant que l'identifiant de l'élève n'est pas rempli.".to_string()/>
             <fieldset class="rgpd-choix">
                 <legend>"Droits exercés"</legend>
                 {liste_droits.into_iter().map(|code| {
@@ -463,7 +464,8 @@ fn FormulaireSaisie() -> impl IntoView {
                 valeur=perimetre/>
             <Bouton variante=Variante::Primaire
                 desactive=Signal::derive(move || ecriture.en_cours.get() || droits.get().is_empty()
-                    || nom.get().trim().len() < 2 || recue_le.get().is_empty())
+                    || nom.get().trim().len() < 2 || recue_le.get().is_empty()
+                    || (eleve_id.get().trim().is_empty() && concernee.get().trim().is_empty()))
                 on_click=Callback::new(envoyer)>
                 "Enregistrer la demande"
             </Bouton>
