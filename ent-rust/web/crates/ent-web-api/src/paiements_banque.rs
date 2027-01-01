@@ -87,6 +87,19 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /paiements/banque/releves/{id}/lignes?etat=rapprochees`.
+    pub async fn releve_lignes_rapprochees(
+        &self,
+        releve: Uuid,
+    ) -> Result<Vec<LigneReleveDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/paiements/banque/releves/{releve}/lignes?etat=rapprochees"),
+            None,
+        )
+        .await
+    }
+
     /// `POST /paiements/banque/rapprochements/{id}/annulation`.
     pub async fn rapprochement_annuler(
         &self,

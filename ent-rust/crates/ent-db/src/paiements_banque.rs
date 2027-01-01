@@ -24,6 +24,7 @@ use ent_bank::releve::{self, csv::FormatDate, csv::ProfilCsv, regles, ErreurRele
 use ent_events::AggregateKind;
 use ent_types::comptabilite::{FaitComptable, ImputationFait};
 use ent_types::paiements_banque::*;
+use ent_types::paiements_reglement::AnnulerReglementBody;
 use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -34,6 +35,9 @@ use crate::facturation_service::{journaliser_tx, Acte, Chemin};
 use crate::finances::{aujourd_hui, conflit, db, introuvable, invalide, publier, verrou_foyer, FactureRow, SELECT_FACTURE};
 use crate::outbox::Causalite;
 use crate::service::{EntDbError, PgEnt};
+
+/// Début du motif d'un règlement contre-passé parce que son rapprochement était faux : la passe automatique ne le refait pas.
+const DEFAIT_A_LA_MAIN: &str = "rapprochement saisi à tort : ";
 
 pub const EVT_RELEVE_IMPORTE: &str = "paiements.releve_importe";
 pub const EVT_RAPPROCHEMENT: &str = "paiements.rapprochement";
@@ -52,6 +56,41 @@ fn erreur_releve(e: ErreurReleve) -> EntDbError {
         ErreurReleve::Ligne(n, m) => EntDbError::ConflitDossierDetail(format!("relevé refusé en entier, ligne {n} : {m}")),
         ErreurReleve::Vide => invalide("relevé vide"),
     }
+}
+
+/// Le rapprochement à défaire, verrouillé, après les refus communs (déjà défait, prélèvement, période close).
+async fn rapprochement_a_defaire(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<RapprochementRow, EntDbError> {
+    let r: RapprochementRow = sqlx::query_as(&format!(
+        "SELECT {COLS_RAPPROCHEMENT} FROM ent_fin_rapprochement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
+    ))
+    .bind(etab)
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?
+    .ok_or_else(introuvable)?;
+    if r.annule_le.is_some() {
+        return Err(conflit("ce rapprochement est déjà annulé"));
+    }
+    if r.objet_type == "prelevement" {
+        return Err(conflit("un prélèvement exécuté ou rejeté ne se défait pas ici : R-transaction (lot P4)"));
+    }
+    let (close,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM ent_cg_periode p JOIN ent_fin_releve_ligne l ON l.etablissement_id = p.etablissement_id
+                          AND l.date_operation BETWEEN p.debut AND p.fin
+                         WHERE p.etablissement_id = $1 AND l.id = $2 AND p.etat = 'close')",
+    )
+    .bind(etab)
+    .bind(r.ligne_id)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    if close {
+        return Err(conflit(
+            "la période comptable de cette opération est close : le rapprochement ne se défait plus, corriger par une écriture dans la période ouverte",
+        ));
+    }
+    Ok(r)
 }
 
 fn motif_valide(m: &str) -> Result<String, EntDbError> {
@@ -1018,17 +1057,23 @@ impl PgEnt {
 
     // ── Rapprochement (P5b) ──────────────────────────────────────────────────────────────────────────────────────
 
-    async fn lignes_a_rapprocher(&self, etab: Uuid, releve: Option<Uuid>) -> Result<Vec<LigneRow>, EntDbError> {
+    /// Lignes sans lien vivant. `automatique` : écarte en plus celles qu'une personne a défaites, à réaffecter à la main.
+    async fn lignes_a_rapprocher(&self, etab: Uuid, releve: Option<Uuid>, automatique: bool) -> Result<Vec<LigneRow>, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
         sqlx::query_as(&format!(
             "SELECT {COLS_LIGNE} FROM ent_fin_releve_ligne l
               WHERE l.etablissement_id = $1 AND ($2::UUID IS NULL OR l.releve_id = $2)
                 AND NOT EXISTS (SELECT 1 FROM ent_fin_rapprochement x WHERE x.etablissement_id = l.etablissement_id
                                  AND x.ligne_id = l.id AND x.annule_le IS NULL)
+                AND NOT ($3 AND EXISTS (SELECT 1 FROM ent_fin_rapprochement x WHERE x.etablissement_id = l.etablissement_id
+                                 AND x.ligne_id = l.id AND x.annule_le IS NOT NULL
+                                 AND (x.annule_motif NOT LIKE 'règlement annulé : %' OR x.annule_motif LIKE '%' || $4 || '%')))
               ORDER BY l.date_operation, l.releve_id, l.rang LIMIT {LIGNES_PAR_PASSE}"
         ))
         .bind(etab)
         .bind(releve)
+        .bind(automatique)
+        .bind(DEFAIT_A_LA_MAIN)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)
@@ -1059,7 +1104,7 @@ impl PgEnt {
                 return Err(introuvable());
             }
         }
-        let lignes = self.lignes_a_rapprocher(etab, b.releve_id).await?;
+        let lignes = self.lignes_a_rapprocher(etab, b.releve_id, true).await?;
         let mut res = RapprochementResultatDto::default();
         // Frais déjà rapprochés dont l'écriture du 48 n'a pas pu être produite : nouvelle tentative.
         self.reprendre_ecritures_frais(etab, actor).await?;
@@ -1297,10 +1342,20 @@ impl PgEnt {
 
     /// Écriture en brouillard du fait `frais_bancaires` (idempotente par ligne) ; `None` si la comptabilité n'est pas prête.
     async fn ecriture_frais(&self, conn: &mut PgConnection, etab: Uuid, actor: Uuid, l: &LigneRow) -> Option<Uuid> {
+        // Frais défaits puis rapprochés de nouveau : nouvelle version du fait (l'écriture précédente reste, contrepassée).
+        let (defaits,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM ent_fin_rapprochement
+              WHERE etablissement_id = $1 AND ligne_id = $2 AND objet_type = 'frais_bancaires' AND annule_le IS NOT NULL AND ecriture_id IS NOT NULL",
+        )
+        .bind(etab)
+        .bind(l.id)
+        .fetch_one(&mut *conn)
+        .await
+        .ok()?;
         let fait = FaitComptable {
             type_fait: "frais_bancaires".into(),
             fait_id: l.id,
-            version: 1,
+            version: 1 + i32::try_from(defaits).ok()?,
             date_fait: l.date_operation,
             date_piece: Some(l.date_operation),
             // Pièce obligatoire (R-CG13) : sans référence de la banque, le relevé lui-même (date et ligne) fait pièce.
@@ -1375,7 +1430,7 @@ impl PgEnt {
     /// PAY-177 — la file d'exceptions : chaque ligne avec sa raison et ses suggestions (jamais appliquées seules).
     pub async fn exceptions_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, releve: Option<Uuid>) -> Result<Vec<ExceptionDto>, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
-        let lignes = self.lignes_a_rapprocher(etab, releve).await?;
+        let lignes = self.lignes_a_rapprocher(etab, releve, false).await?;
         let mut tx = self.fin_tx(etab).await?;
         let ouvertes = factures_ouvertes(&mut tx, etab).await?;
         let mut out = Vec::new();
@@ -1518,31 +1573,58 @@ impl PgEnt {
         }
     }
 
-    /// PAY-179 — défait un rapprochement (motif, trace). Ce qui a eu un effet comptable ou bancaire ne se défait pas ici.
+    /// PAY-179 — défait un rapprochement saisi à tort (motif, trace, rien n'est effacé). La ligne de relevé retourne dans la
+    /// file, et le rapprochement automatique ne la reprend plus : c'est la comptabilité qui la réaffecte.
+    ///
+    /// * lien vers un règlement ou une remise déjà saisis : le lien seul se défait ;
+    /// * virement créé par le rapprochement sur une pièce : le règlement est contre-passé (P1d), la pièce rouvre ;
+    /// * frais bancaires écrits en comptabilité : écriture inverse (droit de valider en comptabilité requis) ;
+    /// * prélèvement : refus (R-transaction) ; période comptable close : refus.
     pub async fn annuler_rapprochement_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, motif: &str) -> Result<RapprochementDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
         let motif = motif_valide(motif)?;
         let mut tx = self.fin_tx(etab).await?;
-        let r: RapprochementRow = sqlx::query_as(&format!(
-            "SELECT {COLS_RAPPROCHEMENT} FROM ent_fin_rapprochement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
-        ))
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)?;
-        if r.annule_le.is_some() {
-            return Err(conflit("ce rapprochement est déjà annulé"));
+        let r = rapprochement_a_defaire(&mut tx, etab, id).await?;
+        if matches!(r.regle.as_str(), "reference_facture" | "manuel_facture") {
+            // Le règlement est né de ce rapprochement : sa contre-passation (même transaction que son reçu d'annulation et la
+            // réouverture de la pièce) libère aussi la ligne. Le verrou posé ici est rendu avant : elle prend les siens.
+            tx.commit().await.map_err(db)?;
+            let reglement = r.objet_id.ok_or_else(introuvable)?;
+            let motif_complet = format!("{DEFAIT_A_LA_MAIN}{motif}");
+            self.annuler_reglement_for_actor(etab, actor, role, reglement, &AnnulerReglementBody { nature: "erreur_saisie".into(), motif: motif_complet.chars().take(500).collect() })
+                .await?;
+            let mut tx = self.fin_tx(etab).await?;
+            // Le lien est déjà marqué par la contre-passation (ajout seul) : on le relit, et le geste va au journal.
+            let row: RapprochementRow = sqlx::query_as(&format!(
+                "SELECT {COLS_RAPPROCHEMENT} FROM ent_fin_rapprochement WHERE etablissement_id = $1 AND id = $2"
+            ))
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            journaliser_tx(
+                &mut tx,
+                &Acte::new(etab, Some(actor), role, Chemin::Finances, "rapprochement.annuler", "rapprochement").objet(id).motif(&motif),
+            )
+            .await?;
+            tx.commit().await.map_err(db)?;
+            return Ok(row.dto());
         }
-        if r.objet_type == "prelevement" {
-            return Err(conflit("un prélèvement exécuté ou rejeté ne se défait pas ici : R-transaction (lot P4)"));
-        }
-        if r.objet_type == "frais_bancaires" && r.ecriture_id.is_some() {
-            return Err(conflit("l'écriture comptable des frais se contrepasse dans la comptabilité (R-CG9)"));
-        }
-        if r.regle == "reference_facture" || r.regle == "manuel_facture" {
-            return Err(conflit("le règlement créé par ce rapprochement s'annule par contre-passation du règlement (lot P1d)"));
+        if let (Some(ecriture), "frais_bancaires") = (r.ecriture_id, r.objet_type.as_str()) {
+            self.fin_exiger(etab, actor, role, Action::ComptabiliteValider).await?;
+            let (etat,): (String,) = sqlx::query_as("SELECT etat FROM ent_cg_ecriture WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+                .bind(etab)
+                .bind(ecriture)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            // Une écriture encore en brouillard est validée puis contrepassée : les deux restent lisibles, le solde est nul.
+            if etat == "brouillard" {
+                crate::comptabilite::valider_une(&mut tx, etab, actor, ecriture, Utc::now()).await?;
+            }
+            let libelle: String = motif.chars().take(120).collect();
+            crate::comptabilite::contrepasser_une(&mut tx, etab, actor, ecriture, None, &libelle, Utc::now()).await?;
         }
         let row: RapprochementRow = sqlx::query_as(&format!(
             "UPDATE ent_fin_rapprochement SET annule_le = now(), annule_par = $3, annule_motif = $4
