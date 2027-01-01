@@ -263,9 +263,20 @@ const GARDES_DE_REJEU: &[(&str, &str)] = &[
     (
         "748_sortie_cloture_liste",
         "DO $$ BEGIN
-        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ent_sortie_document_type_v2_chk')
+        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname IN ('ent_sortie_document_type_v2_chk', 'ent_sortie_document_type_v4_chk'))
            AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ent_sortie_document_type_v3_chk') THEN
             ALTER TABLE ent_sortie_document ADD CONSTRAINT ent_sortie_document_type_v3_chk CHECK (true);
+        END IF;
+    END $$",
+    ),
+    // 8696 remplace la v2 par la v4 (`dossier_comptable`) : au rejeu, 6937 recréerait la v2 et refuserait un dossier
+    // existant. Une v2 factice fait sauter son bloc ; 8696 la retire.
+    (
+        "6937_sortie_bon_pour_accord",
+        "DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ent_sortie_document_type_v4_chk')
+           AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ent_sortie_document_type_v2_chk') THEN
+            ALTER TABLE ent_sortie_document ADD CONSTRAINT ent_sortie_document_type_v2_chk CHECK (true);
         END IF;
     END $$",
     ),

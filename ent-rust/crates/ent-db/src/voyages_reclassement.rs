@@ -42,9 +42,9 @@ impl PgEnt {
         self.fin_exiger(a.etablissement_id, a.user_id, a.role, Action::ComptabiliteSaisir).await?;
         let mut t = tx(self, a).await?;
         charger_avec_acces(self, &mut t, a, sortie, false).await?;
-        type F = (String, Option<Uuid>, Option<Uuid>);
-        let (numero, ecriture, deja): F = sqlx::query_as(
-            "SELECT f.numero, f.ecriture_id, x.reclassement_ecriture_id FROM ent_sortie_facture x
+        type F = (String, Option<Uuid>, Option<Uuid>, String);
+        let (numero, ecriture, deja, etat): F = sqlx::query_as(
+            "SELECT f.numero, f.ecriture_id, x.reclassement_ecriture_id, f.etat FROM ent_sortie_facture x
                JOIN ent_cg_facture_fournisseur f ON f.etablissement_id = x.etablissement_id AND f.id = x.facture_id
               WHERE x.etablissement_id = $1 AND x.sortie_id = $2 AND x.facture_id = $3 FOR UPDATE OF x",
         )
@@ -55,7 +55,8 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        if deja.is_some() {
+        // Une facture annulée n'a plus de charge à porter au séjour.
+        if deja.is_some() || etat == "annulee" {
             return Err(conflit());
         }
         let ecriture = ecriture.ok_or_else(conflit)?;
