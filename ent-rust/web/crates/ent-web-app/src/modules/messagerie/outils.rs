@@ -14,7 +14,7 @@ use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use crate::noyau::temps::{aujourdhui, date_longue};
+use crate::noyau::temps::{a_paris, aujourdhui, date_heure_phrase, date_longue};
 
 #[component]
 pub fn PageOutilsMessages() -> impl IntoView {
@@ -61,7 +61,7 @@ fn Differes() -> impl IntoView {
                             view! {
                                 <li class="dis-personne">
                                     <p><a href=format!("/web/messages/{}", m.fil_id)>{m.sujet}</a></p>
-                                    <p class="texte-attenue">{format!("Partira le {}", date_longue(m.remise_prevue_le.date_naive()))}</p>
+                                    <p class="texte-attenue">{format!("Partira le {}", date_heure_phrase(m.remise_prevue_le))}</p>
                                     <p class="dis-texte">{m.corps}</p>
                                     <Bouton variante=Variante::Secondaire taille=Taille::Compacte
                                         desactive=Signal::derive(move || ecriture.en_cours.get())
@@ -164,7 +164,7 @@ fn Retour() -> impl IntoView {
                         {l.into_iter().map(|a| view! {
                             <li>
                                 <a href=format!("/web/messages/{}", a.fil_id)>{a.sujet}</a>
-                                {format!(" · {} nouveau(x), dernier le {}", a.nouveaux, date_longue(a.dernier_message_le.date_naive()))}
+                                {format!(" · {} nouveau(x), dernier le {}", a.nouveaux, date_longue(a_paris(a.dernier_message_le).date()))}
                                 {a.attend_reponse.then_some(" · attend une réponse")}
                             </li>
                         }).collect_view()}
@@ -286,7 +286,7 @@ fn Historique() -> impl IntoView {
                             <li>
                                 <strong>{e.famille}</strong>" · "
                                 <a href=format!("/web/messages/{}", e.fil_id)>{e.sujet}</a>
-                                {format!(" · {}", date_longue(e.dernier_message_le.date_naive()))}
+                                {format!(" · {}", date_longue(a_paris(e.dernier_message_le).date()))}
                                 {(e.etat != "ouvert").then_some(" · close")}
                             </li>
                         }).collect_view()}
@@ -389,7 +389,7 @@ pub fn PageMessageTelephonique() -> impl IntoView {
                 <ul>
                     {l.into_iter().map(|m| view! {
                         <li>
-                            {format!("{} · {} · {}", m.boite_libelle, m.appelant_libelle.unwrap_or_default(), date_longue(m.cree_le.date_naive()))}
+                            {format!("{} · {} · {}", m.boite_libelle, m.appelant_libelle.unwrap_or_default(), date_longue(a_paris(m.cree_le).date()))}
                             {m.rappel_demande.then_some(" · rappel demandé")}
                         </li>
                     }).collect_view()}
