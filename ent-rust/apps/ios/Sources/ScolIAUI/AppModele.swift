@@ -30,7 +30,7 @@ public final class AppModele {
     /// Clés d'idempotence gardées par intention pour les nouveaux essais (§5.5).
     @ObservationIgnored public let cles = ClesIntention()
     /// Comptoir du CDI pendant une coupure (CDI-258).
-    @ObservationIgnored public private(set) lazy var fileComptoir = FileComptoir(cache: cache)
+    @ObservationIgnored public private(set) lazy var fileComptoir = FileComptoir(magasin: CacheFichiers(nom: "saisies_en_attente")) { [unowned self] in proprietaireFiches }
     public private(set) var lecteur: LecteurHorsLigne?
 
     /// Phrases de l'interface dans la langue choisie (socle 29) ; `nil` : français. Jamais gardé sur l'appareil.
@@ -388,6 +388,7 @@ public final class AppModele {
         lecteurLiens = LecteurRattachement(modeLabo: modeLabo)
         // DA1 : aucune lecture échue ne survit au démarrage.
         cache.purgerEchues(Date())
+        CacheFichiers(nom: "saisies_en_attente").purgerEchues(Date())
         coffreFiches = CoffreFichesSecours(cache: cache, chiffre: ChiffreFichesKeychain())
         // Le Keychain survit à la désinstallation : au premier lancement, on repart de zéro.
         if !UserDefaults.standard.bool(forKey: "deja_lance") {
@@ -506,6 +507,7 @@ public final class AppModele {
             MemoirePushDefauts(etablissement: r.id).effacer()
         }
         defauts.removeObject(forKey: "email")
+        fileComptoir.toutEffacer()
         rattachements.removeAll { $0.id == r.id }
         if actif?.id == r.id {
             actif = rattachements.first
@@ -540,11 +542,12 @@ public final class AppModele {
 
     /// Reprise de session ; annule une reprise en cours pour un autre établissement.
     /// Gestes gardés sur le téléphone et non envoyés (écran « Sur ce téléphone »).
-    public func gestesNonEnvoyes() -> Int { journalAppel.nbEnAttente() + journalRetenue.nbEnAttente() + journalAppelsVoyage.nbEnAttente() }
+    public func gestesNonEnvoyes() -> Int { journalAppel.nbEnAttente() + journalRetenue.nbEnAttente() + journalAppelsVoyage.nbEnAttente() + fileComptoir.etat().attente.count }
 
     /// MB7 : tout effacer (ordre à distance, ou geste de la personne) : lectures, journaux et fiches de secours.
     public func effacerHorsLigne() {
         effacerJournalAppel()
+        fileComptoir.toutEffacer()
         cache.toutEffacer()
     }
 
@@ -618,6 +621,7 @@ public final class AppModele {
     }
 
     public func deconnexion() {
+        fileComptoir.abandonner()
         effacerJournalAppel()
         action {
             await self.service?.deconnexion()
