@@ -27,6 +27,9 @@ pub struct ParametresFinancesDto {
     pub mois_debut: i16,
     pub nb_mois: i16,
     pub jour_echeance: i16,
+    /// Jour du mois des prélèvements (0 : le jour de l'échéance).
+    #[serde(default)]
+    pub jour_prelevement: i16,
     pub jours_prenotification: i16,
     pub frais_rejet_centimes: i64,
     pub rejets_avant_manuel: i16,
@@ -63,6 +66,8 @@ pub struct ParametresFinancesBody {
     pub mois_debut: Option<i16>,
     pub nb_mois: Option<i16>,
     pub jour_echeance: Option<i16>,
+    #[serde(default)]
+    pub jour_prelevement: Option<i16>,
     pub jours_prenotification: Option<i16>,
     pub frais_rejet_centimes: Option<i64>,
     pub rejets_avant_manuel: Option<i16>,
@@ -314,6 +319,65 @@ pub struct LigneFactureDto {
     /// D'où vient la ligne, en une phrase (F7).
     #[serde(default)]
     pub explication: Option<String>,
+}
+
+/// Ce qu'on veut créditer en lot (F12) : une catégorie de frais d'une année, éventuellement sur une période.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CriteresAvoirsLot {
+    pub annee_scolaire: String,
+    pub categorie: String,
+    pub debut: Option<NaiveDate>,
+    pub fin: Option<NaiveDate>,
+    /// Part de ce qui reste de chaque ligne, en points de base (10 000 = tout).
+    pub taux_bps: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneAvoirLotDto {
+    pub ligne_id: Uuid,
+    pub facture_id: Uuid,
+    pub facture: String,
+    pub compte: String,
+    pub eleve: Option<String>,
+    pub libelle: String,
+    pub reste_centimes: i64,
+    pub credit_centimes: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApercuAvoirsLotDto {
+    pub lignes: Vec<LigneAvoirLotDto>,
+    pub nb_pieces: i64,
+    pub total_centimes: i64,
+    /// Pièces laissées de côté, avec la raison.
+    pub ecartees: Vec<String>,
+    /// Signature de la liste vue, à renvoyer pour confirmer.
+    pub empreinte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppliquerAvoirsLotBody {
+    pub criteres: CriteresAvoirsLot,
+    pub motif: String,
+    pub empreinte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResultatAvoirsLotDto {
+    pub nb_avoirs: i64,
+    pub total_centimes: i64,
+}
+
+/// Ligne d'un brouillon (FAC-153) : pas encore émise, avec son origine.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneEnAttenteDto {
+    pub facture_id: Uuid,
+    /// Compte (foyer) qui recevra la pièce.
+    pub compte: String,
+    pub eleve: Option<String>,
+    pub libelle: String,
+    pub total_centimes: i64,
+    pub explication: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -30,7 +30,7 @@ fn heure(s: &str) -> Result<NaiveTime, EntDbError> {
     NaiveTime::parse_from_str(s, "%H:%M").map_err(|_| EntDbError::SaisieInvalide("heure au format HH:MM"))
 }
 
-fn dto(id: Uuid, libelle: String, emplacement: String, debut: NaiveTime, fin: NaiveTime, revoque: bool) -> EcranDto {
+fn dto(id: Uuid, libelle: String, emplacement: String, debut: NaiveTime, fin: NaiveTime, revoque: bool, horaires: String) -> EcranDto {
     EcranDto {
         id,
         libelle,
@@ -38,6 +38,7 @@ fn dto(id: Uuid, libelle: String, emplacement: String, debut: NaiveTime, fin: Na
         heure_debut: debut.format("%H:%M").to_string(),
         heure_fin: fin.format("%H:%M").to_string(),
         revoque,
+        horaires,
     }
 }
 
@@ -86,7 +87,7 @@ impl PgEnt {
         .await?;
         tx.commit().await?;
         Ok(EcranCreeDto {
-            ecran: dto(id, libelle, emplacement, debut, fin, false),
+            ecran: dto(id, libelle, emplacement, debut, fin, false, String::new()),
             jeton: format!("{}-{secret}", etab.simple()),
         })
     }
@@ -94,14 +95,45 @@ impl PgEnt {
     pub async fn pub_ecrans_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Vec<EcranDto>, EntDbError> {
         self.exiger_ecrans(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let rows: Vec<(Uuid, String, String, NaiveTime, NaiveTime, bool)> = sqlx::query_as(
-            "SELECT id, libelle, emplacement, heure_debut, heure_fin, revoque_le IS NOT NULL FROM ent_pub_ecran
+        let rows: Vec<(Uuid, String, String, NaiveTime, NaiveTime, bool, String)> = sqlx::query_as(
+            "SELECT id, libelle, emplacement, heure_debut, heure_fin, revoque_le IS NOT NULL, horaires FROM ent_pub_ecran
               WHERE etablissement_id = $1 ORDER BY cree_le DESC LIMIT 100",
         )
         .bind(etab)
         .fetch_all(&mut *tx)
         .await?;
-        Ok(rows.into_iter().map(|(i, l, e, d, f, r)| dto(i, l, e, d, f, r)).collect())
+        Ok(rows.into_iter().map(|(i, l, e, d, f, r, h)| dto(i, l, e, d, f, r, h)).collect())
+    }
+
+    /// Horaires d'ouverture affichés sur un écran en service.
+    pub async fn pub_ecran_horaires_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        id: Uuid,
+        horaires: &str,
+    ) -> Result<(), EntDbError> {
+        self.exiger_ecrans(etab, user, role).await?;
+        let horaires = horaires.trim();
+        if horaires.chars().count() > 500 {
+            return Err(EntDbError::SaisieInvalide("horaires : 500 caractères au plus"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let n = sqlx::query(
+            "UPDATE ent_pub_ecran SET horaires = $3 WHERE etablissement_id = $1 AND id = $2 AND revoque_le IS NULL",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(horaires)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if n == 0 {
+            return Err(introuvable());
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     pub async fn pub_ecran_revoquer_for_actor(
@@ -211,8 +243,8 @@ impl PgEnt {
             return Err(introuvable());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let ecran: Option<(String, bool)> = sqlx::query_as(
-            "SELECT e.emplacement,
+        let ecran: Option<(String, String, bool)> = sqlx::query_as(
+            "SELECT e.emplacement, e.horaires,
                     (now() AT TIME ZONE COALESCE((SELECT fuseau FROM ent_etablissement_parametre
                         WHERE etablissement_id = $1), 'Europe/Paris'))::time BETWEEN e.heure_debut AND e.heure_fin
                FROM ent_pub_ecran e
@@ -222,7 +254,7 @@ impl PgEnt {
         .bind(empreinte(secret))
         .fetch_optional(&mut *tx)
         .await?;
-        let (emplacement, ouvert) = ecran.ok_or_else(introuvable)?;
+        let (emplacement, horaires, ouvert) = ecran.ok_or_else(introuvable)?;
         let publications = if ouvert {
             let rows: Vec<(String, Option<String>, String)> = sqlx::query_as(&format!(
                 "SELECT v.titre, v.chapeau, v.corps
@@ -255,6 +287,6 @@ impl PgEnt {
                 cours_annules = crate::publications_jour::cours_annules_du_jour(&mut tx, etab, jour, None).await?;
             }
         }
-        Ok(FluxEcranDto { emplacement, ouvert, publications, alerte, menus, cours_annules })
+        Ok(FluxEcranDto { emplacement, ouvert, publications, alerte, menus, horaires, cours_annules })
     }
 }

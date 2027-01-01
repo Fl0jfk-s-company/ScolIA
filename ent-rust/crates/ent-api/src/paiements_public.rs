@@ -2,7 +2,8 @@
 //! ordonnateur jamais régisseur, versement par le seul régisseur, décision de poursuite par l'ordonnateur.
 
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use ent_types::paiements_public::*;
@@ -24,6 +25,7 @@ pub fn routes() -> Router<AppState> {
         .route("/paiements/public/transmissions/{id}/decision", post(decider))
         .route("/paiements/public/organismes", get(organismes).post(attendre))
         .route("/paiements/public/organismes/{id}/recu", post(recu))
+        .route("/paiements/public/organismes/{id}/relance.pdf", get(relance_pdf))
 }
 
 async fn regie(State(s): State<AppState>, se: EntSession) -> Res<Json<RegieDto>> {
@@ -64,4 +66,16 @@ async fn attendre(State(s): State<AppState>, se: EntSession, Json(b): Json<Atten
 
 async fn recu(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
     s.ent.organisme_recu_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn relance_pdf(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Response> {
+    let octets = s.ent.organisme_relance_pdf_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map_err(map_db)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/pdf"),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"relance-organisme.pdf\""),
+        ],
+        octets,
+    )
+        .into_response())
 }

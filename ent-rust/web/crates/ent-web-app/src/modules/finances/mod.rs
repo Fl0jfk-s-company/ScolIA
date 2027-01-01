@@ -75,6 +75,14 @@ pub fn PageComptabilite() -> impl IntoView {
                     "Impayés par ancienneté"
                 </LienBouton>
                 " "
+                <LienBouton href=crate::modules::finances_avoirs_lot::ADRESSE_AVOIRS_LOT variante=Variante::Secondaire>
+                    "Avoirs en lot"
+                </LienBouton>
+                " "
+                <LienBouton href=crate::modules::finances_attente::ADRESSE_ATTENTE variante=Variante::Secondaire>
+                    "Lignes en attente"
+                </LienBouton>
+                " "
                 <LienBouton href=crate::modules::finances_pertes::ADRESSE_PERTES variante=Variante::Secondaire>
                     "Créances en perte"
                 </LienBouton>
@@ -1021,6 +1029,7 @@ fn OngletParametrage(gestion: Signal<bool>) -> impl IntoView {
                     <ul>
                         <li>{format!("Année facturée : {} mois à partir du mois {}", p.nb_mois, p.mois_debut)}</li>
                         <li>{format!("Pré-notification : {} jours avant le prélèvement", p.jours_prenotification)}</li>
+                        <li>{if p.jour_prelevement > 0 { format!("Prélèvements le {} du mois", p.jour_prelevement) } else { "Prélèvement le jour de chaque échéance".to_string() }}</li>
                         <li>{format!("Retour au paiement manuel après {} rejet(s)", p.rejets_avant_manuel)}</li>
                         <li>{format!("Facture ponctuelle : à payer {} jours après l'émission", p.delai_echeance_famille_jours)}</li>
                         <li>{format!("Remise d'ordre : absence justifiée de {} jours ou plus", p.seuil_absence_jours)}</li>
@@ -1047,6 +1056,7 @@ fn OngletParametrage(gestion: Signal<bool>) -> impl IntoView {
         </section>
         <section class="pile" aria-labelledby="fin-tarifs">
             <h2 id="fin-tarifs">"Grille tarifaire"</h2>
+            <crate::modules::deliberations_organisme::DecisionsOrganisme/>
             <ChampTexte id="fin-tarifs-annee" libelle="Année scolaire" valeur=annee placeholder="2027-2028"/>
             {move || match tarifs.get() {
                 None | Some(Ok(None)) => view! { <p>"Indiquez une année pour afficher sa grille."</p> }.into_any(),
@@ -1081,6 +1091,7 @@ fn FormCrediteur(recharger: Callback<()>) -> impl IntoView {
     let bic = RwSignal::new(String::new());
     let ics = RwSignal::new(String::new());
     let delai = RwSignal::new(String::new());
+    let jour = RwSignal::new(String::new());
     let ecriture = Ecriture::nouveau(recharger);
     let enregistrer = Callback::new(move |_| {
         let opt = |s: RwSignal<String>| {
@@ -1098,7 +1109,19 @@ fn FormCrediteur(recharger: Callback<()>) -> impl IntoView {
                 }
             },
         };
+        let jour_prelevement = match opt(jour) {
+            None => None,
+            Some(d) => match d.trim().parse::<i16>() {
+                Ok(j) if (0..=28).contains(&j) => Some(j),
+                _ => {
+                    return ecriture
+                        .erreur
+                        .set(Some("Jour de prélèvement : de 1 à 28, ou 0.".into()))
+                }
+            },
+        };
         let b = ParametresFinancesBody {
+            jour_prelevement,
             delai_echeance_famille_jours,
             crediteur_nom: opt(nom),
             crediteur_iban: opt(iban),
@@ -1113,12 +1136,14 @@ fn FormCrediteur(recharger: Callback<()>) -> impl IntoView {
     });
     view! {
         <details class="pile">
-            <summary>"Modifier le créancier SEPA et le délai de paiement"</summary>
+            <summary>"Modifier le créancier SEPA, le délai de paiement et le jour de prélèvement"</summary>
             <form class="pile" on:submit=move |ev| { ev.prevent_default(); enregistrer.run(()); }>
                 <ChampTexte id="fin-cr-nom" libelle="Nom du créancier" valeur=nom/>
                 <ChampTexte id="fin-cr-iban" libelle="IBAN de l'établissement" valeur=iban aide="Jamais réaffiché en clair."/>
                 <ChampTexte id="fin-cr-bic" libelle="BIC" valeur=bic/>
                 <ChampTexte id="fin-cr-ics" libelle="Identifiant créancier SEPA (ICS)" valeur=ics/>
+                <ChampTexte id="fin-cr-jour" libelle="Jour de prélèvement (1 à 28, 0 : le jour de l'échéance)" valeur=jour
+                    aide="Vaut pour les factures émises ensuite."/>
                 <ChampTexte id="fin-cr-delai" libelle="Délai de paiement d'une facture ponctuelle (jours)" valeur=delai inputmode="numeric"
                     aide="Vaut pour les prochaines factures ; la facture annuelle suit son échéancier. Laissé vide : inchangé."/>
                 <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer"</Bouton>

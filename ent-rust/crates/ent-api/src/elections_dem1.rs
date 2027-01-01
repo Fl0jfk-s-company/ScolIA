@@ -8,7 +8,7 @@ use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
-use ent_db::elections_dem1::{CandidatVue, DelegueVue, OuvrirScrutin, SaisieResultats, ScrutinDetail, ScrutinLigne, ScrutinVue};
+use ent_db::elections_dem1::{CandidatVue, DelegueVue, MonScrutin, OuvrirScrutin, SaisieResultats, ScrutinDetail, ScrutinLigne, ScrutinVue};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -34,6 +34,8 @@ pub fn routes() -> Router<AppState> {
         .route("/scrutins/{id}/proclamation", post(proclamer))
         .route("/scrutins/{id}/pv", get(pv_scrutin))
         .route("/classes/{id}/delegues", get(delegues))
+        .route("/mes-instances/scrutins", get(mes_scrutins))
+        .route("/mes-instances/scrutins/{id}/candidature", post(candidature))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -117,6 +119,14 @@ async fn second_tour(State(st): State<AppState>, s: EntSession, Path(id): Path<U
 
 async fn proclamer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ScrutinVue>> {
     json(st.ent.scrutin_proclamer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn mes_scrutins(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<MonScrutin>>> {
+    json(st.ent.mes_scrutins_for_actor(s.etablissement_id, s.user_id).await)
+}
+
+async fn candidature(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<(StatusCode, Json<CandidatVue>)> {
+    cree(st.ent.scrutin_me_porter_candidat(s.etablissement_id, s.user_id, id).await)
 }
 
 #[derive(Debug, Serialize)]

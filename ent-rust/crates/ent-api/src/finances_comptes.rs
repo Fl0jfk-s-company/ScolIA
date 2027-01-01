@@ -43,7 +43,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/finances/comptes-debiteurs/{id}/mandat", put(designer_mandat))
         .route("/finances/regle-fratrie", get(regle_fratrie).put(regler_fratrie))
-        .route("/finances/eleves/{id}/designations", post(designer_payeurs))
+        .route("/finances/eleves/{id}/designations", get(designations_en_attente).post(designer_payeurs))
         .route("/finances/eleves/{id}/payeur-majeur", post(payeur_majeur))
         .route("/finances/famille/designations-a-accepter", get(designations_a_accepter))
         .route("/finances/designations/{groupe}/accepter", post(accepter_designation))
@@ -247,6 +247,19 @@ async fn designer_payeurs(
                 .await
                 .map_err(map_db)?,
         ),
+    ))
+}
+
+async fn designations_en_attente(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(eleve): Path<Uuid>,
+) -> Res<Json<Vec<ent_types::finances_comptes::DesignationEnAttenteDto>>> {
+    Ok(Json(
+        st.ent
+            .designations_en_attente_for_actor(s.etablissement_id, s.user_id, &s.role, eleve)
+            .await
+            .map_err(map_db)?,
     ))
 }
 

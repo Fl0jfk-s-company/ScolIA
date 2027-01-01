@@ -40,8 +40,8 @@ pub fn PageRepartitionFamille() -> impl IntoView {
         {move || match ctx.moi.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
-            Some(Ok(_)) if !droits.get().portail_famille => {
-                view! { <AccesRefuse message="Cette page est réservée aux familles."/> }.into_any()
+            Some(Ok(_)) if !droits.get().portail_famille && !droits.get().mes_absences => {
+                view! { <AccesRefuse message="Cette page est réservée aux familles et aux élèves majeurs."/> }.into_any()
             }
             Some(Ok(_)) => view! { <Contenu/> }.into_any(),
         }}

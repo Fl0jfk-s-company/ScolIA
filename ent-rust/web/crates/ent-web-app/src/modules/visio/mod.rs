@@ -6,6 +6,7 @@
 mod charte;
 mod continuite;
 pub mod continuite_modele;
+mod distance;
 mod exploitation;
 pub mod media;
 pub mod modele;
@@ -54,7 +55,7 @@ pub fn PageVisio() -> impl IntoView {
             titre="Aujourd'hui en visio".to_string()
             sous_titre="Cours à distance, rendez-vous, réunions et conseils du jour. La salle ouvre quelques minutes avant l'heure.".to_string()
         />
-        {move || personnel.get().then(|| view! { <AppelsEntrants/> })}
+        {move || personnel.get().then(|| view! { <AppelsEntrants/> <distance::SuiviDistance/> })}
         <charte::CharteVisio/>
         <SallesDuJour/>
         {move || famille.get().then(|| view! { <RendezVousFamille/> })}

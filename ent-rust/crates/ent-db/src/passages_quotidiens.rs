@@ -512,6 +512,18 @@ impl PgEnt {
                         tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : file de recalcul de pilotage en échec");
                     }
                 }
+                // Socle 46, DEM7 : avis des mandats qui finissent dans trente jours.
+                if let Err(e) = self.mandats_avis_fin_systeme(etab, j).await {
+                    tracing::warn!(etablissement = %etab, erreur = %e, "avis de fin de mandat non envoyés");
+                }
+                // Socle 46, IVD-259 : le journal des accès aux listes électorales se garde douze mois.
+                if let Err(e) = self.election_acces_purger_systeme(etab, j).await {
+                    tracing::warn!(etablissement = %etab, erreur = %e, "journal des listes électorales non purgé");
+                }
+                // Socle 47, lot PI6 : rappel des réponses d'enquête à 15 et 3 jours de l'échéance.
+                if let Err(e) = self.pilotage_enquetes_rappels_systeme(etab, j).await {
+                    tracing::warn!(etablissement = %etab, erreur = %e, "rappels d'enquêtes non envoyés");
+                }
                 // Socle 47, lot PI8 : les vigies sont confrontées au mois en cours chaque jour, sans attendre qu'on ouvre l'écran.
                 match self.pilotage_vigies_passage_systeme(etab, j).await {
                     Ok(n) => b.pilotage_alertes += n,

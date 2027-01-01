@@ -18,6 +18,7 @@ mod accords_famille;
 mod accords_guichet;
 mod accords_reglages;
 mod stages;
+pub use stages::NoteStageProposeeDto;
 mod stages_allocation;
 mod stages_attestation;
 mod stages_college;
@@ -343,9 +344,9 @@ pub use orientation_param::{
     ChampFicheOri, DateCalendrierOri, LigneAdmissionOri, ModeCampagneOri, ParametresOri,
 };
 pub use orientation_parcoursup::{
-    AvancementFichesOri, AvisOri, DelegationFicheOri, DemandeCorrectionOri, FicheOri, FigeageOri,
-    LectureFicheOri, LigneFicheOri, LotAvisOri, SourceFicheOri, ValeurAvisOri, ValeurFicheOri,
-    VoeuPsupOri,
+    AvancementFichesOri, AvisOri, AvisSuggereOri, DelegationFicheOri, DemandeCorrectionOri,
+    FicheOri, FigeageOri, LectureFicheOri, LigneFicheOri, LotAvisOri, SourceFicheOri,
+    ValeurAvisOri, ValeurFicheOri, VoeuPsupOri,
 };
 pub use orientation_suivi::{ActionSuiviOri, ReorientationOri, SuiviOri};
 pub use personnels_invitation::SaisieAcceptation;
@@ -466,6 +467,7 @@ mod structure_groupes;
 mod structure_offre;
 mod structure_periodes;
 mod structure_previsions;
+pub use structure_previsions::FichierPdf as PresentationStructure;
 mod transversaux;
 mod vie_scolaire;
 mod voyages;
@@ -596,8 +598,9 @@ pub use examens_centre::{
     ReceptionSujetsDto, RemiseCopiesDto, SessionExamenDto, SuiviCentreDto, TableauBordExamensDto,
 };
 pub use examens_certifs_ceremonie::{
-    CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,
-    MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto, PassageDto,
+    CeremonieDto, CertificationRefDto, InvitationParLienDto, LienCeremonieDto, LigneListeDto,
+    ListeImprimableDto, MonInvitationDto, MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto,
+    PassageDto,
 };
 pub use examens_conformite::{
     CandidatExterne, LectureAmenagement, LigneRegistreExamens, RapportPurge,
@@ -709,7 +712,7 @@ pub use sante_pai::{
     SignaturePaiV2, SignatureSaisie, VersionPai, VersionSaisie,
 };
 pub use sante_registre::{
-    DeclarationInfirmerie, EtatFermetures, FermetureInfirmerie, LigneRegistre,
+    DeclarationInfirmerie, EtatFermetures, FermetureInfirmerie, InfoFamille, LigneRegistre,
 };
 pub use sante_remise::{
     AppelFamilleVu, FamilleRemise, Joignable, PersonneInterditeSante, RemiseEleveVue, RemiseSaisie,
@@ -770,7 +773,7 @@ pub use bourses::{
     DossierBourseFamille, DossierIncomplet, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage,
     FondsBourse, FondsCommission, LigneBaremeBourse, MembreCommission, PieceBourse,
     PilotageBourses, PrimeBourse, PrimeFamille, QuotientBourse, RecoursBourse,
-    ReglageMontantsBourse,
+    ReglageMontantsBourse, StageAideDto,
 };
 pub use discipline_d2::quotidien as discipline_quotidien;
 pub use discipline_d2::TypePunitionSaisie;
@@ -795,6 +798,9 @@ pub use ent_types::cahier_c7 as cahier_c7_types;
 pub use ent_types::cahier_c8 as cahier_c8_types;
 pub use ent_types::cahier_c9 as cahier_c9_types;
 pub use ent_types::conservation as conservation_types;
+pub use ent_types::departs_transmission::{
+    DocumentTransmissibleDto, TransmissionBody, TransmissionDto as TransmissionDepartDto,
+};
 pub use ent_types::discipline_d1 as discipline_types;
 pub use ent_types::dossier::{
     ActionFicheDto, AdresseParqueeDto, AdresseProtegeeDto, AjoutResponsableBody,
@@ -842,6 +848,9 @@ pub use ent_types::inscriptions_contacts::{
     CampagnePubliqueDto, ContactInscriptionBody, ContactInscriptionDto, DemandeInformationBody,
     ETAPES_CONTACT, ORIGINES_CONTACT,
 };
+pub use ent_types::inscriptions_contrat::{
+    ContratDto, PropositionContratBody, SignatureContratBody,
+};
 pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
 pub use ent_types::inscriptions_effectifs::{EffectifsDemande, EffectifsDto, LigneEffectifs};
 pub use ent_types::inscriptions_frais::{FraisInscriptionBody, FraisInscriptionDto};
@@ -881,21 +890,23 @@ pub use ent_types::vie_scolaire::{
 };
 pub use evenements_invitations::adresse_export_invites;
 pub use finances_comptes::{
-    SaisieDemandeRepartition, SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece,
-    SaisiePriseEnCharge,
+    SaisieDemandeRepartition, SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePayeurMajeur,
+    SaisiePiece, SaisiePriseEnCharge,
 };
 pub use inscriptions::ClientPreinscription;
 pub use instances::{
     libelle_etat_scrutin, libelle_fondement, libelle_qualite, AnneeCouranteApi, CandidatApi,
-    CollegeInstance, CompositionApi, DelegueApi, EtatCollege, InstanceApi, LigneCampagne,
-    LigneComposition, MandatApi, PersonneChoixApi, PvScrutinApi, RegleInstance, ResultatApi,
-    SaisieApi, ScrutinApi, ScrutinDetailApi, SiegeInstance, TypeInstance,
+    CollegeInstance, CompositionApi, DelegationsApi, DelegueApi, EtatCollege, InstanceApi,
+    LigneCampagne, LigneComposition, LigneTableauInstanceApi, MandatApi, MonScrutinApi,
+    PersonneChoixApi, PvScrutinApi, RegleInstance, ResultatApi, SaisieApi, ScrutinApi,
+    ScrutinDetailApi, SiegeInstance, TypeInstance,
 };
 pub use instances_l28::{
-    Bulletin, CandidatListe, DelaiActe, Deliberation, Depouillement, Electeur, ElectionCa,
-    ElectionDetail, Elu, EvenementScrutin, LienSeance, ListeElection, MaterielVote, MembreSeance,
-    MonElection, PieceSeance, PointSeance, ProcesVerbal, Reclamation, Recours, Seance,
-    SeanceDetail, VoteSeance,
+    Bulletin, Canal, CandidatListe, DelaiActe, Deliberation, Depouillement, Electeur, ElectionCa,
+    ElectionDetail, Elu, EngagementPropose, EspaceClasse, EtapeElection, EvenementScrutin,
+    LienSeance, ListeElection, MaterielVote, MembreSeance, MessageClasse, MessageListe,
+    MonElection, PieceSeance, PointSeance, ProcesVerbal, Reclamation, Recours, Referent, Referents,
+    ReglageInstances, Seance, SeanceDetail, VoteSeance,
 };
 pub use invitations::adresse_export_invitation;
 pub use partenariats::adresse_export_partenariat;

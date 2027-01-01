@@ -79,8 +79,11 @@ pub struct AutoriserBody {
 /// `POST /periscolaire/inscriptions/{id}/retrait`.
 #[derive(Clone, Debug, Deserialize)]
 pub struct RetirerBody {
-    /// `famille`, `eleve`, `etablissement`, `fin_activite` ou `autre`.
+    /// `famille`, `eleve`, `etablissement`, `fin_activite`, `exclusion` ou `autre`.
     pub motif: String,
+    /// PSC-136 : décision écrite, obligatoire pour une exclusion (10 à 500 caractères), transmise à la famille.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

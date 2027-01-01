@@ -17,16 +17,19 @@ struct PiecesDeReinscription: View {
             Lecture(valeur: try await modele.client!.piecesReinscription(dossierId), horsLigne: false, horodatage: Date())
         }) { pieces, _ in
             ForEach(pieces, id: \.code) { p in
-                LignePiece(modele: modele, dossierId: dossierId, piece: p) { version += 1 }
+                LignePiece(modele: modele, dossierId: dossierId, piece: p, deposer: { code, corps, cle in
+                    _ = try await modele.client!.deposerPieceReinscription(dossierId, code: code, corps, cle: cle)
+                }) { version += 1 }
             }
         }
     }
 }
 
-private struct LignePiece: View {
+struct LignePiece: View {
     let modele: AppModele
     let dossierId: String
     let piece: PieceADeposer
+    let deposer: (String, DepotFichiers, String) async throws -> Void
     let envoyee: () -> Void
     @State private var pages: [Data] = []
     @State private var choix: PhotosPickerItem?
@@ -104,7 +107,7 @@ private struct LignePiece: View {
         defer { envoi = false }
         do {
             let intention = "reinscription-piece:\(dossierId):\(piece.code):\(liste.reduce(0, { $0 + $1.count })):\(liste.last?.hashValue ?? 0)"
-            _ = try await modele.cles.executer(intention) { k in try await modele.client!.deposerPieceReinscription(dossierId, code: piece.code, corps, cle: k) }
+            try await modele.cles.executer(intention) { k in try await deposer(piece.code, corps, k) }
             pages = []
             message = "Pièce envoyée. L'établissement va la vérifier."
             envoyee()

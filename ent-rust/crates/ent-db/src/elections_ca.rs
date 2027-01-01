@@ -450,7 +450,10 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         vue(&mut tx, etab, id).await?;
-        electeurs(&mut tx, etab, id).await
+        let liste = electeurs(&mut tx, etab, id).await?;
+        drop(tx);
+        self.election_liste_tracer(etab, acteur, id).await?;
+        Ok(liste)
     }
 
     /// Ajout manuel (corps « libre » ou correction avant figement).

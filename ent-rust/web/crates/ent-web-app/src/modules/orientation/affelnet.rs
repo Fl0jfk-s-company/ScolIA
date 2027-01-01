@@ -3,7 +3,7 @@
 
 use ent_web_api::{BilanImportOri, CampagneAffOri, CorrespondanceAffOri, LigneSaisieOri};
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, Confirmation, EtatVide, Niveau, Selection, Squelette,
+    Alerte, Badge, Bouton, Case, ChampTexte, Confirmation, EtatVide, Niveau, Selection, Squelette,
     TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
@@ -48,6 +48,7 @@ fn Campagne() -> impl IntoView {
     let campagne = LocalResource::new(|| async { session::client().ori_aff_campagne().await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| campagne.refetch()));
     let nb = RwSignal::new(String::new());
+    let prevenir = RwSignal::new(true);
     view! {
         <RetourEcriture ecriture=ecriture/>
         <section class="fgc-section" aria-labelledby="ori-aff">
@@ -61,11 +62,13 @@ fn Campagne() -> impl IntoView {
             <details>
                 <summary>"Ouvrir la campagne de l'année"</summary>
                 <ChampTexte id="ori-aff-nb" libelle="Nombre de vœux au plus (10 par défaut)" valeur=nb genre="number"/>
+                <Case id="ori-aff-prevenir" libelle="Prévenir les élèves de 3ᵉ et leurs responsables" coche=prevenir/>
                 <div class="fgc-actions">
                     <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                         let n = nb.get_untracked().trim().parse::<i16>().ok();
+                        let p = prevenir.get_untracked();
                         ecriture.lancer(async move {
-                            session::client().ori_aff_ouvrir(n).await?;
+                            session::client().ori_aff_ouvrir(n, p).await?;
                             Ok("Campagne ouverte.".to_string())
                         });
                     })>"Ouvrir"</Bouton>

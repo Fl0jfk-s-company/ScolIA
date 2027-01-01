@@ -217,6 +217,12 @@ fn FicheSeance(l: ListeRetenueDto, version: RwSignal<u32>) -> impl IntoView {
             sous_titre=format!("{} · {}", places(&seance), libelle_etat_seance(&seance.etat))
         >
             <LienBouton href="/web/discipline/retenues" variante=Variante::Secondaire>"Planning"</LienBouton>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                #[cfg(feature = "hydrate")]
+                if let Some(w) = web_sys::window() {
+                    let _ = w.print();
+                }
+            })>"Imprimer la liste"</Bouton>
         </EnTetePage>
         <RetourEcriture ecriture=ecriture/>
         <Alerte niveau=Niveau::Info titre="Liste du surveillant".to_string()>

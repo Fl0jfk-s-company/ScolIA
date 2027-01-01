@@ -737,20 +737,37 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        let piece = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO ent_edt_piece (id, etablissement_id, besoin_id, duree_creneaux, semaine_type, ordre)
-             VALUES ($1,$2,$3,$4,$5,$6)",
+        // Une séance du découpage encore à poser, de même durée et de même semaine, est reprise.
+        let libre: Option<Uuid> = sqlx::query_scalar(
+            "SELECT p.id FROM ent_edt_piece p
+              WHERE p.etablissement_id = $1 AND p.besoin_id = $2 AND p.duree_creneaux = $3 AND p.semaine_type = $4
+                AND NOT EXISTS (SELECT 1 FROM ent_edt_placement x
+                                 WHERE x.piece_id = p.id AND x.etablissement_id = p.etablissement_id)
+              ORDER BY p.ordre, p.id LIMIT 1",
         )
-        .bind(piece)
         .bind(e)
         .bind(besoin)
         .bind(cmd.position.duree_creneaux)
         .bind(cmd.position.semaine_type.trim())
-        .bind(ordre)
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
+        let piece = libre.unwrap_or_else(Uuid::new_v4);
+        if libre.is_none() {
+            sqlx::query(
+                "INSERT INTO ent_edt_piece (id, etablissement_id, besoin_id, duree_creneaux, semaine_type, ordre)
+                 VALUES ($1,$2,$3,$4,$5,$6)",
+            )
+            .bind(piece)
+            .bind(e)
+            .bind(besoin)
+            .bind(cmd.position.duree_creneaux)
+            .bind(cmd.position.semaine_type.trim())
+            .bind(ordre)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_edt_placement
@@ -805,6 +822,27 @@ impl PgEnt {
         placement_id: Uuid,
         pos: PositionPlacement,
     ) -> Result<PlacementEdt, EntDbError> {
+        self.edt_deplacer(a, placement_id, pos, false).await
+    }
+
+    /// Déplace un placement et, avec lui, les cours de sa barrette posés sur la même case (STR-58). Les autres
+    /// gardent leurs salles. Si l'un d'eux est verrouillé, rien ne bouge.
+    pub async fn edt_placement_deplacer_barrette(
+        &self,
+        a: &Acteur<'_>,
+        placement_id: Uuid,
+        pos: PositionPlacement,
+    ) -> Result<PlacementEdt, EntDbError> {
+        self.edt_deplacer(a, placement_id, pos, true).await
+    }
+
+    async fn edt_deplacer(
+        &self,
+        a: &Acteur<'_>,
+        placement_id: Uuid,
+        pos: PositionPlacement,
+        barrette: bool,
+    ) -> Result<PlacementEdt, EntDbError> {
         self.exiger_edt(a, Action::EdtGerer).await?;
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;
@@ -822,32 +860,89 @@ impl PgEnt {
             return Err(conflit());
         }
         Self::valider_position(&mut tx, e, version_id, &pos).await?;
-        sqlx::query(
-            "UPDATE ent_edt_placement
-                SET jour_semaine = $3, creneau_debut_code = $4, duree_creneaux = $5, semaine_type = $6,
-                    heure_debut_libre = NULL, heure_fin_libre = NULL, modifie_le = now()
-              WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(e)
-        .bind(placement_id)
-        .bind(pos.jour_semaine)
-        .bind(&pos.creneau_debut_code)
-        .bind(pos.duree_creneaux)
-        .bind(pos.semaine_type.trim())
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        sqlx::query(
-            "UPDATE ent_edt_piece SET duree_creneaux = $3, semaine_type = $4, modifie_le = now()
-              WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(e)
-        .bind(piece_id)
-        .bind(pos.duree_creneaux)
-        .bind(pos.semaine_type.trim())
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        // Les compagnons sont cherchés à la case de départ, avant tout déplacement.
+        let compagnons: Vec<(Uuid, Uuid, bool)> = if barrette {
+            sqlx::query_as(
+                "SELECT q.id, q.piece_id, q.verrouille FROM ent_edt_placement p
+                   JOIN ent_cours_alignement_membre m ON m.cours_id = p.cours_id AND m.etablissement_id = p.etablissement_id
+                   JOIN ent_cours_alignement_membre n ON n.alignement_id = m.alignement_id AND n.cours_id <> p.cours_id
+                        AND n.etablissement_id = m.etablissement_id
+                   JOIN ent_edt_placement q ON q.cours_id = n.cours_id AND q.etablissement_id = p.etablissement_id
+                        AND q.version_id = p.version_id AND q.jour_semaine = p.jour_semaine
+                        AND q.creneau_debut_code IS NOT DISTINCT FROM p.creneau_debut_code
+                        AND q.duree_creneaux IS NOT DISTINCT FROM p.duree_creneaux
+                        AND q.semaine_type = p.semaine_type
+                  WHERE p.etablissement_id = $1 AND p.id = $2 AND p.creneau_debut_code IS NOT NULL
+                  ORDER BY q.id FOR UPDATE OF q",
+            )
+            .bind(e)
+            .bind(placement_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?
+        } else {
+            Vec::new()
+        };
+        if compagnons.iter().any(|c| c.2) {
+            return Err(EntDbError::ConflitDossier("un cours de la barrette est verrouillé"));
+        }
+        // Un cours de la barrette déjà posé à l'arrivée serait emporté par l'annulation du geste : refus.
+        if !compagnons.is_empty() {
+            let deja: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_edt_placement p
+                   JOIN ent_cours_alignement_membre m ON m.cours_id = p.cours_id AND m.etablissement_id = p.etablissement_id
+                   JOIN ent_cours_alignement_membre n ON n.alignement_id = m.alignement_id
+                        AND n.etablissement_id = m.etablissement_id
+                   JOIN ent_edt_placement q ON q.cours_id = n.cours_id AND q.etablissement_id = p.etablissement_id
+                        AND q.version_id = p.version_id
+                  WHERE p.etablissement_id = $1 AND p.id = $2 AND q.id <> p.id AND NOT (q.id = ANY($3))
+                    AND q.jour_semaine = $4 AND q.creneau_debut_code = $5 AND q.duree_creneaux = $6
+                    AND q.semaine_type = $7)",
+            )
+            .bind(e)
+            .bind(placement_id)
+            .bind(compagnons.iter().map(|c| c.0).collect::<Vec<_>>())
+            .bind(pos.jour_semaine)
+            .bind(&pos.creneau_debut_code)
+            .bind(pos.duree_creneaux)
+            .bind(pos.semaine_type.trim())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if deja {
+                return Err(EntDbError::ConflitDossier(
+                    "un cours de la barrette est déjà à cet endroit : déplacez les cours un par un",
+                ));
+            }
+        }
+        for (id, piece) in std::iter::once((placement_id, piece_id)).chain(compagnons.iter().map(|c| (c.0, c.1))) {
+            sqlx::query(
+                "UPDATE ent_edt_placement
+                    SET jour_semaine = $3, creneau_debut_code = $4, duree_creneaux = $5, semaine_type = $6,
+                        heure_debut_libre = NULL, heure_fin_libre = NULL, modifie_le = now()
+                  WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(e)
+            .bind(id)
+            .bind(pos.jour_semaine)
+            .bind(&pos.creneau_debut_code)
+            .bind(pos.duree_creneaux)
+            .bind(pos.semaine_type.trim())
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            sqlx::query(
+                "UPDATE ent_edt_piece SET duree_creneaux = $3, semaine_type = $4, modifie_le = now()
+                  WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(e)
+            .bind(piece)
+            .bind(pos.duree_creneaux)
+            .bind(pos.semaine_type.trim())
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
         Self::poser_lieux(&mut tx, e, placement_id, &pos.lieux).await?;
         tx.commit().await.map_err(db)?;
         self.edt_placement_lire(a, placement_id).await
@@ -1028,7 +1123,10 @@ impl PgEnt {
         sqlx::query(
             "DELETE FROM ent_edt_piece p WHERE p.etablissement_id = $1 AND p.id = $2
                 AND NOT EXISTS (SELECT 1 FROM ent_edt_placement x
-                                 WHERE x.piece_id = p.id AND x.etablissement_id = p.etablissement_id)",
+                                 WHERE x.piece_id = p.id AND x.etablissement_id = p.etablissement_id)
+                AND NOT EXISTS (SELECT 1 FROM ent_edt_besoin b
+                                 WHERE b.id = p.besoin_id AND b.etablissement_id = p.etablissement_id
+                                   AND b.source = 'ajuste')",
         )
         .bind(e)
         .bind(piece_id)

@@ -122,6 +122,7 @@ fn Contenu(d: Donnees, ecriture: Ecriture) -> impl IntoView {
                 })}
             })}
         </p>
+        <crate::modules::instances_suite::DeleguesClasse classe=f.classe_id/>
         <Gestes f=f.clone() ecriture=ecriture/>
         {(modifiable && f.peut_planifier).then(|| view! { <Organisation f=f.clone() ecriture=ecriture/> })}
         <Participants f=f.clone() ecriture=ecriture/>

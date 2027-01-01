@@ -22,7 +22,7 @@ class DisciplineFamilleTest {
         assertTrue(Capacites.espacePour(me("parent"), emptyList()).contient(MODULE_DISCIPLINE_FAMILLE))
         assertFalse(Capacites.espacePour(me("eleve", "el1"), emptyList()).contient(MODULE_DISCIPLINE_FAMILLE))
         assertFalse(Capacites.espacePour(me("prof"), listOf(Droit("cahier.ecrire", "mes_classes"))).contient(MODULE_DISCIPLINE_FAMILLE))
-        assertEquals(listOf(MODULE_NOTIFICATIONS, ConsultationsDossier.MODULE, SignalementHarcelement.MODULE, Module.PROFIL), Capacites.espacePour(me("parent"), emptyList()).modules.takeLast(4))
+        assertEquals(listOf(MODULE_NOTIFICATIONS, ConsultationsDossier.MODULE, SignalementHarcelement.MODULE, Demarches.MODULE, Module.PROFIL), Capacites.espacePour(me("parent"), emptyList()).modules.takeLast(5))
     }
 
     @Test

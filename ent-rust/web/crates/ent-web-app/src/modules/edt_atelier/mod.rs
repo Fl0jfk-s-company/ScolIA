@@ -3,6 +3,7 @@
 //! Le serveur (`edt.gerer`) décide des droits et de ce qui est modifiable ; la publication se fait
 //! sur l'écran des publications.
 
+mod decoupage;
 mod generation;
 pub mod modele;
 
@@ -11,7 +12,7 @@ use ent_types::referentiel_admin::{AnneeStatutDto, CreneauGrilleDto};
 use ent_types::structure_cours::CoursDto;
 use ent_web_api::SalleApi;
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau,
+    AccesRefuse, Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau,
     Selection, Squelette, TonEtat, Variante,
 };
 use leptos::prelude::*;
@@ -23,6 +24,7 @@ use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use decoupage::Decoupage;
 use generation::GenerationAutomatique;
 use modele::{
     bilan_reprise, libelle_conflit, libelle_etat, libelle_placement, modifiable, position,
@@ -231,6 +233,7 @@ fn Plan(annee: Uuid, version: Uuid, brouillon: bool) -> impl IntoView {
             (Some(Err(e)), _) | (_, Some(Err(e))) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| { referentiel.refetch(); plan.refetch(); })/> }.into_any(),
             (Some(Ok(r)), Some(Ok((placements, conflits)))) => {
                 let noms: Vec<(Uuid, String)> = placements.iter().map(|p| (p.id, libelle_placement(p, &r.cours, &r.salles))).collect();
+                let cours = r.cours.clone();
                 view! {
                     {(!conflits.is_empty()).then(|| view! {
                         <Alerte niveau=Niveau::Info titre=format!("{} conflit(s) à vérifier avant de publier", conflits.len())/>
@@ -239,6 +242,7 @@ fn Plan(annee: Uuid, version: Uuid, brouillon: bool) -> impl IntoView {
                         </ul>
                     })}
                     <Grille placements=placements referentiel=r version=version brouillon=brouillon historique=historique maj=Callback::new(move |_| plan.refetch()) recharger=Callback::new(move |_| referentiel.refetch())/>
+                    {brouillon.then(|| view! { <Decoupage version=version cours=cours maj=Callback::new(move |_| plan.refetch())/> })}
                 }.into_any()
             }
             _ => view! { <Squelette lignes=4 libelle="Chargement de la version…"/> }.into_any(),
@@ -264,6 +268,8 @@ fn Grille(
     let salle = RwSignal::new(String::new());
     // Placement en cours de déplacement ; `None` : on place un nouveau cours.
     let deplace = RwSignal::new(None::<Uuid>);
+    // STR-58 : par défaut, les cours alignés suivent ; décocher pour n'en déplacer qu'un.
+    let toute_barrette = RwSignal::new(true);
     let ecr = Ecriture::nouveau(Callback::new(move |_| maj.run(())));
     // Premier cours d'un échange en attente du second.
     let echange = RwSignal::new(None::<Uuid>);
@@ -271,8 +277,17 @@ fn Grille(
     let appliquer = move |g: Geste| async move {
         let c = session::client();
         match g {
-            Geste::Deplacement { id, apres, .. } => {
-                c.deplacer_placement_edt(id, &apres).await?;
+            Geste::Deplacement {
+                id,
+                apres,
+                barrette,
+                ..
+            } => {
+                if barrette {
+                    c.deplacer_barrette_edt(id, &apres).await?;
+                } else {
+                    c.deplacer_placement_edt(id, &apres).await?;
+                }
             }
             Geste::Verrou { ids, verrouille } => {
                 let b = VerrousBody {
@@ -385,13 +400,19 @@ fn Grille(
             let c = session::client();
             match (cible, choisi) {
                 (Some(p), _) => {
-                    c.deplacer_placement_edt(p, &pos).await?;
+                    let barrette = toute_barrette.get_untracked();
+                    if barrette {
+                        c.deplacer_barrette_edt(p, &pos).await?;
+                    } else {
+                        c.deplacer_placement_edt(p, &pos).await?;
+                    }
                     if let Some(depart) = depart {
                         historique.update(|h| {
                             h.noter(Geste::Deplacement {
                                 id: p,
                                 avant: depart,
                                 apres: pos,
+                                barrette,
                             })
                         });
                     }
@@ -521,6 +542,7 @@ fn Grille(
                 <Selection id="atl-salle" libelle="Salle" valeur=salle options=options_salle/>
                 <Bouton en_cours=ecr.en_cours on_click=Callback::new(enregistrer)>"Enregistrer"</Bouton>
                 {move || deplace.get().is_some().then(|| view! {
+                    <Case id="atl-barrette" libelle="Déplacer aussi les autres cours de sa barrette" coche=toute_barrette/>
                     <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| deplace.set(None))>"Annuler le déplacement"</Bouton>
                 })}
             </section>

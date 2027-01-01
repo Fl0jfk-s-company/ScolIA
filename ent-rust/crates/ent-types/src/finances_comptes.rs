@@ -278,6 +278,17 @@ pub struct DesignationAAccepterDto {
     pub autres_payeurs: i32,
 }
 
+/// Répartition proposée qui n'est pas encore en vigueur : vue de la comptabilité, pour y joindre la pièce.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesignationEnAttenteDto {
+    pub groupe_id: Uuid,
+    pub categorie: String,
+    pub date_effet: NaiveDate,
+    pub parts: Vec<PartPayeurDto>,
+    /// Payeurs désignés qui n'ont pas encore accepté.
+    pub acceptations_attendues: i32,
+}
+
 // ---------------------------------------------------------------------------
 // F2 : conséquences d'un changement de payeur
 // ---------------------------------------------------------------------------

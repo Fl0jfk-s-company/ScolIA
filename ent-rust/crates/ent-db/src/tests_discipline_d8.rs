@@ -193,6 +193,49 @@ async fn d8_suivi_educatif() {
     assert!(!json.contains("situation familiale") && !json.contains("mathématiques") && !json.contains("attitude apaisée"), "{json}");
     assert!(ent.discipline_suivis_famille_for_actor(etab, cast.parent_tom.user_id, "parent", lea).await.is_err());
 
+    // Élève : rien sans le réglage ; avec lui, seulement ce qui est rédigé pour la famille.
+    let eleve_user = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_user (id, email, password_hash, display_name, created_at, updated_at) VALUES ($1, $2, 'x', 'Léa', now(), now())")
+        .bind(eleve_user)
+        .bind(format!("d8-eleve-{eleve_user}@labo.invalid"))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_membership (user_id, etablissement_id, role, created_at) VALUES ($1, $2, 'eleve', now())")
+        .bind(eleve_user)
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id) VALUES ($1, $2, $3) ON CONFLICT (etablissement_id, eleve_id) DO UPDATE SET user_id = EXCLUDED.user_id")
+        .bind(etab)
+        .bind(lea)
+        .bind(eleve_user)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(ent.discipline_suivis_famille_for_actor(etab, eleve_user, "eleve", lea).await.is_err());
+    sqlx::query(
+        "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_booleen, version, socle_proprietaire)
+         VALUES ($1, 'discipline.eleve_voit_suivi', 'booleen', true, 1, 13)
+         ON CONFLICT (etablissement_id, cle) DO UPDATE SET valeur_booleen = true",
+    )
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let vu = ent.discipline_suivis_famille_for_actor(etab, eleve_user, "eleve", lea).await.expect("élève");
+    assert_eq!((vu.len(), vu[0].entrees.len()), (1, 1));
+
+    // Entretien à l'agenda (DIS-234) : l'équipe est conviée, le titre ne nomme pas l'élève.
+    let (h9, h10) = (chrono::NaiveTime::from_hms_opt(9, 0, 0).unwrap(), chrono::NaiveTime::from_hms_opt(10, 0, 0).unwrap());
+    assert!(ent.discipline_suivi_planifier_entretien_for_actor(etab, cpe.0, cpe.1, s, jour + Duration::days(2), h10, h9, None).await.is_err());
+    let ev = ent
+        .discipline_suivi_planifier_entretien_for_actor(etab, cpe.0, cpe.1, s, jour + Duration::days(2), h9, h10, Some("Bureau CPE"))
+        .await
+        .expect("entretien");
+    assert_eq!(compter(&ent, "SELECT count(*) FROM ent_agenda_evenement WHERE id = $1 AND titre LIKE 'Entretien de suivi SUI-%'", ev).await, 1);
+
     // Équipe : ajout par le référent ; un membre retiré perd l'accès.
     ent.discipline_suivi_ajouter_membre_for_actor(etab, cpe.0, cpe.1, s, prof_b).await.expect("membre");
     assert!(ent.discipline_suivi_for_actor(etab, prof_b, "prof", s, None).await.is_ok());

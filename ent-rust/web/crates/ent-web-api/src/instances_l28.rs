@@ -219,6 +219,76 @@ pub struct Deliberation {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Referent {
+    pub id: Uuid,
+    pub nature: String,
+    pub nom: String,
+    pub classe: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Referents {
+    pub liste: Vec<Referent>,
+    pub classes_sans_eco_delegue: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EtapeElection {
+    pub libelle: String,
+    pub fait: bool,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EngagementPropose {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub libelle: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, serde::Serialize)]
+pub struct ReglageInstances {
+    pub messages_par_liste: i16,
+    pub espace_modere: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MessageListe {
+    pub liste: String,
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Canal {
+    pub diffuse_le: Option<chrono::DateTime<chrono::Utc>>,
+    pub messages: Vec<MessageListe>,
+    pub a_deposer: Vec<(Uuid, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MessageClasse {
+    pub id: Uuid,
+    pub auteur: String,
+    pub texte: String,
+    pub cree_le: chrono::DateTime<chrono::Utc>,
+    pub en_attente: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EspaceClasse {
+    pub classe_id: Uuid,
+    pub classe: String,
+    pub peut_moderer: bool,
+    pub messages: Vec<MessageClasse>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AccesListe {
+    pub auteur: String,
+    pub cree_le: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct DelaiActe {
     pub objet_type: String,
     pub delai_jours: i64,
@@ -249,6 +319,79 @@ impl ApiClient {
 
     pub async fn election_ca(&self, id: Uuid) -> Result<ElectionDetail, ApiError> {
         self.appel(Methode::Get, &format!("/elections-ca/{id}"), None)
+            .await
+    }
+
+    /// Feuille à afficher (noms seuls), tracée par le serveur.
+    pub async fn election_affichage(&self, id: Uuid) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) = crate::transport::envoyer_octets(
+            &self.url(&format!("/elections-ca/{id}/affichage")),
+            self.auth(),
+        )
+        .await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
+    }
+
+    pub async fn referents_eleves(&self) -> Result<Referents, ApiError> {
+        self.appel(Methode::Get, "/referents-eleves", None).await
+    }
+
+    pub async fn elections_enchainement(&self) -> Result<Vec<EtapeElection>, ApiError> {
+        self.appel(Methode::Get, "/elections-enchainement", None)
+            .await
+    }
+
+    pub async fn instances_alertes(&self) -> Result<Vec<String>, ApiError> {
+        self.appel(Methode::Get, "/instances-alertes", None).await
+    }
+
+    pub async fn engagements_a_proposer(&self) -> Result<Vec<EngagementPropose>, ApiError> {
+        self.appel(Methode::Get, "/engagements-a-proposer", None)
+            .await
+    }
+
+    /// Ses propres données d'élections et d'instances, en texte.
+    pub async fn mes_donnees_electorales(&self) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) =
+            crate::transport::envoyer_octets(&self.url("/mes-donnees-electorales"), self.auth())
+                .await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
+    }
+
+    pub async fn instance_reglage(&self) -> Result<ReglageInstances, ApiError> {
+        self.appel(Methode::Get, "/instances-reglages", None).await
+    }
+
+    pub async fn put_instances_reglage(&self, corps: serde_json::Value) -> Result<(), ApiError> {
+        self.appel(Methode::Put, "/instances-reglages", Some(corps))
+            .await
+    }
+
+    pub async fn election_canal(&self, id: Uuid) -> Result<Canal, ApiError> {
+        self.appel(Methode::Get, &format!("/elections-ca/{id}/canal"), None)
+            .await
+    }
+
+    pub async fn espaces_delegues(&self) -> Result<Vec<EspaceClasse>, ApiError> {
+        self.appel(Methode::Get, "/espaces-delegues", None).await
+    }
+
+    pub async fn election_acces(&self, id: Uuid) -> Result<Vec<AccesListe>, ApiError> {
+        self.appel(Methode::Get, &format!("/elections-ca/{id}/acces"), None)
             .await
     }
 
@@ -301,6 +444,12 @@ impl ApiClient {
 
     pub async fn deliberations_publiees(&self) -> Result<Vec<Deliberation>, ApiError> {
         self.appel(Methode::Get, "/deliberations/publiees", None)
+            .await
+    }
+
+    /// Décisions exécutoires de l'organisme de gestion (facturation, comptabilité).
+    pub async fn deliberations_organisme(&self) -> Result<Vec<Deliberation>, ApiError> {
+        self.appel(Methode::Get, "/deliberations/organisme", None)
             .await
     }
 

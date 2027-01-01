@@ -212,3 +212,56 @@ pub struct DifferencesVersionsDto {
     #[serde(default)]
     pub par_classe: Vec<(String, i64)>,
 }
+
+/// Signalement d'une erreur pendant l'annonce aux personnels (EDT-157).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignalementEdtDto {
+    pub id: Uuid,
+    pub version_id: Uuid,
+    pub auteur: String,
+    pub texte: String,
+    pub cree_le: DateTime<Utc>,
+    pub traite_le: Option<DateTime<Utc>>,
+    pub reponse: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneAnnonceDto {
+    pub jour_semaine: i16,
+    pub creneau_debut_code: Option<String>,
+    pub duree_creneaux: Option<i16>,
+    pub semaine_type: String,
+    pub cours: String,
+    pub public: String,
+    pub salles: Option<String>,
+}
+
+/// Version annoncée et pas encore diffusée, vue par une personne : ses cours et ses signalements.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnnonceEdtDto {
+    pub version_id: Uuid,
+    pub libelle: String,
+    pub effet: Option<NaiveDate>,
+    pub lignes: Vec<LigneAnnonceDto>,
+    pub signalements: Vec<SignalementEdtDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignalerBody {
+    pub texte: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TraiterSignalementBody {
+    #[serde(default)]
+    pub reponse: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResultatIndividuelleDto {
+    pub id: Option<Uuid>,
+    pub applique: bool,
+    pub deja_fait: bool,
+    pub conflits: Vec<ControleEdtDto>,
+    pub effet: Option<NaiveDate>,
+}

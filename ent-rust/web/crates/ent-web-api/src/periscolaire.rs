@@ -144,11 +144,12 @@ impl ApiClient {
         &self,
         id: Uuid,
         motif: &str,
+        decision: Option<String>,
     ) -> Result<InscriptionDto, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/periscolaire/inscriptions/{id}/retrait"),
-            Some(json!({ "motif": motif })),
+            Some(json!({ "motif": motif, "decision": decision })),
         )
         .await
     }

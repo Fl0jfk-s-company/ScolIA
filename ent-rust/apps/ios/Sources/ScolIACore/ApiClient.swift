@@ -372,9 +372,10 @@ public final class ApiClient: @unchecked Sendable {
         }
     }
 
-    func envoyer(_ methode: String, _ chemin: String, corps: Data?, authentifie: Bool = true, cle: String? = nil) async throws -> Data {
+    func envoyer(_ methode: String, _ chemin: String, corps: Data?, authentifie: Bool = true, cle: String? = nil, supplement: [String: String] = [:]) async throws -> Data {
         guard let url = URL(string: baseURL.absoluteString.trimmingSuffix("/") + chemin) else { throw ErreurApi.format }
         var entetes = ["Accept": "application/json", Self.enTeteAppli: appli]
+        entetes.merge(supplement) { _, nouveau in nouveau }
         if corps != nil { entetes["Content-Type"] = "application/json" }
         if authentifie {
             guard let t = jeton() else { throw ErreurApi.nonAuthentifie }

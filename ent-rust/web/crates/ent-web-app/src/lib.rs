@@ -96,6 +96,7 @@ pub fn App() -> impl IntoView {
                 // Socle 7, lot D3 : vérification publique d'un document (QR code), sans compte.
                 <Route path=path!("/web/verifier") view=modules::verification_documents::PageVerifierDocument/>
                 <Route path=path!("/web/verifier/:code") view=modules::verification_documents::PageVerifierDocument/>
+                <Route path=path!("/web/dossier-transmis") view=modules::inscriptions::PageDossierTransmis/>
                 <Route path=path!("/web/avis-externe") view=modules::inscriptions::PageAvisExterne/>
                 <Route path=path!("/web/inscription") view=modules::inscriptions::PageSiteInscription/>
                 <Route path=path!("/web/preinscription") view=modules::inscriptions::PagePreinscription/>
@@ -116,6 +117,8 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/web/fiche-orientation") view=modules::fiches_dialogue::PageFicheLien/>
                 // Orientation : lien nominatif d'un intervenant ou d'un ancien élève, sans compte.
                 <Route path=path!("/web/orientation-lien") view=modules::orientation::PageOrientationLien/>
+                // Examens : réponse à une cérémonie par lien nominatif, sans compte.
+                <Route path=path!("/web/ceremonie-lien") view=modules::examens_certifs::PageCeremonieLien/>
                 <Route path=path!("/web/demande-droits") view=modules::rgpd_droits::PageDemandeDroitsPublique/>
                 // Socle 28, MS6 (MSE-247, MSE-249) : aide à l'activation, lisible sans compte.
                 <Route path=path!("/web/aide-activation") view=modules::aide::PageAideActivation/>
@@ -221,6 +224,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("documents/imprimes") view=modules::imprimes::PageImprimes/>
                         <Route path=path!("documents/pieces") view=modules::pieces_demandees::PagePieces/>
                         <Route path=path!("documents/suivi") view=modules::documents_suivi::PageSuiviDocuments/>
+                        <Route path=path!("les-enseignants") view=modules::equipe_enfant::PageLesEnseignants/>
                         <Route path=path!("anniversaires") view=modules::anniversaires::PageAnniversaires/>
                         <Route path=path!("batiment") view=modules::batiment::PageBatiment/>
                         <Route path=path!("calendrier-annee") view=modules::calendrier_annee::PageCalendrierAnnee/>
@@ -428,12 +432,16 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("comptabilite/cabinet") view=modules::finances_cloture::PageCabinet/>
                     <Route path=path!("comptabilite/balance") view=modules::finances_balance::PageBalance/>
                     <Route path=path!("comptabilite/pertes") view=modules::finances_pertes::PagePertes/>
+                    <Route path=path!("comptabilite/avoirs-en-lot") view=modules::finances_avoirs_lot::PageAvoirsLot/>
+                    <Route path=path!("comptabilite/lignes-en-attente") view=modules::finances_attente::PageLignesEnAttente/>
                     <Route path=path!("comptabilite/organismes") view=modules::finances_depots::PageDepots/>
                     <Route path=path!("comptabilite/contestations") view=modules::finances_contestations::PageContestations/>
                     <Route path=path!("comptabilite/remises") view=modules::finances_remises::PageRemises/>
                     <Route path=path!("comptabilite/consommations") view=modules::finances_consommations::PageConsommations/>
                     <Route path=path!("comptabilite/solde-sortie") view=modules::finances_sortie::PageSoldeSortie/>
                     <Route path=path!("comptabilite/grilles") view=modules::finances_grilles::PageGrilles/>
+                    <Route path=path!("comptabilite/simulateur") view=modules::finances_simulateur::PageSimulateur/>
+                    <Route path=path!("comptabilite/articles") view=modules::finances_catalogue::PageCatalogue/>
                     <Route path=path!("comptabilite/grilles/:id") view=modules::finances_grilles::PageGrille/>
                     <Route path=path!("restauration") view=modules::restauration::PageRestauration/>
                     <Route path=path!("repas/menus") view=modules::restauration::PageMenusCuisine/>

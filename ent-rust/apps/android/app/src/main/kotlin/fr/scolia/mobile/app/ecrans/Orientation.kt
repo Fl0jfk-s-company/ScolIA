@@ -47,6 +47,7 @@ import fr.scolia.mobile.core.ActiviteEleveOrientation
 import fr.scolia.mobile.core.ActiviteEncadree
 import fr.scolia.mobile.core.AvisChef
 import fr.scolia.mobile.core.ModifEntreeCarnetBody
+import fr.scolia.mobile.core.DemandeCorrectionFiche
 import fr.scolia.mobile.core.NouveauVoeuParcoursupBody
 import fr.scolia.mobile.core.OrientationSuite
 import fr.scolia.mobile.core.ParticipantOrientation
@@ -54,6 +55,8 @@ import fr.scolia.mobile.core.VoeuParcoursup
 import fr.scolia.mobile.core.activitesOrientationEleve
 import fr.scolia.mobile.core.avisChefOrientation
 import fr.scolia.mobile.core.declarerVoeuParcoursup
+import fr.scolia.mobile.core.demandesCorrectionFiche
+import fr.scolia.mobile.core.demanderCorrectionFiche
 import fr.scolia.mobile.core.ficheAvenir
 import fr.scolia.mobile.core.inscrireActiviteOrientation
 import fr.scolia.mobile.core.mesEncadrementsOrientation
@@ -370,6 +373,30 @@ private fun GestesEntree(modele: AppModele, e: EntreeCarnetOrientation, apres: (
     }
 }
 
+/** Demande de correction de la fiche Avenir par l'élève, et les réponses reçues. */
+@Composable
+private fun CorrectionFiche(modele: AppModele) {
+    val client = modele.client!!
+    var version by remember { mutableIntStateOf(0) }
+    var texte by remember { mutableStateOf("") }
+    val (envoi, erreur, lancer) = rememberGeste(modele) {
+        texte = ""
+        version++
+    }
+    MessageErreur(erreur)
+    Chargeur("orientation-correction-$version", modele::sessionPerdue, { directe(sansOracle<List<DemandeCorrectionFiche>>(emptyList()) { client.demandesCorrectionFiche() }) }) { demandes, _ ->
+        demandes.forEach { Ligne(it.texte, it.reponse?.let { r -> "Réponse : $r" } ?: "En attente de réponse") }
+    }
+    OutlinedTextField(value = texte, onValueChange = { texte = it }, label = { Text("Correction demandée") }, modifier = Modifier.fillMaxWidth().testTag("fiche-correction"))
+    Button(
+        onClick = {
+            val t = texte.trim()
+            lancer("fiche-correction:$t") { k -> client.demanderCorrectionFiche(t, k) }
+        },
+        enabled = !envoi && texte.isNotBlank() && texte.length <= 1000, modifier = Modifier.heightIn(min = 48.dp),
+    ) { Text("Demander une correction") }
+}
+
 /** Parcoursup : vœux que l'élève choisit de déclarer (facultatif), puis fiche Avenir et avis à partir de la date nationale. */
 @Composable
 private fun Parcoursup(modele: AppModele, profil: Profil, eleve: String) {
@@ -399,6 +426,7 @@ private fun Parcoursup(modele: AppModele, profil: Profil, eleve: String) {
     }) }) { fiche, _ ->
         if (fiche.isNotEmpty()) Text("Fiche Avenir")
         fiche.forEach { (libelle, texte) -> Ligne(libelle, texte) }
+        if (fiche.isNotEmpty() && profil == Profil.ELEVE) CorrectionFiche(modele)
     }
     Chargeur("orientation-avis-$eleve", modele::sessionPerdue, { directe(sansOracle<List<AvisChef>>(emptyList()) { client.avisChefOrientation(eleve) }) }) { avis, _ ->
         avis.forEach { Ligne(it.formation, "Avis du chef d'établissement : ${it.avis}") }

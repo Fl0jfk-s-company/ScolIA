@@ -37,6 +37,7 @@ pub fn routes() -> Router<AppState> {
         .route("/publications/ecrans", get(ecrans).post(declarer))
         .route("/publications/ecrans/candidates", get(candidates))
         .route("/publications/ecrans/{id}/revoquer", post(revoquer))
+        .route("/publications/ecrans/{id}/horaires", post(horaires))
         .route("/publications/{id}/ecran", post(marquer))
         .route("/affichage/flux", post(flux))
 }
@@ -153,6 +154,19 @@ async fn declarer(State(s): State<AppState>, se: EntSession, Json(b): Json<Ecran
 
 async fn revoquer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Value> {
     s.ent.pub_ecran_revoquer_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(|_| ok()).map_err(map_db)
+}
+
+async fn horaires(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<HorairesEcranBody>,
+) -> Res<Value> {
+    s.ent
+        .pub_ecran_horaires_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b.horaires)
+        .await
+        .map(|_| ok())
+        .map_err(map_db)
 }
 
 async fn candidates(State(s): State<AppState>, se: EntSession) -> Res<Vec<CandidateEcranDto>> {

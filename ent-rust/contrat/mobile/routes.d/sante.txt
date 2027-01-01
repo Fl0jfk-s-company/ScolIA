@@ -17,3 +17,5 @@ POST /sante/mouvements/{id}/remise/refus
 # qu'à savoir si le volet est clos.
 POST /sante/sorties/{id}/fiches-hors-ligne
 GET /sante/sorties/{id}/recapitulatif
+# Urgence en classe depuis la feuille d’ppel (SAN-308).
+POST /sante/urgence-classe

@@ -146,6 +146,36 @@ pub fn PageCasInternat() -> impl IntoView {
     }
 }
 
+/// INT-263 : la chronologie d'un cas clos, relue puis transmise à la direction.
+#[component]
+fn CompteRendu(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let texte = RwSignal::new(None::<String>);
+    let voir = Callback::new(move |_| {
+        leptos::task::spawn_local(async move {
+            match session::client().internat_cas_compte_rendu(id).await {
+                Ok(t) => {
+                    let _ = texte.try_set(Some(t));
+                }
+                Err(e) => ecriture
+                    .erreur
+                    .set(Some(crate::noyau::ecriture::message_echec(e))),
+            }
+        });
+    });
+    view! {
+        <h2 class="vs-section-titre">"Compte rendu"</h2>
+        <Bouton variante=Variante::Secondaire on_click=voir>"Voir la chronologie"</Bouton>
+        {move || texte.get().map(|t| view! { <pre class="msg__corps">{t}</pre> })}
+        {move || (texte.get().is_some() && moteur.get().a("internat.appel.valider")).then(|| view! {
+            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                session::client().internat_cas_compte_rendu_transmettre(id).await?;
+                Ok("Compte rendu transmis à la direction.".to_string())
+            }))>"Transmettre à la direction"</Bouton>
+        })}
+    }
+}
+
 #[component]
 fn Cas(c: CasVueDto, ecriture: Ecriture) -> impl IntoView {
     let id = c.cas.id;
@@ -194,6 +224,7 @@ fn Cas(c: CasVueDto, ecriture: Ecriture) -> impl IntoView {
         {c.cas.issue.as_ref().map(|i| view! {
             <p><Badge libelle=format!("Clos : {}", libelle_de(&ISSUES, i)) ton=TonEtat::Ok/> " " {c.issue_note.clone()}</p>
         })}
+        {(!ouvert).then(|| view! { <CompteRendu id=id ecriture=ecriture/> })}
         <h2 class="vs-section-titre">"Procédure"</h2>
         <ol class="ui-liste">
             {c.etapes.into_iter().map(|e| {

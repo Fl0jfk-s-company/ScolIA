@@ -135,6 +135,15 @@ impl ApiClient {
             .await
     }
 
+    pub async fn horaires_ecran(&self, id: Uuid, horaires: &str) -> Result<Value, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/publications/ecrans/{id}/horaires"),
+            Some(json!({ "horaires": horaires })),
+        )
+        .await
+    }
+
     pub async fn revoquer_ecran(&self, id: Uuid) -> Result<Value, ApiError> {
         self.appel(
             Methode::Post,

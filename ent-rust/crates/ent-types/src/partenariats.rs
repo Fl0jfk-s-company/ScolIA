@@ -105,6 +105,9 @@ pub struct PartInscriptionDto {
     /// Note de l'établissement, visible de la famille.
     pub note: String,
     pub cree_le: DateTime<Utc>,
+    /// Texte d'engagement tel qu'il a été accepté (vide : aucun, ou inscription saisie par l'établissement).
+    #[serde(default)]
+    pub engagement_texte: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
