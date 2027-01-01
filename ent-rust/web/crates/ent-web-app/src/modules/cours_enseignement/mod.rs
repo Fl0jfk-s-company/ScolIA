@@ -362,7 +362,8 @@ fn DialoguePourvoir(
             professeur_principal: principal.get_untracked(),
         };
         envoye.set(true);
-        let a_valider = corps.professeur_principal && !droits.get_untracked().a_etablissement("missions.gerer");
+        let a_valider =
+            corps.professeur_principal && !droits.get_untracked().a_etablissement("missions.gerer");
         ecriture.lancer(async move {
             session::client().pourvoir_cours(c.id, &corps).await?;
             let suite = if a_valider { " La nomination de professeur principal, qui ouvre les dossiers de la classe, reste à valider par une personne habilitée (Personnels, missions)." } else { "" };

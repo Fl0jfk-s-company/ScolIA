@@ -258,13 +258,15 @@ impl PgEnt {
             ligne.prix_centimes = Some(prix);
             ligne.total_centimes = prix.saturating_mul(repas);
             total = total.saturating_add(ligne.total_centimes);
-            let libelle = format!(
-                "{libelle_article} — {nom} : {repas} repas du {} au {}",
-                b.du.format("%d/%m/%Y"),
-                b.au.format("%d/%m/%Y")
-            );
             // Garde alternée (option de l'élève) : chaque repas au parent qui héberge l'enfant ce jour-là.
             let alternance = alternance_active(&mut tx, etab, eleve).await?;
+            let (du, au) = (b.du.format("%d/%m/%Y"), b.au.format("%d/%m/%Y"));
+            let libelle = if alternance {
+                // Sans nombre : chaque parent n'en paie qu'une partie, portée par la quantité ou le montant de sa ligne.
+                format!("{libelle_article} — {nom} : repas du {du} au {au} (selon la garde)")
+            } else {
+                format!("{libelle_article} — {nom} : {repas} repas du {du} au {au}")
+            };
             let montants = if alternance {
                 let par_jour: Vec<(chrono::NaiveDate, i64)> = sqlx::query_as(
                     "SELECT jour, count(*) FROM ent_repas_passage
@@ -297,7 +299,7 @@ impl PgEnt {
                     eleve_id: Some(eleve),
                     article_id: Some(b.article_id),
                     categorie: "restauration".into(),
-                    libelle: if alternance { format!("{libelle} (selon la garde)") } else { libelle.clone() },
+                    libelle: libelle.clone(),
                     quantite: if entier { i32::try_from(if prix > 0 { part / prix } else { repas }).unwrap_or(i32::MAX) } else { 1 },
                     unitaire: if entier { prix } else { part },
                     source_cle: format!("{cle_periode}:{foyer}"),
