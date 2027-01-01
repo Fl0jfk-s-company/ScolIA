@@ -8,6 +8,20 @@ pub const MOTIFS_RESTRICTION: [(&str, &str); 5] = [
     ("autre", "Autre"),
 ];
 
+/// Motifs de gel et de levée d'un gel : le serveur n'accepte que ces codes.
+pub const MOTIFS_GEL: [(&str, &str); 5] = [
+    ("procedure", "Plainte ou procédure"),
+    ("harcelement", "Harcèlement"),
+    ("maltraitance", "Maltraitance"),
+    ("signalement", "Suite à un signalement"),
+    ("autre", "Autre"),
+];
+pub const MOTIFS_LEVEE_GEL: [(&str, &str); 3] = [
+    ("procedure_close", "Procédure close"),
+    ("decision_direction", "Décision de la direction"),
+    ("erreur", "Gel posé par erreur"),
+];
+
 pub const MOTIFS_RETRAIT: [(&str, &str); 7] = [
     ("injure", "Injure"),
     ("menace", "Menace"),
