@@ -2604,7 +2604,7 @@ async fn avoirs_en_lot_verifies_puis_brouillons_et_jour_de_prelevement() {
     let liste = ent.avoirs_brouillons_for_actor(etab, cu, cr).await.unwrap();
     let mien = liste.iter().find(|a| a.compte == "Foyer Lot").expect("l'avoir du lot est listé").clone();
     assert!(mien.montant_centimes > 0 && !mien.facture.is_empty());
-    let corps = SupprimerAvoirsBrouillonsBody { pieces: vec![mien.piece_id] };
+    let corps = SupprimerAvoirsBrouillonsBody { lot: mien.lot, pieces: vec![mien.piece_id] };
     assert!(ent.supprimer_avoirs_brouillons_for_actor(etab, c.parent_lea.user_id, "parent", &corps).await.is_err());
     let retire = ent.supprimer_avoirs_brouillons_for_actor(etab, cu, cr, &corps).await.unwrap();
     assert_eq!((retire.nb_avoirs, retire.total_centimes), (1, mien.montant_centimes));
@@ -2614,8 +2614,22 @@ async fn avoirs_en_lot_verifies_puis_brouillons_et_jour_de_prelevement() {
     // Un avoir émis ne se supprime plus.
     ent.appliquer_avoirs_lot_for_actor(etab, cu, cr, &ok).await.unwrap();
     let liste = ent.avoirs_brouillons_for_actor(etab, cu, cr).await.unwrap();
-    let emis = liste.iter().find(|a| a.compte == "Foyer Lot").unwrap().piece_id;
+    let mien = liste.iter().find(|a| a.compte == "Foyer Lot").unwrap().clone();
+    // Un second lot sur la même pièce : retirer l'un laisse l'autre intact.
+    let autre = AvoirBody { motif: "Autre geste".into(), montant_centimes: Some(100), lignes: Vec::new() };
+    ent.creer_avoir_for_actor(etab, cu, cr, brouillon, &autre).await.unwrap();
+    let deux: Vec<_> = ent.avoirs_brouillons_for_actor(etab, cu, cr).await.unwrap()
+        .into_iter().filter(|a| a.piece_id == mien.piece_id).collect();
+    assert_eq!(deux.len(), 2, "deux lots sur la même pièce");
+    let second = deux.iter().find(|a| a.lot != mien.lot).unwrap();
+    let corps = SupprimerAvoirsBrouillonsBody { lot: second.lot, pieces: vec![second.piece_id] };
+    let retire = ent.supprimer_avoirs_brouillons_for_actor(etab, cu, cr, &corps).await.unwrap();
+    assert_eq!(retire.total_centimes, second.montant_centimes);
+    let reste = ent.avoirs_brouillons_for_actor(etab, cu, cr).await.unwrap();
+    let reste = reste.iter().find(|a| a.piece_id == mien.piece_id).expect("le premier lot reste");
+    assert_eq!((reste.lot, reste.montant_centimes), (mien.lot, mien.montant_centimes));
+    let emis = mien.piece_id;
     ent.emettre_for_actor(etab, cu, cr, &EmissionBody { factures: vec![emis] }).await.unwrap();
-    let corps = SupprimerAvoirsBrouillonsBody { pieces: vec![emis] };
+    let corps = SupprimerAvoirsBrouillonsBody { lot: mien.lot, pieces: vec![emis] };
     assert!(ent.supprimer_avoirs_brouillons_for_actor(etab, cu, cr, &corps).await.is_err(), "émis : figé");
 }
