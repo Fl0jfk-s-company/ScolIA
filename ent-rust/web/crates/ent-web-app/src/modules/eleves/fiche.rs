@@ -10,7 +10,7 @@ use ent_types::dossier::MasqueChampsDto;
 use ent_types::eleve_synthese::{EleveFicheDto, PastilleDto, SyntheseDto, TuileDto};
 use ent_web_api::{adresse_photo_eleve, ApiError};
 use ent_web_ui::{
-    AccesRefuse, Alerte, Annonce, Avatar, Badge, EtatVide, GrilleBento, Largeur, LienBouton,
+    AccesRefuse, Alerte, Annonce, Avatar, Badge, Bouton, ChampTexte, EtatVide, Selection, GrilleBento, Largeur, LienBouton,
     Niveau, OptionSegment, Segmente, Squelette, TonEtat, Tuile, Variante,
 };
 use leptos::prelude::*;
@@ -19,12 +19,13 @@ use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use uuid::Uuid;
 
 use super::modele::{
-    corps_tuile_sans_ecran, date_fr, date_naissance_affichee, designation, destination_tuile,
+    corps_signalement, peut_signaler_un_nom, CHAMPS_NOM, corps_tuile_sans_ecran, date_fr, date_naissance_affichee, designation, destination_tuile,
     etapes_frise, libelle_consultation, libelle_ouverture, libelle_statut,
     libelle_statut_identifiant, libelle_systeme, phrase_pastille, raison_masquage, ton_gravite,
     ton_statut, ton_statut_identifiant, Destination, Onglet,
 };
-use crate::noyau::coquille::use_droits_moteur;
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::session;
@@ -398,6 +399,60 @@ fn TuileDomaine(id: Uuid, tuile: TuileDto) -> impl IntoView {
 
 // ───────────────────────────── Identité ─────────────────────────────
 
+/// Faute vue dans un nom par un personnel : proposée au secrétariat, qui décide.
+#[component]
+fn SignalerFauteNom(id: Uuid) -> impl IntoView {
+    let droits = use_droits();
+    let moteur = use_droits_moteur();
+    let champ = RwSignal::new(CHAMPS_NOM[0].0.to_string());
+    let valeur = RwSignal::new(String::new());
+    let commentaire = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| ()));
+    let envoyer = Callback::new(move |_| {
+        erreur.set(None);
+        let corps = match corps_signalement(
+            &champ.get_untracked(),
+            &valeur.get_untracked(),
+            &commentaire.get_untracked(),
+        ) {
+            Ok(c) => c,
+            Err(m) => return erreur.set(Some(m)),
+        };
+        ecriture.lancer(async move {
+            let r = session::client()
+                .deposer_proposition_eleve(id, &corps)
+                .await?;
+            valeur.set(String::new());
+            commentaire.set(String::new());
+            Ok(if r.en_attente.is_some() || r.appliquee_auto.is_some() {
+                "Signalement transmis au secrétariat.".to_string()
+            } else {
+                "Rien à transmettre : la fiche porte déjà cette orthographe.".to_string()
+            })
+        });
+    });
+    view! {
+        {move || peut_signaler_un_nom(droits.get().personnel, moteur.get().a("eleves.identite.modifier")).then(|| view! {
+            <details class="fiche-signalement">
+                <summary>"Signaler une faute dans un nom"</summary>
+                <RetourEcriture ecriture=ecriture/>
+                {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                <form class="pile" on:submit=move |ev: leptos::ev::SubmitEvent| { ev.prevent_default(); envoyer.run(()); } novalidate>
+                    <Selection id="sf-champ" libelle="Information fautive" valeur=champ
+                        options={CHAMPS_NOM.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect::<Vec<_>>()}/>
+                    <ChampTexte id="sf-valeur" libelle="Orthographe exacte" valeur=valeur autocomplete="off"
+                        aide="Plusieurs prénoms : séparés par des virgules."/>
+                    <ChampTexte id="sf-commentaire" libelle="Précision (facultatif)" valeur=commentaire/>
+                    <Bouton variante=Variante::Secondaire soumettre=true en_cours=Signal::derive(move || ecriture.en_cours.get())>
+                        "Envoyer au secrétariat"
+                    </Bouton>
+                </form>
+            </details>
+        })}
+    }
+}
+
 #[component]
 fn SectionIdentite(id: Uuid, fiche: StoredValue<EleveFicheDto>) -> impl IntoView {
     let f = fiche.get_value();
@@ -458,6 +513,7 @@ fn SectionIdentite(id: Uuid, fiche: StoredValue<EleveFicheDto>) -> impl IntoView
                     })
                     .collect_view()}
             </dl>
+            <SignalerFauteNom id=id/>
             {(!masques.is_empty())
                 .then(|| {
                     view! {

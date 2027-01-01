@@ -580,6 +580,41 @@ pub fn libelle_consultation(action: &str) -> &'static str {
     }
 }
 
+/// Champs d'un nom qu'un personnel peut signaler comme fautifs.
+pub const CHAMPS_NOM: [(&str, &str); 3] = [
+    ("nom_naissance", "Nom de naissance"),
+    ("nom_usage", "Nom d'usage"),
+    ("prenoms", "Prénoms"),
+];
+
+/// « Signaler une faute » : au personnel qui ne corrige pas lui-même (les autres ont la correction directe).
+pub fn peut_signaler_un_nom(personnel: bool, corrige_lui_meme: bool) -> bool {
+    personnel && !corrige_lui_meme
+}
+
+/// Corps du signalement : une proposition au secrétariat, jamais une écriture sur la fiche.
+pub fn corps_signalement(
+    champ: &str,
+    saisie: &str,
+    commentaire: &str,
+) -> Result<ent_types::propositions::DeposerPropositionBody, String> {
+    let s = saisie.trim();
+    if s.is_empty() {
+        return Err("Indiquez l'orthographe exacte.".into());
+    }
+    let valeur = if champ == "prenoms" {
+        serde_json::json!(s.split(',').map(str::trim).filter(|p| !p.is_empty()).collect::<Vec<_>>())
+    } else {
+        serde_json::json!(s)
+    };
+    let c = commentaire.trim();
+    Ok(ent_types::propositions::DeposerPropositionBody {
+        champs: [(champ.to_string(), valeur)].into_iter().collect(),
+        piece_document_id: None,
+        commentaire: (!c.is_empty()).then(|| c.to_string()),
+    })
+}
+
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
@@ -704,5 +739,16 @@ mod tests_scolarite {
         let (c, d) = preparer_changement_classe(&id, " 2026-12-07 ").unwrap();
         assert_eq!(c, Uuid::nil());
         assert_eq!(d, NaiveDate::from_ymd_opt(2026, 12, 7).unwrap());
+    }
+
+    #[test]
+    fn un_personnel_signale_une_faute_sans_pouvoir_la_corriger() {
+        assert!(peut_signaler_un_nom(true, false));
+        assert!(!peut_signaler_un_nom(true, true));
+        assert!(!peut_signaler_un_nom(false, false));
+        let b = corps_signalement("prenoms", " Léa, Rose ", "").unwrap();
+        assert_eq!(b.champs["prenoms"], serde_json::json!(["Léa", "Rose"]));
+        assert!(b.commentaire.is_none());
+        assert!(corps_signalement("nom_naissance", "  ", "x").is_err());
     }
 }
