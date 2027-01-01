@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::facturation_payeurs::payeurs_pour_facturer;
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
+use crate::finances_alternance::{alternance_active, imputer, payeur_du_jour};
 use crate::finances::{annee_valide, aujourd_hui, db, introuvable, invalide, params_tx, LigneAFacturer};
 use crate::finances_calcul::{self as calcul, TarifCandidat};
 use crate::outbox::Causalite;
@@ -262,19 +263,42 @@ impl PgEnt {
                 b.du.format("%d/%m/%Y"),
                 b.au.format("%d/%m/%Y")
             );
-            for (foyer, part) in calcul::repartir(ligne.total_centimes, &parts) {
+            // Garde alternée (option de l'élève) : chaque repas au parent qui héberge l'enfant ce jour-là.
+            let alternance = alternance_active(&mut tx, etab, eleve).await?;
+            let montants = if alternance {
+                let par_jour: Vec<(chrono::NaiveDate, i64)> = sqlx::query_as(
+                    "SELECT jour, count(*) FROM ent_repas_passage
+                      WHERE etablissement_id = $1 AND eleve_id = $2 AND NOT annule AND jour BETWEEN $3 AND $4
+                      GROUP BY jour ORDER BY jour",
+                )
+                .bind(etab)
+                .bind(eleve)
+                .bind(b.du)
+                .bind(b.au)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?;
+                let mut jours = Vec::new();
+                for (jour, n) in par_jour {
+                    jours.push((payeur_du_jour(&mut tx, etab, eleve, jour, &parts).await?, n));
+                }
+                imputer(&jours, &parts, prix)
+            } else {
+                calcul::repartir(ligne.total_centimes, &parts)
+            };
+            for (foyer, part) in montants {
                 if part == 0 {
                     continue;
                 }
                 // Une ligne entière garde « quantité × prix » ; une part partagée est un montant.
-                let entier = part == ligne.total_centimes;
+                let entier = part == ligne.total_centimes || (alternance && prix > 0 && part % prix == 0);
                 a_poser.push(LigneAFacturer {
                     foyer_id: foyer,
                     eleve_id: Some(eleve),
                     article_id: Some(b.article_id),
                     categorie: "restauration".into(),
-                    libelle: libelle.clone(),
-                    quantite: if entier { i32::try_from(repas).unwrap_or(i32::MAX) } else { 1 },
+                    libelle: if alternance { format!("{libelle} (selon la garde)") } else { libelle.clone() },
+                    quantite: if entier { i32::try_from(if prix > 0 { part / prix } else { repas }).unwrap_or(i32::MAX) } else { 1 },
                     unitaire: if entier { prix } else { part },
                     source_cle: format!("{cle_periode}:{foyer}"),
                     periode: Some((b.du, b.au)),

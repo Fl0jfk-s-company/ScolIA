@@ -411,6 +411,20 @@ pub struct SupprimerAvoirsBrouillonsBody {
     pub pieces: Vec<Uuid>,
 }
 
+/// Option « consommations selon la garde » d'un élève (FAC-219).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlternanceConsoDto {
+    pub actif: bool,
+    /// Le dossier porte une résidence alternée en cours : sans elle, l'option n'a pas d'effet.
+    pub garde_alternee: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AlternanceConsoBody {
+    pub actif: bool,
+}
+
 /// Ligne d'un brouillon (FAC-153) : pas encore émise, avec son origine.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LigneEnAttenteDto {

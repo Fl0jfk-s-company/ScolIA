@@ -1105,6 +1105,7 @@ mod orientation_commission;
 mod conseils_pv_document;
 mod comptabilite_auto;
 mod finances_comptes_proteges;
+mod finances_alternance;
 mod orientation_liens;
 mod orientation_courriers;
 mod orientation_modeles;

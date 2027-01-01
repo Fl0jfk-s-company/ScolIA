@@ -11,7 +11,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::NaiveDate;
-use ent_types::finances::{ProtectionCompteBody, ProtectionsDto};
+use ent_types::finances::{AlternanceConsoBody, AlternanceConsoDto, ProtectionCompteBody, ProtectionsDto};
 use ent_types::finances_comptes::*;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -37,6 +37,7 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/mes-comptes", get(mes_comptes))
         // F2 : payeurs.
         .route("/finances/eleves/{id}/payeurs", get(payeurs))
+        .route("/finances/eleves/{id}/alternance", get(alternance).post(regler_alternance))
         .route("/finances/eleves/{id}/comptes-payeurs", get(comptes_de_l_eleve))
         .route("/finances/comptes-incomplets", get(comptes_incomplets))
         .route(
@@ -285,6 +286,29 @@ async fn designations_a_accepter(
 struct PayeursQuery {
     categorie: Option<String>,
     date: Option<NaiveDate>,
+}
+
+async fn alternance(State(st): State<AppState>, s: EntSession, Path(eleve): Path<Uuid>) -> Res<Json<AlternanceConsoDto>> {
+    Ok(Json(
+        st.ent
+            .alternance_conso_for_actor(s.etablissement_id, s.user_id, &s.role, eleve)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn regler_alternance(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(eleve): Path<Uuid>,
+    Json(b): Json<AlternanceConsoBody>,
+) -> Res<Json<AlternanceConsoDto>> {
+    Ok(Json(
+        st.ent
+            .regler_alternance_conso_for_actor(s.etablissement_id, s.user_id, &s.role, eleve, &b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn payeurs(
