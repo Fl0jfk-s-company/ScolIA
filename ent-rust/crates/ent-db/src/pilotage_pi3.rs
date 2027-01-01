@@ -564,7 +564,8 @@ mod architecture {
             }
             let src = std::fs::read_to_string(&p).unwrap();
             let lu = src.lines().any(|l| {
-                let l = l.to_lowercase();
+                // `pil_valeur_externe` est une autre table (chiffres repris, déjà filtrés à l'import) : elle ne compte pas ici.
+                let l = l.to_lowercase().replace("pil_valeur_externe", "externe");
                 (l.contains("from pil_valeur") || l.contains("join pil_valeur") || l.contains("pil_valeur v")) && !l.trim_start().starts_with("//")
             });
             if lu {
