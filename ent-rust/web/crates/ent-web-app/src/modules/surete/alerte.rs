@@ -184,6 +184,10 @@ fn EnCours(a: AlerteDto, ecriture: Ecriture, lancee: RwSignal<Option<Uuid>>) -> 
         {(lancee.get_untracked() == Some(id)).then(|| view! { <ConfirmerAuteur id=id lancee=lancee/> })}
         {move || match presents.get() {
             None => view! { <Squelette lignes=4 libelle="Comptage des présents…"/> }.into_any(),
+            // Hors cellule de crise : pas de « Accès refusé » au milieu d'une alerte, seulement ce qu'il y a à faire.
+            Some(Err(e @ ApiError::Interdit(_))) if !e.est_enrolement_requis() => view! {
+                <p>"Le décompte des présents est tenu par la cellule de crise. Suivez la consigne d'alerte."</p>
+            }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| presents.refetch())/> }.into_any(),
             Some(Ok((p, noms))) => view! {
                 <p>{format!(
