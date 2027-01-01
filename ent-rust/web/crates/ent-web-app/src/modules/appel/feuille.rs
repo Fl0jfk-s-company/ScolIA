@@ -88,7 +88,7 @@ pub fn FeuilleAppel(creneau_id: Uuid, jour: NaiveDate) -> impl IntoView {
                     echec.set(None);
                     feuille.refetch();
                 });
-                view! { <EcranFeuille feuille=f echec=echec on_fait=fait recharger=recharger/> }.into_any()
+                view! { <EcranFeuille feuille=f jour=jour echec=echec on_fait=fait recharger=recharger/> }.into_any()
             }
         }}
     }
@@ -97,6 +97,7 @@ pub fn FeuilleAppel(creneau_id: Uuid, jour: NaiveDate) -> impl IntoView {
 #[component]
 fn EcranFeuille(
     feuille: FeuilleV2,
+    jour: NaiveDate,
     echec: RwSignal<Option<EchecEnvoi>>,
     on_fait: Callback<()>,
     recharger: Callback<()>,
@@ -140,6 +141,25 @@ fn EcranFeuille(
             })
             .collect()
     })));
+
+    // VI3 : la mention « suit à distance » du jour de la feuille. Sans droit : rien.
+    let distances = LocalResource::new(move || async move {
+        session::client()
+            .visio_distances(jour, jour)
+            .await
+            .unwrap_or_default()
+    });
+    provide_context(ADistance(Signal::derive(move || {
+        distances
+            .get()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|d| d.eleve_id)
+            .collect()
+    })));
+    provide_context(APrevenirEleves(
+        crate::modules::notifications::vie_scolaire::eleves_a_prevenir(),
+    ));
 
     let recherche = RwSignal::new(String::new());
     let filtre = RwSignal::new(None::<Choix>);
@@ -539,6 +559,7 @@ fn EcranFeuille(
                 <Statistique libelle="Ailleurs" valeur=Signal::derive(move || compteurs.get().ailleurs.to_string())/>
             </Show>
         </div>
+        <super::sortie::SortieDeCours appel_id=appel_id eleves=eleves.with_value(|e| e.iter().map(|x| (x.eleve_id, x.nom.clone())).collect()) on_fait=recharger/>
         <super::urgence::UrgenceEnClasse eleves=eleves.with_value(|e| e.iter().map(|x| (x.eleve_id, x.nom.clone())).collect())/>
         <div class="accueil-veine" aria-hidden="true"></div>
         <Show when=move || en_cours_appel && compteurs.get().non_pointes != 0>
@@ -902,9 +923,16 @@ fn message_correction(e: &ApiError) -> String {
     }
 }
 
+/// Élèves de l'établissement qui suivent à distance ce jour-là.
+#[derive(Clone, Copy)]
+struct ADistance(Signal<std::collections::HashSet<Uuid>>);
+
 /// Libellés des aménagements par élève de la feuille.
 #[derive(Clone, Copy)]
 struct Amenages(Signal<std::collections::HashMap<Uuid, String>>);
+
+#[derive(Clone, Copy)]
+struct APrevenirEleves(Signal<std::collections::HashSet<Uuid>>);
 
 #[component]
 fn LigneEleve(
@@ -1036,6 +1064,12 @@ fn LigneEleve(
                     {badge}
                     {(eleve.libelle_court.as_deref() == Some(super::dispense_seance::DISPENSE_DE_PRATIQUE))
                         .then(|| view! { <super::dispense_seance::RestrictionsEps eleve_id=id_eleve nom=nom.clone()/> })}
+                    {use_context::<ADistance>().map(|d| view! {
+                        {move || d.0.with(|s| s.contains(&id_eleve)).then(|| view! { <span class="texte-attenue">" · suit à distance"</span> })}
+                    })}
+                    {use_context::<APrevenirEleves>().map(|a| view! {
+                        <crate::modules::notifications::vie_scolaire::PastilleAPrevenir eleves=a.0 eleve_id=id_eleve/>
+                    })}
                     {use_context::<Amenages>().map(|a| view! {
                         {move || a.0.with(|m| m.get(&id_eleve).cloned()).map(|l| view! {
                             <details class="appel-eleve__amenagements">

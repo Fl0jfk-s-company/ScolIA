@@ -42,7 +42,7 @@ struct EcranReinscription: View {
                         if let m = d.decisionMotif, !m.isEmpty { Text("Motif : \(m)").font(Academie.police(.footnote)) }
                         PiecesDeReinscription(modele: modele, dossierId: d.id)
                         if Reinscription.peutConfirmer(d) {
-                            Button("Confirmer la réinscription") { geste = .confirmer(d) }
+                            Button(Reinscription.libelleConfirmer(d)) { geste = .confirmer(d) }
                                 .accessibilityIdentifier("reinscription-confirmer-\(d.id)")
                         }
                         if Reinscription.peutAnnoncerDepart(d) {

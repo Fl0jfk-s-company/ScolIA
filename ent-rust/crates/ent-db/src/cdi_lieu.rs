@@ -24,7 +24,7 @@ fn conflit(m: &'static str) -> EntDbError {
 
 async fn creneaux_tx(c: &mut PgConnection, etab: Uuid) -> Result<Vec<CreneauCdiDto>, EntDbError> {
     let l = sqlx::query(
-        "SELECT id, jour_semaine, debut, fin, jauge FROM ent_cdi_creneau
+        "SELECT id, jour_semaine, debut, fin, jauge, reservable FROM ent_cdi_creneau
           WHERE etablissement_id = $1 AND retire_le IS NULL ORDER BY jour_semaine, debut",
     )
     .bind(etab)
@@ -32,7 +32,7 @@ async fn creneaux_tx(c: &mut PgConnection, etab: Uuid) -> Result<Vec<CreneauCdiD
     .await
     .map_err(db)?;
     Ok(l.iter()
-        .map(|r| CreneauCdiDto { id: r.get(0), jour_semaine: r.get(1), debut: r.get(2), fin: r.get(3), jauge: r.get(4) })
+        .map(|r| CreneauCdiDto { id: r.get(0), jour_semaine: r.get(1), debut: r.get(2), fin: r.get(3), jauge: r.get(4), reservable: r.get(5) })
         .collect())
 }
 
@@ -135,7 +135,7 @@ impl PgEnt {
             return Err(conflit("un créneau d'ouverture couvre déjà ces heures"));
         }
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO ent_cdi_creneau (id, etablissement_id, jour_semaine, debut, fin, jauge, cree_par) VALUES ($1,$2,$3,$4,$5,$6,$7)")
+        sqlx::query("INSERT INTO ent_cdi_creneau (id, etablissement_id, jour_semaine, debut, fin, jauge, cree_par, reservable) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)")
             .bind(id)
             .bind(etab)
             .bind(n.jour_semaine)
@@ -143,11 +143,12 @@ impl PgEnt {
             .bind(n.fin)
             .bind(n.jauge)
             .bind(acteur)
+            .bind(n.reservable)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(CreneauCdiDto { id, jour_semaine: n.jour_semaine, debut: n.debut, fin: n.fin, jauge: n.jauge })
+        Ok(CreneauCdiDto { id, jour_semaine: n.jour_semaine, debut: n.debut, fin: n.fin, jauge: n.jauge, reservable: n.reservable })
     }
 
     pub async fn cdi_creneau_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
@@ -603,6 +604,57 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)
+    }
+
+    /// Socle 45, BIB7 : porte le barème en vigueur à l'ordre du jour d'une séance, comme point d'information. Il faut
+    /// pouvoir régler le barème ET tenir les instances. Le point de la séance fait la trace : le barème réglé ensuite
+    /// ne le réécrit pas. Une seule inscription par séance.
+    pub async fn cdi_bareme_inscrire_seance_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        seance_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        const INTITULE: &str = "Barème des pertes et dégradations du CDI";
+        self.pret_exiger(etab, acteur, role, Action::CdiParametrer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let b = bareme_tx(&mut tx, etab).await?;
+        let deja: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_seance_point WHERE etablissement_id = $1 AND seance_id = $2 AND intitule = $3)",
+        )
+        .bind(etab)
+        .bind(seance_id)
+        .bind(INTITULE)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        if deja {
+            return Err(conflit("le barème est déjà à l'ordre du jour de cette séance"));
+        }
+        let forfait = b.forfait_perte_centimes;
+        let texte = format!(
+            "Perte : prix d'achat de l'exemplaire, ou forfait de {},{:02} € s'il est inconnu. Dégradation : {} % de ce montant.",
+            forfait / 100,
+            forfait % 100,
+            b.degradation_pourcent
+        );
+        self.seance_point_ajouter_for_actor(
+            etab,
+            acteur,
+            role,
+            seance_id,
+            crate::seances_instances::AjouterPoint {
+                intitule: INTITULE.into(),
+                nature: "information".into(),
+                objet_type: None,
+                objet_id: None,
+                projet_texte: Some(texte),
+            },
+        )
+        .await
     }
 
     /// Ajuste la somme et la référence comptable d'un constat encore ouvert.

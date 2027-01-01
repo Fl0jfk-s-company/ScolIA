@@ -682,6 +682,30 @@ impl ApiClient {
         .await
     }
 
+    /// La note certificative proposée pour ce stage.
+    pub async fn stages_note_proposee(&self, id: Uuid) -> Result<Option<f64>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/stages/dossiers/{id}/note-proposee"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn stages_note_proposer(&self, id: Uuid, note: Option<f64>) -> Result<(), ApiError> {
+        self.stages_sans_retour(
+            &format!("/stages/dossiers/{id}/note-proposee"),
+            Some(json!({ "note": note })),
+        )
+        .await
+    }
+
+    /// Les notes proposées aux professeurs de l'élève.
+    pub async fn stages_notes_proposees(&self) -> Result<Vec<NoteStageProposeeDto>, ApiError> {
+        self.appel(Methode::Get, "/stages/notes-proposees", None)
+            .await
+    }
+
     /// `GET /stages/dossiers/{id}/abri` : mise à l'abri, référent et direction.
     pub async fn stages_abri(&self, id: Uuid) -> Result<AbriStageDto, ApiError> {
         self.appel(Methode::Get, &format!("/stages/dossiers/{id}/abri"), None)
@@ -873,4 +897,13 @@ impl ApiClient {
     pub async fn stages_parapheur(&self) -> Result<Vec<ParapheurStageDto>, ApiError> {
         self.appel(Methode::Get, "/stages/parapheur", None).await
     }
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct NoteStageProposeeDto {
+    pub eleve: String,
+    pub organisme: String,
+    pub du: Option<chrono::NaiveDate>,
+    pub au: Option<chrono::NaiveDate>,
+    pub note: f64,
 }

@@ -46,7 +46,16 @@ struct EcranSignalerDanger: View {
             }
         }
         // Lecture de confort : son échec ne doit jamais gêner le signalement.
-        .task { consignes = (try? await modele.client!.consignesPpms()) ?? [] }
+        .task {
+            // Sans réseau, la dernière copie s'affiche. La rubrique « évacuation » n'est jamais gardée (élèves désignables).
+            if let l = try? await modele.client!.consignesPpms() {
+                consignes = l
+                let gardees = l.filter { $0.rubrique != "evacuation" }
+                UserDefaults.standard.set(try? JSONEncoder().encode(gardees), forKey: "ppms_consignes")
+            } else if let d = UserDefaults.standard.data(forKey: "ppms_consignes") {
+                consignes = (try? JSONDecoder().decode([ConsignePpms].self, from: d)) ?? []
+            }
+        }
         .navigationTitle("Signaler un danger")
         .confirmationDialog("Signaler ce danger ?", isPresented: $aConfirmer, titleVisibility: .visible) {
             Button("Signaler", role: .destructive) { Task { await envoyer(corps) } }

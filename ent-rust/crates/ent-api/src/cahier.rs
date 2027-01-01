@@ -66,6 +66,7 @@ pub fn routes() -> Router<AppState> {
         .route("/cahier/charge", get(charge))
         .route("/cahier/visas", get(visas).post(viser))
         .route("/cahier/reprise", get(reprise_etat))
+        .route("/cahier/reprise/{id}/classer", post(reprise_classer))
         // Lot C2 : saisie et publication (entrées par cours et séance, travaux).
         .route("/cahier/c2/cours", get(c2_cours))
         .route("/cahier/c2/natures", get(c2_natures))
@@ -424,6 +425,15 @@ async fn piece_seance(
 }
 
 /// Lot C1 : état de la reprise de l'ancien cahier (direction).
+async fn reprise_classer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<serde_json::Value>> {
+    s.ent.cahier_reprise_classer(&acteur(&session), id).await.map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
 async fn reprise_etat(State(s): State<AppState>, session: EntSession) -> Res<Json<RepriseEtatDto>> {
     Ok(Json(s.ent.cahier_reprise_etat(&acteur(&session)).await.map_err(map_db)?))
 }

@@ -13,6 +13,7 @@ mod deces;
 mod interdictions;
 pub mod modele;
 mod modification_lien;
+mod relais;
 mod responsables_interdits;
 
 pub use responsables_interdits::PageResponsablesInterdits;
@@ -187,6 +188,10 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
             </Show>
         </EnTetePage>
         {nouveau.then(|| view! { <SuiteCreation eleve_id=eleve_id/> })}
+        <crate::modules::notifications::vie_scolaire::PastilleAPrevenir
+            eleves=crate::modules::notifications::vie_scolaire::eleves_a_prevenir()
+            eleve_id=eleve_id
+        />
         {(!alertes.is_empty()).then(|| view! {
             <Alerte niveau=Niveau::Avertissement titre="Points à vérifier">
                 <ul>{alertes.into_iter().map(|a| view! { <li>{a}</li> }).collect_view()}</ul>
@@ -251,6 +256,7 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
                 })}
             </div>
             <actions::ListeContacts contacts=contacts gerer=gerer recharger=recharger/>
+            {gerer.then(|| view! { <relais::Relais eleve_id=eleve_id/> })}
         </section>
 
         <section class="classe-section" aria-labelledby="fiche-sections">

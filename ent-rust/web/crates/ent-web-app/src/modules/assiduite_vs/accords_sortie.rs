@@ -236,6 +236,7 @@ fn ParClasse(ecriture: Ecriture) -> impl IntoView {
     };
     let relancer = Callback::new(move |_| {
         let Some(c) = choisie.get_untracked() else {
+            ecriture.manque("Choisissez un élève.");
             return;
         };
         ecriture.lancer(async move {

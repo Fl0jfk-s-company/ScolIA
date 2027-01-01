@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 const ADRESSES_VERIFIEES: &[&str] = &[
     // Test de `ent-web-api::postbac_cpge`.
     "adresse_liste_universite(unite, annee)",
+    // Dossier transmis : `/public/…` sans session, hors du relais (qui exige le cookie), ouvert par un lien à 256 bits.
+    "archive_publique.get_value()",
     "adresse_planning_colloscope(c.id, qui)",
     "adresse_attestation_cpge(a.id)",
     "adresse_mon_planning_cpge()",

@@ -63,6 +63,24 @@ fn texte_court(v: &str) -> Result<String, EntDbError> {
     Ok(t)
 }
 
+/// Fait inscrit par un autre socle (ACS-234) : mêmes contraintes, l'auteur est la personne qui a agi là-bas.
+pub(crate) async fn inscrire_fait_depuis(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    actor: Uuid,
+    categorie: &str,
+    texte: &str,
+    maintenant: DateTime<Utc>,
+) -> Result<(), EntDbError> {
+    let s = Saisie {
+        texte: texte.chars().take(MC_TEXTE_MAX).collect(),
+        personnes: vec!["personnel".to_string()],
+        transmis_a: None,
+    };
+    inserer(tx, etab, actor, "fait", None, Some(categorie), maintenant, &s, maintenant).await?;
+    Ok(())
+}
+
 struct Saisie {
     texte: String,
     personnes: Vec<String>,
@@ -638,6 +656,70 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(())
+    }
+
+    /// Désigne un élève concerné par un fait (ACS-231). Qui écrit la main courante peut désigner.
+    pub async fn designer_eleve_main_courante_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        eleve: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::AccueilMainCourante).await?;
+        self.exiger_eleve_visible(etab, actor, role, eleve).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        fait_et_liees(&mut tx, etab, id).await?;
+        sqlx::query(
+            "INSERT INTO ent_accueil_mc_eleve (id, etablissement_id, entree_id, eleve_id, par, le)
+             VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (etablissement_id, entree_id, eleve_id) DO NOTHING",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(id)
+        .bind(eleve)
+        .bind(actor)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// Faits de la main courante qui désignent cet élève, du plus récent au plus ancien : direction et CPE, jamais la
+    /// famille. Lecture journalisée.
+    pub async fn faits_accueil_eleve_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        eleve: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Vec<McEntreeDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::AccueilMainCouranteSuivre).await?;
+        self.exiger_eleve_visible(etab, actor, role, eleve).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT m.entree_id FROM ent_accueil_mc_eleve m
+               JOIN ent_accueil_mc_entree e ON e.etablissement_id = m.etablissement_id AND e.id = m.entree_id
+              WHERE m.etablissement_id = $1 AND m.eleve_id = $2 ORDER BY e.survenu_le DESC LIMIT 100",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            let (fait, liees) = fait_et_liees(&mut tx, etab, id).await?;
+            out.push(composer(&fait, &liees, actor, true));
+        }
+        journaliser_lecture(&mut tx, etab, actor, maintenant).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(out)
     }
 
     /// Récapitulatif « Faits établissement » d'un fait (ACS-229). Lecture journalisée.

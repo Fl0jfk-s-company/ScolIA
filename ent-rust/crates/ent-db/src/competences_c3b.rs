@@ -179,7 +179,7 @@ impl PgEnt {
 
 /// L'acteur enseigne-t-il à la classe (service sur elle, ou sur un groupe qui en vient) aujourd'hui, dans cette matière si
 /// elle est donnée ? `saisie` : exiger la saisie effective (écriture) ; sinon l'intervention suffit (lecture).
-async fn c3b_enseigne(conn: &mut sqlx::PgConnection, etab: Uuid, acteur: Uuid, classe: Uuid, matiere: Option<Uuid>, saisie: bool) -> Result<bool, EntDbError> {
+pub(crate) async fn c3b_enseigne(conn: &mut sqlx::PgConnection, etab: Uuid, acteur: Uuid, classe: Uuid, matiere: Option<Uuid>, saisie: bool) -> Result<bool, EntDbError> {
     let jour = jour_etab(&mut *conn, etab).await?;
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_service_enseignement s

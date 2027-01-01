@@ -255,6 +255,10 @@ public extension ApiClient {
         try decoder(try await envoyer("POST", "/voyages/\(seg(id))/journal/publications", corps: try Self.encodeur.encode(corps), cle: cle))
     }
 
+    /// Prévient les familles des participants qu'une publication est à lire (une fois par famille).
+    func prevenirPublicationVoyage(_ id: String, publication: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/voyages/\(seg(id))/journal/publications/\(seg(publication))/prevenir", corps: Data("{}".utf8), cle: cle)
+    }
     func retirerPublicationVoyage(_ id: String, publication: String, cle: String? = nil) async throws {
         _ = try await envoyer("POST", "/voyages/\(seg(id))/journal/publications/\(seg(publication))/retirer", corps: Data("{}".utf8), cle: cle)
     }

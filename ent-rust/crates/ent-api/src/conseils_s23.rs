@@ -24,6 +24,7 @@ pub fn routes() -> Router<AppState> {
         .route("/conseils", get(accueil).post(planifier))
         .route("/conseils/series", post(serie))
         .route("/conseils/series/suite", post(serie_a_la_suite))
+        .route("/conseils/series/copie", post(copier_serie))
         .route("/conseils/{id}/convocation", post(convoquer))
         .route("/conseils/mentions", post(creer_mention))
         .route("/conseils/mentions/{id}/archiver", post(archiver_mention))
@@ -38,6 +39,7 @@ pub fn routes() -> Router<AppState> {
         .route("/conseils/{id}/preparation", get(etat_preparation))
         .route("/conseils/{id}/preparation/ouvrir", post(ouvrir_preparation))
         .route("/conseils/{id}/eleves/{eleve}/dossier", get(dossier_eleve))
+        .route("/conseils/alertes", get(alertes).put(regler_alertes))
         .route("/conseils/{id}/avis", get(avis).post(deposer_avis))
         .route("/conseils/{id}/avis/retirer", post(retirer_avis))
         .route("/conseils/{id}/marquages", get(a_discuter).post(marquer))
@@ -54,6 +56,7 @@ pub fn routes() -> Router<AppState> {
         .route("/conseils/{id}/pv/valider", post(valider_pv))
         .route("/conseils/{id}/synthese-delegues", get(synthese).post(noter_synthese))
         .route("/conseils/{id}/synthese-delegues/valider", post(valider_synthese))
+        .route("/conseils/{id}/clore", post(clore))
 }
 
 /// Les trois arguments d'identité de tous les services.
@@ -116,6 +119,21 @@ async fn serie(
     Ok(Json(serie))
 }
 
+async fn copier_serie(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<CopieSerieDto>,
+) -> Res<Json<CopieSerieResultatDto>> {
+    let (serie, classes_absentes) = svc!(s, session, copier_serie_a, &b, Utc::now())?;
+    for c in &serie.conseils {
+        svc!(s, session, calculer_participants_a, c.id, Utc::now())?;
+    }
+    Ok(Json(CopieSerieResultatDto {
+        planifies: serie.conseils.len() as u32,
+        classes_absentes,
+    }))
+}
+
 /// Une série dont les conseils se suivent : heures locales de l'établissement, professeurs convoqués d'office.
 async fn serie_a_la_suite(
     State(s): State<AppState>,
@@ -161,6 +179,18 @@ async fn convoquer(
 ) -> Res<Json<ConvocationDto>> {
     let personnes = svc!(s, session, convoquer_conseil_a, id)?;
     Ok(Json(ConvocationDto { personnes }))
+}
+
+async fn alertes(State(s): State<AppState>, session: EntSession) -> Res<Json<ReglageAlertesDto>> {
+    Ok(Json(svc!(s, session, cns_reglage_alertes_a)?))
+}
+
+async fn regler_alertes(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<ReglageAlertesDto>,
+) -> Res<Json<ReglageAlertesDto>> {
+    Ok(Json(svc!(s, session, cns_regler_alertes_a, &b)?))
 }
 
 async fn dossier_eleve(
@@ -476,6 +506,14 @@ async fn valider_pv(
     Json(b): Json<VersionVue>,
 ) -> Res<Json<PvDto>> {
     svc!(s, session, valider_pv_a, id, b.version, Utc::now()).map(Json)
+}
+
+async fn clore(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<serde_json::Value>> {
+    svc!(s, session, clore_conseil_a, id, Utc::now()).map(|()| Json(serde_json::json!({ "ok": true })))
 }
 
 async fn synthese(

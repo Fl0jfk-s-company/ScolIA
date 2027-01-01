@@ -200,6 +200,35 @@ fn message_pour(type_name: &str, payload: &serde_json::Value, titre_sortie: &str
     })
 }
 
+/// Mêmes destinataires que `droits_effectifs` (F6) : les profils dont le modèle par défaut porte l'action, plus les
+/// rôles attribués (actifs ce jour) qui la portent à l'échelle de l'établissement ; toujours membres.
+pub(crate) async fn comptes_avec(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    action: Action,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    let roles: Vec<String> = roles_avec_action(action)
+        .into_iter()
+        .map(String::from)
+        .collect();
+    sqlx::query_scalar(
+        "SELECT DISTINCT m.user_id FROM ent_membership m
+          WHERE m.etablissement_id = $1
+            AND (m.role = ANY($2)
+                 OR EXISTS (SELECT 1 FROM ent_role_attribution a
+                              JOIN ent_role_droit d ON d.role_id = a.role_id AND d.etablissement_id = a.etablissement_id
+                             WHERE a.etablissement_id = m.etablissement_id AND a.user_id = m.user_id
+                               AND a.clos_le IS NULL AND d.action = $3 AND d.portee = 'etablissement'
+                               AND a.debut <= ent_aujourdhui_etab($1) AND (a.fin IS NULL OR a.fin >= ent_aujourdhui_etab($1))))
+          ORDER BY m.user_id",
+    )
+    .bind(etab)
+    .bind(&roles)
+    .bind(action.code())
+    .fetch_all(&mut *tx)
+    .await
+}
+
 async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), String> {
     let etab = evt.etablissement_id();
     let e = evt.event();
@@ -222,32 +251,25 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
     let Some(m) = message_pour(&e.type_name, &e.payload, &titre_sortie) else {
         return Ok(());
     };
-    let destinataires: Vec<Uuid> = match m.cible {
+    let mut destinataires: Vec<Uuid> = match m.cible {
         Cible::Porteur => porteur_user.into_iter().collect(),
-        Cible::Action(action) => {
-            let roles: Vec<String> = roles_avec_action(action).into_iter().map(String::from).collect();
-            // F6 : mêmes destinataires que `droits_effectifs` : les profils dont le modèle par défaut porte l'action,
-            // PLUS les rôles attribués (actifs ce jour, dans le fuseau de l'établissement) qui la portent à l'échelle
-            // de l'établissement ; toujours membres de l'établissement.
-            sqlx::query_scalar(
-                "SELECT DISTINCT m.user_id FROM ent_membership m
-                  WHERE m.etablissement_id = $1
-                    AND (m.role = ANY($2)
-                         OR EXISTS (SELECT 1 FROM ent_role_attribution a
-                                      JOIN ent_role_droit d ON d.role_id = a.role_id AND d.etablissement_id = a.etablissement_id
-                                     WHERE a.etablissement_id = m.etablissement_id AND a.user_id = m.user_id
-                                       AND a.clos_le IS NULL AND d.action = $3 AND d.portee = 'etablissement'
-                                       AND a.debut <= ent_aujourdhui_etab($1) AND (a.fin IS NULL OR a.fin >= ent_aujourdhui_etab($1))))
-                  ORDER BY m.user_id",
-            )
-            .bind(etab)
-            .bind(&roles)
-            .bind(action.code())
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|x| x.to_string())?
-        }
+        Cible::Action(action) => comptes_avec(tx, etab, action).await.map_err(|x| x.to_string())?,
     };
+    // VOY-188 : un retard ou un incident de transport intéresse aussi la vie scolaire, qui reçoit les appels des familles.
+    if e.type_name == "voyages.terrain"
+        && matches!(
+            e.payload.get("type").and_then(|v| v.as_str()),
+            Some("retard_retour" | "incident_transport")
+        )
+    {
+        for u in comptes_avec(tx, etab, Action::AbsencesJustifier)
+            .await
+            .map_err(|x| x.to_string())? {
+            if !destinataires.contains(&u) {
+                destinataires.push(u);
+            }
+        }
+    }
     for user_id in destinataires {
         // Le porteur doit toujours être membre de l'établissement : un compte parti ne reçoit rien.
         if matches!(m.cible, Cible::Porteur) {

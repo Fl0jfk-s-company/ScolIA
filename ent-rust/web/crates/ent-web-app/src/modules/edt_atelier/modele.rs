@@ -398,7 +398,10 @@ pub fn lire_decoupage(texte: &str) -> Option<Vec<PieceBesoinDto>> {
         .map(|m| {
             let chiffres: String = m.chars().take_while(char::is_ascii_digit).collect();
             let semaine = m[chiffres.len()..].trim().to_uppercase();
-            let duree = chiffres.parse::<i16>().ok().filter(|d| (1..=12).contains(d))?;
+            let duree = chiffres
+                .parse::<i16>()
+                .ok()
+                .filter(|d| (1..=12).contains(d))?;
             if !matches!(semaine.as_str(), "" | "A" | "B") {
                 return None;
             }

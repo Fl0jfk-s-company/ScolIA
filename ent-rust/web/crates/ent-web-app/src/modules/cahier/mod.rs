@@ -61,6 +61,7 @@ mod plan_classe;
 mod prof;
 mod progressions;
 mod rendu;
+mod reprise;
 mod suivi_rendus;
 mod tenue_visa;
 mod travail;

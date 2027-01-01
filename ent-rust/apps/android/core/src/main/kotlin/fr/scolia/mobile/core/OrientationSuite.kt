@@ -67,6 +67,13 @@ data class FicheAvenir(val etat: String, val valeurs: List<ValeurFicheAvenir> = 
 @Serializable
 data class ValeurFicheAvenir(val libelle: String, val texte: String? = null)
 
+/** `GET /orientation/parcoursup/fiche/demandes` : les demandes de correction de l'élève, avec la réponse reçue. */
+@Serializable
+data class DemandeCorrectionFiche(val id: String, val texte: String, val reponse: String? = null)
+
+@Serializable
+data class NouvelleDemandeCorrectionBody(val texte: String)
+
 @Serializable
 data class AvisChef(
     @SerialName("formation_libelle") val formation: String,
@@ -142,6 +149,13 @@ suspend fun ApiClient.retirerVoeuParcoursup(id: String, cle: String? = null) {
 /** Rien tant que la date nationale de consultation n'est pas atteinte (le serveur rend `null`). */
 suspend fun ApiClient.ficheAvenir(eleve: String): FicheAvenir? =
     get("/orientation/parcoursup/fiche?eleve_id=${ApiClient.q(eleve)}", FicheAvenir.serializer().nullable)
+
+suspend fun ApiClient.demandesCorrectionFiche(): List<DemandeCorrectionFiche> =
+    get("/orientation/parcoursup/fiche/demandes", ListSerializer(DemandeCorrectionFiche.serializer()))
+
+suspend fun ApiClient.demanderCorrectionFiche(texte: String, cle: String? = null) {
+    envoyerSansReponse("POST", "/orientation/parcoursup/fiche/demandes", json.encodeToString(NouvelleDemandeCorrectionBody.serializer(), NouvelleDemandeCorrectionBody(texte)), cle)
+}
 
 suspend fun ApiClient.avisChefOrientation(eleve: String): List<AvisChef> =
     get("/orientation/parcoursup/avis?eleve_id=${ApiClient.q(eleve)}", ListSerializer(AvisChef.serializer()))

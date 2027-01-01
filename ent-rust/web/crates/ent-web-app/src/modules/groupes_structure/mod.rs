@@ -376,6 +376,7 @@ fn AjoutParClasse(
             .filter(|id| !deja.contains(id))
             .collect();
         if ids.is_empty() {
+            ecriture.manque("Sélectionnez au moins une ligne.");
             return;
         }
         let jour = chrono::NaiveDate::parse_from_str(effet.get_untracked().trim(), "%Y-%m-%d").ok();

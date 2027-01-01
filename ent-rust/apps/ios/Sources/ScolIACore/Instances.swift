@@ -77,6 +77,17 @@ public struct MonElectionMobile: Decodable, Equatable, Identifiable, Sendable {
     public var id: String { election.id }
 }
 
+public struct MonScrutinMobile: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let classe: String
+    public let dateScrutin: String
+    public let etat: String
+    public let professeurPrincipal: Bool
+    public let candidat: Bool
+    /// Un élève peut se porter candidat tant que les candidatures sont ouvertes.
+    public var candidatureOuverte: Bool { etat == "ouvert" && !candidat && !professeurPrincipal }
+}
+
 public struct SeanceMobile: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
     public let instanceLibelle: String
@@ -252,6 +263,10 @@ public extension ApiClient {
     }
     func accepterCandidature(_ election: String) async throws {
         _ = try await envoyer("POST", "/elections-ca/\(seg(election))/accord", corps: nil)
+    }
+    func mesScrutins() async throws -> [MonScrutinMobile] { try await get("/mes-instances/scrutins") }
+    func mePorterCandidat(_ scrutin: String) async throws {
+        _ = try await envoyer("POST", "/mes-instances/scrutins/\(seg(scrutin))/candidature", corps: nil)
     }
     func mesProjetsEleves() async throws -> MesProjetsMobile { try await get("/mes-projets-eleves") }
 }

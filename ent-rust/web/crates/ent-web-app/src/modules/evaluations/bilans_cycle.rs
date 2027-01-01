@@ -1,7 +1,9 @@
 //! Bilan de fin de cycle (socle 22, C4) : suivi par classe, dossier d'un élève, saisie, avis de l'équipe, arrêt, visa,
 //! prise de connaissance, et lecture par la famille. Aucun niveau n'est jamais pré-rempli (R-C9).
 
-use ent_types::evaluations::{BilanCycleBody, BilanCycleDto, BilanDossierDto, ComposanteNiveauDto};
+use ent_types::evaluations::{
+    BilanCycleBody, BilanCycleDto, BilanDossierDto, ComposanteNiveauDto, DemandeAppuiBody,
+};
 use ent_web_ui::{
     Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Taille, TonEtat,
     Variante, ZoneTexte,
@@ -47,6 +49,26 @@ pub fn libelle_statut(s: &str) -> &'static str {
         "valide" => "Arrêté",
         "vise" => "Visé",
         _ => "Pas commencé",
+    }
+}
+
+/// Colonnes du tableau de classe : code et en-tête court.
+const COMPOSANTES: [(&str, &str); 8] = [
+    ("CPD_FRA", "Français"),
+    ("CPD_ETR", "Langues"),
+    ("CPD_SCI", "Sciences"),
+    ("CPD_ART", "Arts, corps"),
+    ("MET_APP", "Méthodes"),
+    ("FRM_CIT", "Citoyen"),
+    ("SYS_NAT", "Systèmes"),
+    ("REP_MND", "Monde"),
+];
+
+fn case_niveau(niveaux: &[(String, Option<i16>)], code: &str) -> String {
+    match niveaux.iter().find(|n| n.0 == code) {
+        Some((_, Some(n))) => n.to_string(),
+        Some((_, None)) => "NE".to_string(),
+        None => "·".to_string(),
     }
 }
 
@@ -98,13 +120,13 @@ fn Classe(classe: Uuid) -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| tableau.refetch())/> }.into_any(),
             Some(Ok(t)) => {
                 let peut_viser = t.peut_viser;
-                let a_viser: Vec<Uuid> = t.lignes.iter().filter(|l| l.statut == "valide").filter_map(|l| l.bilan_id).collect();
-                let nb_a_viser = a_viser.len();
+                let nb_a_viser = t.lignes.iter().filter(|l| l.statut == "valide").count();
                 view! {
                     <table class="ui-tableau">
                         <caption class="ui-sr">"Bilans de la classe"</caption>
                         <thead><tr>
-                            <th scope="col">"Élève"</th><th scope="col">"État"</th><th scope="col">"Composantes"</th>
+                            <th scope="col">"Élève"</th><th scope="col">"État"</th>
+                            {COMPOSANTES.iter().map(|c| view! { <th scope="col" title=libelle_composante(c.0)>{c.1}</th> }).collect_view()}
                             <th scope="col">"Avis"</th><th scope="col">"Lus"</th>
                         </tr></thead>
                         <tbody>
@@ -112,23 +134,24 @@ fn Classe(classe: Uuid) -> impl IntoView {
                                 <tr>
                                     <th scope="row"><a href=format!("{BASE}/{}", l.eleve_id)>{l.nom.clone()}</a></th>
                                     <td>{libelle_statut(&l.statut)}</td>
-                                    <td>{format!("{} / 8", l.renseignees)}</td>
+                                    {COMPOSANTES.iter().map(|c| view! { <td>{case_niveau(&l.niveaux, c.0)}</td> }).collect_view()}
                                     <td>{l.avis}</td>
                                     <td>{l.connaissances}</td>
                                 </tr>
                             }).collect_view()}
                         </tbody>
                     </table>
+                    <p class="texte-attenue">"Niveaux : 1 insuffisante, 2 fragile, 3 satisfaisante, 4 très bonne ; NE non évaluable."</p>
                     {(peut_viser && nb_a_viser > 0).then(|| view! {
-                        <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                            let ids = a_viser.clone();
-                            ecriture.lancer(async move {
-                                for id in &ids {
-                                    session::client().bilan_viser(*id).await?;
-                                }
-                                Ok(format!("{} bilan(s) visé(s).", ids.len()))
-                            });
-                        })>{format!("Viser les {nb_a_viser} bilan(s) arrêté(s)")}</Bouton>
+                        <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                            let r = session::client().bilans_viser_classe(classe).await?;
+                            let exclus = r.exclus.iter().map(|(e, m)| format!("{e} ({m})")).collect::<Vec<_>>().join(", ");
+                            Ok(if exclus.is_empty() {
+                                format!("{} bilan(s) visé(s).", r.vises)
+                            } else {
+                                format!("{} bilan(s) visé(s). À regarder un par un : {exclus}.", r.vises)
+                            })
+                        }))>{format!("Viser en lot ({nb_a_viser} arrêté(s))")}</Bouton>
                     })}
                     {peut_viser.then(|| view! {
                         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
@@ -263,6 +286,10 @@ fn Contenu(d: BilanDossierDto, ecriture: Ecriture) -> impl IntoView {
             let mon_texte = RwSignal::new(mien.map(|a| a.texte.clone()).unwrap_or_default());
             let c = code.clone();
             let lu = valeur.get_untracked();
+            let proposition = d.propositions.iter().find(|p| p.composante == code).cloned();
+            let demandes: Vec<_> = d.demandes.iter().filter(|x| x.composante == code).cloned().collect();
+            let collegues = d.collegues.clone();
+            let c_demande = code.clone();
             view! {
                 <section class="ra-section" aria-label=libelle_composante(&code)>
                     <h3>{libelle_composante(&code)}</h3>
@@ -275,6 +302,17 @@ fn Contenu(d: BilanDossierDto, ecriture: Ecriture) -> impl IntoView {
                         };
                         view! { <p>{texte}</p> }.into_any()
                     }}
+                    {proposition.map(|p| view! {
+                        <p class="texte-attenue">{format!("Proposition calculée : {}. {}", libelle_niveau(p.niveau), p.explication)}</p>
+                    })}
+                    {(!demandes.is_empty()).then(|| view! {
+                        <ul>{demandes.into_iter().map(|x| view! {
+                            <li>{format!("Appui demandé à {} pour le {} : {}", x.destinataire, x.echeance.format("%d/%m"), if x.repondue { "reçu" } else { "attendu" })}</li>
+                        }).collect_view()}</ul>
+                    })}
+                    {(!collegues.is_empty() && statut_est_brouillon_ou_vide(d.bilan.as_ref())).then(|| view! {
+                        <DemandeAppui eleve=eleve composante=c_demande collegues=collegues ecriture=ecriture/>
+                    })}
                     {(!appuis.is_empty()).then(|| view! {
                         <details>
                             <summary>"Derniers positionnements"</summary>
@@ -342,6 +380,9 @@ fn Contenu(d: BilanDossierDto, ecriture: Ecriture) -> impl IntoView {
             </details>
         })}
         {id.filter(|_| statut == "valide" || statut == "vise").map(|id| view! {
+            <p><a href=format!("/web/api/evaluations/eleves/{eleve}/bilans-cycle/{id}/document") download>"Document du bilan (PDF)"</a></p>
+        })}
+        {id.filter(|_| statut == "valide" || statut == "vise").map(|id| view! {
             <h3>"Prise de connaissance des responsables"</h3>
             {d.connaissances.is_empty().then(|| view! { <p class="texte-attenue">"Personne pour le moment."</p> })}
             <ul>{d.connaissances.iter().map(|c| view! { <li>{c.clone()}</li> }).collect_view()}</ul>
@@ -356,6 +397,49 @@ fn Contenu(d: BilanDossierDto, ecriture: Ecriture) -> impl IntoView {
                 </details>
             })}
         })}
+    }
+}
+
+/// CMP-248 : demander à un collègue de la classe de positionner ou de donner son avis.
+#[component]
+fn DemandeAppui(
+    eleve: Uuid,
+    composante: String,
+    collegues: Vec<(Uuid, String)>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let qui = RwSignal::new(String::new());
+    let echeance = RwSignal::new(String::new());
+    let mut options = vec![(String::new(), "Choisir un collègue".to_string())];
+    options.extend(collegues.into_iter().map(|(i, n)| (i.to_string(), n)));
+    let code = StoredValue::new(composante.clone());
+    let envoyer = Callback::new(move |_| {
+        let (Ok(user_id), Ok(echeance)) = (
+            Uuid::parse_str(&qui.get_untracked()),
+            echeance.get_untracked().parse::<chrono::NaiveDate>(),
+        ) else {
+            ecriture
+                .erreur
+                .set(Some("Choisissez un collègue et une échéance.".into()));
+            return;
+        };
+        let b = DemandeAppuiBody {
+            composante: code.get_value(),
+            user_id,
+            echeance,
+        };
+        ecriture.lancer(async move {
+            session::client().bilan_demander(eleve, &b).await?;
+            Ok("Demande envoyée.".to_string())
+        });
+    });
+    view! {
+        <details>
+            <summary>"Demander un appui"</summary>
+            <Selection id=format!("bc-dem-{composante}") libelle="Collègue" valeur=qui options=options/>
+            <ChampTexte id=format!("bc-ech-{composante}") libelle="Pour le" genre="date" valeur=echeance/>
+            <Bouton variante=Variante::Discret taille=Taille::Compacte en_cours=ecriture.en_cours on_click=envoyer>"Envoyer la demande"</Bouton>
+        </details>
     }
 }
 
@@ -383,6 +467,7 @@ pub fn MesBilansCycle(eleve: Uuid, responsable: bool) -> impl IntoView {
                                 <li>{format!("{} : {}", libelle_composante(&c.composante), libelle_niveau(c.niveau))}</li>
                             }).collect_view()}</ul>
                             <p>{b.synthese.clone()}</p>
+                            <p><a href=format!("/web/api/evaluations/eleves/{eleve}/bilans-cycle/{id}/document") download>"Document du bilan (PDF)"</a></p>
                             {if b.pris_connaissance {
                                 view! { <p class="texte-attenue">"Vous avez pris connaissance de ce bilan."</p> }.into_any()
                             } else if responsable {

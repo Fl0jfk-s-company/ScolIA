@@ -29,6 +29,11 @@ pub const INDICATEURS_PI7: &[&str] = &[
     "services.internat_occupation",
     "communication.lecture_informations",
     "personnels.effectifs",
+    "democratie.participation",
+    "automatismes.effets",
+    "automatismes.non_pertinentes",
+    "services.repas_passages",
+    "services.repas_gaspillage",
 ];
 
 /// Une ligne de port : (clé de modalité, ou vide pour l'établissement ; numérateur ; dénominateur ; base ; complément).
@@ -37,6 +42,12 @@ type Ligne = (String, f64, Option<f64>, i64, Option<i64>);
 /// Libellé lisible d'une modalité codée.
 fn libelle(cle: &str) -> String {
     let fixe = match cle {
+        "parents" => "Parents",
+        "personnels_enseignement" => "Personnels d'enseignement et d'éducation",
+        "personnels_atss" => "Personnels administratifs, techniques, sociaux et de santé",
+        "eleves_classes" => "Élèves délégués de classe",
+        "membres_instance" => "Membres d'une instance",
+        "libre" => "Élections libres",
         "brouillon" => "Brouillons",
         "deposee" => "Déposés",
         "en_instruction" => "En instruction",
@@ -199,6 +210,14 @@ fn requete(code: &str) -> Option<&'static str> {
               WHERE d.etablissement_id = $1 AND d.retire_le IS NULL AND p.publiee_le IS NOT NULL AND p.retiree_le IS NULL \
                 AND (p.publiee_le AT TIME ZONE 'Europe/Paris')::date BETWEEN $2 AND $3 AND $4::uuid IS NOT NULL HAVING count(*) > 0"
         }
+        "democratie.participation" => {
+            "SELECT e.categorie, count(m.electeur_id)::float8, count(*)::float8, count(*), count(*) - count(m.electeur_id) \
+               FROM ent_election e \
+               JOIN ent_election_electeur el ON el.etablissement_id = e.etablissement_id AND el.election_id = e.id AND el.retire_le IS NULL \
+               LEFT JOIN ent_election_emargement m ON m.etablissement_id = el.etablissement_id AND m.election_id = el.election_id AND m.electeur_id = el.id \
+              WHERE e.etablissement_id = $1 AND e.etat IN ('close', 'saisie', 'ecart', 'departage_requis', 'calculee', 'proclamee') \
+                AND e.date_scrutin BETWEEN $2 AND $3 AND $4::uuid IS NOT NULL GROUP BY ROLLUP (e.categorie) HAVING count(*) > 0"
+        }
         // Présent : un engagement non annulé couvre la date ; sans aucun engagement saisi, la fiche créée avant la date.
         "personnels.effectifs" => {
             "SELECT NULL::text, count(*)::float8, NULL::float8, count(*), NULL::bigint FROM ent_agent a \
@@ -208,6 +227,30 @@ fn requete(code: &str) -> Option<&'static str> {
                   OR ((a.cree_le AT TIME ZONE 'Europe/Paris')::date <= $3 AND NOT EXISTS (SELECT 1 FROM ent_agent_engagement e \
                         WHERE e.etablissement_id = a.etablissement_id AND e.agent_id = a.id AND e.annule_le IS NULL))) \
              HAVING count(*) > 0"
+        }
+        "automatismes.effets" => {
+            "SELECT NULL::text, count(*)::float8, NULL::float8, count(DISTINCT x.cible_id), NULL::bigint FROM ent_auto_regle_execution x \
+              WHERE x.etablissement_id = $1 AND x.resultat = 'effets_produits' AND (x.cree_le AT TIME ZONE 'Europe/Paris')::date BETWEEN $2 AND $3 \
+                AND $4::uuid IS NOT NULL HAVING count(*) > 0"
+        }
+        "automatismes.non_pertinentes" => {
+            "SELECT NULL::text, count(DISTINCT r.execution_id)::float8, count(DISTINCT x.id)::float8, count(DISTINCT x.cible_id), NULL::bigint FROM ent_auto_regle_execution x \
+               LEFT JOIN ent_auto_regle_retour r ON r.etablissement_id = x.etablissement_id AND r.execution_id = x.id AND r.nature = 'non_pertinente' \
+              WHERE x.etablissement_id = $1 AND x.resultat = 'effets_produits' AND (x.cree_le AT TIME ZONE 'Europe/Paris')::date BETWEEN $2 AND $3 \
+                AND $4::uuid IS NOT NULL HAVING count(*) > 0"
+        }
+        "services.repas_passages" => {
+            "SELECT NULL::text, count(*)::float8, NULL::float8, count(DISTINCT p.eleve_id), NULL::bigint FROM ent_repas_passage p \
+              WHERE p.etablissement_id = $1 AND NOT p.annule AND p.jour BETWEEN $2 AND $3 AND $4::uuid IS NOT NULL HAVING count(*) > 0"
+        }
+        // La base est le plus grand service pesé : des convives, pas des lignes de pesée.
+        "services.repas_gaspillage" => {
+            "WITH pese AS (SELECT activite_id, jour, sum(grammes) AS g FROM ent_repas_pesee \
+                    WHERE etablissement_id = $1 AND annule_le IS NULL AND nature IN ('assiettes', 'prepare_non_servi') \
+                      AND jour BETWEEN $2 AND $3 GROUP BY activite_id, jour) \
+             SELECT NULL::text, round(sum(pese.g)::numeric / sum(s.servis))::float8, NULL::float8, max(s.servis)::bigint, NULL::bigint FROM pese \
+               JOIN ent_repas_servi s ON s.etablissement_id = $1 AND s.activite_id = pese.activite_id AND s.jour = pese.jour AND s.servis > 0 \
+              WHERE $4::uuid IS NOT NULL HAVING count(*) > 0"
         }
         _ => return None,
     })

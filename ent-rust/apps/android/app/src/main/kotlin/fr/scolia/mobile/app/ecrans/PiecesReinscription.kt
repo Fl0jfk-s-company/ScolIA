@@ -29,6 +29,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import fr.scolia.mobile.app.AppModele
 import fr.scolia.mobile.app.ui.Chargeur
+import fr.scolia.mobile.core.DepotFichiers
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.PieceADeposer
 import fr.scolia.mobile.core.Reinscription
@@ -52,15 +53,22 @@ fun PiecesDossier(modele: AppModele, dossierId: String) {
         if (pieces.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Pièces demandées", style = MaterialTheme.typography.titleSmall)
-                pieces.forEach { p -> LignePiece(modele, dossierId, p) { version++ } }
+                pieces.forEach { p ->
+                    LignePiece(modele, dossierId, p, { code, corps, cle -> client.deposerPieceReinscription(dossierId, code, corps, cle) }) { version++ }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun LignePiece(modele: AppModele, dossierId: String, piece: PieceADeposer, envoyee: () -> Unit) {
-    val client = modele.client!!
+internal fun LignePiece(
+    modele: AppModele,
+    dossierId: String,
+    piece: PieceADeposer,
+    deposer: suspend (String, DepotFichiers, String) -> Unit,
+    envoyee: () -> Unit,
+) {
     val contexte = LocalContext.current
     val portee = rememberCoroutineScope()
     var pages by remember(piece.code) { mutableStateOf<List<ByteArray>>(emptyList()) }
@@ -80,7 +88,7 @@ private fun LignePiece(modele: AppModele, dossierId: String, piece: PieceADepose
         portee.launch {
             message = action(modele) {
                 modele.cles.executer("reinscription-piece:$dossierId:${piece.code}:${liste.sumOf { it.size }}:${liste.last().contentHashCode()}") { cle ->
-                    client.deposerPieceReinscription(dossierId, piece.code, corps, cle)
+                    deposer(piece.code, corps, cle)
                 }
                 pages = emptyList()
                 envoyee()

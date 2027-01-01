@@ -35,6 +35,8 @@ pub fn routes() -> Router<AppState> {
         .route("/cahier/c7/variantes/{id}/eleves", post(variante_attribuer).delete(variante_retirer))
         .route("/cahier/c7/cours/{id}/pastilles", get(pastilles))
         .route("/cahier/c7/travaux/{id}/amenagements", post(amenagements))
+        .route("/cahier/c7/travaux/{id}/amenagements/levee", get(leves).post(lever))
+        .route("/cahier/c7/amenagements-auto", get(auto_lire).put(auto_regler))
         .route("/cahier/c7/travaux/{id}/notes-accompagnement", get(notes_travail))
         .route("/cahier/c7/entrees/{id}/notes-accompagnement", get(notes_entree))
         .route("/cahier/c7/aesh/eleves", get(aesh_eleves))
@@ -76,6 +78,34 @@ struct ConfirmerQuery {
 
 async fn amenagements(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Query(q): Query<ConfirmerQuery>) -> Res<Json<ApplicationAmenagementsDto>> {
     Ok(Json(s.ent.cdt_amenagements_appliquer(&acteur(&session), id, q.confirmer).await.map_err(map_db)?))
+}
+
+#[derive(Debug, Deserialize)]
+struct LeveeBody {
+    eleve_id: Uuid,
+    leve: bool,
+}
+
+async fn leves(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<Uuid>>> {
+    Ok(Json(s.ent.cdt_amenagements_leves(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+async fn lever(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(b): Json<LeveeBody>) -> Res<StatusCode> {
+    s.ent.cdt_amenagements_lever(&acteur(&session), id, b.eleve_id, b.leve).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+struct AutoBody {
+    actif: bool,
+}
+
+async fn auto_lire(State(s): State<AppState>, session: EntSession) -> Res<Json<bool>> {
+    Ok(Json(s.ent.cdt_amenagements_auto(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn auto_regler(State(s): State<AppState>, session: EntSession, Json(b): Json<AutoBody>) -> Res<Json<bool>> {
+    Ok(Json(s.ent.cdt_amenagements_auto_regler(&acteur(&session), b.actif).await.map_err(map_db)?))
 }
 
 async fn notes_travail(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<NoteAccompagnementDto>>> {

@@ -795,6 +795,11 @@ impl PgEnt {
             if !lie {
                 return Err(introuvable());
             }
+            // PRS-115 : l'établissement choisit si les familles et les élèves voient l'équipe.
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            if !crate::structure_etab::structure::booleen(&mut tx, etab, "personnels.equipe_familles").await? {
+                return Err(EntDbError::Forbidden);
+            }
         } else {
             self.exiger_personnels(etab, actor, role, Action::PersonnelsServicesLire)
                 .await?;

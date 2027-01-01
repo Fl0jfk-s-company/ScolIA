@@ -156,6 +156,7 @@ fn Situations(liste: Vec<SituationObligationDto>, ecriture: Ecriture) -> impl In
     let fin = RwSignal::new(String::new());
     let attester = Callback::new(move |_| {
         let Some((agent_id, type_habilitation, _)) = choisie.get_untracked() else {
+            ecriture.manque("Choisissez l'agent et l'habilitation.");
             return;
         };
         let (o, f) = (obtenue.get_untracked(), fin.get_untracked());

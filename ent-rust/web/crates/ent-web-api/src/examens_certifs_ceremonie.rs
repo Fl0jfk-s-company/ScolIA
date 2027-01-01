@@ -313,3 +313,89 @@ impl ApiClient {
         .await
     }
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LienCeremonieDto {
+    pub etablissement: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct InvitationParLienDto {
+    pub prenom: String,
+    pub titre: String,
+    pub a_lieu_le: DateTime<Utc>,
+    pub lieu: Option<String>,
+    pub presence: String,
+    pub pour_responsable: bool,
+    pub accord: bool,
+}
+
+#[derive(Deserialize)]
+struct Partis {
+    n: usize,
+}
+
+impl ApiClient {
+    pub async fn examens_ceremonie_liens_envoyer(&self, id: Uuid) -> Result<usize, ApiError> {
+        self.appel::<Partis>(
+            Methode::Post,
+            &format!("/examens/ceremonies/{id}/liens"),
+            Some(serde_json::json!({})),
+        )
+        .await
+        .map(|p| p.n)
+    }
+
+    /// Sans compte : avant le code, l'établissement seulement.
+    pub async fn examens_lien_ceremonie(
+        &self,
+        id: Uuid,
+        jeton: &str,
+    ) -> Result<LienCeremonieDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/lien-ceremonie/{id}/consulter"),
+            Some(serde_json::json!({ "jeton": jeton })),
+        )
+        .await
+    }
+
+    pub async fn examens_lien_ceremonie_code(&self, id: Uuid, jeton: &str) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/lien-ceremonie/{id}/code"),
+            Some(serde_json::json!({ "jeton": jeton })),
+        )
+        .await
+    }
+
+    pub async fn examens_lien_ceremonie_invitation(
+        &self,
+        id: Uuid,
+        jeton: &str,
+        code: &str,
+    ) -> Result<InvitationParLienDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/lien-ceremonie/{id}/invitation"),
+            Some(serde_json::json!({ "jeton": jeton, "code": code })),
+        )
+        .await
+    }
+
+    pub async fn examens_lien_ceremonie_repondre(
+        &self,
+        id: Uuid,
+        jeton: &str,
+        code: &str,
+        presence: &str,
+        accord: Option<bool>,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/lien-ceremonie/{id}/reponse"),
+            Some(serde_json::json!({ "jeton": jeton, "code": code, "presence": presence, "accord": accord })),
+        )
+        .await
+    }
+}

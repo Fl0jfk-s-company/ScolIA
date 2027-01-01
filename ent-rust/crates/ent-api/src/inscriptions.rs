@@ -13,6 +13,11 @@
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
+use ent_types::inscriptions_contrat::{ContratDto, PropositionContratBody, SignatureContratBody};
+use ent_types::inscriptions_avis_externe::{
+    AvisExterneDto, AvisExternePublicDto, DemandeAvisExterneBody, JetonAvisExterneBody, ReponseAvisExterneBody,
+};
+use ent_types::inscriptions_contacts::{CampagnePubliqueDto, DemandeInformationBody, VisibiliteCampagneBody};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
@@ -65,6 +70,11 @@ pub fn routes() -> Router<AppState> {
         .route("/inscriptions/recours/{id}/reponse", post(repondre_recours))
         .route("/inscriptions/dossiers/{id}/justification", get(justification))
         .route("/inscriptions/dossiers/{id}/frais", get(frais).post(facturer_frais))
+        .route("/inscriptions/contacts", get(contacts).post(creer_contact))
+        .route(
+            "/inscriptions/contacts/{id}",
+            post(modifier_contact).delete(supprimer_contact),
+        )
         .route(
             "/inscriptions/campagnes/{id}/affectes",
             post(importer_affectes).layer(axum::extract::DefaultBodyLimit::max(1024 * 1024)),
@@ -115,6 +125,14 @@ pub fn routes() -> Router<AppState> {
         .route("/departs/{id}/confirmer", post(confirmer_depart))
         .route("/departs/{id}/ecarter", post(ecarter_depart))
         .route("/departs/{id}/lignes/{code}", post(cocher_depart))
+        .route("/departs/{id}/documents", get(documents_transmissibles))
+        .route("/departs/{id}/transmissions", get(transmissions).post(transmettre_dossier))
+        .route(
+            "/departs/{id}/transmissions/{transmission}/fermer",
+            post(fermer_transmission),
+        )
+        .route("/public/transmission/consulter", post(consulter_transmission))
+        .route("/public/transmission/archive", get(archive_transmission))
         // Public : invitation reçue par e-mail.
         .route(
             "/inscriptions/invitations/accepter",
@@ -124,11 +142,29 @@ pub fn routes() -> Router<AppState> {
             "/inscriptions/invitations/refuser",
             post(refuser_invitation),
         )
+        .route("/inscriptions/campagnes/{id}/page-publique", post(publier_sur_le_site))
+        .route(
+            "/inscriptions/dossiers/{id}/avis-externes",
+            get(avis_externes).post(demander_avis_externe),
+        )
+        .route(
+            "/inscriptions/campagnes/{id}/sessions-tests",
+            get(sessions_tests).post(creer_session_test),
+        )
+        .route("/inscriptions/sessions-tests/{id}/candidats", post(ajouter_candidats_test))
+        .route("/inscriptions/sessions-tests/{id}/convocations", post(convoquer_session_test))
+        .route("/inscriptions/sessions-tests/{id}/presence", post(noter_presence_test))
+        // Page publique, sans compte.
+        .route("/public/avis-externe/consulter", post(consulter_avis_externe))
+        .route("/public/avis-externe/repondre", post(repondre_avis_externe))
+        .route("/public/inscriptions", get(inscriptions_publiques))
+        .route("/public/inscriptions/information", post(demander_information))
         // Préinscription (public puis jeton).
         .route("/preinscription/demarrer", post(demarrer))
         .route("/preinscription/verifier", post(verifier))
         .route("/preinscription/session", post(jeton_session))
         .route("/preinscription/moi", get(espace))
+        .route("/preinscription/adresses", get(adresses))
         .route("/preinscription/dossiers", post(deposer))
         .route("/preinscription/dossiers/{id}", get(dossier_famille))
         .route("/preinscription/demarches", post(deposer_demarche))
@@ -145,6 +181,13 @@ pub fn routes() -> Router<AppState> {
             "/preinscription/dossiers/{id}/mandat/signer",
             post(signer_mandat),
         )
+        // Contrat de scolarisation (I7) : proposé par le secrétariat, signé par la famille.
+        .route(
+            "/inscriptions/dossiers/{id}/contrat",
+            get(contrat).post(proposer_contrat),
+        )
+        .route("/preinscription/dossiers/{id}/contrat", get(contrat_famille))
+        .route("/preinscription/dossiers/{id}/contrat/signer", post(signer_contrat))
         // Imports.
         .route(
             "/imports/eleves",
@@ -754,6 +797,262 @@ async fn refuser_invitation(
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn avis_externes(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<AvisExterneDto>>> {
+    let l = state
+        .ent
+        .avis_externes_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map)?;
+    Ok(Json(l))
+}
+
+async fn demander_avis_externe(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DemandeAvisExterneBody>,
+) -> Res<Json<Vec<AvisExterneDto>>> {
+    let l = state
+        .ent
+        .demander_avis_externe_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+        .await
+        .map_err(map)?;
+    Ok(Json(l))
+}
+
+async fn consulter_avis_externe(
+    State(state): State<AppState>,
+    tenant: TenantHote,
+    Query(q): Query<SiteQuery>,
+    Json(b): Json<JetonAvisExterneBody>,
+) -> Res<Json<AvisExternePublicDto>> {
+    let etab = tenant.etablissement_effectif(q.etablissement_id)?;
+    let d = state.ent.consulter_avis_externe(etab, b.id, &b.jeton).await.map_err(map)?;
+    Ok(Json(d))
+}
+
+async fn repondre_avis_externe(
+    State(state): State<AppState>,
+    tenant: TenantHote,
+    Query(q): Query<SiteQuery>,
+    Json(b): Json<ReponseAvisExterneBody>,
+) -> Res<StatusCode> {
+    let etab = tenant.etablissement_effectif(q.etablissement_id)?;
+    state.ent.repondre_avis_externe(etab, &b).await.map_err(map)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+type Sessions = Vec<ent_types::inscriptions_tests::SessionTestDto>;
+
+async fn sessions_tests(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Sessions>> {
+    let l = state
+        .ent
+        .sessions_tests_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map)?;
+    Ok(Json(l))
+}
+
+async fn creer_session_test(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::inscriptions_tests::SessionTestBody>,
+) -> Res<Json<Sessions>> {
+    let l = state
+        .ent
+        .creer_session_test_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+        .await
+        .map_err(map)?;
+    Ok(Json(l))
+}
+
+async fn ajouter_candidats_test(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::inscriptions_tests::CandidatsTestBody>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .ajouter_candidats_test_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b.dossiers)
+        .await
+        .map_err(map)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn convoquer_session_test(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<u32>> {
+    let n = state
+        .ent
+        .convoquer_session_test_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map)?;
+    Ok(Json(n))
+}
+
+async fn noter_presence_test(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::inscriptions_tests::PresenceTestBody>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .noter_presence_test_for_actor(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            b.dossier_id,
+            b.presence.as_deref(),
+        )
+        .await
+        .map_err(map)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn documents_transmissibles(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ent_types::departs_transmission::DocumentTransmissibleDto>>> {
+    let l = state
+        .ent
+        .documents_transmissibles_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map)?;
+    Ok(Json(l))
+}
+
+async fn transmissions(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ent_types::departs_transmission::TransmissionDto>>> {
+    let l = state
+        .ent
+        .transmissions_depart_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map)?;
+    Ok(Json(l))
+}
+
+async fn fermer_transmission(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path((id, transmission)): Path<(Uuid, Uuid)>,
+) -> Res<Json<Vec<ent_types::departs_transmission::TransmissionDto>>> {
+    Ok(Json(
+        state
+            .ent
+            .fermer_transmission_for_actor(s.etablissement_id, s.user_id, &s.role, id, transmission)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn transmettre_dossier(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::departs_transmission::TransmissionBody>,
+) -> Res<Json<Vec<ent_types::departs_transmission::TransmissionDto>>> {
+    let l = state
+        .ent
+        .transmettre_dossier_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+        .await
+        .map_err(map)?;
+    Ok(Json(l))
+}
+
+#[derive(serde::Deserialize)]
+struct LienQuery {
+    d: Uuid,
+    t: String,
+    #[serde(default)]
+    etab: Option<Uuid>,
+}
+
+async fn consulter_transmission(
+    State(state): State<AppState>,
+    tenant: TenantHote,
+    Query(q): Query<SiteQuery>,
+    Json(b): Json<JetonAvisExterneBody>,
+) -> Res<Json<ent_types::departs_transmission::TransmissionPubliqueDto>> {
+    let etab = tenant.etablissement_effectif(q.etablissement_id)?;
+    let d = state.ent.consulter_transmission(etab, b.id, &b.jeton).await.map_err(map)?;
+    Ok(Json(d))
+}
+
+async fn archive_transmission(
+    State(state): State<AppState>,
+    tenant: TenantHote,
+    Query(q): Query<LienQuery>,
+) -> Res<([(axum::http::HeaderName, &'static str); 3], Vec<u8>)> {
+    let etab = tenant.etablissement_effectif(q.etab)?;
+    let octets = state.ent.archive_transmission(etab, q.d, &q.t).await.map_err(map)?;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "application/zip"),
+            (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"dossier-scolaire.zip\""),
+            (axum::http::header::CACHE_CONTROL, "no-store"),
+        ],
+        octets,
+    ))
+}
+
+async fn publier_sur_le_site(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<VisibiliteCampagneBody>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .publier_campagne_sur_le_site_for_actor(s.etablissement_id, s.user_id, &s.role, id, b.visible)
+        .await
+        .map_err(map)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(serde::Deserialize)]
+struct SiteQuery {
+    #[serde(default)]
+    etablissement_id: Option<Uuid>,
+}
+
+async fn inscriptions_publiques(
+    State(state): State<AppState>,
+    tenant: TenantHote,
+    Query(q): Query<SiteQuery>,
+) -> Res<Json<Vec<CampagnePubliqueDto>>> {
+    let etab = tenant.etablissement_effectif(q.etablissement_id)?;
+    Ok(Json(state.ent.inscriptions_publiques(etab).await.map_err(map)?))
+}
+
+async fn demander_information(
+    State(state): State<AppState>,
+    tenant: TenantHote,
+    Query(q): Query<SiteQuery>,
+    Json(b): Json<DemandeInformationBody>,
+) -> Res<StatusCode> {
+    let etab = tenant.etablissement_effectif(q.etablissement_id)?;
+    state.ent.demander_information_publique(etab, &b).await.map_err(map)?;
+    Ok(StatusCode::ACCEPTED)
+}
+
 /// Étape 1 : réponse identique que le compte existe ou non (aucune lecture de
 /// compte ici ; l'envoi part dans tous les cas).
 async fn demarrer(
@@ -828,6 +1127,27 @@ async fn espace(
             .await
             .map_err(map)?,
     ))
+}
+
+#[derive(serde::Deserialize)]
+struct RechercheAdresse {
+    #[serde(default)]
+    q: String,
+    code_postal: Option<String>,
+}
+
+/// Aide à la saisie de l'adresse (socle 9, X4 bis), réservée à une famille qui a vérifié son adresse e-mail.
+async fn adresses(
+    State(state): State<AppState>,
+    tenant: TenantHote,
+    headers: HeaderMap,
+    axum::extract::Query(r): axum::extract::Query<RechercheAdresse>,
+) -> Res<Json<Vec<ent_db::referentiels_globaux::Adresse>>> {
+    let j = jeton(&headers)?;
+    let etab = etab_jeton(&state, &tenant, &j).await?;
+    // Le jeton doit ouvrir un espace : une chaîne quelconque ne suffit pas.
+    state.ent.espace_preinscription(etab, &j).await.map_err(map)?;
+    state.ent.referentiel_adresses(&r.q, r.code_postal.as_deref()).await.map(Json).map_err(map)
 }
 
 async fn deposer(
@@ -926,6 +1246,71 @@ async fn signer_mandat(
         state
             .ent
             .signer_mandat_famille(etab, &j, id)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn contrat(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Option<ContratDto>>> {
+    Ok(Json(
+        state
+            .ent
+            .contrat_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn proposer_contrat(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<PropositionContratBody>,
+) -> Res<Json<ContratDto>> {
+    Ok(Json(
+        state
+            .ent
+            .proposer_contrat_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn contrat_famille(
+    State(state): State<AppState>,
+    tenant: TenantHote,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Option<ContratDto>>> {
+    let j = jeton(&headers)?;
+    let etab = etab_jeton(&state, &tenant, &j).await?;
+    Ok(Json(
+        state
+            .ent
+            .contrat_famille(etab, &j, id)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn signer_contrat(
+    State(state): State<AppState>,
+    tenant: TenantHote,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    b: Result<Json<SignatureContratBody>, JsonRejection>,
+) -> Res<Json<ContratDto>> {
+    let j = jeton(&headers)?;
+    let etab = etab_jeton(&state, &tenant, &j).await?;
+    let Json(b) = b.map_err(|_| (StatusCode::BAD_REQUEST, "demande illisible".into()))?;
+    Ok(Json(
+        state
+            .ent
+            .signer_contrat_famille(etab, &j, id, &b)
             .await
             .map_err(map)?,
     ))
@@ -1227,6 +1612,61 @@ async fn importer_affectes(
         state
             .ent
             .importer_affectes_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+type Contacts = Vec<ent_types::inscriptions_contacts::ContactInscriptionDto>;
+
+async fn contacts(State(state): State<AppState>, s: EntSession) -> Res<Json<Contacts>> {
+    Ok(Json(
+        state
+            .ent
+            .contacts_inscription_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn creer_contact(
+    State(state): State<AppState>,
+    s: EntSession,
+    Json(b): Json<ent_types::inscriptions_contacts::ContactInscriptionBody>,
+) -> Res<Json<Contacts>> {
+    Ok(Json(
+        state
+            .ent
+            .enregistrer_contact_inscription_for_actor(s.etablissement_id, s.user_id, &s.role, None, &b)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn modifier_contact(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::inscriptions_contacts::ContactInscriptionBody>,
+) -> Res<Json<Contacts>> {
+    Ok(Json(
+        state
+            .ent
+            .enregistrer_contact_inscription_for_actor(s.etablissement_id, s.user_id, &s.role, Some(id), &b)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn supprimer_contact(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Contacts>> {
+    Ok(Json(
+        state
+            .ent
+            .supprimer_contact_inscription_for_actor(s.etablissement_id, s.user_id, &s.role, id)
             .await
             .map_err(map)?,
     ))

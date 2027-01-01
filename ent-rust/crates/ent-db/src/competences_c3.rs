@@ -171,6 +171,9 @@ impl PgEnt {
     /// Valide ou choisit la synthèse (CMP-141, CMP-142, CMP-148). Corriger crée une version ; l'ancienne valeur est conservée.
     pub async fn competences_synthese_valider_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: ValiderSynthese) -> Result<SyntheseVue, EntDbError> {
         self.c3_exiger_eleve(etab, acteur, role, cmd.eleve_id).await?;
+        if !self.autoriser_eleve(etab, acteur, role, Action::CompetencesSynthesesValider, cmd.eleve_id).await? {
+            return Err(EntDbError::Forbidden);
+        }
         if !["valide", "non_evalue", "non_evalue_prof_absent"].contains(&cmd.statut.as_str()) {
             return Err(refus(RefusMetier::Invalide, "statut de synthèse inconnu"));
         }
@@ -210,6 +213,28 @@ impl PgEnt {
             .await
             .map_err(db)?;
         matiere.ok_or_else(introuvable)?;
+        // « Professeur du cours » : quand la matière a un service déclaré sur la classe de l'élève, seul un professeur
+        // de ce service pose la synthèse (la direction passe toujours).
+        if !matches!(Role::parse(role), Some(Role::Admin | Role::Direction)) {
+            if let Some(classe) = classe {
+                let declare: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM ent_service_enseignement s \
+                       LEFT JOIN ent_groupe g ON g.id = s.groupe_id AND g.etablissement_id = s.etablissement_id \
+                      WHERE s.etablissement_id = $1 AND s.matiere_id = $3 AND s.etat <> 'annule' AND s.prof_user_id IS NOT NULL \
+                        AND (s.classe_id = $2 OR g.classe_id = $2 OR EXISTS (SELECT 1 FROM ent_groupe_classe gc \
+                              WHERE gc.etablissement_id = s.etablissement_id AND gc.groupe_id = s.groupe_id AND gc.classe_id = $2)))",
+                )
+                .bind(etab)
+                .bind(classe)
+                .bind(cmd.matiere_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+                if declare && !crate::competences_c3b::c3b_enseigne(&mut tx, etab, acteur, classe, Some(cmd.matiere_id), true).await? {
+                    return Err(EntDbError::Forbidden);
+                }
+            }
+        }
         let prop = c3_proposition(&mut tx, etab, cmd.eleve_id, cmd.matiere_id, cmd.periode_id).await?;
         let niveau_id = match cmd.niveau.as_deref() {
             None => None,

@@ -199,6 +199,7 @@ fn Purger(id: Uuid, pieces: Vec<(Uuid, String)>, ecriture: Ecriture) -> impl Int
     let envoyer = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let Ok(p) = Uuid::parse_str(&piece.get_untracked()) else {
+            ecriture.manque("Choisissez une pièce.");
             return;
         };
         if !confirme.get_untracked() {

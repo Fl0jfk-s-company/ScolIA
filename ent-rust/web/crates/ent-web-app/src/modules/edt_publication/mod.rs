@@ -22,7 +22,6 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
-use complements::{Diffusion, Individuelle, Signalements};
 use crate::composants_metier::confirmation_detaillee::ConfirmationDetaillee;
 use crate::modules::referentiel_admin::modele::{annee_courante, trier_annees};
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
@@ -30,6 +29,7 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::date_heure_paris;
+use complements::{Diffusion, Individuelle, Signalements};
 use modele::{
     actions, commande, comparaison_valide, difference_vide, etat_version, fenetre, intitule_cours,
     libelle_etat, libelle_nature, lignes_apercu, options_versions, phrase_controle, phrase_effet,

@@ -1260,3 +1260,48 @@ async fn t2_appel_d_un_emploi_du_temps_importe_sans_cours_n_est_pas_vide() {
     let autre = cast.profs.iter().find(|p| p.user_id != cast.prof.user_id).unwrap().user_id;
     assert!(ent.ouvrir_appel(e, cr, lundi, autre, "prof").await.is_err());
 }
+
+/// Socle 14, AS3 : le dernier cours annulé ouvre la sortie anticipée selon l'autorisation de la famille, une fois.
+#[tokio::test]
+async fn as3_sortie_anticipee_calculee_et_famille_prevenue_une_fois() {
+    let Some((ent, cast)) = labo().await else { return };
+    let c = cadre(&ent, &cast).await;
+    let e = cast.etablissement_id;
+    let g = dir(&cast);
+    let cr2 = creneau(&ent, &cast, Some(c.d.cours), 1, h(9, 0), h(10, 0), Some("B12")).await;
+    ent.ref_generer_seances(&adm(&cast), c.d.annee_id, Some(c.lundi), Some(c.lundi + Duration::days(6)))
+        .await
+        .unwrap();
+    let dernier = seance_du(&ent, cr2, c.lundi).await;
+    ent.edt_modifier_seance(&g, &cmd(dernier, ChangementSeance::Annulation)).await.unwrap();
+    let local = c.lundi.and_time(h(8, 0));
+    let autoriser = |soir: bool| {
+        sqlx::query(
+            "INSERT INTO ent_sortie_autorisation (id, etablissement_id, eleve_id, matin, midi, soir, updated_by_user_id)
+             SELECT gen_random_uuid(), etablissement_id, id, false, false, $3, $2 FROM ent_eleve WHERE etablissement_id = $1
+             ON CONFLICT (etablissement_id, eleve_id) DO UPDATE SET soir = $3",
+        )
+        .bind(e)
+        .bind(cast.prof.user_id)
+        .bind(soir)
+        .execute(ent.pool())
+    };
+    // Sans autorisation : la journée est écourtée mais personne ne part.
+    autoriser(false).await.unwrap();
+    assert_eq!(ent.sorties_anticipees_prevenir(e, local).await.unwrap(), 0);
+    autoriser(true).await.unwrap();
+    let n = ent.sorties_anticipees_prevenir(e, local).await.unwrap();
+    assert!(n >= 1, "{n}");
+    let jour = ent.sorties_anticipees_du_jour_essai(e, c.lundi).await.unwrap();
+    assert!(jour.iter().all(|s| s.peut_sortir_a == Some(h(9, 0)) && s.fin_prevue == h(10, 0)), "{jour:?}");
+    // Une fois par élève et par jour ; après l'heure, plus rien.
+    let compter = || {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'sorties.avis'")
+            .bind(e)
+            .fetch_one(ent.pool())
+    };
+    let avant = compter().await.unwrap();
+    ent.sorties_anticipees_prevenir(e, local).await.unwrap();
+    assert_eq!(compter().await.unwrap(), avant);
+    assert_eq!(ent.sorties_anticipees_prevenir(e, c.lundi.and_time(h(9, 30))).await.unwrap(), 0);
+}

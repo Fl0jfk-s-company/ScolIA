@@ -119,6 +119,7 @@ fn LigneDecision(
             Ok("Recours enregistré.".to_string())
         });
     };
+    let en_vigueur = !d.remplacee && d.recours_issue.as_deref() != Some("annulee");
     view! {
         <li class="jvs-ligne exa-ligne">
             <h3 class="exa-ligne__titre">{format!("{}{}", libelle_examen(&d.examen_code), d.session_libelle.clone().map(|s| format!(" · {s}")).unwrap_or_default())}</h3>
@@ -142,7 +143,51 @@ fn LigneDecision(
                     </form>
                 </details>
             })}
+            {en_vigueur.then(|| view! { <Reconduire id=id ecriture=ecriture/> })}
         </li>
+    }
+}
+
+/// Reconduit la décision pour une nouvelle période : mêmes mesures, l'ancienne devient caduque.
+#[component]
+fn Reconduire(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let le = RwSignal::new(aujourdhui().format("%Y-%m-%d").to_string());
+    let fin = RwSignal::new(String::new());
+    let session = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let envoyer = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let lire = |v: String| chrono::NaiveDate::parse_from_str(&v, "%Y-%m-%d").ok();
+        let Some(decide) = lire(le.get_untracked()) else {
+            erreur.set(Some("Indiquez la date de la reconduction.".into()));
+            return;
+        };
+        erreur.set(None);
+        let jusqu = lire(fin.get_untracked());
+        let s = session.get_untracked().trim().to_string();
+        ecriture.lancer(async move {
+            session_web::client()
+                .examens_decision_reconduire(
+                    id,
+                    decide,
+                    jusqu,
+                    (!s.is_empty()).then_some(s.as_str()),
+                )
+                .await?;
+            Ok("Décision reconduite.".to_string())
+        });
+    };
+    view! {
+        <details>
+            <summary>"Reconduire"</summary>
+            <form class="exa-formulaire" on:submit=envoyer novalidate=true>
+                <ChampTexte id=format!("exa-rc-le-{id}") libelle="Décidée le" valeur=le genre="date" requis=true/>
+                <ChampTexte id=format!("exa-rc-fin-{id}") libelle="Valable jusqu'au (facultatif)" valeur=fin genre="date"/>
+                <ChampTexte id=format!("exa-rc-s-{id}") libelle="Session (facultatif, sinon la même)" valeur=session/>
+                {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Reconduire"</Bouton>
+            </form>
+        </details>
     }
 }
 
@@ -338,8 +383,21 @@ pub fn AmenagementsEpreuve(epreuve: Uuid) -> impl IntoView {
                         {l.into_iter().map(|c| view! {
                             <li class="jvs-ligne">
                                 <strong>{format!("{} {}", c.prenom, c.nom)}</strong>
-                                <ul>{c.mesures.iter().map(|m| view! {
-                                    <li>{format!("{}{}", phrase_mesure(m, &refs), if m.source == "pap_pps" { " (plan de l'élève)" } else { "" })}</li>
+                                <ul>{c.mesures.iter().map(|m| {
+                                    let (candidat, code, non) = (c.candidat_id, m.code.clone(), m.non_utilisee);
+                                    view! {
+                                        <li>
+                                            {format!("{}{}", phrase_mesure(m, &refs), if m.source == "pap_pps" { " (plan de l'élève)" } else { "" })} " "
+                                            {non.then(|| view! { <Badge libelle="Non utilisée" ton=TonEtat::Avertissement/> })} " "
+                                            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                                let code = code.clone();
+                                                ecriture.lancer(async move {
+                                                    session_web::client().examens_mesure_non_utilisee(epreuve, candidat, &code, !non).await?;
+                                                    Ok("Enregistré.".to_string())
+                                                });
+                                            })>{if non { "Annuler" } else { "Non utilisée" }}</Bouton>
+                                        </li>
+                                    }
                                 }).collect_view()}</ul>
                             </li>
                         }).collect_view()}

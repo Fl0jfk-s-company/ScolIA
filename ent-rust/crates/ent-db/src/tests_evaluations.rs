@@ -1166,6 +1166,16 @@ async fn bilan_de_cycle_avis_visa_reouverture_et_connaissance() {
     let tableau = ent.c4_classe_for_actor(etab, prof, "prof", m.classe).await.unwrap();
     assert_eq!(tableau.cycle, Some(4));
 
+    // CMP-248 : le PP demande un appui ; la réponse est l'avis du collègue sur la composante.
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let demande = DemandeAppuiBody { composante: "CPD_FRA".into(), user_id: m.autre_prof, echeance: jour + chrono::Duration::days(5) };
+    assert!(ent.c4_demander_for_actor(etab, m.autre_prof, "prof", eleve, &demande).await.is_err(), "réservé au PP et à la direction");
+    assert!(ent.c4_demander_for_actor(etab, prof, "prof", eleve, &DemandeAppuiBody { user_id: cast.parent_lea.user_id, ..demande.clone() }).await.is_err());
+    ent.c4_demander_for_actor(etab, prof, "prof", eleve, &demande).await.unwrap();
+    assert!(!ent.c4_dossier_for_actor(etab, prof, "prof", eleve).await.unwrap().demandes[0].repondue);
+    ent.c4_avis_for_actor(etab, m.autre_prof, "prof", eleve, &avis).await.unwrap();
+    assert!(ent.c4_dossier_for_actor(etab, prof, "prof", eleve).await.unwrap().demandes[0].repondue);
+
     // Saisie avec un « non évaluable », arrêt par le PP, visa par la direction seulement.
     let composantes = domain_eleve::evaluation::COMPOSANTES_SOCLE[..7]
         .iter()
@@ -1178,6 +1188,11 @@ async fn bilan_de_cycle_avis_visa_reouverture_et_connaissance() {
     ent.valider_bilan_cycle_for_actor(etab, prof, "prof", b.id).await.unwrap();
     assert!(ent.c4_avis_for_actor(etab, m.autre_prof, "prof", eleve, &avis).await.is_err(), "avis clos");
     assert!(ent.c4_viser_for_actor(etab, prof, "prof", b.id).await.is_err());
+    // CMP-254 et CMP-246 : un bilan avec un non évaluable se vise à part ; le tableau montre les niveaux.
+    let lot = ent.c4_viser_classe_for_actor(etab, dir, "direction", m.classe).await.unwrap();
+    assert_eq!((lot.vises, lot.exclus.len()), (0, 1), "{lot:?}");
+    let tableau = ent.c4_classe_for_actor(etab, dir, "direction", m.classe).await.unwrap();
+    assert!(tableau.lignes.iter().any(|l| l.eleve_id == eleve && l.niveaux.len() == 8));
     let v = ent.c4_viser_for_actor(etab, dir, "direction", b.id).await.unwrap();
     assert_eq!(v.statut, "vise");
 
@@ -1190,6 +1205,14 @@ async fn bilan_de_cycle_avis_visa_reouverture_et_connaissance() {
     for e in [m.eleves[1], eleve] {
         sqlx::query("UPDATE ent_bilan_cycle SET eleve_id = $2 WHERE id = $1").bind(b.id).bind(e).execute(ent.pool_verif()).await.unwrap();
     }
+
+    // CMP-177 : le document, avec les droits de lecture du bilan.
+    let (nom, pdf) = ent.c4_document_for_actor(etab, dir, "direction", eleve, b.id).await.unwrap();
+    assert!(nom.ends_with(".pdf") && pdf.starts_with(b"%PDF"));
+    assert!(ent.c4_document_for_actor(etab, cast.parent_lea.user_id, "parent", eleve, b.id).await.is_err(), "non publié");
+    // CMP-174 : rien avant quinze jours, ni tant que la famille ne peut pas lire.
+    assert_eq!(ent.c4_relances_automatiques(etab, jour).await.unwrap(), 0);
+    assert_eq!(ent.c4_relances_automatiques(etab, jour + chrono::Duration::days(16)).await.unwrap(), 0);
 
     // Relance : rien tant que la famille ne peut pas lire (bulletin de la dernière période non publié).
     assert_eq!(ent.c4_relancer_for_actor(etab, dir, "direction", m.classe).await.unwrap(), 0);

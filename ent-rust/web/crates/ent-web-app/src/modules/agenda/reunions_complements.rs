@@ -102,6 +102,7 @@ fn LigneDelai(d: DelaiReunion, ecriture: Ecriture) -> impl IntoView {
             let (Ok(delai_jours), urgence_saisie) =
                 (jours.get_untracked().trim().parse::<i16>(), urgence.get_untracked())
             else {
+                ecriture.manque("Indiquez un nombre de jours.");
                 return;
             };
             let n = DelaiReunion {

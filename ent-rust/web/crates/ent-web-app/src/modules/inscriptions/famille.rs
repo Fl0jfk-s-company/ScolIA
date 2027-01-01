@@ -22,6 +22,7 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_query_map;
 use uuid::Uuid;
 
+use super::contrat::ContratFamille;
 use super::decision_famille::DecisionFamille;
 use super::modele::{
     code_saisi, corps_preinscription, email_plausible, erreurs_formulaire, filiere_retenue,
@@ -409,6 +410,7 @@ fn Formulaire(
                 <ChampTexte id="pi-resp-prenom" libelle="Prénom" valeur=resp_prenom autocomplete="given-name"/>
                 <ChampTexte id="pi-resp-tel" libelle="Téléphone" valeur=resp_tel genre="tel" autocomplete="tel"/>
                 <ChampTexte id="pi-resp-adresse" libelle="Adresse postale" valeur=resp_adresse autocomplete="street-address"/>
+                <crate::noyau::adresse::SuggestionAdresse voie=resp_adresse preinscription=client/>
                 <Selection id="pi-resp-lien" libelle="Lien avec l'élève" valeur=resp_lien options=options_liens.clone()/>
                 <Case id="pi-resp-protegee" libelle="Mon adresse doit rester confidentielle (protection)" coche=resp_adresse_protegee/>
                 <p class="aide">"Si vous cochez cette case, l'adresse n'est conservée nulle part en clair : seule la direction peut l'ouvrir, et elle n'est montrée à aucun autre parent ni au personnel."</p>
@@ -528,6 +530,7 @@ fn SuiviDossier(
                         <p><Badge libelle=libelle_statut(&d.statut) ton=ton_statut(&d.statut)/></p>
                         {d.decision_motif.clone().map(|m| view! { <p>{format!("Motif : {m}")}</p> })}
                         <DecisionFamille client=client dossier=id apres=Callback::new(move |_| charger())/>
+                        <ContratFamille client=client dossier=id apres=Callback::new(move |_| charger())/>
                         <h3>"Pièces"</h3>
                         <ul class="liste">
                             {d.pieces.iter().map(|p| view! {

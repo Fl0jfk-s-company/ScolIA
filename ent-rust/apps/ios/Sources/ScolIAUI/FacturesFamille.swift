@@ -37,6 +37,7 @@ struct EcranFactures: View {
                 ForEach(Array(comptes.enumerated()), id: \.offset) { _, c in
                     Section(c.foyer ?? "") {
                         Text(FacturesFamille.solde(c))
+                        ForEach((espace.releves ?? []).first(where: { $0.foyerId == c.foyerId })?.lignes ?? [], id: \.self) { Text($0) }
                         ForEach(Array((c.soldesComptabilite ?? []).enumerated()), id: \.offset) { _, s in Text(FacturesFamille.soldeComptabilite(s)) }
                         ForEach(Array(FacturesFamille.prochaines(c).enumerated()), id: \.offset) { _, e in
                             Ligne(

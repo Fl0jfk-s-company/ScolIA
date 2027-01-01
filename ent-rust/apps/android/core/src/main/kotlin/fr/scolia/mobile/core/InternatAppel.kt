@@ -35,6 +35,8 @@ data class LigneAppelNuit(
     @SerialName("lit_numero") val litNumero: Int? = null,
     val statut: String,
     val marque: String? = null,
+    /** Permission particulière de la nuit (INT-258). */
+    val permission: String? = null,
     val conflit: Boolean = false,
     @SerialName("renvoi_infirmerie") val renvoiInfirmerie: Boolean = false,
 )

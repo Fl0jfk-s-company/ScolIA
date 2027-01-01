@@ -134,6 +134,7 @@ fn SectionScan(jour: RwSignal<Option<NaiveDate>>, version: RwSignal<u32>) -> imp
 
     let pointer_nom = Callback::new(move |_: ()| {
         let Some((eleve, _)) = choisi.get_untracked() else {
+            ecriture.manque("Choisissez un élève.");
             return;
         };
         let c = match cause_a_posteriori(&cause.get_untracked()) {

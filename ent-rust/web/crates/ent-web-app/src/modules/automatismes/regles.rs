@@ -80,6 +80,7 @@ fn Contenu(p: PageReglesDto, ecriture: Ecriture) -> impl IntoView {
     let (valider, creer) = (p.peut_valider, p.peut_creer);
     let vide = p.regles.is_empty();
     view! {
+        {valider.then(|| view! { <GelRentree ecriture=ecriture/> })}
         {(valider && (!vide || p.gel.is_some())).then(|| view! { <Gel gel=p.gel.clone() ecriture=ecriture/> })}
         {valider.then(|| view! { <Retenus retenus=p.retenus suspendu=p.gel.is_some() ecriture=ecriture/> })}
         {vide.then(|| view! { <EtatVide titre="Aucune règle" message="Rien n'est automatisé par des règles dans cet établissement."/> })}
@@ -192,6 +193,31 @@ fn Gel(gel: Option<GelReglesDto>, ecriture: Ecriture) -> impl IntoView {
         </details>
     }
     .into_any()
+}
+
+/// AU5 : à la rentrée, les règles d'assiduité attendent que les listes soient stables.
+#[component]
+fn GelRentree(ecriture: Ecriture) -> impl IntoView {
+    let actuel = LocalResource::new(|| async { session::client().regles_gel_rentree().await });
+    view! {
+        {move || actuel.get().and_then(Result::ok).map(|j| {
+            let jours = RwSignal::new(j.to_string());
+            let enregistrer = Callback::new(move |_| {
+                let n = jours.get_untracked().trim().parse::<i64>().unwrap_or(-1);
+                ecriture.lancer(async move {
+                    session::client().regles_regler_gel_rentree(n).await?;
+                    Ok("Réglage enregistré.".to_string())
+                });
+            });
+            view! {
+                <details class="per-carte">
+                    <summary>"Semaine de rentrée"</summary>
+                    <ChampTexte id="gel-rentree-jours" libelle="Jours sans règles d'assiduité à la rentrée (0 pour aucun)" valeur=jours genre="number"/>
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=enregistrer>"Enregistrer"</Bouton>
+                </details>
+            }
+        })}
+    }
 }
 
 /// Envois retenus par la suspension : à libérer une fois levée, ou à abandonner.

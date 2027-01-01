@@ -87,7 +87,7 @@ fun EcranReinscription(modele: AppModele) {
                     d.decisionMotif?.takeIf { it.isNotBlank() }?.let { Text("Motif : $it", style = MaterialTheme.typography.bodySmall) }
                     PiecesDossier(modele, d.id)
                     if (Reinscription.peutConfirmer(d)) {
-                        Button(onClick = { geste = GesteReinscription.Confirmer(d); erreur = null }, modifier = Modifier.heightIn(min = 48.dp).testTag("reinscription-confirmer-${d.id}")) { Text("Confirmer la réinscription") }
+                        Button(onClick = { geste = GesteReinscription.Confirmer(d); erreur = null }, modifier = Modifier.heightIn(min = 48.dp).testTag("reinscription-confirmer-${d.id}")) { Text(Reinscription.libelleConfirmer(d)) }
                     }
                     if (Reinscription.peutAnnoncerDepart(d)) {
                         OutlinedButton(onClick = { geste = GesteReinscription.Depart(d); erreur = null }, modifier = Modifier.heightIn(min = 48.dp).testTag("reinscription-depart-${d.id}")) { Text("Annoncer un départ") }

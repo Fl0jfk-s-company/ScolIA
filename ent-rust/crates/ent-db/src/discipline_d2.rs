@@ -23,6 +23,7 @@
 use crate::discipline_d1::{
     annee_scolaire, journaliser, noms_proteges, prochain_numero, publier, refus as refus_d1,
 };
+use crate::notifications::{notifier_personne_cibles, EnvoiAPlanifier};
 use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::structure_feries::{feries, Territoire};
@@ -2303,6 +2304,80 @@ impl PgEnt {
     }
 
     // ── Exclusion ponctuelle de cours (DIS-148 à DIS-150) ──────────────────────────────────────────────────
+
+    /// « Appel à la vie scolaire » depuis l'appel (DIS-325) : un élève refuse de sortir, ou le cours ne peut plus
+    /// continuer. Prévient les CPE (à défaut la direction), sans nom d'élève sur l'écran verrouillé. Rien n'est
+    /// enregistré contre l'élève. Renvoie le nombre de personnes prévenues (zéro : appeler soi-même).
+    pub async fn discipline_appel_vie_scolaire_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        appel_id: Uuid,
+        eleve_id: Option<Uuid>,
+        lieu: &str,
+    ) -> Result<usize, EntDbError> {
+        self.d2_staff(role).await?;
+        let lieu = lieu.trim();
+        if lieu.is_empty() || lieu.chars().count() > 80 || lieu.chars().any(char::is_control) {
+            return Err(EntDbError::SaisieInvalide("indiquez la salle ou le lieu (80 caractères au plus)"));
+        }
+        let appel = self.repo_appels().get(etab, appel_id).await?.ok_or(EntDbError::AppelInvalide)?;
+        self.autoriser_acces_appel_pub(&appel, acteur, role).await?;
+        if let Some(e) = eleve_id {
+            self.exiger_eleve_existe(etab, e).await?;
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut comptes: Vec<Uuid> = Vec::new();
+        for r in ["cpe", "direction"] {
+            comptes = sqlx::query_scalar(
+                "SELECT DISTINCT user_id FROM ent_membership WHERE etablissement_id = $1 AND role = $2 AND user_id <> $3
+                    AND etat = 'ouvert' AND (date_fin IS NULL OR date_fin >= ent_aujourdhui_etab($1))",
+            )
+            .bind(etab)
+            .bind(r)
+            .bind(acteur)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            if !comptes.is_empty() {
+                break;
+            }
+        }
+        let qui: Option<String> = sqlx::query_scalar("SELECT display_name FROM ent_user WHERE id = $1")
+            .bind(acteur)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        let id = Uuid::new_v4();
+        let corps = format!("{} demande la vie scolaire : {lieu}.", qui.as_deref().unwrap_or("Un professeur"));
+        let cibles = [("push".to_string(), Utc::now(), false), ("email".to_string(), Utc::now(), false)];
+        for user in &comptes {
+            notifier_personne_cibles(
+                &mut tx,
+                EnvoiAPlanifier {
+                    etablissement_id: etab,
+                    user_id: *user,
+                    kind: "discipline.appel_vie_scolaire",
+                    titre: "La vie scolaire est demandée en classe",
+                    corps: &corps,
+                    eleve_id,
+                    notification_id: None,
+                    source_type: "systeme",
+                    source_id: id,
+                    cle_dedup: format!("appel_vs:{id}"),
+                    droit_requis: None,
+                    regroupable: false,
+                    canaux_voulus: &["email", "push"],
+                },
+                id,
+                &cibles,
+            )
+            .await?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(comptes.len())
+    }
 
     /// Exclut un élève du cours **depuis l'appel** : le professeur de la séance (ou son délégué), avec un motif rédigé
     /// pour la famille et le travail demandé (RG-34). Dans une transaction : punition `exclusion_cours`, ligne d'appel

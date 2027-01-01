@@ -4,6 +4,7 @@
 //! les motifs ne partent jamais aux familles.
 
 use ent_web_api::types_inscriptions_decisions::{AvisBody, ConditionDto, RemplirConditionBody};
+use ent_web_api::DemandeAvisExterneBody;
 use ent_web_ui::{
     Alerte, Bouton, ChampTexte, Niveau, Selection, Squelette, Taille, Variante, ZoneTexte,
 };
@@ -52,6 +53,7 @@ pub fn PanneauAvis(dossier_id: Uuid) -> impl IntoView {
                         }).collect_view()}
                     </ul>
                     <FormulaireAvis dossier_id=dossier_id apres=apres/>
+                    <AvisExternes dossier_id=dossier_id/>
                     <Deport dossier_id=dossier_id apres=apres/>
                 }.into_any(),
             }}
@@ -216,5 +218,69 @@ fn LigneCondition(dossier_id: Uuid, c: ConditionDto, apres: Callback<()>) -> imp
             })}
             <RetourEcriture ecriture=ecriture/>
         </li>
+    }
+}
+
+#[component]
+fn AvisExternes(dossier_id: Uuid) -> impl IntoView {
+    let liste = LocalResource::new(move || async move {
+        session::client()
+            .inscription_avis_externes(dossier_id)
+            .await
+    });
+    let organisme = RwSignal::new(String::new());
+    let email = RwSignal::new(String::new());
+    let question = RwSignal::new(String::new());
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        organisme.set(String::new());
+        email.set(String::new());
+        question.set(String::new());
+        liste.refetch();
+    }));
+    let demander = move |_| {
+        ecriture.lancer(async move {
+            session::client()
+                .inscription_demander_avis_externe(
+                    dossier_id,
+                    &DemandeAvisExterneBody {
+                        organisme: organisme.get_untracked(),
+                        email: email.get_untracked(),
+                        question: question.get_untracked(),
+                    },
+                )
+                .await?;
+            Ok("Demande envoyée ; la famille en est informée.".to_string())
+        });
+    };
+    view! {
+        <details class="pile">
+            <summary>"Avis extérieurs (club, conservatoire, section)"</summary>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! {
+                    <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/>
+                }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="liste">
+                        {l.into_iter().map(|a| view! {
+                            <li>
+                                <strong>{a.organisme.clone()}</strong>
+                                {match (a.repondu_le, a.sens.clone()) {
+                                    (Some(_), Some(s)) => format!(" : {}", libelle_sens_avis(&s)),
+                                    _ => format!(" : sans réponse, lien valable jusqu'au {}", date_heure_paris(a.expire_le)),
+                                }}
+                                <p>{a.question}</p>
+                                {a.texte.map(|t| view! { <p>{t}</p> })}
+                            </li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+            <ChampTexte id="ins-ax-organisme" libelle="Organisme" valeur=organisme/>
+            <ChampTexte id="ins-ax-email" libelle="Adresse e-mail du correspondant" valeur=email genre="email"/>
+            <ZoneTexte id="ins-ax-question" libelle="Question posée" valeur=question aide="Le tiers ne voit que le nom, le prénom, le niveau demandé et cette question."/>
+            <RetourEcriture ecriture=ecriture/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(demander)>"Envoyer la demande"</Bouton>
+        </details>
     }
 }

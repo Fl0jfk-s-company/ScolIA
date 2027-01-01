@@ -2,7 +2,7 @@
 //! les messages reçus. Le serveur décide des droits, du délai d'annulation et des quatre yeux.
 
 use chrono::Utc;
-use ent_web_api::{ApiError, Diffusion, SuiviDiffusion};
+use ent_web_api::{ApiError, Diffusion, RapportEnvoi, SuiviDiffusion};
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette, Taille,
     TonEtat, Variante, ZoneTexte,
@@ -14,11 +14,14 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::modele::{libelle_blocage, libelle_statut_diffusion};
+use crate::modules::frm::resultats::adresse_donnees_csv;
+use crate::modules::inscriptions::modele_decisions::lire_publication;
+use crate::modules::rh_statut::modele::{cellule_csv, csv};
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use crate::noyau::temps::date_heure_paris;
+use crate::noyau::temps::{date_heure_paris, paris_vers_utc};
 
 #[component]
 pub fn PageDiffusions() -> impl IntoView {
@@ -31,7 +34,7 @@ pub fn PageDiffusions() -> impl IntoView {
         <Title text="Messages à tous"/>
         <EnTetePage
             titre="Messages à tous".to_string()
-            sous_titre="Les messages envoyés à tout l'établissement ou à une classe.".to_string()
+            sous_titre="Les messages envoyés à tout l'établissement, à un niveau, une classe ou un groupe.".to_string()
         />
         {move || compose().then(|| view! { <Composer/> })}
         <Recues/>
@@ -47,6 +50,13 @@ fn Composer() -> impl IntoView {
     let texte = RwSignal::new(String::new());
     let audience = RwSignal::new("etablissement".to_string());
     let classe = RwSignal::new(String::new());
+    let niveau = RwSignal::new(String::new());
+    let groupe = RwSignal::new(String::new());
+    // Sans le droit de lire le référentiel, ces deux listes restent vides : la classe et l'établissement suffisent.
+    let niveaux = LocalResource::new(|| async { session::client().niveaux().await });
+    let groupes =
+        LocalResource::new(|| async { session::client().groupes_structure(None, "", false).await });
+    let quand = RwSignal::new(String::new());
     let cible = RwSignal::new("familles".to_string());
     let push = RwSignal::new(true);
     let email = RwSignal::new(true);
@@ -63,13 +73,20 @@ fn Composer() -> impl IntoView {
         if en_cours.get_untracked() {
             return;
         }
-        let par_classe = audience.get_untracked() == "classe";
+        let public = audience.get_untracked();
+        let par_eleves = public != "etablissement";
+        let choisi = match public.as_str() {
+            "classe" => classe.get_untracked(),
+            "niveau" => niveau.get_untracked(),
+            "groupe" => groupe.get_untracked(),
+            _ => String::new(),
+        };
         let demande = json!({
             "titre": titre.get_untracked(),
             "texte": texte.get_untracked(),
             "audience_type": audience.get_untracked(),
-            "audience_ref": par_classe.then(|| Uuid::parse_str(&classe.get_untracked()).ok()).flatten(),
-            "cible": if par_classe { "familles".to_string() } else { cible.get_untracked() },
+            "audience_ref": Uuid::parse_str(&choisi).ok(),
+            "cible": if par_eleves { "familles".to_string() } else { cible.get_untracked() },
             "canal_push": push.get_untracked(),
             "canal_email": email.get_untracked(),
             "canal_sms": sms.get_untracked(),
@@ -97,6 +114,8 @@ fn Composer() -> impl IntoView {
             <select id="diff-audience" prop:value=move || audience.get() on:change=move |ev| audience.set(event_target_value(&ev))>
                 <option value="etablissement">"Tout l'établissement"</option>
                 <option value="classe">"Les familles d'une classe"</option>
+                <option value="niveau">"Les familles d'un niveau"</option>
+                <option value="groupe">"Les familles d'un groupe"</option>
             </select>
             {move || if audience.get() == "classe" {
                 view! {
@@ -105,6 +124,26 @@ fn Composer() -> impl IntoView {
                         <option value="">"Choisir"</option>
                         {move || classes.get().and_then(Result::ok).map(|l| l.into_iter().map(|c| view! {
                             <option value=c.id.to_string()>{c.libelle}</option>
+                        }).collect_view())}
+                    </select>
+                }.into_any()
+            } else if audience.get() == "niveau" {
+                view! {
+                    <label class="ui-champ__libelle" for="diff-niveau">"Niveau"</label>
+                    <select id="diff-niveau" prop:value=move || niveau.get() on:change=move |ev| niveau.set(event_target_value(&ev))>
+                        <option value="">"Choisir"</option>
+                        {move || niveaux.get().and_then(Result::ok).map(|l| l.into_iter().filter(|n| n.actif).map(|n| view! {
+                            <option value=n.id.to_string()>{n.libelle}</option>
+                        }).collect_view())}
+                    </select>
+                }.into_any()
+            } else if audience.get() == "groupe" {
+                view! {
+                    <label class="ui-champ__libelle" for="diff-groupe">"Groupe"</label>
+                    <select id="diff-groupe" prop:value=move || groupe.get() on:change=move |ev| groupe.set(event_target_value(&ev))>
+                        <option value="">"Choisir"</option>
+                        {move || groupes.get().and_then(Result::ok).map(|l| l.into_iter().map(|g| view! {
+                            <option value=g.id.to_string()>{g.libelle}</option>
                         }).collect_view())}
                     </select>
                 }.into_any()
@@ -139,10 +178,12 @@ fn Composer() -> impl IntoView {
                         {a.quatre_yeux.then(|| view! { <p>"Une deuxième personne devra valider."</p> })}
                         {a.bloquants.iter().map(|b| view! { <Alerte niveau=Niveau::Erreur titre=libelle_blocage(b)/> }).collect_view()}
                         {a.avertissements.iter().map(|b| view! { <Alerte niveau=Niveau::Avertissement titre=libelle_blocage(b)/> }).collect_view()}
+                        <ChampTexte id="diff-quand" libelle="Envoyer plus tard (facultatif, heure de Paris)" valeur=quand genre="datetime-local"/>
                         <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours desactive=bloque on_click=Callback::new(move |_| {
                             let empreinte = empreinte.clone();
+                            let programmee = lire_publication(&quand.get_untracked()).map(paris_vers_utc);
                             ecriture.lancer(async move {
-                                session::client().confirmer_diffusion(id, &empreinte).await?;
+                                session::client().confirmer_diffusion(id, &empreinte, programmee).await?;
                                 Ok("Message confirmé.".to_string())
                             });
                         })>"Confirmer l'envoi"</Bouton>
@@ -176,11 +217,15 @@ fn LigneDiffusion(d: Diffusion, ecriture: Ecriture) -> impl IntoView {
             vec![("valider", "Valider"), ("annuler", "Annuler")]
         }
         "en_attente_validation" => vec![("annuler", "Annuler")],
+        // Un aperçu non confirmé se retire : sinon il reste à côté du message parti et peut repartir.
         "apercu" | "en_delai" => vec![("annuler", "Annuler")],
         "en_cours" => vec![("arreter", "Arrêter")],
         _ => Vec::new(),
     };
     let terminee = matches!(d.statut.as_str(), "terminee" | "suspendue");
+    let correctif = RwSignal::new(String::new());
+    let moteur = use_droits_moteur();
+    let rapport = RwSignal::new(false);
     let voir = Callback::new(move |_| {
         spawn_local(async move { suivi.set(Some(session::client().suivi_diffusion(id).await)) });
     });
@@ -206,6 +251,23 @@ fn LigneDiffusion(d: Diffusion, ecriture: Ecriture) -> impl IntoView {
                                 Ok("Relance préparée : confirmez-la.".to_string())
                             }))>"Relancer les non-lecteurs"</Bouton>
                         })}
+                        <details>
+                            <summary>"Envoyer un correctif à ceux qui ont reçu"</summary>
+                            <ZoneTexte id="diff-correctif" libelle="Texte du correctif" valeur=correctif/>
+                            <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                let texte = correctif.get_untracked();
+                                ecriture.lancer(async move {
+                                    session::client().corriger_diffusion(id, &texte).await?;
+                                    Ok("Correctif préparé : confirmez-le.".to_string())
+                                });
+                            })>"Préparer le correctif"</Bouton>
+                        </details>
+                        {move || moteur.get().a("notifications.gerer").then(|| view! {
+                            <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| rapport.update(|r| *r = !*r))>
+                                "Envoyé à tort ? Voir qui l'a reçu"
+                            </Bouton>
+                        })}
+                        {move || rapport.get().then(|| view! { <Rapport id=id/> })}
                     }.into_any(),
                 })}
             </div>
@@ -226,7 +288,7 @@ fn LigneDiffusion(d: Diffusion, ecriture: Ecriture) -> impl IntoView {
                         <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                             let empreinte = empreinte.clone();
                             ecriture.lancer(async move {
-                                session::client().confirmer_diffusion(id, &empreinte).await?;
+                                session::client().confirmer_diffusion(id, &empreinte, None).await?;
                                 Ok("Message confirmé.".to_string())
                             });
                         })>"Confirmer"</Bouton>
@@ -235,6 +297,59 @@ fn LigneDiffusion(d: Diffusion, ecriture: Ecriture) -> impl IntoView {
                 {terminee.then(|| view! { <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=voir>"Suivi"</Bouton> })}
             </div>
         </li>
+    }
+}
+
+/// Le rapport en tableur : un envoi par ligne, sans formule interprétable.
+fn rapport_csv(r: &RapportEnvoi) -> String {
+    let lignes: Vec<Vec<String>> = r
+        .lignes
+        .iter()
+        .map(|l| {
+            [
+                l.destinataire.clone(),
+                l.role.clone(),
+                l.eleve.clone().unwrap_or_default(),
+                l.canaux.clone(),
+                l.envoye_le.map(date_heure_paris).unwrap_or_default(),
+                l.ouvert_le.map(date_heure_paris).unwrap_or_default(),
+            ]
+            .iter()
+            .map(|v| cellule_csv(v))
+            .collect()
+        })
+        .collect();
+    csv(
+        &[
+            "Destinataire",
+            "Qualité",
+            "Élève",
+            "Canaux",
+            "Reçu",
+            "Ouvert",
+        ],
+        &lignes,
+    )
+}
+
+#[component]
+fn Rapport(id: Uuid) -> impl IntoView {
+    // Chaque lecture est inscrite au journal des accès : une seule par ouverture.
+    let rapport =
+        LocalResource::new(move || async move { session::client().rapport_diffusion(id).await });
+    view! {
+        {move || match rapport.get() {
+            None => view! { <p>"Établissement du rapport…"</p> }.into_any(),
+            Some(Err(e)) => view! { <p class="ui-champ__erreur" role="alert">{e.message_utilisateur()}</p> }.into_any(),
+            Some(Ok(r)) => {
+                let adresse = adresse_donnees_csv(rapport_csv(&r).trim_start_matches('\u{feff}'));
+                let ouverts = r.lignes.iter().filter(|l| l.ouvert_le.is_some()).count();
+                view! {
+                    <p>{format!("{} personne(s) l'ont reçu, {ouverts} l'ont ouvert. Établi le {}.", r.lignes.len(), date_heure_paris(r.etabli_le))}</p>
+                    <a href=adresse download="rapport-envoi.csv">"Télécharger (tableur)"</a>
+                }.into_any()
+            }
+        }}
     }
 }
 

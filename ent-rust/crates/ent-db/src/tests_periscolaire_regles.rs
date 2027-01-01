@@ -103,6 +103,8 @@ impl Cadre {
 
 fn regles_simples() -> ReglesActiviteBody {
     ReglesActiviteBody {
+        eleves_par_encadrant: None,
+        accueil_mineurs: None,
         organisateur_id: None,
         payeur: "famille".into(),
         accord_objet_code: None,

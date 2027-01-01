@@ -187,3 +187,74 @@ impl PgEnt {
         inserer_sanction(tx, etab, acteur, cmd, efface).await
     }
 }
+
+impl PgEnt {
+    /// DIS-281 : ce qui est à reporter dans Charlemagne pendant l'année de doublon (punitions, sanctions,
+    /// effacements de la période), sans aucun texte libre.
+    pub async fn discipline_report_csv_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<String, EntDbError> {
+        self.d13_exiger(etab, acteur, role, Action::SanctionsPrononcer).await?;
+        if au < du || (au - du).num_days() > 400 {
+            return Err(EntDbError::SaisieInvalide("choisissez une période d'un an au plus"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lignes: Vec<(NaiveDate, String, String, String, String, String, String, Option<i32>, Uuid, Uuid)> = sqlx::query_as(
+            "SELECT x.jour, x.evenement, x.numero, e.nom, e.prenom, coalesce(e.classe, ''), x.nature, x.duree, x.id, x.eleve_id
+               FROM (
+                 SELECT ent_aujourdhui_etab(p.etablissement_id, p.donnee_le) AS jour, 'punition' AS evenement, p.numero,
+                        p.eleve_id, p.nature, p.duree_minutes::int AS duree, p.id
+                   FROM ent_dis_punition p
+                  WHERE p.etablissement_id = $1 AND p.etat NOT IN ('annulee', 'levee') AND p.purge_le IS NULL
+                 UNION ALL
+                 SELECT s.decision_le, 'sanction', s.numero, s.eleve_id, s.categorie, s.duree_jours::int, s.id
+                   FROM ent_dis_sanction s WHERE s.etablissement_id = $1 AND s.etat <> 'annulee'
+                 UNION ALL
+                 SELECT ent_aujourdhui_etab(s.etablissement_id, s.efface_le), 'effacement', s.numero, s.eleve_id, s.categorie, NULL, s.id
+                   FROM ent_dis_sanction s WHERE s.etablissement_id = $1 AND s.efface_le IS NOT NULL
+               ) x
+               JOIN ent_eleve e ON e.etablissement_id = $1 AND e.id = x.eleve_id
+              WHERE x.jour BETWEEN $2 AND $3
+              ORDER BY x.jour, e.nom, e.prenom, x.numero",
+        )
+        .bind(etab)
+        .bind(du)
+        .bind(au)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        // Comme l'export des punitions : jamais les lignes de son propre enfant, et chaque ligne sortie est tracée.
+        let mut parent: std::collections::HashMap<Uuid, bool> = Default::default();
+        for l in &lignes {
+            if let std::collections::hash_map::Entry::Vacant(place) = parent.entry(l.9) {
+                place.insert(self.est_titulaire_autorise(etab, acteur, l.9).await?);
+            }
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let cellule = crate::assiduite_as9b::cellule_csv;
+        let mut csv = String::from("Date;Événement;Numéro;Nom;Prénom;Classe;Nature;Durée\r\n");
+        for (jour, evenement, numero, nom, prenom, classe, nature, duree, id, eleve) in lignes {
+            if parent.get(&eleve) == Some(&true) {
+                continue;
+            }
+            let objet = if evenement == "punition" { "punition" } else { "sanction" };
+            journaliser(&mut tx, etab, objet, id, "export_nominatif", Some(acteur), Origine::Ecran, None).await?;
+            let duree = match (duree, evenement.as_str()) {
+                (Some(d), "punition") => format!("{d} min"),
+                (Some(d), _) => format!("{d} j"),
+                (None, _) => String::new(),
+            };
+            let cellules = [jour.format("%d/%m/%Y").to_string(), evenement, numero, nom, prenom, classe, nature, duree];
+            csv.push_str(&cellules.map(|c| cellule(&c)).join(";"));
+            csv.push_str("\r\n");
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(csv)
+    }
+}

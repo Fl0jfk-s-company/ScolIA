@@ -38,6 +38,8 @@ pub fn routes() -> Router<AppState> {
         .route("/stages/dossiers/{id}/competences", get(competences))
         .route("/stages/dossiers/{id}/evaluation/demande", post(demander))
         .route("/stages/dossiers/{id}/evaluation/validation", post(valider))
+        .route("/stages/dossiers/{id}/note-proposee", axum::routing::get(note_lire).post(note_proposer))
+        .route("/stages/notes-proposees", axum::routing::get(notes_proposees))
         .route("/stages/mes-conventions/{id}/alerte", post(alerter))
         .route("/stages/dossiers/{id}/abri", get(abri).post(abri_declencher))
         .route("/stages/dossiers/{id}/abri/message", post(abri_prevenir))
@@ -313,4 +315,16 @@ async fn affecter_referent(
         .await
         .map(axum::Json)
         .map_err(crate::routes::map_db)
+}
+
+async fn note_lire(State(st): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Result<Json<Option<f64>>, (StatusCode, String)> {
+    st.ent.stage_note_proposee_for_actor(&acteur(&se), id).await.map(Json).map_err(map_db)
+}
+
+async fn note_proposer(State(st): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(p): Json<ent_db::stages_note::PropositionNote>) -> Result<StatusCode, (StatusCode, String)> {
+    st.ent.stage_note_proposer_for_actor(&acteur(&se), id, p).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn notes_proposees(State(st): State<AppState>, se: EntSession) -> Result<Json<Vec<ent_db::stages_note::NoteStageProposee>>, (StatusCode, String)> {
+    st.ent.stage_notes_proposees_for_actor(&acteur(&se)).await.map(Json).map_err(map_db)
 }

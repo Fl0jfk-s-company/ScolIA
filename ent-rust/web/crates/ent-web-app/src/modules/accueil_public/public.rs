@@ -351,6 +351,7 @@ fn GererRendezVous(client: ClientAccueilPublic, lien: String) -> impl IntoView {
     };
     let deplacer = Callback::new(move |_| {
         let Ok(id) = creneau.get_untracked().parse::<Uuid>() else {
+            retour.set(Some((false, "Choisissez un créneau.".into())));
             return;
         };
         spawn_local(async move {
@@ -510,6 +511,7 @@ fn GererVisite(client: ClientAccueilPublic, lien: String) -> impl IntoView {
     };
     let changer = Callback::new(move |_| {
         let Ok(id) = creneau.get_untracked().parse::<Uuid>() else {
+            retour.set(Some((false, "Choisissez un créneau.".into())));
             return;
         };
         spawn_local(async move {
@@ -546,6 +548,13 @@ fn GererVisite(client: ClientAccueilPublic, lien: String) -> impl IntoView {
                 view! {
                     <p>{format!("{} — {} à {} ({}) : {}", v.titre, date_complete(v.jour), v.heure, v.cycle, libelle_statut(&v.statut))}</p>
                     <p>{format!("{} {}", v.adresse, v.telephone)}</p>
+                    // Image tracée par le serveur, à présenter à l'accueil le jour venu.
+                    {v.qr_svg.clone().map(|svg| view! {
+                        <figure>
+                            <div style="max-width: 14rem" inner_html=svg></div>
+                            <figcaption>"Présentez ce code à l'accueil le jour de votre visite."</figcaption>
+                        </figure>
+                    })}
                     {inscrit.then(|| view! {
                         <Selection id="po-autre" libelle="Autre créneau" valeur=creneau options=options/>
                         <Bouton variante=Variante::Secondaire on_click=changer>"Changer de créneau"</Bouton>

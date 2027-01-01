@@ -2683,6 +2683,87 @@ async fn fusion_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Fusi
     .map_err(db)
 }
 
+/// Relais de communication d'une famille (ADM-85) : une information, jamais un droit.
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
+pub struct RelaisCommunication {
+    pub id: Uuid,
+    pub nom: String,
+    pub telephone: Option<String>,
+    pub langue: Option<String>,
+    pub mineur: bool,
+}
+
+impl PgEnt {
+    /// Lecture : qui lit les contacts de l'élève côté administration (les familles ne le voient pas).
+    pub async fn relais_eleve_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, eleve_id: Uuid) -> Result<Vec<RelaisCommunication>, EntDbError> {
+        self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let v = sqlx::query_as(
+            "SELECT id, nom, telephone, langue, mineur FROM ent_eleve_relais
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND retire_le IS NULL ORDER BY cree_le",
+        )
+        .bind(etab)
+        .bind(eleve_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(v)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn relais_declarer_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, eleve_id: Uuid, nom: &str,
+        telephone: Option<&str>, langue: Option<&str>, mineur: bool) -> Result<Uuid, EntDbError> {
+        self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer).await?;
+        let propre = |v: Option<&str>, max: usize| v.map(str::trim).filter(|v| !v.is_empty()).map(|v| v.chars().take(max).collect::<String>());
+        let nom = nom.trim();
+        if !(2..=120).contains(&nom.chars().count()) {
+            return Err(invalide("Le nom du relais est requis."));
+        }
+        let id = Uuid::new_v4();
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query(
+            "INSERT INTO ent_eleve_relais (id, etablissement_id, eleve_id, nom, telephone, langue, mineur, cree_par)
+             SELECT $1, $2, e.id, $4, $5, $6, $7, $8 FROM ent_eleve e WHERE e.etablissement_id = $2 AND e.id = $3",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(eleve_id)
+        .bind(nom)
+        .bind(propre(telephone, 30))
+        .bind(propre(langue, 60))
+        .bind(mineur)
+        .bind(actor)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if n == 0 {
+            return Err(EntDbError::Domain(DomainError::NotFound));
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(id)
+    }
+
+    pub async fn relais_retirer_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, eleve_id: Uuid, id: Uuid) -> Result<(), EntDbError> {
+        self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query("UPDATE ent_eleve_relais SET retire_le = now() WHERE etablissement_id = $1 AND eleve_id = $2 AND id = $3 AND retire_le IS NULL")
+            .bind(etab)
+            .bind(eleve_id)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?
+            .rows_affected();
+        if n == 0 {
+            return Err(EntDbError::Domain(DomainError::NotFound));
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

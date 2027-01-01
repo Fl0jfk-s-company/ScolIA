@@ -2019,3 +2019,145 @@ mod tests {
         );
     }
 }
+
+/// Ce qu'un essai à la main attend et que les paliers ne posaient pas : demi-pensionnaires inscrits à la cantine,
+/// documentaliste, rôle CFA et un apprenti sous contrat. Sans eux, la démo montre de faux défauts.
+pub async fn charger_complements_essais(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<(usize, usize), ErreurDemo> {
+    let Some(comptes) = jeu.tables.get("14_comptes") else {
+        return Ok((0, 0));
+    };
+    let (sujets, courriels, mots) = (
+        comptes.colonne("sujet_id"),
+        comptes.colonne("courriel"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
+    let compte = |debut: &str| -> Option<usize> { sujets.iter().position(|s| s.starts_with(debut)) };
+    let mut personnes = Vec::new();
+    // Documentaliste (Thierry Aubry) et cheffe d'établissement (Hélène Vasseur), par leur identifiant stable du jeu.
+    for sujet in ["21201591-", "fb42813c-"] {
+        let i = compte(sujet).ok_or(ErreurDemo::Manifeste)?;
+        personnes.push(
+            ent.login(courriels[i], mots[i], etab)
+                .await
+                .map_err(etape("connexion du personnel"))?
+                .user_id,
+        );
+    }
+    let (documentaliste, chef) = (personnes[0], personnes[1]);
+    let roles: [(&'static str, Vec<Action>, Uuid); 2] = [
+        (
+            "Documentaliste (démo)",
+            vec![
+                Action::CdiLire,
+                Action::CdiPreter,
+                Action::CdiCataloguer,
+                Action::CdiExemplaires,
+                Action::CdiParametrer,
+            ],
+            documentaliste,
+        ),
+        (
+            "CFA (démo)",
+            vec![
+                Action::ApprentissageContrats,
+                Action::ApprentissageCalendrier,
+                Action::ApprentissageFinancement,
+                Action::ApprentissageLivret,
+                Action::ApprentissageCertifier,
+                Action::ApprentissageDerogations,
+            ],
+            chef,
+        ),
+    ];
+    for (nom, actions, personne) in roles {
+        role_demo(ent, etab, admin, nom, actions).await?;
+        let id = ent
+            .list_roles_for_actor(etab, admin, "admin")
+            .await
+            .map_err(etape("rôles"))?
+            .into_iter()
+            .find(|r| r.nom == nom)
+            .ok_or(ErreurDemo::Manifeste)?
+            .id;
+        // Déjà attribué : sans effet au rejeu.
+        let _ = ent
+            .attribuer_role_for_actor(etab, admin, "admin", id, personne, None)
+            .await;
+    }
+
+    // Cantine : toutes les classes, les externes sont écartés par le service.
+    let mut inscrits = 0;
+    let midi = ent
+        .list_repas_activites(etab)
+        .await
+        .map_err(etape("services de restauration"))?
+        .into_iter()
+        .find(|a| a.code == "MIDI");
+    if let (Some(midi), Some(eleves)) = (midi, jeu.tables.get("11_eleves")) {
+        let classes: BTreeSet<&str> = eleves.colonne("classe").into_iter().filter(|c| !c.is_empty()).collect();
+        let semaine = [true, true, false, true, true, false, false];
+        for classe in classes {
+            // Classe inconnue ou déjà inscrite : le lot est simplement vide.
+            if let Ok(lot) = ent
+                .repas_inscrire_classe_for_actor(etab, admin, "admin", classe, midi.id, semaine, crate::charger::ent_demo_jour(), false)
+                .await
+            {
+                inscrits += lot.inscrits;
+            }
+        }
+    }
+
+    // Apprenti : le premier étudiant de BTS (badge posé par le palier BTS), chez un employeur fictif.
+    let mut apprentis = 0;
+    if jeu.tables.contains_key("72_bts_etudiants") {
+        let premier = ent
+            .search_eleves(etab, "BTS00001", 5, domain_eleve::NiveauIdentite::Complet)
+            .await
+            .map_err(etape("recherche de l'étudiant"))?
+            .into_iter()
+            .find(|e| e.numero_badge.as_deref() == Some("BTS00001"));
+        if let Some(eleve) = premier.map(|e| e.id) {
+            let jour = crate::charger::ent_demo_jour();
+            let employeur = ent
+                .creer_entreprise_for_actor(
+                    "direction",
+                    domain_eleve::CreerEntreprise {
+                        etablissement_id: etab,
+                        raison_sociale: "Société Fictive Numérique".into(),
+                        siret: None,
+                        adresse: "4 quai des Essais, 76000 Rouen".into(),
+                        actor_user_id: chef,
+                    },
+                )
+                .await;
+            if let Ok(e) = employeur {
+                let contrat = ent_db::postbac_pba7::NouveauContrat {
+                    eleve_id: eleve,
+                    source: "scolia".into(),
+                    reference_source: None,
+                    employeur_entreprise_id: e.id,
+                    siret_execution: "12345678200002".into(),
+                    diplome_code: "BTS SIO".into(),
+                    rncp_code: None,
+                    opco_code: None,
+                    debut: jour - chrono::Duration::days(90),
+                    fin: jour + chrono::Duration::days(600),
+                    debut_formation: None,
+                    numero_depot: Some("DEMO-2026-0001".into()),
+                    etat_initial: "en_cours".into(),
+                    duree_derogatoire: false,
+                };
+                match ent.contrat_enregistrer(etab, chef, "direction", &contrat).await {
+                    Ok(_) => apprentis += 1,
+                    Err(e) => eprintln!("  contrat d'apprentissage non créé : {e}"),
+                }
+            }
+        }
+    }
+    Ok((inscrits, apprentis))
+}

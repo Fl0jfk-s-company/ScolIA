@@ -2,7 +2,7 @@
 
 use super::tests_sante_s3::{interdit, labo, refus};
 use crate::examens_ex2::{CiblePublic, NouvelleEpreuve, NouvelleSession};
-use crate::examens_ex5::{MesureDecision, NouvelleDecision, Recours};
+use crate::examens_ex5::{MesureDecision, MesureNonUtilisee, NouvelleDecision, Reconduction, Recours};
 use chrono::{DateTime, NaiveDate, Utc};
 use uuid::Uuid;
 
@@ -64,4 +64,21 @@ async fn ex5_decisions_et_mesures_appliquees() {
     let tt = ligne.mesures.iter().find(|m| m.code == "tiers_temps").expect("majoration appliquée");
     assert_eq!(tt.source, "decision");
     assert!((tt.valeur.unwrap() - 0.25).abs() < 1e-6, "la décision la plus récente prévaut");
+
+    // ── Mesure non utilisée : signalée puis retirée, sans toucher au calcul.
+    let signaler = |v| MesureNonUtilisee { candidat_id: ligne.candidat_id, code: "tiers_temps".into(), non_utilisee: v };
+    assert!(interdit(ent.examens_mesure_non_utilisee_for_actor(etab, cpe, "cpe", ep, signaler(true)).await));
+    ent.examens_mesure_non_utilisee_for_actor(etab, adm, "administratif", ep, signaler(true)).await.unwrap();
+    ent.examens_mesures_appliquer_for_actor(etab, adm, "administratif", ep).await.unwrap();
+    let v = ent.examens_mesures_appliquees_for_actor(etab, adm, "administratif", ep).await.unwrap();
+    let non = |v: &[crate::examens_ex5::ApplicationVue]| v.iter().find(|a| a.eleve_id == lea).unwrap().mesures.iter().find(|m| m.code == "tiers_temps").unwrap().non_utilisee;
+    assert!(non(&v));
+
+    // ── Reconduction : mêmes mesures, l'ancienne décision devient caduque ; on ne reconduit pas deux fois.
+    let r = |d| Reconduction { decide_le: d, valable_jusqu_au: None, session_libelle: None };
+    let d3 = ent.examens_decision_reconduire_for_actor(etab, adm, "administratif", d2, r(jour)).await.unwrap();
+    let l = ent.examens_decisions_for_actor(etab, dir, "direction", lea).await.unwrap();
+    assert!(l.iter().any(|d| d.id == d2 && d.remplacee));
+    assert!(l.iter().any(|d| d.id == d3 && !d.remplacee && d.mesures.iter().any(|m| m.code == "tiers_temps")));
+    assert!(ent.examens_decision_reconduire_for_actor(etab, adm, "administratif", d2, r(jour)).await.is_err());
 }

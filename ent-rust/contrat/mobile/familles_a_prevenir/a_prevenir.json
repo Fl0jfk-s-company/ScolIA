@@ -5,6 +5,7 @@
       "destinataire": "Camille Durand",
       "echeance": "2026-12-14T08:30:00Z",
       "eleve": "Lina Durand",
+      "eleve_id": "00000000-0000-0000-0000-000000000004",
       "en_retard": true,
       "id": "00000000-0000-0000-0000-000000000001",
       "libelle": "Absence",

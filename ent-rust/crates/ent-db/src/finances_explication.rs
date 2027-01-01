@@ -2,6 +2,67 @@
 //! d'origine et de la période. Rien n'est enregistré : les lignes déjà émises sont expliquées aussi.
 
 use chrono::NaiveDate;
+use ent_auth::Action;
+use ent_types::finances::LigneEnAttenteDto;
+use uuid::Uuid;
+
+use crate::finances::db;
+use crate::service::{EntDbError, PgEnt};
+
+type LigneBrouillon = (
+    Uuid,
+    Option<String>,
+    Option<String>,
+    String,
+    i64,
+    Option<String>,
+    Option<String>,
+    Option<NaiveDate>,
+    Option<NaiveDate>,
+);
+
+impl PgEnt {
+    /// FAC-153 : les lignes des factures en brouillon, par compte, avec leur origine (2 000 au plus).
+    pub async fn lignes_en_attente_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<LigneEnAttenteDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
+        let mut tx = self.fin_tx(etab).await?;
+        let lues: Vec<LigneBrouillon> = sqlx::query_as(
+            "SELECT f.id, fo.libelle, NULLIF(concat_ws(' ', e.prenom, e.nom), ''), l.libelle,
+                    (l.quantite::BIGINT * l.montant_unitaire_centimes)::BIGINT, l.source_cle, l.categorie,
+                    l.periode_debut, l.periode_fin
+               FROM ent_fac_ligne l
+               JOIN ent_fac_facture f ON f.etablissement_id = l.etablissement_id AND f.id = l.facture_id
+               LEFT JOIN ent_foyer fo ON fo.etablissement_id = f.etablissement_id AND fo.id = f.foyer_id
+               LEFT JOIN ent_eleve e ON e.etablissement_id = l.etablissement_id AND e.id = l.eleve_id
+              WHERE l.etablissement_id = $1 AND f.statut = 'brouillon' AND f.type_piece = 'facture'
+              ORDER BY fo.libelle, f.id, l.id LIMIT 2000",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(lues
+            .into_iter()
+            .map(|(facture_id, compte, eleve, libelle, total, cle, categorie, debut, fin)| {
+                LigneEnAttenteDto {
+                    facture_id,
+                    compte: compte.unwrap_or_else(|| "Compte sans nom".into()),
+                    eleve,
+                    libelle,
+                    total_centimes: total,
+                    explication: explication_ligne(cle.as_deref(), categorie.as_deref(), debut, fin),
+                }
+            })
+            .collect())
+    }
+}
 
 pub(crate) fn explication_ligne(
     source_cle: Option<&str>,

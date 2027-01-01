@@ -224,14 +224,15 @@ impl PgEnt {
                 [a_faire, enfants, messages, annonces, sorties, notes].into_iter().flatten().collect()
             }
             ProfilPortail::Eleve => {
-                let (edt, messages, annonces, notes, sorties) = tokio::join!(
+                let (edt, messages, annonces, notes, sorties, prets) = tokio::join!(
                     avec_budget("edt.journee", "Aujourd'hui", 8, self.tuile_eleve_edt(e, u, r, jour)),
                     avec_budget("messagerie.non_lus", "Messages", 4, self.tuile_messages(e, u, r)),
                     avec_budget("annonces.une", "À la une", 8, self.tuile_annonces_eleve(e, u, r)),
                     avec_budget("notes.geste", "Mes notes", 4, self.tuile_eleve_notes(e, u, r)),
                     avec_budget("sorties.famille", "Sortie à venir", 4, self.tuile_sorties(e, u, r)),
+                    avec_budget("cdi.mes_prets", "Prêts à rendre", 4, self.tuile_cdi_mes_prets(e, u)),
                 );
-                [edt, messages, annonces, notes, sorties].into_iter().flatten().collect()
+                [edt, messages, annonces, notes, sorties, prets].into_iter().flatten().collect()
             }
             _ => {
                 // Personnels : chaque tuile est conditionnée par son droit (D-017), pas par le
@@ -269,7 +270,8 @@ impl PgEnt {
                 } else {
                     Vec::new()
                 };
-                [vs, journee, accueil, inscriptions, propositions, protections, rh]
+                let cdi = avec_budget("cdi.documentaliste", "CDI", 4, self.tuile_cdi_documentaliste(e, u, r)).await;
+                [vs, journee, accueil, inscriptions, propositions, protections, rh, cdi]
                     .into_iter()
                     .chain(pilotage)
                     .chain([messages, annonces, anniversaires])

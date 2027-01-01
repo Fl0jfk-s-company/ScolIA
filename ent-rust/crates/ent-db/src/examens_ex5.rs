@@ -87,6 +87,23 @@ pub struct MesureAppliqueeVue {
     pub valeur: Option<f64>,
     /// `decision` ou `pap_pps`.
     pub source: String,
+    /// Signalée comme non utilisée par le candidat.
+    pub non_utilisee: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MesureNonUtilisee {
+    pub candidat_id: Uuid,
+    pub code: String,
+    /// Faux pour revenir sur le signalement.
+    pub non_utilisee: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Reconduction {
+    pub decide_le: NaiveDate,
+    pub valable_jusqu_au: Option<NaiveDate>,
+    pub session_libelle: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -259,8 +276,9 @@ impl PgEnt {
         if !ok {
             return Err(introuvable());
         }
-        let l: Vec<(Uuid, Uuid, String, String, String, Option<f64>, String)> = sqlx::query_as(
-            "SELECT c.id, c.eleve_id, e.nom, e.prenom, r.code, m.valeur::float8, m.source
+        let l: Vec<(Uuid, Uuid, String, String, String, Option<f64>, String, bool)> = sqlx::query_as(
+            "SELECT c.id, c.eleve_id, e.nom, e.prenom, r.code, m.valeur::float8, m.source,
+                    EXISTS (SELECT 1 FROM ent_exa_mesure_non_utilisee n WHERE n.etablissement_id = m.etablissement_id AND n.candidat_id = m.candidat_id AND n.mesure_ref_id = m.mesure_ref_id)
                FROM ent_exa_mesure_application m
                JOIN ent_exa_candidat c ON c.etablissement_id = m.etablissement_id AND c.id = m.candidat_id
                JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.id = c.eleve_id
@@ -268,7 +286,7 @@ impl PgEnt {
               WHERE m.etablissement_id = $1 AND c.epreuve_id = $2 AND c.retire_le IS NULL ORDER BY e.nom, e.prenom, c.id, r.code LIMIT 3000")
             .bind(etab).bind(epreuve).fetch_all(&mut *tx).await.map_err(db)?;
         let mut v: Vec<ApplicationVue> = Vec::new();
-        for (candidat_id, eleve_id, nom, prenom, code, valeur, source) in l {
+        for (candidat_id, eleve_id, nom, prenom, code, valeur, source, non_utilisee) in l {
             if v.last().map(|a| a.candidat_id) != Some(candidat_id) {
                 if self.eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve_id).await? {
                     continue;
@@ -276,10 +294,62 @@ impl PgEnt {
                 v.push(ApplicationVue { candidat_id, eleve_id, nom, prenom, mesures: vec![] });
             }
             if let Some(a) = v.last_mut().filter(|a| a.candidat_id == candidat_id) {
-                a.mesures.push(MesureAppliqueeVue { code, valeur, source });
+                a.mesures.push(MesureAppliqueeVue { code, valeur, source, non_utilisee });
             }
         }
         tx.commit().await.map_err(db)?;
         Ok(v)
+    }
+
+    /// Signale (ou retire) qu'une mesure appliquée n'a pas été utilisée.
+    pub async fn examens_mesure_non_utilisee_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid, n: MesureNonUtilisee) -> Result<(), EntDbError> {
+        self.exa_gestion(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mesure: Uuid = sqlx::query_scalar(
+            "SELECT m.mesure_ref_id FROM ent_exa_mesure_application m
+               JOIN ent_exa_candidat c ON c.etablissement_id = m.etablissement_id AND c.id = m.candidat_id AND c.epreuve_id = $2
+               JOIN ent_exa_mesure_ref r ON r.etablissement_id = m.etablissement_id AND r.id = m.mesure_ref_id AND r.code = $4
+              WHERE m.etablissement_id = $1 AND m.candidat_id = $3")
+            .bind(etab).bind(epreuve).bind(n.candidat_id).bind(&n.code).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
+        if n.non_utilisee {
+            sqlx::query("INSERT INTO ent_exa_mesure_non_utilisee (etablissement_id, candidat_id, mesure_ref_id, signale_par) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING")
+                .bind(etab).bind(n.candidat_id).bind(mesure).bind(acteur).execute(&mut *tx).await.map_err(db)?;
+        } else {
+            sqlx::query("DELETE FROM ent_exa_mesure_non_utilisee WHERE etablissement_id = $1 AND candidat_id = $2 AND mesure_ref_id = $3")
+                .bind(etab).bind(n.candidat_id).bind(mesure).execute(&mut *tx).await.map_err(db)?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// Reconduit une décision en vigueur : mêmes mesures, nouvelles dates ; l'ancienne devient caduque.
+    pub async fn examens_decision_reconduire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, r: Reconduction) -> Result<Uuid, EntDbError> {
+        self.exa_gestion(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let d: Option<(Uuid, String, Option<String>, String, bool)> = sqlx::query_as(
+            "SELECT eleve_id, examen_code, session_libelle, autorite, remplacee_par IS NOT NULL OR COALESCE(recours_issue, '') = 'annulee'
+               FROM ent_exa_amenagement_decision WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE")
+            .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?;
+        let (eleve_id, examen_code, session, autorite, caduque) = d.ok_or_else(introuvable)?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve_id).await?;
+        if caduque {
+            return Err(refus(RefusMetier::Conflit, "Cette décision n'est plus en vigueur : saisissez-en une nouvelle."));
+        }
+        let mesures: Vec<(String, Option<f64>, String)> = sqlx::query_as(
+            "SELECT r.code, m.valeur::float8, m.statut FROM ent_exa_amenagement_mesure m JOIN ent_exa_mesure_ref r ON r.etablissement_id = m.etablissement_id AND r.id = m.mesure_ref_id
+              WHERE m.etablissement_id = $1 AND m.decision_id = $2 ORDER BY r.code")
+            .bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        // L'enregistrement ordinaire porte les contrôles et le remplacement, dans une seule transaction.
+        self.examens_decision_enregistrer_for_actor(etab, acteur, role, NouvelleDecision {
+            eleve_id,
+            examen_code,
+            session_libelle: r.session_libelle.or(session),
+            autorite,
+            decide_le: r.decide_le,
+            valable_jusqu_au: r.valable_jusqu_au,
+            mesures: mesures.into_iter().map(|(code, valeur, statut)| MesureDecision { code, valeur, statut }).collect(),
+            remplace: Some(id),
+        }).await
     }
 }

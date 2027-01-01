@@ -553,6 +553,11 @@ pub fn PageCommuneOnde() -> impl IntoView {
             Uuid::parse_str(&site.get_untracked()),
             NaiveDate::parse_from_str(&au.get_untracked(), "%Y-%m-%d"),
         ) else {
+            if vers_onde {
+                onde.set(Some(Err("Choisissez le site et la date.".to_string())));
+            } else {
+                commune.set(Some(Err("Choisissez le site et la date.".to_string())));
+            }
             return;
         };
         let n = nature.get_untracked();

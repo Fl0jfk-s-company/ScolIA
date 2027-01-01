@@ -57,6 +57,9 @@ object Reinscription {
 
     fun peutConfirmer(d: DossierReinscription) = ACTION_CONFIRMER in d.actions
 
+    /** Déjà confirmée : le geste restant ne change que le régime. */
+    fun libelleConfirmer(d: DossierReinscription) = if (d.statut == "deposee") "Changer le régime" else "Confirmer la réinscription"
+
     fun peutAnnoncerDepart(d: DossierReinscription) = ACTION_DEPART in d.actions
 
     fun peutAnnulerDepart(d: DossierReinscription) = ACTION_ANNULER_DEPART in d.actions

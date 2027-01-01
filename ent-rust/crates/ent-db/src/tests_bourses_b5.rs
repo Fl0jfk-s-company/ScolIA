@@ -45,6 +45,9 @@ async fn le_fonds_tient_son_plafond_la_commission_ne_voit_pas_l_eleve_et_chaque_
     assert!(matches!(deposer(&ent, etab, compta, social.id, cast.eleve_lea_id, "internat", 0).await, Err(EntDbError::Refus(RefusMetier::Invalide, _))));
     let d1 = deposer(&ent, etab, compta, social.id, cast.eleve_lea_id, "internat", 70_000).await.unwrap();
     assert!(d1.reference.starts_with("FS-") && d1.reference.len() == 13);
+    // Aide aux frais : le gestionnaire lit les jours et lieux de stage de l'élève, jamais la famille.
+    ent.bourses_fonds_demande_stages_for_actor(etab, compta, "compta", d1.id).await.unwrap();
+    assert!(matches!(ent.bourses_fonds_demande_stages_for_actor(etab, cast.parent_lea.user_id, "parent", d1.id).await, Err(EntDbError::Forbidden)));
     assert!(matches!(deposer(&ent, etab, compta, social.id, cast.eleve_lea_id, "scolarite", 100).await, Err(EntDbError::Refus(RefusMetier::Conflit, _))));
     let d2 = deposer(&ent, etab, compta, social.id, cast.eleve_tom_id, "scolarite", 60_000).await.unwrap();
 

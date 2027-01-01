@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use super::modele::annee_valide;
 use crate::composants_metier::recherche_eleve::RechercheEleve;
+use crate::modules::finances_comptes::modele::annee_scolaire_de;
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::droits_moteur::DroitsMoteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -150,8 +151,10 @@ pub fn PageReductions() -> impl IntoView {
 
 #[component]
 fn Corps(droits: DroitsReductions) -> impl IntoView {
-    let annee = RwSignal::new(String::new());
-    let charge = RwSignal::new(None::<String>);
+    // L'année en cours est déjà remplie et affichée : on ne la retape pas à chaque visite.
+    let courante = annee_scolaire_de(crate::noyau::temps::aujourdhui());
+    let annee = RwSignal::new(courante.clone());
+    let charge = RwSignal::new(Some(courante));
     let liste = LocalResource::new(move || {
         let a = charge.get();
         async move {

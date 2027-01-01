@@ -750,7 +750,13 @@ pub(crate) async fn accords_dossier_tx(
     Ok(AccordsDossierDto {
         objet: objet.into(),
         regle: regle.clone(),
-        complet: complet(&regle, &requis, &accords) && confirmes(&a_confirmer, &accords),
+        // Réinscription confirmée sous `un_seul` : même exemption qu'à la validation, sinon l'écran réclame un accord
+        // que rien n'exige.
+        complet: (regle == "un_seul"
+            && d.nature == "reinscription"
+            && d.depose_le.is_some()
+            && !accords.iter().any(|a| a.3 == "refuse"))
+            || (complet(&regle, &requis, &accords) && confirmes(&a_confirmer, &accords)),
         accords: dtos,
         bloque_desaccord: d.etat == "bloque_desaccord",
     })

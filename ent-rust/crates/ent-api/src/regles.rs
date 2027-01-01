@@ -19,6 +19,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/regles", get(page).post(creer))
         .route("/regles/gel", post(geler).delete(degeler))
+        .route("/regles/gel-rentree", get(gel_rentree).put(regler_gel_rentree))
         .route("/regles/gel/retenus/{action}", axum::routing::post(retenus))
         .route("/regles/bilan", get(bilan))
         .route("/regles/taches/{afaire}/retour", post(retour))
@@ -93,6 +94,21 @@ async fn reintegrer(State(s): State<AppState>, se: EntSession, Path((id, eleve))
 
 async fn geler(State(s): State<AppState>, se: EntSession, Json(b): Json<GelReglesBody>) -> Res<StatusCode> {
     s.ent.regles_geler(se.etablissement_id, se.user_id, &se.role, Some(&b)).await.map(|_| FAIT).map_err(map_db)
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct GelRentree {
+    jours: i16,
+}
+
+async fn gel_rentree(State(s): State<AppState>, se: EntSession) -> Res<Json<GelRentree>> {
+    s.ent.regles_gel_rentree(se.etablissement_id, se.user_id, &se.role, None).await
+        .map(|jours| Json(GelRentree { jours })).map_err(map_db)
+}
+
+async fn regler_gel_rentree(State(s): State<AppState>, se: EntSession, Json(b): Json<GelRentree>) -> Res<Json<GelRentree>> {
+    s.ent.regles_gel_rentree(se.etablissement_id, se.user_id, &se.role, Some(b.jours)).await
+        .map(|jours| Json(GelRentree { jours })).map_err(map_db)
 }
 
 async fn retenus(State(s): State<AppState>, se: EntSession, Path(action): Path<String>) -> Res<StatusCode> {

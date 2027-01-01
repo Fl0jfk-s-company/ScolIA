@@ -82,6 +82,7 @@ import fr.scolia.mobile.core.noterPieceVue
 import fr.scolia.mobile.core.ouvrirFilVoyage
 import fr.scolia.mobile.core.pageSortieFamille
 import fr.scolia.mobile.core.photoFilVoyage
+import fr.scolia.mobile.core.prevenirPublicationVoyage
 import fr.scolia.mobile.core.publierFilVoyage
 import fr.scolia.mobile.core.relancerVoyage
 import fr.scolia.mobile.core.relirePieceSortie
@@ -331,6 +332,17 @@ internal fun FilEquipeVoyage(modele: AppModele, id: String) {
         fil.publications.forEach { p ->
             key(p.id) {
                 PublicationDuVoyage(modele, id, p)
+                if (p.retiree != true && fil.ouvert) {
+                    TextButton(
+                        enabled = !envoi.enCours,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("fil-prevenir-${p.id}"),
+                        onClick = {
+                            demande = DemandeVoyage("Prévenir les familles ?", "Les familles des participants recevront un avis : des nouvelles sont à lire.", "Prévenir") {
+                                envoi.lancer("voyage-fil-prevenir:${p.id}") { k -> client.prevenirPublicationVoyage(id, p.id, k); "Familles prévenues." }
+                            }
+                        },
+                    ) { Text("Prévenir les familles") }
+                }
                 if (p.retiree != true) {
                     TextButton(
                         enabled = !envoi.enCours,

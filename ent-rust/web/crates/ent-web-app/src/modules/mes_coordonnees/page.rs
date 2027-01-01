@@ -18,6 +18,7 @@ use crate::composants_metier::contact_personne::modele::verifiable;
 use crate::composants_metier::contact_personne::{
     ConsentementsPersonne, PreferencesContact, VerifierCoordonnee,
 };
+use crate::noyau::adresse::SuggestionAdresse;
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -226,6 +227,7 @@ fn FormulaireAjout(ecriture: Ecriture) -> impl IntoView {
         <form class="qualite-formulaire" on:submit=move |ev| { ev.prevent_default(); envoyer(); }>
             <Selection id="mc-type" libelle="Type" valeur=type_ options=options desactive=occupe/>
             <ChampTexte id="mc-valeur" libelle="Valeur" valeur=valeur requis=true desactive=occupe/>
+            {move || (type_.get() == "adresse").then(|| view! { <SuggestionAdresse voie=valeur/> })}
             <ChampTexte id="mc-libelle" libelle="Libellé (facultatif)" valeur=libelle aide="Par exemple : « Travail », « Mamie »." desactive=occupe/>
             <fieldset class="qualite-choix">
                 <legend>"À quoi sert-elle ?"</legend>
@@ -267,6 +269,7 @@ fn FormulaireValeur(c: CoordonneeDto, ouvert: RwSignal<bool>, ecriture: Ecriture
         <form class="qualite-formulaire" on:submit=move |ev| { ev.prevent_default(); envoyer(); }>
             <p>{format!("{} actuelle : {}", libelle_type(&c.type_), c.valeur)}</p>
             <ChampTexte id="mc-nouvelle" libelle="Nouvelle valeur" valeur=valeur requis=true desactive=occupe/>
+            {(c.type_ == "adresse").then(|| view! { <SuggestionAdresse voie=valeur/> })}
             <Case id="mc-correction" libelle="C'est une faute de frappe (et non un changement)" coche=correction desactive=occupe/>
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             {move || ecriture.erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}

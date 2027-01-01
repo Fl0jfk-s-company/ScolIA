@@ -502,3 +502,48 @@ async fn la_famille_ne_voit_aucun_titre() {
     let siens = ent.cdi_mes_prets_for_user(etab, compte.user_id).await.unwrap();
     assert_eq!(siens.prets.len(), 1);
 }
+
+/// CDI-165, 242, 259, 260 : demande des titres, bilan au départ et tuiles, sans qu'un titre sorte vers la famille.
+#[tokio::test]
+async fn demande_de_titres_depart_et_tuiles() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, adm, dir, lea) = (cast.etablissement_id, cast.admin.user_id, cast.direction.user_id, cast.eleve_lea_id);
+    let parent = cast.parent_lea.user_id;
+    ouvrir_cdi(&ent, etab, dir).await;
+    let codes = fonds(&ent, etab, dir, 1, "livre").await;
+    sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, prenom, eleve_id) VALUES ($1, $2, 'Élève', 'CDI', $3) ON CONFLICT DO NOTHING")
+        .bind(Uuid::new_v4()).bind(etab).bind(lea).execute(ent.pool_verif()).await.unwrap();
+    let personne: Uuid = sqlx::query_scalar("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND eleve_id = $2")
+        .bind(etab).bind(lea).fetch_one(ent.pool_verif()).await.unwrap();
+    let carte = ent.cdi_carte_emettre_for_actor(etab, adm, "admin", personne, "eleve_college").await.unwrap();
+    ent.cdi_pret_ouvrir_for_actor(etab, adm, "admin", pret(&carte.jeton, &codes[0], None)).await.unwrap();
+
+    // Demande des titres : la famille de l'élève seulement ; le documentaliste (ici l'administration) est prévenu une fois.
+    assert!(ent.cdi_titres_demander_for_user(etab, cast.parent_tom.user_id, lea).await.is_err());
+    ent.cdi_titres_demander_for_user(etab, parent, lea).await.unwrap();
+    ent.cdi_titres_demander_for_user(etab, parent, lea).await.unwrap();
+    let (avis, comptes): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(DISTINCT destinataire_user_id) FROM ent_notification_envoi WHERE etablissement_id = $1 AND kind = 'cdi_titres_demande' AND canal = 'email'",
+    )
+    .bind(etab).fetch_one(ent.pool_verif()).await.unwrap();
+    assert!(avis >= 1 && avis == comptes, "{avis} avis pour {comptes} comptes");
+
+    // Départ : listé à moins d'un mois, sans titre ; rien tant qu'aucun départ n'est saisi.
+    let departs = || ent.cdi_departs_for_actor(etab, adm, "admin");
+    assert!(departs().await.unwrap().iter().all(|d| d.eleve_id != lea));
+    assert!(ent.cdi_departs_for_actor(etab, parent, "parent").await.is_err());
+    sqlx::query("UPDATE ent_eleve SET date_sortie = $3 WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab).bind(lea).bind(domain_eleve::horloge::jour_paris() + Duration::days(10)).execute(ent.pool_verif()).await.unwrap();
+    let d = departs().await.unwrap().into_iter().find(|d| d.eleve_id == lea).expect("départ listé");
+    assert_eq!(d.en_cours, 1);
+
+    // Tuiles : le documentaliste voit des nombres ; la famille n'a pas cette tuile.
+    let t = ent.tuile_cdi_documentaliste(etab, adm, "admin").await.unwrap().expect("tuile documentaliste");
+    assert!(t.lignes.iter().any(|l| l.libelle.contains("départ")));
+    assert!(!serde_json::to_string(&t).unwrap().contains("Prêtable"));
+    assert!(ent.tuile_cdi_documentaliste(etab, parent, "parent").await.unwrap().is_none());
+    sqlx::query("UPDATE ent_eleve SET date_sortie = NULL WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab).bind(lea).execute(ent.pool_verif()).await.unwrap();
+}

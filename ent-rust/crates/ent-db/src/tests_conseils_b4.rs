@@ -187,6 +187,7 @@ async fn seance_tenue(ent: &PgEnt, etab: Uuid, dir: Uuid, c: &Cadre, cpe: Uuid, 
         CPE,
         c.conseil,
         &EmargementDto {
+            confidentialite: false,
             user_id: prof,
             presence: "present".into(),
         },
@@ -200,6 +201,7 @@ async fn seance_tenue(ent: &PgEnt, etab: Uuid, dir: Uuid, c: &Cadre, cpe: Uuid, 
         CPE,
         c.conseil,
         &EmargementDto {
+            confidentialite: false,
             user_id: dir,
             presence: "excuse".into(),
         },
@@ -632,6 +634,31 @@ async fn synthese_anonyme_des_delegues() {
         ent.noter_synthese_delegues_a(etab, cpe, CPE, c.conseil, &s("Autre texte."), t(10, 17, 53))
             .await,
     );
+    // Clore le conseil : le procès-verbal doit d'abord être validé ; le secrétaire ou le CPE ne clôt pas.
+    en_conflit(ent.clore_conseil_a(etab, dir, DIR, c.conseil, t(10, 17, 53)).await);
+    let pv = ent
+        .noter_pv_a(
+            etab,
+            dir,
+            DIR,
+            c.conseil,
+            &ent_types::conseils::PvSaisieDto {
+                texte_synthese: Some("Classe sérieuse.".into()),
+                interventions_delegues: None,
+            },
+            t(10, 17, 53),
+        )
+        .await
+        .unwrap();
+    ent.valider_pv_a(etab, dir, DIR, c.conseil, pv.version, t(10, 17, 53)).await.unwrap();
+    interdit(ent.clore_conseil_a(etab, cpe, CPE, c.conseil, t(10, 17, 53)).await);
+    ent.clore_conseil_a(etab, dir, DIR, c.conseil, t(10, 17, 53)).await.unwrap();
+    let etat: String = sqlx::query_scalar("SELECT etat FROM cns_conseil WHERE id = $1")
+        .bind(c.conseil)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(etat, "clos");
     let lue = ent
         .lire_synthese_delegues_a(etab, cpe, CPE, c.conseil, t(10, 17, 54))
         .await

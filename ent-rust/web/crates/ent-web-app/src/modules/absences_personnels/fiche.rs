@@ -14,8 +14,8 @@ use ent_types::absences_personnels::{
 };
 use ent_web_api::{ActionDecision, ApiError};
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, Dialogue, EtatVide, LienBouton, Niveau, OptionSegment,
-    Segmente, Selection, Squelette, Taille, Variante, ZoneTexte,
+    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, Dialogue, EtatVide, LienBouton, Niveau,
+    OptionSegment, Segmente, Selection, Squelette, Taille, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -261,8 +261,7 @@ fn OngletDecision(a: AbsenceDto, mienne: Option<bool>, ecriture: Ecriture) -> im
         // ABP-273 : l'adjoint ou la direction confirme après avoir rappelé la personne (le serveur juge).
         let rappeler = !mienne
             && g.confirmer
-            && (m.a("personnels.absences.valider")
-                || m.a("personnels.absences.lire_organisation"));
+            && (m.a("personnels.absences.valider") || m.a("personnels.absences.lire_organisation"));
         let rien = !(g.confirmer && mienne)
             && !rappeler
             && f.aucune()
@@ -559,6 +558,7 @@ fn DialogueRequalifier(
         ev.prevent_default();
         let code = nature.get_untracked();
         if code.is_empty() {
+            ecriture.manque("Indiquez un code.");
             return;
         }
         let n = note.get_untracked();

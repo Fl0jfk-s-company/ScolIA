@@ -58,6 +58,7 @@ pub fn PageProcedureFamille() -> impl IntoView {
                     match moi.eleve_id {
                         Some(id) => view! {
                             <MesPunitions eleve_id=id/>
+                            <SuivisFamille eleve_id=id/>
                             <ProceduresEleve eleve_id=id/>
                         }.into_any(),
                         None => view! {

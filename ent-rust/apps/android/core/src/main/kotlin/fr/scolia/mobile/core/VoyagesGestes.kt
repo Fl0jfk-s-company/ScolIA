@@ -155,6 +155,10 @@ suspend fun ApiClient.fermerFilVoyage(id: String, cle: String? = null) =
 suspend fun ApiClient.publierFilVoyage(id: String, corps: PublicationBody, cle: String? = null) =
     envoyerSansReponse("POST", "${chemin(id)}/journal/publications", json.encodeToString(PublicationBody.serializer(), corps), cle)
 
+/** Prévient les familles des participants qu'une publication est à lire (une fois par famille). */
+suspend fun ApiClient.prevenirPublicationVoyage(id: String, publication: String, cle: String? = null) =
+    envoyerSansReponse("POST", "${chemin(id)}/journal/publications/${ApiClient.seg(publication)}/prevenir", "{}", cle)
+
 suspend fun ApiClient.retirerPublicationVoyage(id: String, publication: String, cle: String? = null) =
     envoyerSansReponse("POST", "${chemin(id)}/journal/publications/${ApiClient.seg(publication)}/retirer", "{}", cle)
 

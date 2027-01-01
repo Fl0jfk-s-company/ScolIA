@@ -17,7 +17,6 @@ use leptos_meta::Title;
 
 use super::commun::{charger_noms, GardePersonnel};
 use super::modele_heures::Noms;
-use ent_types::absences_personnels::DefinirCompteurBody;
 use super::modele_parametrage::{
     analyser_seuil, composer_regle, libelle_employeur_circuit, libelle_famille_circuit,
     phrase_seuil, regles_par_role, SaisieRegle, EMPLOYEURS_CIRCUIT, FAMILLES_CIRCUIT,
@@ -29,6 +28,7 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::date_heure_paris;
+use ent_types::absences_personnels::DefinirCompteurBody;
 
 #[component]
 pub fn PageParametrageAbsences() -> impl IntoView {
@@ -83,10 +83,17 @@ fn SectionPlafonds(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView 
     let envoyer = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let code = nature.get_untracked();
-        let lu = jours.get_untracked().replace(',', ".").trim().parse::<f64>().ok();
+        let lu = jours
+            .get_untracked()
+            .replace(',', ".")
+            .trim()
+            .parse::<f64>()
+            .ok();
         match lu {
             Some(p) if !code.is_empty() => definir(code, Some(p)),
-            _ => ecriture.erreur.set(Some("Choisissez une nature et un nombre de jours.".into())),
+            _ => ecriture
+                .erreur
+                .set(Some("Choisissez une nature et un nombre de jours.".into())),
         }
     };
     view! {

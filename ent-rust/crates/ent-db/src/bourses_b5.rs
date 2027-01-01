@@ -280,6 +280,15 @@ pub struct DemandeFondsFamilleVue {
     pub annee_scolaire: String,
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct StageAide {
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub commune: Option<String>,
+    pub code_postal: Option<String>,
+    pub jours: i64,
+}
+
 impl PgEnt {
     pub async fn bourses_fonds_creer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: CreerFonds) -> Result<FondsVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
@@ -728,6 +737,30 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         Ok(out)
+    }
+
+    /// STG-298 : jours et lieux de stage de l'élève d'une demande, pour instruire une aide aux frais (transport, repas,
+    /// hébergement). Gestionnaire seul, jamais la commission.
+    pub async fn bourses_fonds_demande_stages_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<Vec<StageAide>, EntDbError> {
+        self.b0_droit(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let eleve: Uuid = sqlx::query_scalar("SELECT eleve_id FROM brs_fonds_demande WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or(EntDbError::Domain(domain_eleve::DomainError::NotFound))?;
+        // Jours : ceux des horaires du dossier entre les deux dates ; sans horaires, du lundi au vendredi.
+        let l: Vec<(NaiveDate, NaiveDate, Option<String>, Option<String>, i64)> = sqlx::query_as(
+            "SELECT s.du, s.au, x.commune, x.code_postal,
+                    (SELECT count(*) FROM generate_series(s.du, s.au, interval '1 day') g(j)
+                      WHERE CASE WHEN EXISTS (SELECT 1 FROM ent_stage_horaire_type h WHERE h.etablissement_id = s.etablissement_id AND h.stage_id = s.id)
+                                 THEN EXISTS (SELECT 1 FROM ent_stage_horaire_type h WHERE h.etablissement_id = s.etablissement_id AND h.stage_id = s.id AND h.jour_semaine = extract(isodow FROM g.j))
+                                 ELSE extract(isodow FROM g.j) <= 5 END)
+               FROM ent_stage s
+               LEFT JOIN ent_entreprise_site x ON x.etablissement_id = s.etablissement_id AND x.id = s.site_id
+              WHERE s.etablissement_id = $1 AND s.eleve_id = $2 AND s.du IS NOT NULL AND s.etat NOT IN ('recherche', 'annule')
+                AND s.au >= ent_aujourdhui_etab($1) - 365
+              ORDER BY s.du DESC LIMIT 20")
+            .bind(etab).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into_iter().map(|(du, au, commune, code_postal, jours)| StageAide { du, au, commune, code_postal, jours }).collect())
     }
 
     /// Demandes d'un fonds telles que la **commission** les lit : référence, cible et montants, jamais l'élève.

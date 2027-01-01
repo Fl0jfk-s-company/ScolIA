@@ -2,6 +2,7 @@
 //! (nombres et prochaine échéance, jamais un titre, R-CDI3).
 
 use super::infos::InfosCdi;
+use ent_types::cdi_lieu::{PlaceCdiDto, ReserverPlaceDto};
 use ent_web_api::{ApiError, Enfant};
 use ent_web_ui::{Bouton, EnTetePage, EtatVide, Squelette, Variante};
 use leptos::prelude::*;
@@ -27,9 +28,73 @@ pub fn PageMesPretsCdi() -> impl IntoView {
         />
         <p><a href="/web/cdi/portail">"Portail du CDI : sélections, avis, listes, suggestions et projets"</a></p>
         <MesPrets/>
+        <MaPlace/>
         <ManuelsEleve/>
         <InfosCdi/>
     }
+}
+
+/// CDI-195, 196 : l'élève réserve sa place ; les autres comptes ne voient rien.
+#[component]
+fn MaPlace() -> impl IntoView {
+    let places = LocalResource::new(|| async { session::client().cdi_mes_places().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| places.refetch()));
+    view! {
+        {move || match places.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section aria-labelledby="cdi-ma-place">
+                    <h2 id="cdi-ma-place" class="vs-section-titre">"Réserver ma place au CDI"</h2>
+                    <RetourEcriture ecriture=ecriture/>
+                    <ul class="voy-liste voy-liste--simple">
+                        {l.into_iter().map(|p| view! { <LignePlace p=p ecriture=ecriture/> }).collect_view()}
+                    </ul>
+                </section>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+#[component]
+fn LignePlace(p: PlaceCdiDto, ecriture: Ecriture) -> impl IntoView {
+    let quand = format!(
+        "{} de {} à {}",
+        super::modele::date_fr(p.jour),
+        p.debut.format("%H:%M"),
+        p.fin.format("%H:%M")
+    );
+    let d = ReserverPlaceDto {
+        jour: p.jour,
+        debut: p.debut,
+        fin: p.fin,
+    };
+    let action = if let Some(id) = p.ma_venue {
+        view! {
+            <span>"Réservé"</span>
+            <Bouton variante=Variante::Discret on_click=Callback::new(move |_| {
+                ecriture.lancer(async move {
+                    session::client().cdi_annuler_place(id).await?;
+                    Ok("Réservation annulée.".to_string())
+                })
+            })>"Annuler"</Bouton>
+        }
+        .into_any()
+    } else if let Some(motif) = p.empechement {
+        view! { <span class="texte-attenue">{motif}</span> }.into_any()
+    } else {
+        view! {
+            <span class="texte-attenue">{format!("{} place(s)", p.restantes)}</span>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                let d = d.clone();
+                ecriture.lancer(async move {
+                    session::client().cdi_reserver_place(&d).await?;
+                    Ok("Place réservée.".to_string())
+                })
+            })>"Réserver"</Bouton>
+        }
+        .into_any()
+    };
+    view! { <li class="voy-ligne"><span>{quand}</span>{action}</li> }
 }
 
 #[component]
@@ -128,6 +193,20 @@ pub fn PageCdiFamille() -> impl IntoView {
 }
 
 #[component]
+fn DemandeTitres(enfant: Uuid) -> impl IntoView {
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {}));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+            ecriture.lancer(async move {
+                session::client().cdi_demander_titres(enfant).await
+                    .map(|()| "Demande envoyée au documentaliste, qui vous répondra par la messagerie.".to_string())
+            });
+        })>"Demander les titres au documentaliste"</Bouton>
+    }
+}
+
+#[component]
 fn EnfantCdi(e: Enfant) -> impl IntoView {
     let id: Uuid = e.id;
     let nom = format!("{} {}", e.prenom, e.nom);
@@ -142,7 +221,10 @@ fn EnfantCdi(e: Enfant) -> impl IntoView {
                 None => view! { <Squelette lignes=1 libelle="Chargement…"/> }.into_any(),
                 Some(Err(ApiError::Conflit(_))) => view! { <span class="texte-attenue">{CDI_FERME}</span> }.into_any(),
                 Some(Err(err)) => view! { <ErreurChargement erreur=err on_reessayer=Callback::new(move |_| prets.refetch())/> }.into_any(),
-                Some(Ok(p)) => view! { <span>{phrase_famille(&p)}</span> }.into_any(),
+                Some(Ok(p)) => view! {
+                    <span>{phrase_famille(&p)}</span>
+                    {(p.en_cours > 0).then(|| view! { <DemandeTitres enfant=id/> })}
+                }.into_any(),
             }}
             {move || match retards.get() {
                 Some(Ok(l)) if !l.is_empty() => view! { <p>{format!("En retard depuis plus de trois semaines : {}", l.join(", "))}</p> }.into_any(),

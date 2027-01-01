@@ -26,6 +26,15 @@ impl ApiClient {
         self.appel(Methode::Post, "/conseils", corps(b)?).await
     }
 
+    /// BUL-114 : reprend la série d'une année passée.
+    pub async fn conseil_serie_copier(
+        &self,
+        b: &CopieSerieDto,
+    ) -> Result<CopieSerieResultatDto, ApiError> {
+        self.appel(Methode::Post, "/conseils/series/copie", corps(b)?)
+            .await
+    }
+
     pub async fn conseil_serie_suite(&self, b: &SerieLocaleBody) -> Result<SerieDto, ApiError> {
         self.appel(Methode::Post, "/conseils/series/suite", corps(b)?)
             .await
@@ -33,6 +42,18 @@ impl ApiClient {
 
     pub async fn conseil_classe_convoquer(&self, id: Uuid) -> Result<ConvocationDto, ApiError> {
         self.appel(Methode::Post, &format!("/conseils/{id}/convocation"), None)
+            .await
+    }
+
+    pub async fn conseil_alertes(&self) -> Result<ReglageAlertesDto, ApiError> {
+        self.appel(Methode::Get, "/conseils/alertes", None).await
+    }
+
+    pub async fn conseil_regler_alertes(
+        &self,
+        r: &ReglageAlertesDto,
+    ) -> Result<ReglageAlertesDto, ApiError> {
+        self.appel(Methode::Put, "/conseils/alertes", corps(r)?)
             .await
     }
 
@@ -321,6 +342,12 @@ impl ApiClient {
             Some(json!({ "texte": texte })),
         )
         .await
+    }
+
+    /// `POST /conseils/{id}/clore`.
+    pub async fn conseil_clore(&self, id: Uuid) -> Result<serde_json::Value, ApiError> {
+        self.appel(Methode::Post, &format!("/conseils/{id}/clore"), None)
+            .await
     }
 
     pub async fn conseil_valider_synthese(

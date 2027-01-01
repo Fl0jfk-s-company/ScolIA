@@ -1,6 +1,8 @@
 #if os(iOS)
 import ScolIACore
 import SwiftUI
+import PhotosUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// Où l'on est : un espace et, éventuellement, un dossier.
@@ -62,6 +64,7 @@ private struct DossierOuvert: View {
     @State private var message: String?
     @State private var erreur: String?
     @State private var choixFichier = false
+    @State private var photosChoisies: [PhotosPickerItem] = []
     @State private var nouveauDossier = false
     @State private var nomDossier = ""
     @State private var exporte: FichierExporte?
@@ -89,6 +92,7 @@ private struct DossierOuvert: View {
                 if c.peutEcrire {
                     Section {
                         Button("Envoyer un fichier") { choixFichier = true }.disabled(occupe)
+                        PhotosPicker("Photos en un PDF", selection: $photosChoisies, maxSelectionCount: PdfPhotos.max, matching: .images).disabled(occupe)
                         Button("Nouveau dossier") { nomDossier = ""; nouveauDossier = true }.disabled(occupe)
                     }
                 }
@@ -151,6 +155,9 @@ private struct DossierOuvert: View {
         .masqueSiCapture()
         .fileImporter(isPresented: $choixFichier, allowedContentTypes: [.data]) { r in
             if case .success(let url) = r { envoyer(url) }
+        }
+        .onChange(of: photosChoisies) { _, choix in
+            if !choix.isEmpty { envoyerPhotos(choix) }
         }
         .fileExporter(isPresented: $enregistrement, document: exporte, contentType: .data, defaultFilename: nomExporte) { r in
             if case .success = r { message = "« \(nomExporte) » enregistré." }
@@ -275,6 +282,46 @@ private struct DossierOuvert: View {
             try await modele.client!.envoyerFichierEspace(lieu.espaceId, dossier: lieu.dossierId, nom: nom, mime: mime, octets: octets)
             return "« \(nom) » envoyé. L'antivirus le vérifie avant qu'il soit visible des autres."
         }
+    }
+
+    /// ET13 : plusieurs photos deviennent un seul PDF (la réécriture en JPEG retire aussi le lieu de prise de vue).
+    private func envoyerPhotos(_ choix: [PhotosPickerItem]) {
+        photosChoisies = []
+        lancer {
+            var photos: [PdfPhotos.Photo] = []
+            for item in choix {
+                guard let donnees = try await item.loadTransferable(type: Data.self), let image = UIImage(data: donnees),
+                      let photo = photoPourPdf(image) else {
+                    erreur = "Une des photos est illisible."
+                    return nil
+                }
+                photos.append(photo)
+            }
+            let format = DateFormatter()
+            format.locale = Locale(identifier: "fr_FR")
+            format.dateFormat = "yyyy-MM-dd HHmm"
+            let nom = PdfPhotos.nom(format.string(from: Date()))
+            let octets = PdfPhotos.assembler(photos)
+            if let m = Espaces.refus(nom: nom, taille: octets.count) {
+                erreur = m
+                return nil
+            }
+            try await modele.client!.envoyerFichierEspace(lieu.espaceId, dossier: lieu.dossierId, nom: nom, mime: "application/pdf", octets: octets)
+            return "« \(nom) » envoyé. L'antivirus le vérifie avant qu'il soit visible des autres."
+        }
+    }
+
+    /// Grand côté ramené à 1600 pixels ; le redessin applique l'orientation.
+    private func photoPourPdf(_ image: UIImage) -> PdfPhotos.Photo? {
+        let echelle = min(1, 1600 / max(image.size.width, image.size.height, 1))
+        let taille = CGSize(width: (image.size.width * echelle).rounded(), height: (image.size.height * echelle).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        format.opaque = true
+        let reduite = UIGraphicsImageRenderer(size: taille, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: taille)) }
+        guard let jpeg = reduite.jpegData(compressionQuality: 0.8) else { return nil }
+        return PdfPhotos.Photo(jpeg: jpeg, largeur: Int(taille.width), hauteur: Int(taille.height))
     }
 
     private func creerDossier() {

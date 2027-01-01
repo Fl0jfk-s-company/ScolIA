@@ -463,6 +463,9 @@ pub struct BilanLigneDto {
     pub renseignees: i64,
     pub avis: i64,
     pub connaissances: i64,
+    /// CMP-246 : (composante, niveau choisi ; vide : non évaluable). Une composante absente n'est pas renseignée.
+    #[serde(default)]
+    pub niveaux: Vec<(String, Option<i16>)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -505,6 +508,45 @@ pub struct BilanDossierDto {
     pub peut_saisir: bool,
     pub peut_arreter: bool,
     pub peut_viser: bool,
+    /// CMP-164 : proposition calculée sur l'année, à côté du choix, jamais pré-cochée.
+    #[serde(default)]
+    pub propositions: Vec<BilanPropositionDto>,
+    /// CMP-248 : appuis demandés à des collègues.
+    #[serde(default)]
+    pub demandes: Vec<BilanDemandeDto>,
+    /// Collègues qui enseignent à la classe (pour demander un appui ; vide si l'on ne suit pas la classe).
+    #[serde(default)]
+    pub collegues: Vec<(Uuid, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BilanPropositionDto {
+    pub composante: String,
+    pub niveau: i16,
+    pub explication: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BilanDemandeDto {
+    pub composante: String,
+    pub destinataire: String,
+    pub echeance: chrono::NaiveDate,
+    pub repondue: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DemandeAppuiBody {
+    pub composante: String,
+    pub user_id: Uuid,
+    pub echeance: chrono::NaiveDate,
+}
+
+/// CMP-254 : visa en lot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VisaLotDto {
+    pub vises: u32,
+    /// (élève, motif d'exclusion).
+    pub exclus: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

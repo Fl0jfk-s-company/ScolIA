@@ -16,8 +16,7 @@ use ent_types::evaluations::PeriodeNotesDto;
 use ent_types::evaluations_v3::EvaluationColonneDto;
 use ent_types::evaluations_v3f::{
     ApercuConversionDto, BaremeDetailleDto, ConversionBody, DetailsEvaluationDto, DupliquerBody,
-    DupliquerItemDto, ExerciceDto,
-    VisibiliteDetailBody,
+    DupliquerItemDto, ExerciceDto, VisibiliteDetailBody,
 };
 use ent_web_api::{ApiError, EnseignementApi};
 use ent_web_ui::{
@@ -151,7 +150,9 @@ fn Dupliquer(source: Uuid, cibles: Vec<(String, String)>) -> impl IntoView {
             Uuid::parse_str(&cible.get_untracked()),
             chrono::NaiveDate::parse_from_str(&date.get_untracked(), "%Y-%m-%d"),
         ) else {
-            ecriture.erreur.set(Some("Choisissez le cours et la date de la copie.".into()));
+            ecriture
+                .erreur
+                .set(Some("Choisissez le cours et la date de la copie.".into()));
             return;
         };
         let body = DupliquerBody {

@@ -48,6 +48,8 @@ pub fn routes() -> Router<AppState> {
         .route("/accords/objets/{code}/eleves/{eleve_id}/decisions", get(decisions))
         // Décider, retirer, mes accords (FRM-113 à FRM-117) : le décideur est calculé.
         .route("/accords/mes", get(mes_accords))
+        .route("/accords/mes/signaler", post(signaler))
+        .route("/accords/reglage", get(reglage).put(regler))
         .route("/accords/decider", post(decider))
         .route("/accords/retirer", post(retirer))
         // Renouvellement de rentrée (FO8) : « reprendre mes choix de l'an dernier », campagne, suivi, revue du catalogue.
@@ -209,6 +211,35 @@ async fn decisions(
         .await
         .map(Json)
         .map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct Signalement {
+    objet_code: String,
+    #[serde(default)]
+    eleve_id: Option<Uuid>,
+    /// `erreur` ou `refus`.
+    nature: String,
+}
+
+async fn signaler(State(s): State<AppState>, se: EntSession, Json(b): Json<Signalement>) -> Res<axum::http::StatusCode> {
+    s.ent.accords_signaler(se.etablissement_id, se.user_id, &b.objet_code, b.eleve_id, &b.nature).await.map_err(map_db)?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ReglageAccords {
+    exiger_relecture: bool,
+}
+
+async fn reglage(State(s): State<AppState>, se: EntSession) -> Res<Json<ReglageAccords>> {
+    s.ent.accords_exiger_relecture(se.etablissement_id, se.user_id, &se.role, None).await
+        .map(|exiger_relecture| Json(ReglageAccords { exiger_relecture })).map_err(map_db)
+}
+
+async fn regler(State(s): State<AppState>, se: EntSession, Json(b): Json<ReglageAccords>) -> Res<Json<ReglageAccords>> {
+    s.ent.accords_exiger_relecture(se.etablissement_id, se.user_id, &se.role, Some(b.exiger_relecture)).await
+        .map(|exiger_relecture| Json(ReglageAccords { exiger_relecture })).map_err(map_db)
 }
 
 async fn mes_accords(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<MesAccordsSujet>>> {
