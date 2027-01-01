@@ -52,10 +52,10 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 use modele::{
-    composer_audience, composer_creneau_semaine, completer_evenement, composer_evenement, est_annule, horaire,
-    libelle_reponse, libelle_semaine, libelle_source, libelle_sources_indisponibles,
-    libelle_statut, lundi_de, peut_repondre, regrouper_par_jour, resume_apercu, semaine_voisine,
-    ton_reponse, ton_statut, SaisieEvenement, AUDIENCES, SOURCES,
+    completer_evenement, composer_audience, composer_creneau_semaine, composer_evenement,
+    est_annule, horaire, libelle_reponse, libelle_semaine, libelle_source,
+    libelle_sources_indisponibles, libelle_statut, lundi_de, peut_repondre, regrouper_par_jour,
+    resume_apercu, semaine_voisine, ton_reponse, ton_statut, SaisieEvenement, AUDIENCES, SOURCES,
 };
 
 type Donnees = Result<Option<VueAgenda>, ApiError>;

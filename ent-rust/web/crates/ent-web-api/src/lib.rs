@@ -1210,12 +1210,14 @@ impl ApiClient {
         &self,
         chemin: &str,
     ) -> Result<(T, Option<String>), ApiError> {
-        let (statut, texte, curseur) = transport::envoyer_page(&self.url(chemin), self.auth()).await?;
+        let (statut, texte, curseur) =
+            transport::envoyer_page(&self.url(chemin), self.auth()).await?;
         if statut != 401 && statut < 500 {
             noter_activite(chrono::Utc::now().timestamp());
         }
         if (200..300).contains(&statut) {
-            let valeur = serde_json::from_str(&texte).map_err(|e| ApiError::Decodage(e.to_string()))?;
+            let valeur =
+                serde_json::from_str(&texte).map_err(|e| ApiError::Decodage(e.to_string()))?;
             Ok((valeur, curseur))
         } else {
             Err(ApiError::depuis_statut(statut, texte))

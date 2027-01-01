@@ -281,7 +281,11 @@ impl ApiClient {
     }
 
     /// L'enseignant du créneau annule le rendez-vous et dit pourquoi à la famille.
-    pub async fn annuler_rendez_vous(&self, creneau: Uuid, motif: &str) -> Result<LignePlanningDto, ApiError> {
+    pub async fn annuler_rendez_vous(
+        &self,
+        creneau: Uuid,
+        motif: &str,
+    ) -> Result<LignePlanningDto, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/rencontres/creneaux/{creneau}/annuler"),
@@ -291,7 +295,11 @@ impl ApiClient {
     }
 
     /// `POST /rencontres/creneaux/{id}/bloquer` : l'enseignant retire ou remet un créneau libre.
-    pub async fn bloquer_creneau(&self, creneau: Uuid, bloquer: bool) -> Result<LignePlanningDto, ApiError> {
+    pub async fn bloquer_creneau(
+        &self,
+        creneau: Uuid,
+        bloquer: bool,
+    ) -> Result<LignePlanningDto, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/rencontres/creneaux/{creneau}/bloquer"),
@@ -301,7 +309,11 @@ impl ApiClient {
     }
 
     /// `POST /rencontres/creneaux/{id}/presence` : `honore` ou `non_venu`.
-    pub async fn presence_rendez_vous(&self, creneau: Uuid, presence: &str) -> Result<LignePlanningDto, ApiError> {
+    pub async fn presence_rendez_vous(
+        &self,
+        creneau: Uuid,
+        presence: &str,
+    ) -> Result<LignePlanningDto, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/rencontres/creneaux/{creneau}/presence"),

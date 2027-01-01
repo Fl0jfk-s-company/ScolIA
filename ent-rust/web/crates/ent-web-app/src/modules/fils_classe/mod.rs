@@ -233,7 +233,9 @@ fn Fil(id: Uuid) -> impl IntoView {
             let mut l = api.fils_classe_messages(id, None).await?;
             let mut encore = l.len() >= LOT;
             for _ in 1..voulus {
-                let Some(premier) = l.first().filter(|_| encore).map(|m| m.id) else { break };
+                let Some(premier) = l.first().filter(|_| encore).map(|m| m.id) else {
+                    break;
+                };
                 let mut avant = api.fils_classe_messages(id, Some(premier)).await?;
                 encore = avant.len() >= LOT;
                 avant.append(&mut l);

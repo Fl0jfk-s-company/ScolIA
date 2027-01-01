@@ -222,7 +222,11 @@ impl ApiClient {
         let mut chemin = format!("/messages/fils?archives={archives}");
         if let Some(c) = apres {
             // Curseur `rang|horodatage|id` : seuls `|` , `:` et `+` sont à protéger dans une adresse.
-            let c = c.replace('%', "%25").replace('|', "%7C").replace(':', "%3A").replace('+', "%2B");
+            let c = c
+                .replace('%', "%25")
+                .replace('|', "%7C")
+                .replace(':', "%3A")
+                .replace('+', "%2B");
             chemin.push_str(&format!("&apres={c}"));
         }
         self.appel_page(&chemin).await

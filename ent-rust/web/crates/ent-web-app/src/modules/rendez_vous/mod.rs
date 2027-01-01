@@ -318,7 +318,12 @@ fn GestesCreneau(creneau: Uuid, statut: String, passe: bool, ecriture: Ecriture)
     let bloquer = move |b: bool| {
         ecriture.lancer(async move {
             session::client().bloquer_creneau(creneau, b).await?;
-            Ok(if b { "Créneau bloqué." } else { "Créneau rouvert." }.to_string())
+            Ok(if b {
+                "Créneau bloqué."
+            } else {
+                "Créneau rouvert."
+            }
+            .to_string())
         });
     };
     let presence = move |p: &'static str| {
