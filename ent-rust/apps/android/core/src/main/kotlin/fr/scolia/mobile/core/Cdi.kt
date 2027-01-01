@@ -100,6 +100,22 @@ data class PlaceCdi(
 @Serializable
 data class ReserverPlaceCdiBody(val jour: String, val debut: String, val fin: String)
 
+/** Manuels scolaires d'un élève : ses exemplaires, et la réception à confirmer s'il y en a une demandée. */
+@Serializable
+data class ManuelCdi(val titre: String, @SerialName("code_barres") val codeBarres: String = "")
+
+@Serializable
+data class AccuseManuelsCdi(
+    val id: String,
+    val liste: List<String> = emptyList(),
+    @SerialName("demande_le") val demandeLe: String,
+    @SerialName("accuse_le") val accuseLe: String? = null,
+)
+
+/** `GET /cdi/moi/manuels` et `GET /cdi/enfants/{eleve_id}/manuels`. */
+@Serializable
+data class ManuelsEleveCdi(val manuels: List<ManuelCdi> = emptyList(), val accuse: AccuseManuelsCdi? = null)
+
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide (maximum, retards, file). */
 object Cdi {
     const val PREFIXE_CHEMINS = "/cdi/"
@@ -157,6 +173,11 @@ object Cdi {
 
     fun intentionPlace(p: PlaceCdi): String = "cdi-place:${p.jour}:${p.debut}"
 
+    fun intentionManuels(accuseId: String): String = "cdi-manuels:$accuseId"
+
+    fun phraseAccuse(a: AccuseManuelsCdi): String =
+        a.accuseLe?.let { "Réception confirmée le ${jour(it)}" } ?: "Le CDI attend votre confirmation depuis le ${jour(a.demandeLe)}."
+
     fun intentionDemande(code: String): String = "cdi-demande:$code"
 
     fun intentionProlongation(pretId: String): String = "cdi-prolonge:$pretId"
@@ -212,4 +233,14 @@ suspend fun ApiClient.titresEnRetardCdi(eleveId: String): List<String> =
 /** Le parent demande les titres empruntés : le documentaliste répond par la messagerie. */
 suspend fun ApiClient.demanderTitresCdi(eleveId: String, cle: String? = null) {
     postSansReponse("/cdi/enfants/${ApiClient.seg(eleveId)}/titres/demande", cle = cle)
+}
+
+suspend fun ApiClient.mesManuelsCdi(): ManuelsEleveCdi = get("/cdi/moi/manuels", ManuelsEleveCdi.serializer())
+
+suspend fun ApiClient.manuelsEnfantCdi(eleveId: String): ManuelsEleveCdi =
+    get("/cdi/enfants/${ApiClient.seg(eleveId)}/manuels", ManuelsEleveCdi.serializer())
+
+/** « J'ai bien reçu ces manuels » : par l'élève ou un titulaire de l'autorité parentale. */
+suspend fun ApiClient.accuserManuelsCdi(accuseId: String, cle: String? = null) {
+    postSansReponse("/cdi/manuels/accuses/${ApiClient.seg(accuseId)}/confirmation", cle = cle)
 }

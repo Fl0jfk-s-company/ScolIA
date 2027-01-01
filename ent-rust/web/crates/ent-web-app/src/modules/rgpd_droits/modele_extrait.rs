@@ -65,6 +65,34 @@ pub fn phrase_etat(e: &ExtraitDto) -> String {
     "À relire.".into()
 }
 
+/// Sections incomplètes qui attendent encore la décision de la direction (R-RG18).
+pub fn sections_a_decider(e: &ExtraitDto) -> Vec<String> {
+    e.sections
+        .iter()
+        .filter(|s| {
+            matches!(s.statut.as_str(), "echec" | "non_couverte")
+                && s.remise_incomplete_motif.is_none()
+        })
+        .map(|s| s.fournisseur.clone())
+        .collect()
+}
+
+/// Libellé d'une ligne dans le choix d'un élément à retirer : son rang et ses premières valeurs.
+pub fn libelle_ligne(rang: usize, valeurs: &[(String, String)]) -> String {
+    let apercu: Vec<&str> = valeurs
+        .iter()
+        .map(|(_, v)| v.as_str())
+        .filter(|v| !v.is_empty())
+        .take(2)
+        .collect();
+    let apercu: String = apercu.join(" · ").chars().take(60).collect();
+    if apercu.is_empty() {
+        format!("Ligne {}", rang + 1)
+    } else {
+        format!("Ligne {} : {apercu}", rang + 1)
+    }
+}
+
 /// Marquages encore à décider.
 pub fn restants(m: &[MarquageDto]) -> usize {
     m.iter().filter(|x| x.decision == "a_decider").count()
@@ -118,7 +146,9 @@ pub fn cible(m: &MarquageDto) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ent_web_api::rgpd_extrait_types::{LigneExtraitDto, SectionContenuDto, TableExtraitDto};
+    use ent_web_api::rgpd_extrait_types::{
+        LigneExtraitDto, SectionContenuDto, SectionExtraitDto, TableExtraitDto,
+    };
     use uuid::Uuid;
 
     fn marquage(colonne: Option<&str>) -> MarquageDto {
@@ -178,6 +208,49 @@ mod tests {
             "(ligne entière)"
         );
         assert_eq!(valeur_marquee(&contenu(), &marquage(Some("absente"))), "");
+    }
+
+    #[test]
+    fn seules_les_sections_incompletes_sans_decision_attendent_la_direction() {
+        let s = |f: &str, statut: &str, motif: Option<&str>| SectionExtraitDto {
+            fournisseur: f.into(),
+            socle: "1".into(),
+            statut: statut.into(),
+            motif_code: None,
+            lignes: 0,
+            remise_incomplete_motif: motif.map(str::to_string),
+        };
+        let e = ExtraitDto {
+            id: Uuid::nil(),
+            demande_id: Uuid::nil(),
+            sujet_type: "eleve".into(),
+            sujet_id: Uuid::nil(),
+            version: 1,
+            assemble_le: chrono::DateTime::UNIX_EPOCH,
+            complet: false,
+            perime: false,
+            perime_motif: None,
+            nb_sections: 4,
+            nb_lignes: 0,
+            empreinte: String::new(),
+            sections: vec![
+                s("a", "ok", None),
+                s("b", "echec", None),
+                s("c", "non_couverte", Some("motif")),
+                s("d", "non_couverte", None),
+            ],
+            soumis_dpo: false,
+            avis_dpo_code: None,
+            avis_dpo_texte: None,
+            remissible_en_l_etat: false,
+            masquages_a_decider: 0,
+        };
+        assert_eq!(sections_a_decider(&e), vec!["b", "d"]);
+        assert_eq!(
+            libelle_ligne(0, &[("v".into(), "Lyon".into())]),
+            "Ligne 1 : Lyon"
+        );
+        assert_eq!(libelle_ligne(2, &[]), "Ligne 3");
     }
 
     #[test]

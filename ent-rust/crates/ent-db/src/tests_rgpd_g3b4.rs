@@ -94,7 +94,7 @@ async fn g3b4_gardes_des_marquages_et_des_extraits() {
             .is_err(),
         "F1 : l'élément marqué est figé"
     );
-    ent.droits_masquage_decider(etab, dir, DIR, d.id, m, "masque", None)
+    ent.droits_masquage_decider(etab, dir, DIR, d.id, m, "masque", Some("donnée d'un tiers"))
         .await
         .unwrap();
     assert!(
@@ -413,7 +413,7 @@ async fn g3b4_avis_dpo_efface_et_refus_neutre() {
         .droits_extrait_lire(etab, dir, DIR, d.id, x)
         .await
         .unwrap();
-    ent.droits_masquage_decider(etab, dir, DIR, d.id, c.marquages[0].id, "masque", None)
+    ent.droits_masquage_decider(etab, dir, DIR, d.id, c.marquages[0].id, "masque", Some("donnée d'un tiers"))
         .await
         .unwrap();
     let v = ent.droits_extraits(etab, dir, DIR, d.id).await.unwrap();

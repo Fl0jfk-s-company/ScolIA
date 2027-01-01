@@ -254,6 +254,17 @@ pub struct ExtraitVue {
 // Outils purs : rendu des valeurs, masquage, empreintes
 // ---------------------------------------------------------------------------------------------
 
+/// Une ligne de la file du délégué aux données.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ExtraitARelire {
+    pub demande_id: Uuid,
+    pub reference: String,
+    pub version: i32,
+    pub soumis_le: DateTime<Utc>,
+    pub echeance: NaiveDate,
+    pub jours_restants: i64,
+}
+
 fn identifiant_sur(s: &str) -> bool {
     !s.is_empty()
         && s.chars()
@@ -2415,6 +2426,50 @@ impl PgEnt {
             completer_masquages(&mut tx, etab, &mut v).await?;
             out.push(v);
         }
+        Ok(out)
+    }
+
+    /// File du délégué aux données : les extraits soumis, encore valables, d'une demande ouverte, sans avis.
+    /// `droits.arbitrer` (le rôle D-017 du DPO peut ne pas avoir `droits.traiter`, donc pas la file du guichet).
+    /// Métadonnées seules : ni nom ni périmètre (R-RG32).
+    pub async fn droits_extraits_a_relire(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<ExtraitARelire>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::DroitsArbitrer)
+            .await?;
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let rows = sqlx::query(
+            "SELECT e.demande_id, e.version, e.soumis_dpo_le
+               FROM rgp_extrait e
+               JOIN rgp_demande d ON d.etablissement_id = e.etablissement_id AND d.id = e.demande_id
+              WHERE e.etablissement_id = $1 AND e.soumis_dpo_le IS NOT NULL AND e.dpo_avis_le IS NULL
+                AND e.perime_le IS NULL AND d.etat NOT IN ('close', 'refusee')
+              ORDER BY e.soumis_dpo_le
+              LIMIT 200",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows {
+            let demande: Uuid = r.get("demande_id");
+            let d = crate::droits_demandes::charger(&mut tx, etab, demande, jour).await?;
+            out.push(ExtraitARelire {
+                demande_id: demande,
+                reference: d.reference,
+                version: r.get("version"),
+                soumis_le: r.get("soumis_dpo_le"),
+                echeance: d.echeance_effective,
+                jours_restants: d.jours_restants,
+            });
+        }
+        tx.commit().await?;
+        out.sort_by_key(|e| e.echeance);
         Ok(out)
     }
 

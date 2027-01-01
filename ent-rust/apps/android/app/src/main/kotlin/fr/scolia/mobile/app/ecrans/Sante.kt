@@ -76,12 +76,16 @@ fun EcranInfirmerie(modele: AppModele) {
             FicheFamilleSante(modele, ouverte) { fiche = null }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("À l'infirmerie", "PAI").forEachIndexed { i, t ->
+                listOf("À l'infirmerie", "PAI", "Passages").forEachIndexed { i, t ->
                     if (i == onglet) Button(onClick = {}, modifier = Modifier.heightIn(min = 48.dp).testTag("onglet-sante-$i")) { Text(t) }
                     else OutlinedButton(onClick = { onglet = i }, modifier = Modifier.heightIn(min = 48.dp).testTag("onglet-sante-$i")) { Text(t) }
                 }
             }
-            if (onglet == 0) FileDeLInfirmerie(modele) { fiche = it } else RegistreDesPai(modele)
+            when (onglet) {
+                0 -> FileDeLInfirmerie(modele) { fiche = it }
+                1 -> RegistreDesPai(modele)
+                else -> PassagesDuJour(modele)
+            }
         }
     }
 }
