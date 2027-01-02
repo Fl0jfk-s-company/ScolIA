@@ -916,7 +916,7 @@ jobs:
     needs: portee
     if: needs.portee.outputs.frontend == 'true' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/'))
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 150
     env:
       # 28-12 (paquet 17) : runner perdu après 50 min (mémoire) ; deux compilations à la fois et 20 Go d'échange.
       CARGO_BUILD_JOBS: "2"
@@ -956,7 +956,14 @@ jobs:
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
+          # 02-01 : la compilation de ent-web-app demande environ 42 Go (27 Go d'échange mesurés) : un second
+          # fichier sur le disque système.
+          sudo fallocate -l 32G /ent-swapfile2
+          sudo chmod 600 /ent-swapfile2
+          sudo mkswap /ent-swapfile2
+          sudo swapon /ent-swapfile2
           free -h
+          df -h / /mnt
       - name: Outils Leptos (versions épinglées, D-010)
         uses: taiki-e/install-action@v2
         with:
@@ -968,7 +975,14 @@ jobs:
           tar xzf binaryen.tar.gz
           echo "${{ runner.temp }}/binaryen-version_123/bin" >> "$GITHUB_PATH"
       - name: Build Leptos du WebAssembly (release, fichiers précompressés)
-        run: cargo leptos build --release --precompress --frontend-only
+        # 02-01 : échange compressé en mémoire (zswap) et compilation plafonnée, pour que l'agent GitHub garde de quoi
+        # répondre (sinon « runner perdu », sans journal). Mêmes options de compilation.
+        run: |
+          echo 1 | sudo tee /sys/module/zswap/parameters/enabled
+          echo zstd | sudo tee /sys/module/zswap/parameters/compressor || true
+          echo 40 | sudo tee /sys/module/zswap/parameters/max_pool_percent
+          sudo -E systemd-run --scope -p MemoryHigh=13G -p CPUWeight=80 -p IOWeight=50 \
+            sudo -E -u "$USER" env "PATH=$PATH" "HOME=$HOME" cargo leptos build --release --precompress --frontend-only
       - name: Taille des fichiers envoyés au navigateur
         run: |
           ls -l target/site/pkg
