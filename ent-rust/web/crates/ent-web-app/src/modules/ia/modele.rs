@@ -4,7 +4,6 @@ use ent_web_api::ia_types::{ConversationCompleteIaDto, MetierIaDto, TEXTE_IA_MAX
 
 pub const TACHE_REFORMULER: &str = "texte.reformuler";
 
-/// Libellé lisible d'une tâche ; un code inconnu s'affiche tel quel (jamais d'erreur d'écran).
 /// Fonctions proposées dans le filtre du journal.
 pub const TACHES_FILTRABLES: [&str; 13] = [
     "texte.reformuler",
@@ -32,6 +31,11 @@ pub fn composer_filtres(
     alertes: bool,
 ) -> String {
     let jour = |t: &str| chrono::NaiveDate::parse_from_str(t, "%Y-%m-%d").ok();
+    // Minuit à l'heure affichée par le journal (Paris), pas à l'heure UTC.
+    let minuit = |d: chrono::NaiveDate| {
+        crate::noyau::temps::paris_vers_utc(d.and_time(chrono::NaiveTime::MIN))
+            .format("%Y-%m-%dT%H:%M:%SZ")
+    };
     let mut f = String::new();
     if let Some(p) = personne {
         f.push_str(&format!("&user_id={p}"));
@@ -40,10 +44,10 @@ pub fn composer_filtres(
         f.push_str(&format!("&tache={tache}"));
     }
     if let Some(d) = jour(du) {
-        f.push_str(&format!("&du={d}T00:00:00Z"));
+        f.push_str(&format!("&du={}", minuit(d)));
     }
     if let Some(a) = jour(au).and_then(|d| d.succ_opt()) {
-        f.push_str(&format!("&au={a}T00:00:00Z"));
+        f.push_str(&format!("&au={}", minuit(a)));
     }
     if refus {
         f.push_str("&refus=true");
@@ -54,6 +58,7 @@ pub fn composer_filtres(
     f
 }
 
+/// Libellé lisible d'une tâche ; un code inconnu s'affiche tel quel (jamais d'erreur d'écran).
 pub fn libelle_tache(code: &str) -> String {
     match code {
         "texte.reformuler" => "Reformuler un texte".to_string(),
@@ -1187,7 +1192,7 @@ mod tests_filtres {
         assert_eq!(
             f,
             "&user_id=00000000-0000-0000-0000-000000000000&tache=resume\
-             &du=2027-01-31T00:00:00Z&au=2027-02-01T00:00:00Z&refus=true&alertes=true"
+             &du=2027-01-30T23:00:00Z&au=2027-01-31T23:00:00Z&refus=true&alertes=true"
         );
     }
 }
