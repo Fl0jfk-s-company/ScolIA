@@ -1,0 +1,106 @@
+name: Essai mémoire wasm (temporaire)
+on:
+  push:
+    branches: [claude/essai-wasm-memoire]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  RUST_MIN_STACK: "16777216"
+  RUST_TOOLCHAIN: "1.99.0"
+jobs:
+  wasm:
+    name: Essai wasm, optimisation ${{ matrix.opt }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - opt: '1'
+            unites: '256'
+          - opt: 'z'
+            unites: '16'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      # 28-12 (paquet 17) : runner perdu après 50 min (mémoire) ; deux compilations à la fois et 20 Go d'échange.
+      CARGO_BUILD_JOBS: "2"
+      LEPTOS_OUTPUT_NAME: ent-web
+      LEPTOS_SITE_PKG_DIR: pkg
+      # 01-01 : « runner perdu » vers 50 min (mémoire) dans 3 courses sur 12. Avant la fusion (PR, file, course à la
+      # main), pas d'optimisation globale (LTO) : le job vérifie que le WebAssembly compile et se précompresse, rien
+      # n'en est livré. La course d'ENT après fusion (push) garde le profil de production complet.
+      CARGO_PROFILE_WASM_RELEASE_LTO: 'off'
+      CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: ${{ matrix.unites }}
+      CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL: ${{ matrix.opt }}
+    defaults:
+      run:
+        working-directory: ent-rust/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Cache en écriture par ENT seulement : les PR le lisent (branche de base) sans écrire le leur.
+          # Avec ~90 PR, un cache par branche saturait la limite de 10 Go du dépôt et s'évinçait en permanence.
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
+          workspaces: "ent-rust/web -> target"
+          shared-key: frontend-build-wasm
+      - name: Fichier d'échange de 20 Go (le build release du wasm est tué par SIGTERM vers 17 min, mémoire)
+        # 15-12 : SIGTERM à ~17 min sur la PR 606 : le runner (16 Go) manque de mémoire à l'édition de liens / à la
+        # compilation de ent-web-app en release. Même remède que les archives (échange).
+        working-directory: /
+        run: |
+          libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
+          taille=20
+          [ "$libre" -lt 23 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          sudo fallocate -l "${taille}G" /mnt/ent-swapfile
+          sudo chmod 600 /mnt/ent-swapfile
+          sudo mkswap /mnt/ent-swapfile
+          sudo swapon /mnt/ent-swapfile
+          # Second fichier sur le disque système (une soixantaine de Go libres).
+          sudo fallocate -l 32G /ent-swapfile2
+          sudo chmod 600 /ent-swapfile2
+          sudo mkswap /ent-swapfile2
+          sudo swapon /ent-swapfile2
+          free -h
+          df -h / /mnt
+      - name: Outils Leptos (versions épinglées, D-010)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-leptos@0.3.11,wasm-bindgen-cli@0.2.130
+      - name: wasm-opt (binaryen version_123)
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -sSL --fail --retry 15 --retry-delay 20 --retry-max-time 420 --retry-all-errors -o binaryen.tar.gz https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-linux.tar.gz
+          tar xzf binaryen.tar.gz
+          echo "${{ runner.temp }}/binaryen-version_123/bin" >> "$GITHUB_PATH"
+      - name: Suivi mémoire
+        run: |
+          (while true; do date +%T; free -h | tail -2; cat /proc/pressure/memory | head -1; df -h /mnt | tail -1; sleep 60; done) > "$RUNNER_TEMP/memoire.log" 2>&1 &
+      - name: Build Leptos du WebAssembly (release, fichiers précompressés)
+        # 02-01 : la compilation dépasse 20 Go. En débordant sur disque sans limite, elle affame l'agent GitHub
+        # (« runner perdu »). L'échange est compressé en mémoire (zswap) et la compilation plafonnée : l'agent garde
+        # de quoi répondre. Mêmes options de compilation.
+        run: |
+          echo 1 | sudo tee /sys/module/zswap/parameters/enabled
+          echo zstd | sudo tee /sys/module/zswap/parameters/compressor || true
+          echo 40 | sudo tee /sys/module/zswap/parameters/max_pool_percent
+          sudo -E systemd-run --scope -p MemoryHigh=13G -p CPUWeight=80 -p IOWeight=50 \
+            sudo -E -u "$USER" env "PATH=$PATH" "HOME=$HOME" cargo leptos build --release --precompress --frontend-only
+      - name: Pic mémoire
+        if: always()
+        run: free -h; grep -i swap /proc/meminfo
+      - name: Taille des fichiers envoyés au navigateur
+        run: |
+          ls -l target/site/pkg
+          compgen -G 'target/site/pkg/*.wasm.br' > /dev/null || { echo "::error::wasm précompressé (.br) absent"; exit 1; }
+          compgen -G 'target/site/pkg/*.wasm.gz' > /dev/null || { echo "::error::wasm précompressé (.gz) absent"; exit 1; }
+      - name: Relevé mémoire
+        if: always()
+        run: cat "$RUNNER_TEMP/memoire.log"
