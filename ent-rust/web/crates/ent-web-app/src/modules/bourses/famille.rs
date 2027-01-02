@@ -20,7 +20,7 @@ pub fn PageBoursesFamille() -> impl IntoView {
     let recharger = Callback::new(move |_| liste.refetch());
     view! {
         <Title text="Bourses"/>
-        <EnTetePage titre="Bourses" sous_titre="Les demandes de bourse de collège et de lycée de vos enfants".to_string()/>
+        <EnTetePage titre="Bourses" sous_titre="Les demandes de bourse de collège et de lycée".to_string()/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des bourses…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Cet espace est réservé aux responsables et aux élèves majeurs."/> }.into_any(),

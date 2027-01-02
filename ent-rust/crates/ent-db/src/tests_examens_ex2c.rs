@@ -39,6 +39,11 @@ async fn ex2c_calendrier_publie_conflits_et_salles() {
     assert!(famille.iter().any(|e| e.epreuve_id == ep && e.eleve_id == Some(lea)));
     assert!(ent.examens_mes_epreuves_for_actor(etab, prof, "prof").await.unwrap().iter().any(|e| e.epreuve_id == ep && e.eleve.is_none()));
 
+    // L'épreuve publiée entre dans l'agenda de la famille (20 C3).
+    let acteur = crate::Acteur { etablissement_id: etab, user_id: par, role: "parent" };
+    let agenda = ent.cdt_agenda(&acteur, Some(lea), jour, j).await.unwrap();
+    assert!(agenda.lignes.iter().any(|l| l.id == ep && l.genre == "epreuve"), "{:?}", agenda.lignes);
+
     // Conflits : une sortie et une exclusion conservatoire le jour de l'épreuve sont signalées.
     assert!(interdit(ent.examens_conflits_for_actor(etab, prof, "prof", sid).await));
     assert!(ent.examens_conflits_for_actor(etab, adm, "administratif", sid).await.unwrap().is_empty());

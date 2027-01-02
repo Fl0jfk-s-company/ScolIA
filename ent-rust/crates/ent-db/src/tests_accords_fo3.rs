@@ -1066,6 +1066,18 @@ async fn frm111_frm112_desaccord_remonte_bloque_et_se_leve_par_piece() {
         .await
         .unwrap();
     assert_eq!(g.source, "etablissement");
+    // L'écran propose les pièces du dossier élève : elles lèvent aussi un désaccord.
+    let piece = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_eleve_document (id, etablissement_id, eleve_id, tiroir, titre) VALUES ($1, $2, $3, 'famille', 'Accord écrit')")
+        .bind(piece)
+        .bind(etab)
+        .bind(harry)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.accords_lever_desaccord(etab, cast.administratif.user_id, "administratif", g.id, piece, "Accord écrit au dossier")
+        .await
+        .unwrap();
     // « image » déclaré : la famille image est bloquée (ce que la décision « sans l'autorisation de l'autre » demande).
     ent.accords_declarer_desaccord(etab, lea, "parent", harry, "image")
         .await

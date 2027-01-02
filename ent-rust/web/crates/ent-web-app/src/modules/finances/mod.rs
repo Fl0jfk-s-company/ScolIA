@@ -53,6 +53,8 @@ pub fn PageComptabilite() -> impl IntoView {
     let moteur = use_droits_moteur();
     let gestion = Signal::derive(move || moteur.get().peut_gerer_facturation());
     let exporter = Signal::derive(move || moteur.get().peut_exporter_facturation());
+    // Le pilotage a son propre droit (direction, administrateur) : ne pas mener le comptable vers un refus.
+    let pilote = Signal::derive(move || moteur.get().a_etablissement("facturation.pilotage"));
     view! {
         <Title text="Comptabilité"/>
         <EnTetePage titre="Comptabilité" sous_titre="Facturation des familles, prélèvements, relances et export comptable".to_string()/>
@@ -63,10 +65,12 @@ pub fn PageComptabilite() -> impl IntoView {
                     "Relevés bancaires et rapprochement"
                 </LienBouton>
                 " "
-                <LienBouton href=crate::modules::pilotage_paiements::ADRESSE_PILOTAGE_PAIEMENTS variante=Variante::Secondaire>
-                    "Pilotage des paiements"
-                </LienBouton>
-                " "
+                <Show when=move || pilote.get()>
+                    <LienBouton href=crate::modules::pilotage_paiements::ADRESSE_PILOTAGE_PAIEMENTS variante=Variante::Secondaire>
+                        "Pilotage des paiements"
+                    </LienBouton>
+                    " "
+                </Show>
                 <LienBouton href=crate::modules::finances_cloture::ADRESSE_CABINET variante=Variante::Secondaire>
                     "Pièces, tiers et rapport annuel"
                 </LienBouton>

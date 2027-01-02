@@ -1050,6 +1050,43 @@ async fn periode_complete_de_la_grille_au_bulletin_et_a_l_export() {
 
 // ─── 2. Droits ───────────────────────────────────────────────────────────────
 
+/// Les conseils se tiennent classe par classe : une classe close sort ses bulletins sans attendre les autres.
+#[tokio::test]
+async fn une_classe_close_sort_ses_bulletins_sans_attendre_les_autres() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&ent, &cast).await;
+    let (etab, dir) = (m.etab, cast.direction.user_id);
+    let annee = ent.referentiel_annee_courante_assuree(etab).await.unwrap();
+    let suffixe = &Uuid::new_v4().simple().to_string()[..6];
+    let autre = ent
+        .referentiel_creer_classe(ADMIN, etab, Some(annee.id), &format!("B27-{suffixe}"), Some("4e B"), Some("4EME"))
+        .await
+        .unwrap();
+    for (etat, arret) in [("ouverte", false), ("notes_arretees", true), ("appreciations_closes", true)] {
+        let sql = if etat == "ouverte" {
+            "INSERT INTO eva_periode_etat (etablissement_id, periode_id, classe_id)
+             VALUES ($1, ent_periode_de_note_pour_classe($1, $2, $3), $3) ON CONFLICT DO NOTHING".to_string()
+        } else {
+            format!(
+                "UPDATE eva_periode_etat SET etat = '{etat}', modifie_par = '{dir}'{}
+                  WHERE etablissement_id = $1 AND periode_id = ent_periode_de_note_pour_classe($1, $2, $3) AND classe_id = $3",
+                if arret { ", date_arret_effective = COALESCE(date_arret_effective, ent_aujourdhui_etab($1))" } else { "" }
+            )
+        };
+        sqlx::query(&sql).bind(etab).bind(m.periode).bind(m.classe).execute(ent.pool_verif()).await.unwrap();
+    }
+    let corps = |classe| GenererBulletinsBody { classe_id: classe, periode_id: m.periode, motif: None, sans_conseil: true };
+    let v1 = ent.generer_bulletins_for_actor(etab, dir, "direction", &corps(m.classe)).await.unwrap();
+    assert_eq!(v1.bulletins.len(), 3);
+    ent.publier_bulletins_for_actor(etab, dir, "direction", &PublierBulletinsBody { classe_id: m.classe, periode_id: m.periode })
+        .await
+        .unwrap();
+    assert!(matches!(
+        ent.generer_bulletins_for_actor(etab, dir, "direction", &corps(autre.id)).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+}
+
 #[tokio::test]
 async fn professeur_hors_classe_et_familles_refuses() {
     let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
@@ -1512,6 +1549,28 @@ async fn coefficients_par_niveau_et_regles_completes() {
     }).await.unwrap();
     let lu = ent.coefficients_for_actor(etab, dir, "direction").await.unwrap();
     assert!(!lu.lignes.iter().any(|l| l.classe_id == Some(m.classe) && l.matiere_id == m.francais));
+
+    // 21 V2 : le poids d'une sous-matière se pose, se corrige le jour même avec trace, et seule une sous-matière en a un.
+    let oral = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_matiere (id, etablissement_id, code, libelle, parent_id) VALUES ($1, $2, $3, 'Oral', $4)")
+        .bind(oral).bind(etab).bind(format!("O{}", &oral.simple().to_string()[..8])).bind(m.maths)
+        .execute(ent.pool_verif()).await.unwrap();
+    let poids = |matiere_id, coef, retirer| CoefSousMatiereBody { matiere_id, coef, retirer };
+    assert!(matches!(
+        ent.definir_coef_sous_matiere_for_actor(etab, cast.prof.user_id, "prof", &poids(oral, 2.0, false)).await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(ent.definir_coef_sous_matiere_for_actor(etab, dir, "direction", &poids(m.maths, 2.0, false)).await.is_err());
+    // Le bulletin publié ci-dessus précède la saisie : il ne la fige pas.
+    ent.definir_coef_sous_matiere_for_actor(etab, dir, "direction", &poids(oral, 3.0, false)).await.unwrap();
+    let lu = ent.coefficients_for_actor(etab, dir, "direction").await.unwrap();
+    assert!(lu.sous_matieres.iter().any(|x| x.id == oral && x.coef == Some(3.0)));
+    assert!(matches!(
+        ent.definir_coef_sous_matiere_for_actor(etab, dir, "direction", &poids(oral, 0.0, true)).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+    assert!(sqlx::query("UPDATE eva_coefficient_sous_matiere SET coef = 9 WHERE etablissement_id = $1 AND matiere_id = $2")
+        .bind(etab).bind(oral).execute(ent.pool_verif()).await.is_err());
 
     // L'arrêt automatique se coupe, et un corps sans ce champ ne le rallume pas.
     let regles = ent.regles_calcul_for_actor(etab, "direction").await.unwrap();

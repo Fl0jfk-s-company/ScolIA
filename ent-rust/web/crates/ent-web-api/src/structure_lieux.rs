@@ -215,9 +215,12 @@ impl ApiClient {
 /// Une ligne du journal des changements de structure.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 pub struct JournalStructureLigne {
-    pub objet_ref: String,
     pub action: String,
     pub le: chrono::DateTime<chrono::Utc>,
+    #[serde(default)]
+    pub libelle: Option<String>,
+    #[serde(default)]
+    pub par_nom: Option<String>,
 }
 
 impl crate::ApiClient {

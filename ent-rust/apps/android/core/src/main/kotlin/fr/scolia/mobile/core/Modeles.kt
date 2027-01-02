@@ -147,6 +147,8 @@ data class Me(
     /** `web` ou `mobile`. */
     val client: String = "",
     @SerialName("passkey_obligatoire") val passkeyObligatoire: Boolean = false,
+    /** L'élève lié est majeur (le serveur revérifie à chaque action). */
+    @SerialName("eleve_majeur") val eleveMajeur: Boolean = false,
 )
 
 /** Droit effectif (`GET /roles/mes-droits`, D-017). */
