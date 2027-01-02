@@ -60,7 +60,8 @@ fn Releve(apercu: ApercuSortieDto, nom: String, gere: bool, ecriture: Ecriture) 
         <section class="pile carte impression" aria-label=titre.clone()>
             <h3 class="vs-section-titre">{titre.clone()}</h3>
             <table>
-                <thead><tr><th>"Facture"</th><th>"Objet"</th><th>"Montant"</th><th>"Réglé ou avoir"</th><th>"Reste dû"</th></tr></thead>
+                <caption class="ui-sr">"Factures de l'élève et reste dû"</caption>
+                <thead><tr><th scope="col">"Facture"</th><th scope="col">"Objet"</th><th scope="col">"Montant"</th><th scope="col">"Réglé ou avoir"</th><th scope="col">"Reste dû"</th></tr></thead>
                 <tbody>
                     {apercu.releve.iter().map(|l| view! {
                         <tr>
