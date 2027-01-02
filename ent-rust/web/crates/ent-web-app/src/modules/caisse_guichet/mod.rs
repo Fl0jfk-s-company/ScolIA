@@ -611,6 +611,7 @@ fn Bordereau(id: Uuid, fermer: Callback<()>) -> impl IntoView {
                     <h2 id="gch-bord" class="vs-section-titre">{format!("Remise de chèques n° {}", r.numero)}</h2>
                     <p>{r.etablissement.clone()}" — préparée le "{r.cree_le.format("%d/%m/%Y").to_string()}</p>
                     <table class="ui-tableau">
+                        <caption class="ui-sr">"Chèques de la remise"</caption>
                         <thead><tr><th scope="col">"Famille"</th><th scope="col">"Chèque"</th><th scope="col">"Reçu le"</th><th scope="col">"Montant"</th></tr></thead>
                         <tbody>
                             {r.lignes.iter().map(|l| view! {
