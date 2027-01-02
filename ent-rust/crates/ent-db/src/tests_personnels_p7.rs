@@ -269,3 +269,24 @@ async fn deces_sans_motif_dans_l_evenement_et_gardes_sql() {
         .await;
     assert!(r.is_err());
 }
+
+#[tokio::test]
+async fn depart_echu_s_applique_seul_sauf_blocage_ou_reglage() {
+    let Some(c) = Cadre::nouveau().await else {
+        eprintln!("skip P7: ENT_DATABASE_URL");
+        return;
+    };
+    let d = c.planifier(0, "fin_contrat").await.unwrap();
+    assert_eq!(c.ent.appliquer_departs_echus(c.etab).await.unwrap(), 0, "le dernier jour, rien ne bouge");
+    // La veille : la garde SQL interdit de réécrire la date, on prépare la situation en la contournant.
+    let recul = sqlx::query("UPDATE ent_agent_depart SET date_depart = date_depart - 1 WHERE etablissement_id = $1 AND id = $2")
+        .bind(c.etab)
+        .bind(d.id);
+    crate::tests_reglages_p28::forcer(&c.ent, recul).await;
+    crate::tests_reglages_p28::regler(&c.ent, c.etab, c.direction, "personnels.depart_auto", serde_json::json!(false)).await;
+    assert_eq!(c.ent.appliquer_departs_echus(c.etab).await.unwrap(), 0, "réglage décoché");
+    crate::tests_reglages_p28::regler(&c.ent, c.etab, c.direction, "personnels.depart_auto", serde_json::json!(true)).await;
+    assert_eq!(c.ent.appliquer_departs_echus(c.etab).await.unwrap(), 1);
+    let fait = c.ent.depart_for_actor(c.etab, c.direction, "direction", d.id).await.unwrap();
+    assert_eq!(fait.statut, "execute");
+}

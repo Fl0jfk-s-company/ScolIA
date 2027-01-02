@@ -310,6 +310,65 @@ fn CarteSituation(s: SituationDto, ecriture: Ecriture) -> impl IntoView {
     }
 }
 
+/// Ce que le foyer a versé au titre d'une caution, et la déclaration d'une caution reçue hors de l'ENT.
+#[component]
+fn CautionRecue(foyer: RwSignal<String>, ecriture: Ecriture) -> impl IntoView {
+    let relu = RwSignal::new(0u32);
+    let montant = RwSignal::new(String::new());
+    let motif = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let etat = LocalResource::new(move || {
+        relu.get();
+        let id = Uuid::parse_str(foyer.get().trim()).ok();
+        async move {
+            match id {
+                Some(id) => session::client().caution_foyer(id).await.map(Some),
+                None => Ok(None),
+            }
+        }
+    });
+    let declarer = move || {
+        let Ok(f) = Uuid::parse_str(foyer.get_untracked().trim()) else {
+            return;
+        };
+        let m = match montant_en_centimes(&montant.get_untracked()) {
+            Ok(m) => m,
+            Err(e) => return erreur.set(Some(e.to_string())),
+        };
+        let t = motif.get_untracked().trim().to_string();
+        if t.chars().count() < 3 {
+            return erreur.set(Some(
+                "Un motif d'au moins trois caractères est obligatoire.".into(),
+            ));
+        }
+        erreur.set(None);
+        ecriture.lancer(async move {
+            session::client().caution_declarer(f, m, &t).await?;
+            relu.update(|v| *v += 1);
+            montant.set(String::new());
+            motif.set(String::new());
+            Ok(format!("Caution de {} déclarée reçue.", euros(m)))
+        });
+    };
+    view! {
+        {move || etat.get().and_then(Result::ok).flatten().map(|c| view! {
+            <p>
+                <strong>{format!("Caution à rendre au plus : {}", euros(c.disponible_centimes))}</strong>
+                {format!(" — encaissée {}, déclarée hors ENT {}, déjà rendue {}", euros(c.encaissee_centimes), euros(c.declaree_centimes), euros(c.rendue_centimes))}
+            </p>
+            <details>
+                <summary>"Déclarer une caution reçue hors de l'ENT"</summary>
+                <p class="texte-attenue">"Ancien logiciel, chèque conservé sans être encaissé. Votre nom et le motif restent au journal."</p>
+                <ChampTexte id="cred-caution-montant".to_string() libelle="Montant reçu en euros".to_string() valeur=montant/>
+                <ChampTexte id="cred-caution-motif".to_string() libelle="D'où vient-elle".to_string() valeur=motif/>
+                {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                    on_click=Callback::new(move |_| declarer())>"Déclarer reçue"</Bouton>
+            </details>
+        })}
+    }
+}
+
 #[component]
 fn FormulaireCredit(ecriture: Ecriture) -> impl IntoView {
     let foyer = RwSignal::new(String::new());
@@ -361,6 +420,7 @@ fn FormulaireCredit(ecriture: Ecriture) -> impl IntoView {
             <SelectionFoyer id="cred-foyer" valeur=foyer/>
             <Selection id="cred-origine".to_string() libelle="Origine".to_string() valeur=origine
                 options=ORIGINES.iter().map(|(v, l)| (v.to_string(), l.to_string())).collect()/>
+            {move || (origine.get() == "caution").then(|| view! { <CautionRecue foyer=foyer ecriture=ecriture/> })}
             <ChampTexte id="cred-montant".to_string() libelle="Montant en euros".to_string() valeur=montant requis=true/>
             <ChampTexte id="cred-motif".to_string() libelle="Motif".to_string() valeur=motif requis=true/>
             {move || invalide.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
@@ -399,6 +459,22 @@ fn CarteCredit(c: CreditDto, ecriture: Ecriture) -> impl IntoView {
                     <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
                         on_click=Callback::new(move |_| valider())>"Valider ce crédit (second regard)"</Bouton>
                 </div>
+            })}
+            {(c.reste_centimes > 0 && c.dormant_depuis.is_none()).then(|| {
+                let foyer = c.foyer_id;
+                view! {
+                    <details>
+                        <summary>"Famille partie et injoignable ?"</summary>
+                        <p class="texte-attenue">"Tous les crédits non rendus de cette famille sont marqués dormants à la date du jour : le délai de restitution court à partir de là. L'argent reste dû."</p>
+                        <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                            on_click=Callback::new(move |_| {
+                                ecriture.lancer(async move {
+                                    let l = session::client().credits_dormants(foyer).await?;
+                                    Ok(format!("{} crédit(s) marqué(s) dormant(s).", l.len()))
+                                });
+                            })>"Marquer dormants"</Bouton>
+                    </details>
+                }
             })}
             {c.remboursements.into_iter().map(|r| view! { <LigneRemboursement r=r ecriture=ecriture/> }).collect_view()}
             {a_du_reste.then(|| view! {

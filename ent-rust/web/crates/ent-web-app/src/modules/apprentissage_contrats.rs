@@ -4,7 +4,7 @@
 
 use ent_web_api::{
     AccompagnementApi, ApiError, ContratSuiviApi, DesignationMaitre, MaitreApprentissageApi,
-    OptionsAlternanceApi,
+    NouveauContratApi, OptionsAlternanceApi,
 };
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
@@ -15,6 +15,7 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::modules::apprentissage_cfa::uuid_saisi;
+use crate::modules::apprentissage_choix::ChoixEleveApprentissage;
 use crate::modules::apprentissage_suivi::{date_saisie, libelle_etat_contrat};
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -104,8 +105,11 @@ pub fn PageApprentissageContrats() -> impl IntoView {
 fn Contrats() -> impl IntoView {
     let liste = LocalResource::new(|| async { session::client().apprentissage_contrats().await });
     let ecr = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    let autorise = Memo::new(move |_| matches!(liste.get(), Some(Ok(_))));
     view! {
         <RetourEcriture ecriture=ecr/>
+        // La saisie n'est proposée qu'à qui peut lire les contrats ; le serveur juge de nouveau à l'envoi.
+        {move || autorise.get().then(|| view! { <FormContrat ecriture=ecr/> })}
         <section class="fgc-section" aria-labelledby="ct-liste">
             <h2 id="ct-liste" class="vs-section-titre">"Contrats"</h2>
             {move || match liste.get() {
@@ -116,6 +120,172 @@ fn Contrats() -> impl IntoView {
                 Some(Ok(l)) => l.into_iter().map(|c| view! { <UnContrat contrat=c ecriture=ecr/> }).collect_view().into_any(),
             }}
         </section>
+    }
+}
+
+/// États possibles à la saisie (un contrat recopié d'un CFA arrive souvent déjà déposé).
+fn etats_initiaux() -> Vec<(String, String)> {
+    [
+        ("projet", "Projet"),
+        ("signe", "Signé"),
+        ("transmis_opco", "Transmis à l'opérateur de compétences"),
+        ("depose", "Déposé"),
+        ("en_cours", "En cours"),
+    ]
+    .map(|(a, b)| (a.to_string(), b.to_string()))
+    .to_vec()
+}
+
+/// Champ facultatif : vide veut dire absent.
+fn facultatif(s: &str) -> Option<String> {
+    let s = s.trim();
+    (!s.is_empty()).then(|| s.to_string())
+}
+
+/// Les saisies du formulaire de contrat, avant contrôle.
+#[derive(Clone, Copy)]
+struct SaisieContrat {
+    eleve: RwSignal<Option<(Uuid, String)>>,
+    employeur: RwSignal<String>,
+    siret: RwSignal<String>,
+    source: RwSignal<String>,
+    reference: RwSignal<String>,
+    diplome: RwSignal<String>,
+    rncp: RwSignal<String>,
+    opco: RwSignal<String>,
+    debut: RwSignal<String>,
+    fin: RwSignal<String>,
+    formation: RwSignal<String>,
+    etat: RwSignal<String>,
+    numero: RwSignal<String>,
+    derogatoire: RwSignal<bool>,
+}
+
+impl SaisieContrat {
+    fn nouvelle() -> Self {
+        Self {
+            eleve: RwSignal::new(None),
+            employeur: RwSignal::new(String::new()),
+            siret: RwSignal::new(String::new()),
+            source: RwSignal::new("scolia".to_string()),
+            reference: RwSignal::new(String::new()),
+            diplome: RwSignal::new(String::new()),
+            rncp: RwSignal::new(String::new()),
+            opco: RwSignal::new(String::new()),
+            debut: RwSignal::new(String::new()),
+            fin: RwSignal::new(String::new()),
+            formation: RwSignal::new(String::new()),
+            etat: RwSignal::new("projet".to_string()),
+            numero: RwSignal::new(String::new()),
+            derogatoire: RwSignal::new(false),
+        }
+    }
+
+    /// Le contrat à envoyer ; les règles métier (durée, SIRET, chevauchement) sont jugées par le serveur.
+    fn contrat(&self) -> Result<NouveauContratApi, String> {
+        let (eleve_id, _) = self.eleve.get_untracked().ok_or("Choisissez l'élève.")?;
+        let employeur_entreprise_id =
+            uuid_saisi(&self.employeur.get_untracked()).map_err(|_| "Choisissez l'employeur.")?;
+        let diplome = self.diplome.get_untracked();
+        if diplome.trim().is_empty() {
+            return Err("Le diplôme visé est obligatoire.".to_string());
+        }
+        let formation = match facultatif(&self.formation.get_untracked()) {
+            None => None,
+            Some(d) => Some(date_saisie(&d)?),
+        };
+        Ok(NouveauContratApi {
+            eleve_id,
+            source: self.source.get_untracked(),
+            reference_source: facultatif(&self.reference.get_untracked()),
+            employeur_entreprise_id,
+            siret_execution: self.siret.get_untracked().split_whitespace().collect(),
+            diplome_code: diplome.trim().to_string(),
+            rncp_code: facultatif(&self.rncp.get_untracked()),
+            opco_code: facultatif(&self.opco.get_untracked()),
+            debut: date_saisie(&self.debut.get_untracked())?,
+            fin: date_saisie(&self.fin.get_untracked())?,
+            debut_formation: formation,
+            numero_depot: facultatif(&self.numero.get_untracked()),
+            etat_initial: self.etat.get_untracked(),
+            duree_derogatoire: self.derogatoire.get_untracked(),
+        })
+    }
+}
+
+/// PBA-190 : saisie d'un contrat à la main (l'import du CFA reste l'autre voie).
+#[component]
+fn FormContrat(ecriture: Ecriture) -> impl IntoView {
+    let s = SaisieContrat::nouvelle();
+    let erreur = RwSignal::new(None::<String>);
+    let carnet = LocalResource::new(|| async { session::client().stages_carnet().await });
+    // Choisir un employeur reprend son SIRET, qui reste modifiable (un autre établissement de la même entreprise).
+    Effect::new(move |_| {
+        let choisi = s.employeur.get();
+        if let Some(Ok(l)) = carnet.get() {
+            if let Some(siret) = l
+                .iter()
+                .find(|o| o.id.to_string() == choisi)
+                .and_then(|o| o.siret.clone())
+            {
+                s.siret.set(siret);
+            }
+        }
+    });
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        match s.contrat() {
+            Err(m) => erreur.set(Some(m)),
+            Ok(c) => {
+                erreur.set(None);
+                ecriture.lancer(async move {
+                    session::client().apprentissage_creer_contrat(&c).await?;
+                    s.eleve.set(None);
+                    Ok("Contrat enregistré.".to_string())
+                });
+            }
+        }
+    };
+    let sources = [
+        ("scolia", "Suivi dans ScolIA"),
+        ("cfa_externe", "Recopié d'un CFA"),
+    ]
+    .map(|(a, b)| (a.to_string(), b.to_string()))
+    .to_vec();
+    view! {
+        <details>
+            <summary>"Saisir un contrat d'apprentissage"</summary>
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                <ChoixEleveApprentissage id="ct-n-eleve" choisi=s.eleve/>
+                {move || match carnet.get() {
+                    None => view! { <Squelette lignes=1 libelle="Chargement des employeurs…"/> }.into_any(),
+                    Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| carnet.refetch())/> }.into_any(),
+                    Some(Ok(l)) => {
+                        let mut options = vec![(String::new(), "Choisir…".to_string())];
+                        options.extend(l.iter().map(|o| (o.id.to_string(), o.raison_sociale.clone())));
+                        view! { <Selection id="ct-n-emp" libelle="Employeur (carnet des organismes)" valeur=s.employeur options=options/> }.into_any()
+                    }
+                }}
+                <ChampTexte id="ct-n-siret" libelle="SIRET du lieu d'exécution" valeur=s.siret requis=true aide="14 chiffres."/>
+                <Selection id="ct-n-source" libelle="Origine du contrat" valeur=s.source options=sources/>
+                <ChampTexte id="ct-n-ref" libelle="Référence chez le CFA" valeur=s.reference aide="Facultatif."/>
+                <ChampTexte id="ct-n-diplome" libelle="Diplôme visé" valeur=s.diplome requis=true/>
+                <ChampTexte id="ct-n-rncp" libelle="Code RNCP" valeur=s.rncp aide="Facultatif."/>
+                <ChampTexte id="ct-n-opco" libelle="Opérateur de compétences" valeur=s.opco aide="Facultatif."/>
+                <ChampTexte id="ct-n-debut" libelle="Début du contrat" valeur=s.debut requis=true aide="AAAA-MM-JJ"/>
+                <ChampTexte id="ct-n-fin" libelle="Fin du contrat" valeur=s.fin requis=true aide="AAAA-MM-JJ, de six mois à trois ans."/>
+                <ChampTexte id="ct-n-formation" libelle="Début de la formation" valeur=s.formation aide="AAAA-MM-JJ ; facultatif."/>
+                <Selection id="ct-n-etat" libelle="Où en est le contrat" valeur=s.etat options=etats_initiaux()/>
+                <ChampTexte id="ct-n-numero" libelle="Numéro de dépôt" valeur=s.numero aide="Seulement pour un contrat déposé ou en cours."/>
+                <label>
+                    <input type="checkbox" prop:checked=move || s.derogatoire.get() on:change=move |ev| s.derogatoire.set(event_target_checked(&ev))/>
+                    " Durée dérogatoire légale (jusqu'à 4 ans)"
+                </label>
+                <p class="texte-attenue">"La raison n'est ni demandée ni enregistrée."</p>
+                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                <div class="fgc-actions"><Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer le contrat"</Bouton></div>
+            </form>
+        </details>
     }
 }
 

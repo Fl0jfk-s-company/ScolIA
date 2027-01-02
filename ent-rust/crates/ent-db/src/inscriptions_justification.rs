@@ -9,6 +9,23 @@ use crate::inscriptions::{db, dossier_tx};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
+/// Extrait demandé par la famille d'un candidat non admis (droit d'accès) : son identité et les responsables
+/// déclarés. Les coordonnées des autres responsables ne sortent pas (données de tiers).
+const IDENTITE: &str = "
+SELECT d.eleve_prenom || ' ' || upper(d.eleve_nom)
+       || COALESCE(' · né(e) le ' || to_char(d.eleve_date_naissance, 'DD/MM/YYYY'), '')
+       || COALESCE(' à ' || d.eleve_lieu_naissance, '')
+       || COALESCE(' · INE ' || d.eleve_ine, '')
+       || COALESCE(' · niveau demandé ' || d.niveau_demande, '')
+       || COALESCE(' · régime ' || d.regime_demande, '')
+       || COALESCE(' · établissement d''origine ' || d.etablissement_origine, '')
+  FROM ent_inscription_dossier d WHERE d.etablissement_id = $1 AND d.id = $2";
+
+const RESPONSABLES: &str = "
+SELECT COALESCE(r.prenom || ' ', '') || r.nom || ' · ' || r.lien
+       || CASE WHEN r.autorite_parentale THEN ' · autorité parentale' ELSE '' END
+  FROM ent_inscription_responsable r WHERE r.etablissement_id = $1 AND r.dossier_id = $2 ORDER BY r.rang";
+
 const DECISIONS: &str = "
 SELECT to_char(d.decide_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI') || ' · ' || d.sens
        || ' · ' || COALESCE(u.email, 'système') || ' · motif : ' || d.motif_interne
@@ -85,6 +102,8 @@ impl PgEnt {
         .map_err(db)?;
         let mut sections = Vec::new();
         for (titre, requete) in [
+            ("Identité de l'enfant", IDENTITE),
+            ("Responsables déclarés", RESPONSABLES),
             ("Décisions", DECISIONS),
             ("Avis", AVIS),
             ("Pièces", PIECES),

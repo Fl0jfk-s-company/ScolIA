@@ -703,7 +703,7 @@ async fn as3_justificatif_medical_lu_de_la_vie_scolaire_seule_avec_journal() {
     assert!(!l.url.is_empty());
     let lectures = ent.lectures_justificatifs_for_actor(etab, dir, "direction", ep.id).await.unwrap();
     assert_eq!(lectures.len(), 1);
-    assert_eq!((lectures[0].1, lectures[0].2), (cpe, true));
+    assert_eq!((lectures[0].lecteur_user_id, lectures[0].medical), (cpe, true));
     assert!(introuvable(ent.lectures_justificatifs_for_actor(etab, cpe.min(secretariat), "administratif", ep.id).await));
     // Le journal est en ajout seul ; le justificatif ne se supprime pas.
     assert!(sqlx::query("DELETE FROM ent_asd_justificatif_lecture WHERE etablissement_id = $1").bind(etab).execute(ent.pool_verif()).await.is_err());
@@ -1109,6 +1109,90 @@ async fn as3_le_professeur_principal_voit_les_comptes_de_sa_classe() {
     assert!(c.assiduite.iter().all(|l| l.classe.is_some() == (c.effectif >= 5) && l.niveau.is_some() == niveau_dit), "reste du niveau : {reste}");
     assert!(ent.pilotage_ma_classe_for_actor(etab, cast.cpe.user_id, "cpe").await.unwrap().is_empty(), "pas professeur principal");
     assert!(interdit(ent.pilotage_ma_classe_for_actor(etab, cast.parent_lea.user_id, "parent").await));
+    // Page de la classe : les absences du jour au seul professeur principal, et seulement si l'établissement l'ouvre.
+    let jour_classe = ent.assiduite_classe_jour_for_actor(etab, prof, "prof", classe).await.unwrap();
+    assert!(jour_classe.visible);
+    assert!(jour_classe.lignes.iter().any(|l| l.eleve_id == hermione(&cast) && !l.absences.is_empty()));
+    let cpe = ent.assiduite_classe_jour_for_actor(etab, cast.cpe.user_id, "cpe", classe).await.unwrap();
+    assert!(!cpe.visible && cpe.lignes.is_empty(), "pas professeur principal");
+    let ailleurs = ent.assiduite_classe_jour_for_actor(etab, prof, "prof", Uuid::new_v4()).await.unwrap();
+    assert!(!ailleurs.visible);
+    assert!(interdit(ent.assiduite_classe_jour_for_actor(etab, cast.parent_lea.user_id, "parent", classe).await));
+    regler(&ent, etab, "absences.pp_voit_jour", false).await;
+    let ferme = ent.assiduite_classe_jour_for_actor(etab, prof, "prof", classe).await.unwrap();
+    assert!(!ferme.visible && ferme.lignes.is_empty(), "fermé par l'établissement");
+}
+
+async fn regler(ent: &PgEnt, etab: Uuid, cle: &str, valeur: bool) {
+    sqlx::query(
+        "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_booleen, version, socle_proprietaire)
+         VALUES ($1, $2, 'booleen', $3, 1, 12)
+         ON CONFLICT (etablissement_id, cle) DO UPDATE SET valeur_booleen = $3",
+    )
+    .bind(etab)
+    .bind(cle)
+    .bind(valeur)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn as3_une_famille_ecrit_au_professeur_de_son_enfant_et_a_lui_seul() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, lea, parent, prof) = (cast.etablissement_id, cast.eleve_lea_id, cast.parent_lea.user_id, cast.prof.user_id);
+    let liste = ent.professeurs_joignables_for_actor(etab, parent, "parent", lea).await.unwrap();
+    assert!(!liste.is_empty(), "l'enfant a des professeurs au labo");
+    let choisi = liste[0].user_id;
+    assert!(interdit(ent.professeurs_joignables_for_actor(etab, cast.parent_tom.user_id, "parent", lea).await), "pas son enfant");
+    assert!(interdit(ent.professeurs_joignables_for_actor(etab, prof, "prof", lea).await), "réservé aux familles");
+    assert!(
+        interdit(ent.ouvrir_fil_professeur_for_actor(etab, parent, "parent", lea, cast.cpe.user_id, "Objet", "Bonjour.").await),
+        "un compte hors de la liste n'est pas joignable par ce chemin"
+    );
+    let fil = ent
+        .ouvrir_fil_professeur_for_actor(etab, parent, "parent", lea, choisi, "Une question", "Bonjour, une question.")
+        .await
+        .unwrap();
+    let (participants,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM ent_msg_participant p JOIN ent_personne pe ON pe.id = p.personne_id
+          WHERE p.etablissement_id = $1 AND p.fil_id = $2 AND pe.user_id = $3 AND p.au IS NULL",
+    )
+    .bind(etab)
+    .bind(fil)
+    .bind(choisi)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(participants, 1);
+    let (lisible,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_msg_fil_lisible($1, $2) l WHERE l.fil_id = $3")
+        .bind(etab)
+        .bind(choisi)
+        .bind(fil)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(lisible, 1, "le professeur lit le fil");
+    let (autre,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_msg_fil_lisible($1, $2) l WHERE l.fil_id = $3")
+        .bind(etab)
+        .bind(cast.parent_tom.user_id)
+        .bind(fil)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(autre, 0, "une autre famille ne le lit pas");
+    // Réglages fermés : plus personne à qui écrire.
+    sqlx::query(
+        "INSERT INTO ent_msg_reglage (etablissement_id, familles_vers_professeurs) VALUES ($1, false)
+         ON CONFLICT (etablissement_id) DO UPDATE SET familles_vers_professeurs = false",
+    )
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    regler(&ent, etab, "messagerie.familles_vers_pp", false).await;
+    assert!(ent.professeurs_joignables_for_actor(etab, parent, "parent", lea).await.unwrap().is_empty());
+    assert!(interdit(ent.ouvrir_fil_professeur_for_actor(etab, parent, "parent", lea, choisi, "Objet", "Bonjour.").await));
 }
 
 #[tokio::test]

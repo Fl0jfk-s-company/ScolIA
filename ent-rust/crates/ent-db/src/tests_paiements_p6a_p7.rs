@@ -295,6 +295,7 @@ async fn credit_ne_nait_qu_une_fois_et_ne_depasse_jamais() {
         montant_centimes: 20_000,
         motif: "Caution de fin d'année".into(),
     };
+    crate::tests_paiements_securite_643::caution_recue(&ent, &c, f.foyer, 20_000).await;
     assert_eq!(
         ent.creer_credit_for_actor(etab, gu, gr, &b)
             .await

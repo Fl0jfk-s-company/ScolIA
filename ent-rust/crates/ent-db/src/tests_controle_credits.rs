@@ -255,6 +255,7 @@ async fn imputer_un_credit_ne_cree_pas_d_argent() {
     let av = foyer_regle(&ent, &c, 5_000, 5_000).await;
     avoir(&ent, etab, av.foyer, 3_000).await;
     let main = foyer_regle(&ent, &c, 5_000, 5_000).await;
+    crate::tests_paiements_securite_643::caution_recue(&ent, &c, main.foyer, 3_000).await;
     let caution = ent
         .creer_credit_for_actor(
             etab,

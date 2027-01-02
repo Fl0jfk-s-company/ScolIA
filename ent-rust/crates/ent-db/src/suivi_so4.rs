@@ -277,6 +277,11 @@ impl PgEnt {
                     "cet adulte n'est pas dans la liste de l'établissement",
                 ));
             }
+            if !self.dem_adulte_peut_lire(&mut tx, etab, agent).await? {
+                return Err(refus(
+                    "cet adulte ne peut pas recevoir de demande pour le moment : choisissez une autre personne",
+                ));
+            }
         }
         let id = Uuid::new_v4();
         let scelle = match message {
@@ -454,7 +459,7 @@ impl PgEnt {
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, String)> = sqlx::query_as(
-            "SELECT ac.agent_id, pe.prenom, pe.nom FROM ent_sui_adulte_confiance ac \
+            "SELECT ac.agent_id, COALESCE(pe.prenom, ''), pe.nom FROM ent_sui_adulte_confiance ac \
                JOIN ent_agent ag ON ag.etablissement_id = ac.etablissement_id AND ag.id = ac.agent_id \
                JOIN ent_personne pe ON pe.etablissement_id = ag.etablissement_id AND pe.id = ag.personne_id \
               WHERE ac.etablissement_id = $1 AND ac.au IS NULL ORDER BY pe.nom, pe.prenom, ac.agent_id",
@@ -463,13 +468,118 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // Seuls ceux qui pourront lire la demande : désigner un adulte n'accorde aucun droit.
+        let mut lisent = Vec::with_capacity(l.len());
+        for (agent_id, prenom, nom) in l {
+            if self.dem_adulte_peut_lire(&mut tx, etab, agent_id).await? {
+                lisent.push(AdulteProposable {
+                    agent_id,
+                    nom: format!("{prenom} {nom}").trim().to_string(),
+                });
+            }
+        }
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
-            .map(|(agent_id, prenom, nom)| AdulteProposable {
-                agent_id,
-                nom: format!("{prenom} {nom}").trim().to_string(),
-            })
-            .collect())
+        Ok(lisent)
+    }
+
+    /// Vrai si le compte ouvert de cet agent porte le droit de recevoir et lire les demandes.
+    pub(crate) async fn dem_adulte_peut_lire(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        agent: Uuid,
+    ) -> Result<bool, EntDbError> {
+        let Some(user) = crate::notif_modules::compte_de_agent(&mut *conn, etab, agent).await? else {
+            return Ok(false);
+        };
+        let jour = self.aujourdhui_etablissement_conn(&mut *conn, etab).await?;
+        let role: Option<String> = sqlx::query_scalar(
+            "SELECT role FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 \
+               AND COALESCE(etat, 'ouvert') = 'ouvert' AND (date_fin IS NULL OR date_fin >= $3)",
+        )
+        .bind(etab)
+        .bind(user)
+        .bind(jour)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+        match role {
+            Some(r) => self
+                .a_action_etablissement_conn(conn, etab, user, &r, Action::SuiviDemandeTraiter)
+                .await,
+            None => Ok(false),
+        }
+    }
+
+    /// Demandes encore ouvertes, adressées à un adulte de confiance qui ne peut pas les lire : la direction est avertie
+    /// (avis neutre, une fois par demande). Passage de la tâche de fond `suivi.demandes_sans_lecteur`.
+    pub async fn demandes_sans_lecteur_tache(&self) -> Result<usize, EntDbError> {
+        let borne = crate::service::etablissements_du_test();
+        let mut total = 0;
+        for etab in crate::tenant_tx::etablissements_systeme(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("suivi_demandes"),
+        )
+        .await
+        .map_err(db)?
+        {
+            if borne.as_ref().is_some_and(|b| !b.contains(&etab)) {
+                continue;
+            }
+            match self.demandes_sans_lecteur_avertir(etab).await {
+                Ok(n) => total += n,
+                Err(e) => tracing::warn!(error = %e, "demandes sans lecteur non vérifiées pour un établissement"),
+            }
+        }
+        Ok(total)
+    }
+
+    pub(crate) async fn demandes_sans_lecteur_avertir(&self, etab: Uuid) -> Result<usize, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ouvertes: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT d.id, d.destinataire_agent_id FROM ent_sui_demande d \
+              WHERE d.etablissement_id = $1 AND d.destinataire_type = 'adulte_confiance' AND d.destinataire_agent_id IS NOT NULL \
+                AND NOT EXISTS (SELECT 1 FROM ent_sui_demande_suite s WHERE s.etablissement_id = d.etablissement_id \
+                     AND s.demande_id = d.id AND s.nature IN ('redirection', 'cloture')) \
+              ORDER BY d.le, d.id",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut orphelines = Vec::new();
+        for (demande, agent) in ouvertes {
+            if !self.dem_adulte_peut_lire(&mut tx, etab, agent).await? {
+                orphelines.push(demande);
+            }
+        }
+        if orphelines.is_empty() {
+            return Ok(0);
+        }
+        let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
+        let comptes = crate::acces_controle::comptes_avec_action(
+            self,
+            &mut tx,
+            etab,
+            jour,
+            Action::SuiviParametrer,
+        )
+        .await?;
+        for demande in &orphelines {
+            let avis = crate::notif_modules::Avis {
+                etablissement_id: etab,
+                kind: "suivi.demande_sans_lecteur",
+                titre: "Une demande d'élève n'a pas de lecteur",
+                corps: "Un élève a écrit à un adulte de confiance qui n'a pas le droit de lire sa demande. \
+                        Ouvrez Suivi, cercles : donnez le droit à la personne signalée.",
+                eleve_id: None,
+                objet_id: *demande,
+                cle: format!("suivi.demande_sans_lecteur|{demande}"),
+            };
+            crate::notif_modules::notifier_comptes(&mut tx, &avis, &comptes).await?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(orphelines.len())
     }
 
     /// Mes demandes (élève) : statut, réponses reçues, rendez-vous à venir. Jamais les redirections internes.

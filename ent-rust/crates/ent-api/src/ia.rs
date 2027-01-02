@@ -347,15 +347,19 @@ async fn regler_fournisseur(
         ));
     }
     let modele = modele_exploitation();
-    s.ent
-        .ia_fournisseur_regler(se.etablissement_id, se.user_id, &se.role, b.actif, &modele)
-        .await
-        .map_err(map_db)?;
-    if let (true, Some(reference)) = (b.actif, b.reference_contrat.as_deref()) {
-        s.ent
-            .ia_fournisseur_reference(se.etablissement_id, se.user_id, &se.role, reference)
+    match b.reference_contrat.as_deref() {
+        // Référence vidée : le contrat est effacé, plus rien ne part ; on ne rebranche pas.
+        Some(r) if b.actif && r.trim().is_empty() => s
+            .ent
+            .ia_fournisseur_reference(se.etablissement_id, se.user_id, &se.role, r)
             .await
-            .map_err(map_db)?;
+            .map_err(map_db)?,
+        reference => {
+            s.ent
+                .ia_fournisseur_regler(se.etablissement_id, se.user_id, &se.role, b.actif, &modele, reference)
+                .await
+                .map_err(map_db)?;
+        }
     }
     Ok(Json(FournisseurIaDto {
         code: modele_branche().map_or("mistral", |m| m.code()).to_string(),
@@ -436,6 +440,7 @@ const LECTURES_DU_SERVICE: &[&str] = &[
     "a_faire.expliquer",
     "notifications.bilan_du_matin",
     "matin.resumer",
+    "notifications.bilan_du_matin",
     "paiements.expliquer_rejet",
     "paiements.suggerer_identification",
     "paiements.resume_file",

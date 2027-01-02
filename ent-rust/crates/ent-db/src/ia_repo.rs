@@ -415,13 +415,40 @@ impl PgEnt {
         role: &str,
         actif: bool,
         modele: &str,
+        reference: Option<&str>,
     ) -> Result<bool, EntDbError> {
         self.ia_exiger(etab, acteur, role, Action::IaParametrer)
             .await?;
         if !ent_ia::fournisseur_autorise("mistral") {
             return Err(refus("fournisseur non autorisé"));
         }
+        let reference = reference.map(str::trim).filter(|r| !r.is_empty());
+        if reference.is_some_and(|r| r.chars().count() > 200) {
+            return Err(refus("référence de contrat trop longue (200 caractères au plus)"));
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Rien ne se branche sans les deux déclarations de l'établissement : analyse d'impact et contrat.
+        let reference: Option<String> = if actif {
+            let contrat: Option<String> = match reference {
+                Some(r) => Some(r.to_string()),
+                None => sqlx::query_scalar(
+                    "SELECT reference_contrat FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $1 \
+                       AND fournisseur_code = 'mistral' AND reference_contrat IS NOT NULL ORDER BY actif_du DESC LIMIT 1",
+                )
+                .bind(etab)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?,
+            };
+            if !Self::ia_aipd_attestee(&mut tx, etab).await? || contrat.is_none() {
+                return Err(refus(
+                    "avant de brancher le fournisseur, attestez l'analyse d'impact et enregistrez la référence du contrat (réglages de la traduction de l'assistant)",
+                ));
+            }
+            contrat
+        } else {
+            None
+        };
         sqlx::query("UPDATE ent_ia_fournisseur_autorise SET actif_au = now() + interval '1 millisecond' WHERE etablissement_id = $1 AND classe = 'standard' AND actif_au IS NULL")
             .bind(etab)
             .execute(&mut *tx)
@@ -430,13 +457,12 @@ impl PgEnt {
         if actif {
             sqlx::query(
                 "INSERT INTO ent_ia_fournisseur_autorise (id, etablissement_id, classe, fournisseur_code, modele_code, actif_du, reference_contrat) \
-                 VALUES ($1,$2,'standard','mistral',$3, now() + interval '2 milliseconds', \
-                    (SELECT reference_contrat FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $2 \
-                        AND fournisseur_code = 'mistral' AND reference_contrat IS NOT NULL ORDER BY actif_du DESC LIMIT 1))",
+                 VALUES ($1,$2,'standard','mistral',$3, now() + interval '2 milliseconds', $4)",
             )
             .bind(Uuid::new_v4())
             .bind(etab)
             .bind(modele)
+            .bind(reference)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
@@ -506,6 +532,33 @@ impl PgEnt {
         Ok(())
     }
 
+    async fn ia_aipd_attestee(conn: &mut sqlx::PgConnection, etab: Uuid) -> Result<bool, EntDbError> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_ia_reglage WHERE etablissement_id = $1 AND aipd_attestee_le IS NOT NULL)",
+        )
+        .bind(etab)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)
+    }
+
+    /// Porte de l'envoi : vrai seulement si l'analyse d'impact est attestée **et** le contrat du fournisseur en vigueur
+    /// déclaré. Relu à chaque envoi : retirer l'un des deux coupe tout de suite.
+    pub async fn ia_envoi_declare(&self, etab: Uuid) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let aipd = Self::ia_aipd_attestee(&mut tx, etab).await?;
+        let contrat: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $1 AND classe = 'standard' \
+               AND actif_au IS NULL AND reference_contrat IS NOT NULL)",
+        )
+        .bind(etab)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(aipd && contrat)
+    }
+
     /// Atteste (ou retire l'attestation) que l'analyse d'impact est faite (`ia.parametrer`) : date et auteur.
     pub async fn ia_attester_aipd(
         &self,
@@ -557,7 +610,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let m: Option<String> = sqlx::query_scalar(
             "SELECT modele_code FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $1 AND classe = 'standard' \
-             AND actif_du <= now() AND (actif_au IS NULL OR actif_au > now()) LIMIT 1",
+             AND actif_au IS NULL LIMIT 1",
         )
         .bind(etab)
         .fetch_optional(&mut *tx)
@@ -1034,7 +1087,7 @@ impl PgEnt {
         let fournisseur_disponible: bool = if tache.avec_modele {
             sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $1 AND classe = $2 \
-                 AND actif_du <= now() AND (actif_au IS NULL OR actif_au > now()))",
+                 AND actif_au IS NULL)",
             )
             .bind(etab)
             .bind(tache.classe.code())

@@ -97,6 +97,7 @@ impl ApiClient {
         &self,
         roles: &[String],
         delai_heures: i32,
+        obligatoire_le: &str,
     ) -> Result<PolitiqueSecurite, ApiError> {
         self.appel(
             Methode::Put,
@@ -104,6 +105,7 @@ impl ApiClient {
             Some(json!({
                 "passkey_obligatoire_roles": roles,
                 "passkey_reset_delai_heures": delai_heures,
+                "passkey_obligatoire_le": obligatoire_le,
             })),
         )
         .await

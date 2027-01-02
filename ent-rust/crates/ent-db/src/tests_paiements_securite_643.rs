@@ -33,6 +33,14 @@ pub(crate) async fn gerants_valideurs(ent: &PgEnt, c: &LaboCast) -> Vec<(Uuid, &
     v
 }
 
+/// Une caution ne se rend que si elle a été reçue : les essais la déclarent reçue hors ENT avant de la rendre.
+pub(crate) async fn caution_recue(ent: &PgEnt, c: &LaboCast, foyer: Uuid, montant: i64) {
+    let (actor, role) = crate::tests_paiements_p6a_p7::exporteurs(ent, c).await[0];
+    ent.declarer_caution_for_actor(c.etablissement_id, actor, role, &DeclarerCautionBody { foyer_id: foyer, montant_centimes: montant, motif: "reprise de l'ancien logiciel".into() })
+        .await
+        .expect("déclaration");
+}
+
 /// Second regard (8101) : une personne qui exporte, autre que le créateur, valide le crédit saisi à la main.
 pub(crate) async fn valider_credit_manuel(ent: &PgEnt, c: &LaboCast, credit: Uuid, createur: Uuid) {
     for p in crate::tests_paiements_p6a_p7::exporteurs(ent, c).await {
@@ -53,6 +61,7 @@ async fn le_createur_d_un_credit_manuel_ne_valide_pas_son_remboursement() {
     let f = famille(&ent, &c, lea, &[(1, 5_000, d(annee_alea(), 3, 5))]).await;
     let gv = gerants_valideurs(&ent, &c).await;
     let Some(&(cu, cr)) = gv.first() else { return };
+    caution_recue(&ent, &c, f.foyer, 3_000).await;
     let credit = ent
         .creer_credit_for_actor(
             etab,
@@ -95,6 +104,7 @@ async fn le_virement_part_sur_le_mandat_du_demandeur_et_l_iban_est_fige() {
     let f = famille(&ent, &c, lea, &[(1, 5_000, d(annee_alea(), 3, 5))]).await;
     let gv = gerants_valideurs(&ent, &c).await;
     let Some(&(cu, cr)) = gv.first() else { return };
+    caution_recue(&ent, &c, f.foyer, 4_000).await;
     let credit = ent
         .creer_credit_for_actor(
             etab,
@@ -296,6 +306,7 @@ async fn le_seuil_de_seconde_validation_cumule_les_remboursements() {
     .execute(ent.pool_verif())
     .await
     .unwrap();
+    caution_recue(&ent, &c, f.foyer, 90_000).await;
     let credit = ent
         .creer_credit_for_actor(
             etab,

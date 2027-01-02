@@ -615,6 +615,7 @@ pub fn PageInvitation() -> impl IntoView {
     });
     let etat = RwSignal::new(None::<Result<String, String>>);
     let en_cours = RwSignal::new(false);
+    let refusee = RwSignal::new(false);
     let accepter = Callback::new(move |_| {
         let Some(j) = jeton.get_untracked() else {
             return;
@@ -628,6 +629,25 @@ pub fn PageInvitation() -> impl IntoView {
             ));
         });
     });
+    // Le courriel d'invitation annonce qu'on peut refuser depuis cette page ; refus en deux temps.
+    let confirmer_refus = RwSignal::new(false);
+    let refuser = Callback::new(move |_| {
+        let Some(j) = jeton.get_untracked() else {
+            return;
+        };
+        en_cours.set(true);
+        spawn_local(async move {
+            let r = ClientPreinscription::new("").refuser_invitation(&j).await;
+            en_cours.set(false);
+            etat.set(Some(
+                r.map(|()| {
+                    "Invitation refusée. Aucun compte n'est ouvert à votre nom.".to_string()
+                })
+                .map_err(|e| e.message_utilisateur()),
+            ));
+            refusee.set(true);
+        });
+    });
     view! {
         <Title text="Invitation"/>
         <main id="contenu" class="page page--etroite">
@@ -636,12 +656,20 @@ pub fn PageInvitation() -> impl IntoView {
                 (None, _) => view! { <EtatVide titre="Lien incomplet" message="Ouvrez le lien reçu par e-mail en entier."/> }.into_any(),
                 (_, Some(Ok(m))) => view! {
                     <Alerte niveau=Niveau::Succes titre=m/>
-                    <p><a href="/web/connexion">"Se connecter"</a></p>
+                    {(!refusee.get()).then(|| view! { <p><a href="/web/connexion">"Se connecter"</a></p> })}
                 }.into_any(),
                 (_, Some(Err(m))) => view! { <Alerte niveau=Niveau::Erreur titre=m/> }.into_any(),
                 (Some(_), None) => view! {
                     <p>"En acceptant, vous confirmez votre adresse e-mail. Votre compte est créé, ou votre compte existant est rattaché à cet établissement."</p>
                     <Bouton variante=Variante::Primaire en_cours=en_cours on_click=accepter>"Accepter l'invitation"</Bouton>
+                    " "
+                    <Bouton variante=Variante::Discret on_click=Callback::new(move |_| confirmer_refus.set(true))>"Refuser"</Bouton>
+                    {move || confirmer_refus.get().then(|| view! {
+                        <div class="carte">
+                            <p>"Vous ne souhaitez pas cette invitation, ou ce n'est pas vous qu'elle concerne ? Après le refus, ce lien ne sert plus."</p>
+                            <Bouton variante=Variante::Secondaire en_cours=en_cours on_click=refuser>"Confirmer le refus"</Bouton>
+                        </div>
+                    })}
                 }.into_any(),
             }}
         </main>

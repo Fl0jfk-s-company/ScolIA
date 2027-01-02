@@ -308,6 +308,7 @@ fn contact_dto(c: ContactUrgence) -> ContactUrgenceDto {
         relation: c.relation,
         ordre: c.ordre,
         peut_recuperer: c.peut_recuperer,
+        jours_recuperation: c.jours_recuperation,
         statut: c.statut,
         commentaire: c.commentaire,
     }
@@ -976,6 +977,7 @@ async fn ajouter_contact(
         relation: b.relation,
         ordre: b.ordre,
         peut_recuperer: b.peut_recuperer,
+        jours_recuperation: b.jours_recuperation,
         commentaire: b.commentaire,
     };
     let c = state

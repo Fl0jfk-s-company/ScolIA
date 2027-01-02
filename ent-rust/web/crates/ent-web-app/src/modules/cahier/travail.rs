@@ -19,12 +19,15 @@ use uuid::Uuid;
 use super::bandeau_charge::BandeauCharge;
 use super::cours::ADRESSE_COURS;
 use super::modele::Erreurs;
-use super::modele_c2::{message_avertissement, valider_travail_c2, SaisieTravailC2};
+use super::modele_c2::{
+    etat_travail, heure_en_clair, message_avertissement, valider_travail_c2, SaisieTravailC2,
+};
 use super::pieces_travail::PiecesDuTravail;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::date_longue;
 
 #[component]
 pub fn PageDonnerTravail() -> impl IntoView {
@@ -289,7 +292,7 @@ fn FormulaireDonner(
                 <ul class="cdt-liste">
                     {r.travaux.iter().map(|t| view! {
                         <li>
-                            {format!("{} · {} · pour le {} à {} · {}", t.titre, t.nature, t.echeance_jour, t.echeance_heure, t.etat)}
+                            {format!("{} · {} · pour le {} à {} · {}", t.titre, t.nature, date_longue(t.echeance_jour).to_lowercase(), heure_en_clair(&t.echeance_heure), etat_travail(&t.etat).0.to_lowercase())}
                             <PiecesDuTravail travail=t.id pieces=t.pieces.clone()/>
                         </li>
                     }).collect_view()}

@@ -6,6 +6,7 @@ use ent_web_ui::{Alerte, Bouton, ChampTexte, Niveau, Selection, Squelette, Varia
 use leptos::prelude::*;
 use uuid::Uuid;
 
+use super::membres::Membres;
 use super::modele::{
     date_obligatoire, libelle, nom_responsable, options, periodes, phrase_rythme, residence,
     SaisieResidence, FONDEMENTS_RESIDENCE, MODES_RESIDENCE, MOTIFS_TEMPORAIRE,
@@ -67,6 +68,12 @@ pub fn Residence(
         .map(|r| (r.personne.id, nom_responsable(r)))
         .collect();
     let sans_foyer = StoredValue::new(sans_foyer);
+    let tous = StoredValue::new(
+        responsables
+            .iter()
+            .map(|r| (r.personne.id, nom_responsable(r)))
+            .collect::<Vec<_>>(),
+    );
     view! {
         <section class="classe-section" aria-labelledby="sf-residence">
             <h2 id="sf-residence">"Résidence de l'élève"</h2>
@@ -96,6 +103,7 @@ pub fn Residence(
                     </Bouton>
                 }).collect_view()}
                 <Definir eleve=eleve foyers=foyers.get_value() ecriture=ecriture/>
+                <Membres foyers=foyers.get_value() personnes=tous.get_value() recharger=recharger/>
             </Show>
         </section>
     }

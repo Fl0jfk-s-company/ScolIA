@@ -32,8 +32,8 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
     controler_hse, filtrer_natures, heures_vers_quarts, libelle_champ, libelle_decision,
-    libelle_motif_hse, libelle_option, libelle_statut, lire_champ, peut_annuler, quarts_vers_texte,
-    sujet_demande, MOTIFS_DECISION, MOTIFS_HSE,
+    libelle_motif_hse, libelle_option, libelle_resultat, libelle_statut, lire_champ, peut_annuler,
+    quarts_vers_texte, sujet_demande, MOTIFS_DECISION, MOTIFS_HSE,
 };
 
 // ───────────────────────── Faire une demande (porte unique) ─────────────────────────
@@ -334,10 +334,11 @@ fn LigneMaDemande(d: MaDemande, ecriture: Ecriture) -> impl IntoView {
         statut,
         objet,
         version,
+        issue,
         ..
     } = d;
     let annulable = peut_annuler(&statut);
-    let etat = libelle_statut(&statut);
+    let etat = libelle_resultat(&statut, issue.as_deref());
     let accessible = format!("Annuler la demande {numero}");
     view! {
         <li class="ui-liste__element">
@@ -505,7 +506,15 @@ pub fn PageHse() -> impl IntoView {
 
 #[component]
 fn LigneMesHse(h: LigneHseDto, ecriture: Ecriture) -> impl IntoView {
-    let _ = ecriture;
+    let (id, a_confirmer) = (h.demande_id, h.a_confirmer);
+    let etat = if h.a_confirmer {
+        "À confirmer par vous"
+    } else if h.attend_confirmation {
+        "En attente de confirmation par la personne concernée"
+    } else {
+        libelle_decision(h.decision.as_deref())
+    };
+    let etiquette = format!("Confirmer la demande {}", h.numero);
     let detail = format!(
         "{} · demandé {} · accordé {} · fait {}",
         libelle_motif_hse(&h.motif),
@@ -517,8 +526,16 @@ fn LigneMesHse(h: LigneHseDto, ecriture: Ecriture) -> impl IntoView {
     view! {
         <li class="ui-liste__element">
             <div class="ui-liste__principal">
-                <span class="ui-liste__titre">{format!("{} · {}", h.numero, libelle_decision(h.decision.as_deref()))}</span>
+                <span class="ui-liste__titre">{format!("{} · {etat}", h.numero)}</span>
                 <span class="ui-liste__detail">{detail}</span>
+                {a_confirmer.then(|| view! {
+                    <p class="texte-attenue">"Cette demande a été déposée en votre nom. Elle ne part à la direction qu'après votre confirmation."</p>
+                    <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours libelle_accessible=etiquette on_click=Callback::new(move |_| {
+                        ecriture.lancer(async move {
+                            session::client().hse_confirmer(id).await.map(|()| "Demande confirmée et transmise à la direction.".to_string())
+                        });
+                    })>"Confirmer"</Bouton>
+                })}
             </div>
         </li>
     }

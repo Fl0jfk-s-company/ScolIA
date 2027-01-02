@@ -10,10 +10,11 @@ use ent_types::assiduite::{
     ContactDto, CorrigerLigneBody, CourrierAFaireDto, CourrierDto, DeclarerMissionBody,
     DeposerJustificatifBody, DetailEpisodeDto, EpisodeDto, EpisodeSansReponseDto,
     EpisodeVueFamilleDto, EpisodeVueProfesseurDto, FeuilleSecoursClasseDto, HistoLigneDto,
-    IncoherenceV2Dto, JustificatifDto, LienJustificatifDto, LigneMaClasseDto, LotFeuilleBody,
-    LotFeuilleDto, MissionDelegueDto, MotifAsdDto, NatureMotifDto, NumeroFauxDto, ParamFamilleDto,
-    PauseRelanceDto, PointerLigneBody, QualifierEpisodeBody, RectificationDto, RegleAsdDto,
-    RequalifierEpisodeBody, SelectionMasseBody, SituationAccueilDto, ValiderAppelBody,
+    IncoherenceV2Dto, JustificatifDto, LectureJustificatifDto, LienJustificatifDto,
+    LigneMaClasseDto, LotFeuilleBody, LotFeuilleDto, MissionDelegueDto, MotifAsdDto,
+    NatureMotifDto, NumeroFauxDto, ParamFamilleDto, PauseRelanceDto, PointerLigneBody,
+    QualifierEpisodeBody, RectificationDto, RegleAsdDto, RequalifierEpisodeBody,
+    SelectionMasseBody, SituationAccueilDto, ValiderAppelBody,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -258,6 +259,19 @@ impl ApiClient {
         self.appel(Methode::Get, "/pilotage/ma-classe", None).await
     }
 
+    /// `GET /assiduite/ma-classe/{classe}/jour` : absences et retards du jour (professeur principal).
+    pub async fn classe_jour(
+        &self,
+        classe_id: Uuid,
+    ) -> Result<ent_types::assiduite::ClasseJourDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/assiduite/ma-classe/{classe_id}/jour"),
+            None,
+        )
+        .await
+    }
+
     pub async fn ma_classe(&self) -> Result<Vec<LigneMaClasseDto>, ApiError> {
         self.appel(Methode::Get, "/assiduite/ma-classe", None).await
     }
@@ -292,6 +306,33 @@ impl ApiClient {
         self.appel(
             Methode::Get,
             &format!("/assiduite/episodes/{id}/justificatifs"),
+            None,
+        )
+        .await
+    }
+
+    /// Retirer un justificatif déposé par erreur (la pièce n'est plus présentée, la trace reste).
+    pub async fn retirer_piece_justificative(
+        &self,
+        id: Uuid,
+        justificatif_id: Uuid,
+    ) -> Result<JustificatifDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/assiduite/episodes/{id}/justificatifs/{justificatif_id}/retirer"),
+            None,
+        )
+        .await
+    }
+
+    /// Qui a ouvert les pièces de cette absence.
+    pub async fn lectures_justificatifs(
+        &self,
+        id: Uuid,
+    ) -> Result<Vec<LectureJustificatifDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/assiduite/episodes/{id}/justificatifs/lectures"),
             None,
         )
         .await

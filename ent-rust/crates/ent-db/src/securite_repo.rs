@@ -32,6 +32,8 @@ pub struct PolitiqueSecurite {
     pub passkey_obligatoire_roles: Vec<String>,
     /// Délai avant l'effet d'une réinitialisation de passkeys par la direction (0, 4 ou 24 heures ; 0 par défaut).
     pub passkey_reset_delai_heures: i32,
+    /// L'obligation ne vaut qu'à partir de ce jour (date de l'établissement) ; `None` : tout de suite.
+    pub passkey_obligatoire_le: Option<chrono::NaiveDate>,
 }
 
 impl PgEnt {
@@ -40,17 +42,17 @@ impl PgEnt {
         &self,
         etablissement_id: Uuid,
     ) -> Result<PolitiqueSecurite, EntDbError> {
-        let row: Option<(Vec<String>, i32)> = sqlx::query_as(
-            "SELECT passkey_obligatoire_roles, passkey_reset_delai_heures FROM ent_politique_securite
+        let row: Option<(Vec<String>, i32, Option<chrono::NaiveDate>)> = sqlx::query_as(
+            "SELECT passkey_obligatoire_roles, passkey_reset_delai_heures, passkey_obligatoire_le FROM ent_politique_securite
               WHERE etablissement_id = $1",
         )
         .bind(etablissement_id)
         .fetch_optional(&mut *crate::tenant_tx::TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
         .await
         .map_err(db)?;
-        let (passkey_obligatoire_roles, passkey_reset_delai_heures) =
-            row.unwrap_or_else(|| (self.roles_passkey_par_defaut(), 0));
-        Ok(PolitiqueSecurite { passkey_obligatoire_roles, passkey_reset_delai_heures })
+        let (passkey_obligatoire_roles, passkey_reset_delai_heures, passkey_obligatoire_le) =
+            row.unwrap_or_else(|| (self.roles_passkey_par_defaut(), 0, None));
+        Ok(PolitiqueSecurite { passkey_obligatoire_roles, passkey_reset_delai_heures, passkey_obligatoire_le })
     }
 
     /// Rôles soumis à la passkey tant que la politique n'a jamais été fixée (audit S3).
@@ -68,9 +70,40 @@ impl PgEnt {
             return Ok(false);
         };
         let p = self.politique_securite(etablissement_id).await?;
-        Ok(p.passkey_obligatoire_roles
-            .iter()
-            .any(|r| Role::parse(r) == Some(parsed)))
+        if !p.passkey_obligatoire_roles.iter().any(|r| Role::parse(r) == Some(parsed)) {
+            return Ok(false);
+        }
+        match p.passkey_obligatoire_le {
+            Some(le) => Ok(self.aujourdhui_etablissement(etablissement_id).await? >= le),
+            None => Ok(true),
+        }
+    }
+
+    /// Fixe le jour à partir duquel la passkey est obligatoire (`None` : tout de suite). À appeler avant
+    /// d'enregistrer les rôles, qui ferme les sessions des comptes soumis dès maintenant.
+    pub async fn definir_date_passkey_for_actor(
+        &self,
+        etablissement_id: Uuid,
+        actor_role: &str,
+        le: Option<chrono::NaiveDate>,
+    ) -> Result<(), EntDbError> {
+        if !matches!(Role::parse(actor_role), Some(Role::Admin | Role::Direction)) {
+            return Err(EntDbError::Forbidden);
+        }
+        let defaut = self.roles_passkey_par_defaut();
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        sqlx::query(
+            "INSERT INTO ent_politique_securite (etablissement_id, passkey_obligatoire_roles, passkey_obligatoire_le)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (etablissement_id) DO UPDATE SET passkey_obligatoire_le = EXCLUDED.passkey_obligatoire_le, modifie_at = now()",
+        )
+        .bind(etablissement_id)
+        .bind(defaut)
+        .bind(le)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)
     }
 
     /// Passkey obligatoire pour **ce compte** dans cet établissement : la politique de
@@ -160,6 +193,12 @@ impl PgEnt {
         // Revue E5 : les sessions complètes déjà ouvertes par des comptes
         // désormais soumis et sans passkey sont fermées (la prochaine connexion
         // passe par l'enrôlement). La session de l'acteur est conservée.
+        let le = self.politique_securite(etablissement_id).await?.passkey_obligatoire_le;
+        let en_vigueur = match le {
+            Some(le) => self.aujourdhui_etablissement(etablissement_id).await? >= le,
+            None => true,
+        };
+        let soumis: &[String] = if en_vigueur { &canon } else { &[] };
         sqlx::query(
             "UPDATE ent_session s SET revoked_at = now()
                FROM ent_membership m
@@ -173,7 +212,7 @@ impl PgEnt {
                                  WHERE p.user_id = s.user_id)",
         )
         .bind(etablissement_id)
-        .bind(&canon)
+        .bind(soumis)
         .bind(actor_user_id)
         .execute(self.pool())
         .await
@@ -190,6 +229,7 @@ impl PgEnt {
         Ok(PolitiqueSecurite {
             passkey_obligatoire_roles: canon,
             passkey_reset_delai_heures: delai,
+            passkey_obligatoire_le: le,
         })
     }
 

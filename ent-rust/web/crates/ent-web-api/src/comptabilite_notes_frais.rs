@@ -178,6 +178,33 @@ impl ApiClient {
         self.appel(Methode::Get, &chemin, None).await
     }
 
+    /// `PUT /comptabilite/notes-frais/parametres` : seuls les champs présents changent.
+    pub async fn cg_modifier_notes_frais_parametres(
+        &self,
+        b: &ModifierNoteFraisParametreBody,
+    ) -> Result<NoteFraisParametreDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            "/comptabilite/notes-frais/parametres",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `PUT /comptabilite/notes-frais/bareme/{id}` : une tranche du barème, alors marquée confirmée.
+    pub async fn cg_modifier_bareme_km(
+        &self,
+        id: Uuid,
+        b: &ModifierBaremeKmBody,
+    ) -> Result<BaremeKmDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/comptabilite/notes-frais/bareme/{id}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
     /// `GET /comptabilite/notes-frais/bareme/estimer?distance_km=…&cv_fiscaux=…&date=…`.
     pub async fn cg_notes_frais_estimer(
         &self,

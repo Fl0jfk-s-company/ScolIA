@@ -22,6 +22,9 @@ use crate::noyau::navigation;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 
+/// Garde-fou de « tout charger » : 100 pages de 50 conversations.
+const PAGES_MAX: usize = 100;
+
 #[component]
 pub fn PageMessages() -> impl IntoView {
     let droits = use_droits();
@@ -37,9 +40,24 @@ pub fn PageMessages() -> impl IntoView {
     let dossier = RwSignal::new(String::new());
     // Les archivés ne sont renvoyés par le serveur que sur demande (personnel).
     let archives = Memo::new(move |_| Vue::depuis(&vue.get()) == Vue::Archives);
+    // Le personnel reçoit la boîte par pages : « plus anciennes » en ajoute une, sans en perdre au rafraîchissement.
+    let pages = RwSignal::new(1usize);
     let fils = LocalResource::new(move || {
         let avec_archives = archives.get();
-        async move { session::client().boite_messages(avec_archives).await }
+        let voulues = pages.get();
+        async move {
+            let client = session::client();
+            let (mut liste, mut suivant) = client.boite_messages_page(avec_archives, None).await?;
+            for _ in 1..voulues {
+                let Some(curseur) = suivant.take() else { break };
+                let (page, apres) = client
+                    .boite_messages_page(avec_archives, Some(&curseur))
+                    .await?;
+                liste.extend(page);
+                suivant = apres;
+            }
+            Ok::<_, ent_web_api::ApiError>((liste, suivant.is_some()))
+        }
     });
     suivre_le_flux(Callback::new(move |_| fils.refetch()));
 
@@ -122,7 +140,7 @@ pub fn PageMessages() -> impl IntoView {
                 view! { <Segmente nom="msg-vue" legende="Afficher" options=options valeur=vue/> }
             }}
             {move || {
-                let liste = fils.get().and_then(Result::ok).unwrap_or_default();
+                let liste = fils.get().and_then(Result::ok).map(|(l, _)| l).unwrap_or_default();
                 let ds = dossiers(&liste);
                 (droits.get().messagerie_personnel && !ds.is_empty())
                     .then(|| {
@@ -139,8 +157,17 @@ pub fn PageMessages() -> impl IntoView {
                 <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| fils.refetch())/>
             }
                 .into_any(),
-            Some(Ok(liste)) => view! {
+            Some(Ok((liste, encore))) => view! {
                 <ListeFils fils=liste vue=vue recherche=recherche dossier=dossier/>
+                {encore.then(|| view! {
+                    <p class="texte-attenue">"Seules les conversations les plus récentes sont affichées ; la recherche porte sur elles."</p>
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| pages.update(|p| *p += 1))>
+                        "Voir les plus anciennes"
+                    </Bouton>
+                    <Bouton variante=Variante::Discret on_click=Callback::new(move |_| pages.set(PAGES_MAX))>
+                        "Tout charger pour chercher"
+                    </Bouton>
+                })}
             }
                 .into_any(),
         }}
@@ -250,7 +277,7 @@ fn LienVigilance() -> impl IntoView {
         async move {
             d.messagerie_personnel
                 && !d.direction
-                && session::client().vigilance_messagerie().await.is_ok()
+                && session::client().vigilance_ouverte().await == Ok(true)
         }
     });
     view! {

@@ -2455,6 +2455,7 @@ async fn repas_au_reel_d_une_periode_par_foyer() {
         article_id: art.id,
         du: d(2026, 10, 1),
         au: d(2026, 10, 31),
+        article_panier_id: None,
         exclus: Vec::new(),
         apercu: true,
     };

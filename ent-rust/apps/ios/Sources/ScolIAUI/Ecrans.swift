@@ -83,8 +83,11 @@ struct Ligne: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading) {
-                Text(titre)
-                if let d = detail, !d.isEmpty { Text(d).font(Academie.police(.subheadline)).foregroundStyle(.secondary) }
+                // Jamais tronqué par « … » : dans une rangée à boutons, la hauteur suit le texte.
+                Text(titre).fixedSize(horizontal: false, vertical: true)
+                if let d = detail, !d.isEmpty {
+                    Text(d).font(Academie.police(.subheadline)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer()
             if let d = droite { Text(d).font(Academie.police(.headline)) }

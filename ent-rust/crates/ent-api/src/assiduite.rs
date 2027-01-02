@@ -83,6 +83,7 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/episodes/{id}/propositions", post(proposer))
         .route("/assiduite/mes-episodes", get(mes_episodes))
         .route("/assiduite/ma-classe", get(ma_classe))
+        .route("/assiduite/ma-classe/{classe_id}/jour", get(classe_jour))
         .route("/assiduite/feuille-secours", get(feuille_secours))
         .route("/assiduite/eleves/{eleve_id}/episodes", get(episodes_famille))
         .route("/assiduite/episodes/{id}/justificatifs", get(justificatifs).post(deposer_justificatif).layer(corps_fichier()))
@@ -402,6 +403,12 @@ async fn ma_classe(State(state): State<AppState>, session: EntSession)
     state.ent.assiduite_ma_classe_for_actor(session.etablissement_id, session.user_id, &session.role).await.map(Json).map_err(map_db)
 }
 
+/// Page de la classe : absences et retards du jour, pour son professeur principal.
+async fn classe_jour(State(state): State<AppState>, session: EntSession, Path(classe_id): Path<Uuid>)
+    -> Res<Json<ent_types::assiduite::ClasseJourDto>> {
+    state.ent.assiduite_classe_jour_for_actor(session.etablissement_id, session.user_id, &session.role, classe_id).await.map(Json).map_err(map_db)
+}
+
 /// Vue du professeur : l'état de régularisation des épisodes de ses séances, sans motif (R-AS21).
 async fn mes_episodes(State(state): State<AppState>, session: EntSession, Query(q): Query<JourQuery>) -> Res<Json<Vec<EpisodeVueProfesseur>>> {
     let depuis = match q.jour {
@@ -459,7 +466,7 @@ async fn retirer_justificatif(State(state): State<AppState>, session: EntSession
     state.ent.retirer_justificatif_for_actor(session.etablissement_id, session.user_id, &session.role, id, jid).await.map(Json).map_err(map_db)
 }
 
-async fn lectures_justificatifs(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<(Uuid, Uuid, bool, chrono::DateTime<chrono::Utc>)>>> {
+async fn lectures_justificatifs(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_types::assiduite::LectureJustificatifDto>>> {
     state.ent.lectures_justificatifs_for_actor(session.etablissement_id, session.user_id, &session.role, id).await.map(Json).map_err(map_db)
 }
 

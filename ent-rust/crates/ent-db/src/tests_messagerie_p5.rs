@@ -28,6 +28,7 @@ async fn p5_f1_un_lot_plein_d_avis_verrouilles_ne_affame_pas_les_avis_libres() {
         cast.direction.user_id,
         cast.parent_lea.user_id,
     );
+    crate::tests_messagerie_p2::vider_les_avis_du_jeu(&ent, etab).await;
     let (fil, _) = fil_de_lily(&ent, &cast, "Lot affamé").await;
     let m1 = message_differe(&ent, etab, dir, fil, "Verrouillé 1").await;
     let m2 = message_differe(&ent, etab, dir, fil, "Verrouillé 2").await;

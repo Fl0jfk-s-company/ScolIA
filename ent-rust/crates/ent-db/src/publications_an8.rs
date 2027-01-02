@@ -76,7 +76,7 @@ fn rep_de(l: LigneRep, moi: Uuid) -> PublicationRepresentantDto {
         auteur_est_moi: l.auteur_user_id == moi,
         publiee_le: l.publiee_le,
         nb_destinataires: l.nb_destinataires,
-        nb_lues: l.nb_lues,
+        nb_lues: (l.nb_lues >= 5).then_some(l.nb_lues),
         suspendue: l.suspendue,
         suspension_limite: l.limite,
         suspension_motif: l.motif,

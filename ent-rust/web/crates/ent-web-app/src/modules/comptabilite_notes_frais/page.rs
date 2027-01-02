@@ -1,6 +1,8 @@
 //! Écran des notes de frais (CG6b) : mes notes, saisie, file du valideur, du comptable et du règlement, totaux par personne.
 
-use ent_types::comptabilite_notes_frais::{LigneNoteFraisBody, NoteFraisDetailDto, NoteFraisDto};
+use ent_types::comptabilite_notes_frais::{
+    BaremeKmDto, LigneNoteFraisBody, NoteFraisDetailDto, NoteFraisDto, NoteFraisParametreDto,
+};
 use ent_web_api::ApiError;
 use ent_web_ui::{
     Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Variante,
@@ -43,6 +45,8 @@ pub fn PageNotesFrais() -> impl IntoView {
     let totaux = LocalResource::new(|| async { session::client().cg_notes_frais_totaux().await });
     let bareme =
         LocalResource::new(|| async { session::client().cg_notes_frais_bareme(None).await });
+    let parametres =
+        LocalResource::new(|| async { session::client().cg_notes_frais_parametres().await });
     let detail = LocalResource::new(move || {
         let id = choisie.get();
         async move {
@@ -59,6 +63,8 @@ pub fn PageNotesFrais() -> impl IntoView {
         a_regler.refetch();
         totaux.refetch();
         detail.refetch();
+        parametres.refetch();
+        bareme.refetch();
     }));
     let droits = move || {
         let m = moteur.get();
@@ -135,8 +141,28 @@ pub fn PageNotesFrais() -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| bareme.refetch())/> }.into_any(),
                 Some(Ok(l)) => view! {
                     <ul class="voy-liste voy-liste--simple">
-                        {l.iter().map(|b| view! { <li class="voy-ligne">{phrase_bareme(b)}</li> }).collect_view()}
+                        {l.into_iter().map(|b| view! {
+                            <li class="voy-ligne">
+                                <span>{phrase_bareme(&b)}</span>
+                                {move || moteur.get().a("comptabilite.parametrer")
+                                    .then(|| view! { <ModifierTranche tranche=b.clone() ecriture=ecriture/> })}
+                            </li>
+                        }).collect_view()}
                     </ul>
+                }.into_any(),
+            }}
+        </section>
+        <section aria-labelledby="nf-reglages">
+            <h2 id="nf-reglages" class="vs-section-titre">"Réglages des notes de frais"</h2>
+            {move || match parametres.get() {
+                None => view! { <Squelette lignes=1 libelle="Chargement des réglages…"/> }.into_any(),
+                Some(Err(ent_web_api::ApiError::Interdit(_))) => ().into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| parametres.refetch())/> }.into_any(),
+                Some(Ok(p)) => view! {
+                    <p>{format!("La direction valide aussi une note au-delà de {}. Une dépense au-delà de {} demande un motif. Une dépense de plus de {} jours ne se soumet plus.",
+                        euros(p.plafond_note_centimes), euros(p.plafond_ligne_centimes), p.anciennete_max_jours)}</p>
+                    {move || moteur.get().a("comptabilite.parametrer")
+                        .then(|| view! { <ModifierReglages actuels=p.clone() ecriture=ecriture/> })}
                 }.into_any(),
             }}
         </section>
@@ -534,5 +560,82 @@ fn ActionNote(id: Uuid, action: &'static str, ecriture: Ecriture) -> impl IntoVi
             })>{libelle}</Bouton>
         }
         .into_any()
+    }
+}
+
+#[component]
+fn ModifierReglages(actuels: NoteFraisParametreDto, ecriture: Ecriture) -> impl IntoView {
+    let note = RwSignal::new(saisie_depuis_centimes(actuels.plafond_note_centimes));
+    let ligne = RwSignal::new(saisie_depuis_centimes(actuels.plafond_ligne_centimes));
+    let anciennete = RwSignal::new(actuels.anciennete_max_jours.to_string());
+    let erreur = RwSignal::new(None::<String>);
+    view! {
+        <details>
+            <summary>"Modifier les réglages"</summary>
+            <ChampTexte id="nf-r-note" libelle="Plafond d'une note avant la direction (€)" valeur=note inputmode="decimal"/>
+            <ChampTexte id="nf-r-ligne" libelle="Plafond d'une dépense sans motif (€)" valeur=ligne inputmode="decimal"/>
+            <ChampTexte id="nf-r-age" libelle="Ancienneté maximale d'une dépense (jours)" valeur=anciennete inputmode="numeric"/>
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                match composer_parametres_notes(&note.get_untracked(), &ligne.get_untracked(), &anciennete.get_untracked()) {
+                    Err(m) => erreur.set(Some(m)),
+                    Ok(b) => {
+                        erreur.set(None);
+                        ecriture.lancer(async move {
+                            session::client().cg_modifier_notes_frais_parametres(&b).await?;
+                            Ok("Réglages des notes de frais enregistrés.".to_string())
+                        })
+                    }
+                }
+            })>"Enregistrer les réglages"</Bouton>
+        </details>
+    }
+}
+
+#[component]
+fn ModifierTranche(tranche: BaremeKmDto, ecriture: Ecriture) -> impl IntoView {
+    let id = tranche.id;
+    let d1 = RwSignal::new(tranche.d1_max_km.to_string());
+    let d2 = RwSignal::new(tranche.d2_max_km.to_string());
+    let t1 = RwSignal::new(saisie_depuis_millimes(tranche.tranche1_milli));
+    let t2 = RwSignal::new(saisie_depuis_millimes(tranche.tranche2_milli));
+    let forfait = RwSignal::new(saisie_depuis_centimes(tranche.tranche2_forfait_centimes));
+    let t3 = RwSignal::new(saisie_depuis_millimes(tranche.tranche3_milli));
+    let erreur = RwSignal::new(None::<String>);
+    let resume = format!(
+        "Modifier la tranche {} à {} CV",
+        tranche.cv_min, tranche.cv_max
+    );
+    view! {
+        <details>
+            <summary>{resume}</summary>
+            <ChampTexte id=format!("nf-b-d1-{id}") libelle="Première borne (km)" valeur=d1 inputmode="numeric"/>
+            <ChampTexte id=format!("nf-b-t1-{id}") libelle="Jusqu'à la première borne (€ par km)" valeur=t1 inputmode="decimal"/>
+            <ChampTexte id=format!("nf-b-d2-{id}") libelle="Seconde borne (km)" valeur=d2 inputmode="numeric"/>
+            <ChampTexte id=format!("nf-b-t2-{id}") libelle="Entre les deux bornes (€ par km)" valeur=t2 inputmode="decimal"/>
+            <ChampTexte id=format!("nf-b-f-{id}") libelle="Forfait ajouté entre les deux bornes (€)" valeur=forfait inputmode="decimal"/>
+            <ChampTexte id=format!("nf-b-t3-{id}") libelle="Au-delà de la seconde borne (€ par km)" valeur=t3 inputmode="decimal"/>
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let saisie = SaisieBareme {
+                    d1: &d1.get_untracked(),
+                    d2: &d2.get_untracked(),
+                    tranche1: &t1.get_untracked(),
+                    tranche2: &t2.get_untracked(),
+                    forfait: &forfait.get_untracked(),
+                    tranche3: &t3.get_untracked(),
+                };
+                match composer_bareme(saisie) {
+                    Err(m) => erreur.set(Some(m)),
+                    Ok(b) => {
+                        erreur.set(None);
+                        ecriture.lancer(async move {
+                            session::client().cg_modifier_bareme_km(id, &b).await?;
+                            Ok("Tranche du barème enregistrée et confirmée.".to_string())
+                        })
+                    }
+                }
+            })>"Enregistrer la tranche"</Bouton>
+        </details>
     }
 }

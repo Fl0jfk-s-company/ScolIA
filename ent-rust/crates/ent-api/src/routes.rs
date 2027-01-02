@@ -720,6 +720,7 @@ pub fn router() -> Router<AppState> {
         .route("/messagerie/mon-export", get(exporter_mes_echanges))
         // M10a : référents de la vigilance (désignés par la direction) et indicateur sans contenu (MSG-228).
         .route("/messagerie/vigilance", get(vigilance_messagerie))
+        .route("/messagerie/vigilance/acces", get(vigilance_acces))
         .route("/messagerie/vigilance/referents/{user_id}", post(designer_referent_vigilance).delete(retirer_referent_vigilance))
         // M8a : gestes sur ses fils (muet, sortie de l'élève), mention d'encadrement, alerte de rédaction (majorité).
         .route("/messages/fils/{id}/muet", post(rendre_fil_muet))
@@ -10770,6 +10771,18 @@ async fn flux_messagerie(
 }
 
 /// MSG-228 : l'indicateur de vigilance, pour le seul référent désigné.
+async fn vigilance_acces(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let ouvert = state
+        .ent
+        .vigilance_ouverte_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "ouvert": ouvert })))
+}
+
 async fn vigilance_messagerie(
     State(state): State<AppState>,
     session: EntSession,
@@ -14680,6 +14693,14 @@ pub struct PolitiqueSecuriteDto {
     /// l'écriture : inchangé.
     #[serde(default)]
     pub passkey_reset_delai_heures: Option<i32>,
+    /// `AAAA-MM-JJ` : jour à partir duquel la passkey est obligatoire ; `""` : tout de suite. Absent à
+    /// l'écriture : inchangé.
+    #[serde(default)]
+    pub passkey_obligatoire_le: Option<String>,
+}
+
+fn date_passkey(le: Option<chrono::NaiveDate>) -> Option<String> {
+    Some(le.map(|d| d.to_string()).unwrap_or_default())
 }
 
 async fn get_politique_securite(
@@ -14697,6 +14718,7 @@ async fn get_politique_securite(
     Ok(Json(PolitiqueSecuriteDto {
         passkey_obligatoire_roles: p.passkey_obligatoire_roles,
         passkey_reset_delai_heures: Some(p.passkey_reset_delai_heures),
+        passkey_obligatoire_le: date_passkey(p.passkey_obligatoire_le),
     }))
 }
 
@@ -14705,6 +14727,18 @@ async fn put_politique_securite(
     session: EntSession,
     Json(body): Json<PolitiqueSecuriteDto>,
 ) -> Result<Json<PolitiqueSecuriteDto>, (StatusCode, String)> {
+    if let Some(t) = body.passkey_obligatoire_le.as_deref().map(str::trim) {
+        let le = if t.is_empty() {
+            None
+        } else {
+            Some(t.parse::<chrono::NaiveDate>().map_err(|_| (StatusCode::BAD_REQUEST, "date attendue : AAAA-MM-JJ".to_string()))?)
+        };
+        state
+            .ent
+            .definir_date_passkey_for_actor(session.etablissement_id, &session.role, le)
+            .await
+            .map_err(map_db)?;
+    }
     let p = state
         .ent
         .definir_politique_securite_for_actor(
@@ -14719,6 +14753,7 @@ async fn put_politique_securite(
     Ok(Json(PolitiqueSecuriteDto {
         passkey_obligatoire_roles: p.passkey_obligatoire_roles,
         passkey_reset_delai_heures: Some(p.passkey_reset_delai_heures),
+        passkey_obligatoire_le: date_passkey(p.passkey_obligatoire_le),
     }))
 }
 

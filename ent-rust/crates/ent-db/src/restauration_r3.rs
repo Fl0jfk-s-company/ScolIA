@@ -467,6 +467,28 @@ impl PgEnt {
             .collect())
     }
 
+    /// Premier jour après `apres` où ce service ouvre (jours de la semaine et calendrier) : la date proposée
+    /// d'emblée par l'écran de prévision. À défaut dans les quatre mois, le lendemain.
+    pub async fn repas_prochain_jour_de_service_for_actor(
+        &self,
+        etab: Uuid,
+        role: &str,
+        activite: Uuid,
+        apres: NaiveDate,
+    ) -> Result<NaiveDate, EntDbError> {
+        Self::exiger_self(role)?;
+        let (_, ouverture) = self.repas_service(etab, activite).await?;
+        let demain = apres + chrono::Duration::days(1);
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let fermetures = fermetures_restauration(&mut tx, etab, demain, apres + chrono::Duration::days(120)).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(demain
+            .iter_days()
+            .take(120)
+            .find(|j| service_ouvert_le(ouverture, *j, &fermetures))
+            .unwrap_or(demain))
+    }
+
     /// Prévision d'un jour et d'un service (RES-180, 182, 183).
     pub async fn repas_effectif_for_actor(
         &self,

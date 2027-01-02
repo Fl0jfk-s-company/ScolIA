@@ -1,7 +1,8 @@
 //! Logique pure de l'aperçu du solde de sortie : lecture de la date, phrases. Aucun calcul d'argent ici : le serveur calcule.
 
 use chrono::NaiveDate;
-use ent_web_api::types_finances::ApercuSortieDto;
+use ent_web_api::types_finances::{ApercuSortieDto, LigneReleveSortieDto};
+use uuid::Uuid;
 
 use crate::modules::finances::modele::euros;
 
@@ -116,6 +117,29 @@ pub fn phrase_arret(r: &ent_web_api::types_finances::ArretPrelevementsDto) -> St
     t
 }
 
+/// Solde du relevé une fois les avoirs de sortie déduits.
+pub fn phrase_solde(a: &ApercuSortieDto) -> String {
+    let reste: i64 = a.releve.iter().map(|l| l.reste_centimes).sum();
+    let solde = reste - a.total_credit_centimes;
+    match solde {
+        s if s > 0 => format!("Reste dû sur ces factures : {}. Après les avoirs de sortie : {} à régler.", euros(reste), euros(s)),
+        0 => format!("Reste dû sur ces factures : {}. Après les avoirs de sortie : tout est soldé.", euros(reste)),
+        s => format!("Reste dû sur ces factures : {}. Après les avoirs de sortie : {} à rendre à la famille.", euros(reste), euros(-s)),
+    }
+}
+
+/// Foyers qui doivent encore quelque chose : identifiant, nom, reste.
+pub fn restes_par_foyer(lignes: &[LigneReleveSortieDto]) -> Vec<(Uuid, String, i64)> {
+    let mut out: Vec<(Uuid, String, i64)> = Vec::new();
+    for l in lignes.iter().filter(|l| l.reste_centimes > 0) {
+        match out.iter_mut().find(|x| x.0 == l.foyer_id) {
+            Some(x) => x.2 += l.reste_centimes,
+            None => out.push((l.foyer_id, l.foyer.clone(), l.reste_centimes)),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,6 +147,7 @@ mod tests {
 
     fn apercu(avoirs: &[i64], prelev: (i64, i64)) -> ApercuSortieDto {
         ApercuSortieDto {
+            releve: Vec::new(),
             date_sortie: "2027-01-15".parse().unwrap(),
             avoirs: avoirs
                 .iter()
@@ -188,5 +213,30 @@ mod tests {
             ..Default::default()
         };
         assert!(phrase_arret(&fait).contains("refaites-le"));
+    }
+
+    #[test]
+    fn solde_et_restes_par_foyer() {
+        let f = Uuid::from_u128(1);
+        let l = |reste| LigneReleveSortieDto {
+            numero: "F1".into(),
+            foyer_id: f,
+            foyer: "Durand".into(),
+            libelle: "Scolarité".into(),
+            emise_le: None,
+            total_centimes: reste,
+            regle_centimes: 0,
+            reste_centimes: reste,
+            partagee: false,
+        };
+        let mut a = apercu(&[5000], (0, 0));
+        a.releve = vec![l(3000), l(1000), l(0)];
+        assert_eq!(
+            restes_par_foyer(&a.releve),
+            vec![(f, "Durand".to_string(), 4000)]
+        );
+        assert!(phrase_solde(&a).contains("à rendre à la famille"));
+        a.releve = vec![l(9000)];
+        assert!(phrase_solde(&a).contains("à régler"));
     }
 }

@@ -1,0 +1,9 @@
+{
+  "route": "GET /portail/langue",
+  "statut": 200,
+  "corps": {
+    "droite_a_gauche": false,
+    "langue": "fr",
+    "phrases": []
+  }
+}

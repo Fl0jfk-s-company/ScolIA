@@ -283,7 +283,7 @@ struct EcranMonPai: View {
                 Text(indisponible)
             }
         }
-        .navigationTitle("Projet d'accueil individualisé")
+        .navigationTitle("PAI")
         .task { infirmerie = await lignesInfirmerie(modele) }
         .masqueSiCapture()
     }

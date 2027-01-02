@@ -3,8 +3,8 @@
 //! transporte et affiche ses refus. Aucune facturation ici : elle reste hors d'ScolIA tant que D-034 le décide.
 
 use ent_web_api::{
-    AcompteVoyage, ApiError, AvoirVoyage, BordereauVoyage, LigneBordereauVoyage,
-    LignePaiementVoyage, ReportVoyage,
+    AcompteVoyage, ApiError, AvoirVoyage, BordereauVoyage, ContournementVoyage,
+    LigneBordereauVoyage, LignePaiementVoyage, ReportVoyage,
 };
 use ent_web_ui::{Bouton, Case, ChampTexte, Selection, Squelette, Taille, Variante};
 use leptos::prelude::*;
@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::argent::{
     euros, lire_part, montant_renseigne, nom_de, noms_des_parts, options_parts, sans_doublon, Noms,
 };
+use super::argent_gestes::autorisation;
 use crate::noyau::cle_envoi::CleEnvoi;
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::erreurs::ErreurChargement;
@@ -225,7 +226,13 @@ fn ListeReports(
 
 /// Acomptes aux prestataires : créer, constater le paiement, annuler avec motif.
 #[component]
-pub fn PanneauAcomptes(id: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
+pub fn PanneauAcomptes(
+    id: Uuid,
+    version: RwSignal<u32>,
+    /// Autorisations de seconde personne : employées au moment du geste.
+    autorisations: RwSignal<Vec<ContournementVoyage>>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let l =
         LocalResource::new(
             move || async move { session::client().voyage_argent_acomptes(id).await },
@@ -247,7 +254,7 @@ pub fn PanneauAcomptes(id: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> 
                     <ChampTexte id="voy-acompte-motif" libelle="Motif d'une annulation (obligatoire)" valeur=motif/>
                 })}
                 <ul class="voy-liste">
-                    {v.into_iter().map(|a| view! { <CarteAcompte id=id a=a motif=motif ecriture=ecriture/> }).collect_view()}
+                    {v.into_iter().map(|a| view! { <CarteAcompte id=id a=a motif=motif autorisations=autorisations ecriture=ecriture/> }).collect_view()}
                 </ul>
                 {move || prestataires.get().map(|r| match r {
                     Err(e) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| prestataires.refetch())/> }.into_any(),
@@ -276,8 +283,9 @@ pub fn PanneauAcomptes(id: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> 
                             ecriture.erreur.set(Some("Le libellé et le montant sont obligatoires.".into()));
                             return;
                         }
+                        let c = autorisation(&autorisations.get_untracked(), "acompte_creer", None, Some(pid));
                         ecriture.lancer(async move {
-                            sans_doublon(session::client().voyage_argent_creer_acompte(id, pid, &li, &mt, jour).await, version)?;
+                            sans_doublon(session::client().voyage_argent_creer_acompte(id, pid, &li, &mt, jour, c).await, version)?;
                             Ok("Acompte prévu.".to_string())
                         });
                     })>"Prévoir l'acompte"</Bouton>
@@ -291,6 +299,7 @@ fn CarteAcompte(
     id: Uuid,
     a: AcompteVoyage,
     motif: RwSignal<String>,
+    autorisations: RwSignal<Vec<ContournementVoyage>>,
     ecriture: Ecriture,
 ) -> impl IntoView {
     let aid = a.id;
@@ -304,8 +313,9 @@ fn CarteAcompte(
                 <Bouton variante=Variante::Primaire taille=Taille::Compacte en_cours=ecriture.en_cours
                     libelle_accessible=format!("Constater le paiement de l'acompte {}", a.libelle)
                     on_click=Callback::new(move |_| {
+                        let c = autorisation(&autorisations.get_untracked(), "acompte_payer", Some(aid), None);
                         ecriture.lancer(async move {
-                            session::client().voyage_argent_payer_acompte(id, aid, None).await?;
+                            session::client().voyage_argent_payer_acompte(id, aid, None, c).await?;
                             Ok("Paiement de l'acompte constaté.".to_string())
                         });
                     })>"Constater le paiement"</Bouton>
@@ -320,8 +330,9 @@ fn CarteAcompte(
                             ecriture.erreur.set(Some("Indiquez le motif de l'annulation.".into()));
                             return;
                         }
+                        let c = autorisation(&autorisations.get_untracked(), "acompte_annuler", Some(aid), None);
                         ecriture.lancer(async move {
-                            session::client().voyage_argent_annuler_acompte(id, aid, &m).await?;
+                            session::client().voyage_argent_annuler_acompte(id, aid, &m, c).await?;
                             Ok("Acompte annulé.".to_string())
                         });
                     })>"Annuler"</Bouton>

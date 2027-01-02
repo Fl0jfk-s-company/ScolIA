@@ -46,6 +46,8 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     "lien_remerciement_taxe(id)", // préfixe du relais (`ent-web-api::apprentissage_qualite`)
     "ent_web_api::lien_export_attentes(id)", // préfixe du relais (`ent-web-api::publications_attentes`)
     "fichier", // `data:` CSV fabriqué par `adresse_donnees_csv` (heures_structure/listes.rs)
+    // Lien rendu par le serveur : relatif, `adresse_signee` lui ajoute le préfixe du relais ; signé du stockage, pris tel quel.
+    "session::client().adresse_signee(&url)",
     // `data:` fabriquées par `cdi/modele.rs::adresse_fichier` (test de `modele`).
     "ticket",
     "avis_de_somme_data",

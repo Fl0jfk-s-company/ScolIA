@@ -11,7 +11,7 @@ struct EcranDemandesFamille: View {
 
     var body: some View {
         AvecEnfants(modele: modele) { enfant in Changements(modele: modele, enfant: enfant) }
-            .navigationTitle("Signaler un changement")
+            .navigationTitle("Changements")
             .masqueSiCapture()
     }
 }

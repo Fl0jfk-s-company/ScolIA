@@ -305,6 +305,25 @@ fn CarteReduction(r: ReductionDto, accorder: bool, ecriture: Ecriture) -> impl I
                 {if r.categories.is_empty() { String::new() } else { format!(" · {}", libelle_categories(&r.categories)) }}
             </p>
             {par_eleve.then(|| view! { <p>{format!("{} élève(s) bénéficiaire(s).", r.eleves.len())}</p> })}
+            {(par_eleve && !r.beneficiaires.is_empty()).then(|| view! {
+                <ul class="voy-liste voy-liste--simple" aria-label="Bénéficiaires">
+                    {r.beneficiaires.iter().map(|b| {
+                        let (eid, nom) = (b.eleve_id, b.nom.clone());
+                        view! {
+                            <li class="voy-ligne">
+                                <span>{format!("{}{}", b.nom, phrase_periode(b.du, b.au))}</span>
+                                {accorder.then(|| view! {
+                                    <Bouton variante=Variante::Secondaire
+                                        libelle_accessible=format!("Choisir {nom} pour retirer ou dater le retrait")
+                                        on_click=Callback::new({ let nom = nom.clone(); move |_| choix.set(Some((eid, nom.clone()))) })>
+                                        "Choisir"
+                                    </Bouton>
+                                })}
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            })}
             {(accorder && par_eleve).then(|| view! {
                 <RechercheEleve
                     id=format!("red-eleve-{id}")
@@ -416,6 +435,17 @@ fn Creation(annee: RwSignal<String>, fratrie: bool, ecriture: Ecriture) -> impl 
         >
             "Créer la réduction"
         </Bouton>
+    }
+}
+
+/// Dates d'un droit à réduction, en clair ; rien si la réduction vaut toute l'année.
+fn phrase_periode(du: Option<chrono::NaiveDate>, au: Option<chrono::NaiveDate>) -> String {
+    let f = |d: chrono::NaiveDate| d.format("%d/%m/%Y").to_string();
+    match (du, au) {
+        (Some(d), Some(a)) => format!(" — du {} au {}", f(d), f(a)),
+        (Some(d), None) => format!(" — à partir du {}", f(d)),
+        (None, Some(a)) => format!(" — jusqu'au {}", f(a)),
+        (None, None) => String::new(),
     }
 }
 

@@ -134,7 +134,14 @@ pub fn PageStages() -> impl IntoView {
             if o.is_empty() {
                 view! {
                     {move || moteur.get().a_etablissement("sante.saisir").then(|| view! { <reglementaire::SectionAptitudes/> })}
-                    <Squelette lignes=3 libelle="Chargement des stages…"/>
+                    {move || if moteur.get().charge() {
+                        view! {
+                            <p>"La gestion des périodes et des organismes est réservée à qui s'occupe des stages."</p>
+                            <p><a href=crate::noyau::navigation::SUIVI_STAGES>"Suivi des stages dont vous êtes référent"</a></p>
+                        }.into_any()
+                    } else {
+                        view! { <Squelette lignes=3 libelle="Chargement des stages…"/> }.into_any()
+                    }}
                     <p><a href=crate::noyau::navigation::MES_CONVENTIONS_STAGE>"Mes conventions de stage"</a></p>
                 }.into_any()
             } else {

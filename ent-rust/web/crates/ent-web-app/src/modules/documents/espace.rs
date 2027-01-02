@@ -500,7 +500,7 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
                     remettre: anime.then_some(ouvrir_remise),
                     ..actions
                 };
-                view! { <Listing contenu=c espace=id actions=actions/> }.into_any()
+                view! { <Listing contenu=c espace=id actions=actions vue_eleve=comme_eleve.get_untracked()/> }.into_any()
             }
         }}
 
@@ -675,9 +675,10 @@ struct Actions {
 }
 
 #[component]
-fn Listing(contenu: Contenu, espace: Uuid, actions: Actions) -> impl IntoView {
+fn Listing(contenu: Contenu, espace: Uuid, actions: Actions, vue_eleve: bool) -> impl IntoView {
     let ecrire = contenu.peut_ecrire;
-    let membre = contenu.role.is_some();
+    // Un élève ne partage pas : en « vue élève », aucun bouton de partage.
+    let membre = contenu.role.is_some() && !vue_eleve;
     view! {
         <ul class="documents__lignes">
             {contenu.dossiers.into_iter().map(|d| view! { <LigneDossier d=d espace=espace ecrire=ecrire membre=membre actions=actions/> }).collect_view()}

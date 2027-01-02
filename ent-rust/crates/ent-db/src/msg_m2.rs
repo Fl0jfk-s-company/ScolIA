@@ -520,6 +520,54 @@ impl PgEnt {
 
     // ───────────────────────── Majorité (R-M12, raccord socle 4) ─────────────────────────
 
+    /// Tâche de fond : applique la majorité aux élèves dont un responsable siège encore dans un fil ouvert par
+    /// l'établissement. Rend le nombre de participations closes ; les messages déjà reçus restent lisibles.
+    pub async fn appliquer_majorite_messagerie_tache(&self) -> Result<u64, EntDbError> {
+        let cibles: Vec<(Uuid, Uuid)> = crate::tenant_tx::lire_par_etablissement(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("msg_majorite"),
+            "SELECT DISTINCT p.etablissement_id, f.eleve_id
+               FROM ent_msg_participant p
+               JOIN ent_msg_fil f ON f.etablissement_id = p.etablissement_id AND f.id = p.fil_id
+               JOIN ent_eleve e ON e.etablissement_id = f.etablissement_id AND e.id = f.eleve_id
+              WHERE p.au IS NULL AND p.cote = 'famille' AND f.nature = 'famille' AND f.origine = 'personnel'
+                AND f.foyer_id IS NULL
+                AND ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut,
+                                         ent_aujourdhui_etab(p.etablissement_id))",
+        )
+        .await?;
+        let borne = crate::service::etablissements_du_test();
+        let mut n = 0;
+        for (etab, eleve) in cibles {
+            if borne.as_ref().is_some_and(|b| !b.contains(&etab)) {
+                continue;
+            }
+            n += self.appliquer_majorite_eleve(etab, eleve).await?;
+        }
+        // Majorité saisie par erreur puis corrigée : les participations se rouvrent.
+        let retours: Vec<(Uuid, Uuid)> = crate::tenant_tx::lire_par_etablissement(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("msg_majorite"),
+            "SELECT DISTINCT p.etablissement_id, f.eleve_id
+               FROM ent_msg_participant p
+               JOIN ent_msg_fil f ON f.etablissement_id = p.etablissement_id AND f.id = p.fil_id
+               JOIN ent_eleve e ON e.etablissement_id = f.etablissement_id AND e.id = f.eleve_id
+              WHERE p.motif_sortie = 'majorite'
+                AND NOT coalesce(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision,
+                                     e.date_naissance_statut, ent_aujourdhui_etab(p.etablissement_id)), false)",
+        )
+        .await?;
+        for (etab, eleve) in retours {
+            if borne.as_ref().is_some_and(|b| !b.contains(&etab)) {
+                continue;
+            }
+            let mut tx = TenantTx::begin(self.pool(), etab).await?;
+            sqlx::query("SELECT ent_msg_majorite_annuler($1, $2)").bind(etab).bind(eleve).execute(&mut *tx).await?;
+            tx.commit().await?;
+        }
+        Ok(n)
+    }
+
     /// À la majorité de l'élève : ses responsables sortent des fils que l'établissement leur avait
     /// ouverts à son propos (`ent_msg_majorite_eleve`, motif codé `majorite`). Rend le nombre de
     /// participations closes. **Provisoire** : le socle 4 ne publie pas encore les droits conservés

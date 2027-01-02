@@ -69,6 +69,8 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/inscriptions/recours/{id}/reponse", post(repondre_recours))
         .route("/inscriptions/dossiers/{id}/justification", get(justification))
+        .route("/inscriptions/dossiers/{id}/consultations", get(consultations_dossier))
+        .route("/inscriptions/effacement", get(apercu_effacement).post(effacer_candidats))
         .route("/inscriptions/dossiers/{id}/frais", get(frais).post(facturer_frais))
         .route("/inscriptions/contacts", get(contacts).post(creer_contact))
         .route(
@@ -1748,6 +1750,47 @@ async fn annuler_validation(
         state
             .ent
             .annuler_validation_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn consultations_dossier(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ConsultationDossierDto>>> {
+    Ok(Json(
+        state
+            .ent
+            .consultations_dossier_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn apercu_effacement(
+    State(state): State<AppState>,
+    s: EntSession,
+) -> Res<Json<EffacementCandidatsDto>> {
+    Ok(Json(
+        state
+            .ent
+            .effacement_candidats_for_actor(s.etablissement_id, s.user_id, &s.role, false, &[])
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn effacer_candidats(
+    State(state): State<AppState>,
+    s: EntSession,
+    Json(b): Json<EffacementCandidatsBody>,
+) -> Res<Json<EffacementCandidatsDto>> {
+    Ok(Json(
+        state
+            .ent
+            .effacement_candidats_for_actor(s.etablissement_id, s.user_id, &s.role, true, &b.dossiers)
             .await
             .map_err(map)?,
     ))

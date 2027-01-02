@@ -498,9 +498,10 @@ mod voyages_series;
 mod voyages_urgence;
 pub use voyages_achats::{ImageSignatureDto, ImagesSignatureDto, ReglageSortiesDto};
 pub use voyages_argent::{
-    AcompteVoyage, AideVoyage, AvoirVoyage, BordereauVoyage, DecisionAideVoyage,
-    DemandeArgentVoyage, EtatArgentVoyage, LigneBordereauVoyage, LignePaiementVoyage,
-    RemiseBordereauVoyage, ReportVoyage, VersementVoyage,
+    AcompteVoyage, AideVoyage, AvoirVoyage, AvoirsAjoutes, BordereauVoyage, ContournementVoyage,
+    DecisionAideVoyage, DemandeArgentVoyage, EtatArgentVoyage, ExportArgentVoyage, FraisReelVoyage,
+    LigneBordereauVoyage, LignePaiementVoyage, RemiseBordereauVoyage, ReportVoyage,
+    VersementVoyage,
 };
 pub use voyages_cuisine::{
     AnnulationDto, ApercuRepasDto, AvisRepasDto, CommandeRepasDto, ExterneRepasDto, LigneRepasDto,
@@ -770,8 +771,8 @@ pub use apprentissage_suivi::{
     ContactEmployeurApi, ContratASignerApi, ContratSuiviApi, DerogationTravaux, DesignationMaitre,
     EchangeCfa, EcheanceDerogation, EmployeurApprentissageApi, EssaiApprentissage, ExportCfa,
     GroupeOptionApi, IndicateurPublieApi, IndicateursCalcules, LienOuvert, MaitreApprentissageApi,
-    OptionsAlternanceApi, ReferentApprentissage, SignatureTitulaireApi, StatutEffectif,
-    TauxCentreApi,
+    NouveauContratApi, OptionsAlternanceApi, ReferentApprentissage, SignatureTitulaireApi,
+    StatutEffectif, TauxCentreApi,
 };
 pub use bourses::{
     lien_piece_bourse, AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse,
@@ -1202,6 +1203,25 @@ impl ApiClient {
         corps: Option<serde_json::Value>,
     ) -> Result<T, ApiError> {
         self.appel_adresse(methode, &self.url(chemin), corps).await
+    }
+
+    /// `GET` d'une liste paginée : la valeur et le curseur `x-curseur-suivant`.
+    pub(crate) async fn appel_page<T: serde::de::DeserializeOwned>(
+        &self,
+        chemin: &str,
+    ) -> Result<(T, Option<String>), ApiError> {
+        let (statut, texte, curseur) =
+            transport::envoyer_page(&self.url(chemin), self.auth()).await?;
+        if statut != 401 && statut < 500 {
+            noter_activite(chrono::Utc::now().timestamp());
+        }
+        if (200..300).contains(&statut) {
+            let valeur =
+                serde_json::from_str(&texte).map_err(|e| ApiError::Decodage(e.to_string()))?;
+            Ok((valeur, curseur))
+        } else {
+            Err(ApiError::depuis_statut(statut, texte))
+        }
     }
 
     /// Comme [`Self::appel`], avec l'adresse complète (routes `/web/session/…` du relais).

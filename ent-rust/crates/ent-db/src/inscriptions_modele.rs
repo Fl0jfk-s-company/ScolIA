@@ -1533,6 +1533,23 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+            // Demandes d'accord déjà parties : fermées, le lien reçu ne sert plus.
+            sqlx::query(
+                "UPDATE ent_inscription_accord_demande SET etat = 'annulee', close_le = now()
+                  WHERE etablissement_id = $1 AND etat = 'envoyee'
+                    AND accord_id IN (SELECT a.id FROM ent_inscription_accord a
+                                        JOIN ent_inscription_declaration_responsable x
+                                          ON x.etablissement_id = a.etablissement_id AND x.id = a.declaration_id
+                                       WHERE a.etablissement_id = $1 AND x.demarche_id = $2
+                                         AND (x.ordre = $3 OR lower(x.email) = $4))",
+            )
+            .bind(etab)
+            .bind(d.demarche_id)
+            .bind(b.rang)
+            .bind(email)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
             if let Some(e) = email {
                 envois += i64::try_from(
                     sqlx::query(

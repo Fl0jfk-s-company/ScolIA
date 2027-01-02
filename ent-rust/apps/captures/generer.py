@@ -30,6 +30,8 @@ NOM_LONG = "Marie-Charlotte de La Rochefoucauld-Montmorency"
 
 def jeu(dossier, long):
     titre = (lambda court: f"{court} : {LONG}") if long else (lambda court: court)
+    # La fixture dorée de la langue est en arabe : sans ceci, les titres des captures sortaient en arabe sur un contenu français.
+    ecrire(dossier, "langue", "GET /portail/langue", {"droite_a_gauche": False, "langue": "fr", "phrases": []})
     ecrire(dossier, "afaire", "GET /afaire", {
         "compteur": 3, "mention": None, "taches": [
             {"id": uid(1), "nature": "doc.signer", "titre": titre("Signer l'autorisation de sortie"), "eleve_prenom": "Léa",

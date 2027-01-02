@@ -22,6 +22,7 @@ mod decision_famille;
 mod decisions;
 mod departs;
 mod dossier_transmis;
+mod effacement;
 mod effectifs;
 mod famille;
 mod frais;
@@ -52,9 +53,10 @@ pub use famille::{PageInvitation, PagePreinscription};
 pub use reglages::PageReglagesInscriptions;
 pub use site::PageSiteInscription;
 
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use ent_web_api::types_inscriptions::{
     CampagneBody, CampagneDto, CommentaireBody, ConfirmationReinscriptionBody, DepartBody,
-    DossierDto, PieceDecisionBody, ReglageFormulaireBody, StatutBody,
+    DossierDto, NePasSolliciterBody, PieceDecisionBody, ReglageFormulaireBody, StatutBody,
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
@@ -139,6 +141,7 @@ pub fn PageInscriptions() -> impl IntoView {
                 <lot::RelancesFamilles/>
                 <departs::SectionDeparts/>
                 <invitations::SectionInvitations/>
+                <effacement::EffacementCandidats/>
             }.into_any()},
         }}
     }
@@ -543,6 +546,39 @@ fn Instruction(id: Uuid, apres: Callback<()>) -> impl IntoView {
     }
 }
 
+/// INS-57 : geste de la direction sur un responsable, avec motif et confirmation.
+#[component]
+fn NonSollicitation(dossier: Uuid, rang: i16, recharger: Callback<()>) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let motif = RwSignal::new(String::new());
+    let ecriture = Ecriture::nouveau(recharger);
+    let confirmer = Callback::new(move |_| {
+        let b = NePasSolliciterBody {
+            rang,
+            motif: motif.get_untracked(),
+        };
+        ecriture.lancer(async move {
+            let r = session::client().ne_pas_solliciter_responsable(dossier, &b).await?;
+            Ok(format!(
+                "Cette personne ne sera plus contactée ({} message(s) et {} invitation(s) annulés).",
+                r.envois_annules, r.invitations_annulees
+            ))
+        });
+    });
+    view! {
+        " "
+        <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Ne plus solliciter (danger, décision de justice)"</Bouton>
+        {move || ouvert.get().then(|| view! {
+            <div class="carte">
+                <p>"Plus aucune demande d'accord, invitation ou relance ne partira vers cette personne, et les liens déjà reçus cessent de fonctionner."</p>
+                <ZoneTexte id=format!("ins-nps-{rang}") libelle="Motif (conservé chiffré, jamais affiché)" valeur=motif requis=true/>
+                <Bouton variante=Variante::Secondaire on_click=confirmer en_cours=ecriture.en_cours>"Confirmer"</Bouton>
+            </div>
+        })}
+        <RetourEcriture ecriture=ecriture/>
+    }
+}
+
 #[component]
 fn DetailDossier(dossier: DossierDto, recharger: Callback<()>) -> impl IntoView {
     let notifications = use_notifications();
@@ -631,12 +667,14 @@ fn DetailDossier(dossier: DossierDto, recharger: Callback<()>) -> impl IntoView 
                             if r.formulaire.meme_foyer { "" } else { " · foyer distinct" },
                             r.invitation.clone().map(|i| format!(" · invitation {i}")).unwrap_or_default(),
                         )}
-                        {reserve.ne_pas_solliciter.then(|| view! { " " <Badge libelle="À ne pas solliciter (à confirmer par la direction)" ton=TonEtat::Avertissement/> })}
+                        {reserve.ne_pas_solliciter.then(|| view! { " " <Badge libelle="À ne pas solliciter" ton=TonEtat::Avertissement/> })}
                         {reserve.adresse_a_proteger.then(|| view! { " " <Badge libelle="Adresse protégée" ton=TonEtat::Avertissement/> })}
+                        {(a("non_solliciter") && r.rang > 1).then(|| view! { <NonSollicitation dossier=id rang=r.rang recharger=recharger/> })}
                     </li>
                 }
             }).collect_view()}
         </ul>
+        {a("non_solliciter").then(|| view! { <effacement::Consultations dossier=id/> })}
         <h4>"Pièces"</h4>
         <table class="tableau"><caption class="ui-sr">"Pièces du dossier"</caption>
             <thead><tr><th scope="col">"Pièce"</th><th scope="col">"État"</th><th scope="col">"Fichier"</th><th scope="col">"Décision"</th></tr></thead>

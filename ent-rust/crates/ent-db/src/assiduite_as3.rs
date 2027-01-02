@@ -2143,15 +2143,16 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
         absence_id: Uuid,
-    ) -> Result<Vec<(Uuid, Uuid, bool, chrono::DateTime<chrono::Utc>)>, EntDbError> {
+    ) -> Result<Vec<ent_types::assiduite::LectureJustificatifDto>, EntDbError> {
         if !self.a_action_etablissement(etab, acteur, role, Action::AbsencesJustificatifMedicalLire).await? {
             return Err(introuvable());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let rows = sqlx::query_as(
-            "SELECT l.justificatif_id, l.lecteur_user_id, l.medical, l.cree_le
+        let rows: Vec<(Uuid, Uuid, Option<String>, bool, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+            "SELECT l.justificatif_id, l.lecteur_user_id, u.email, l.medical, l.cree_le
                FROM ent_asd_justificatif_lecture l
                JOIN ent_asd_justificatif j ON j.etablissement_id = l.etablissement_id AND j.id = l.justificatif_id
+               LEFT JOIN ent_user u ON u.id = l.lecteur_user_id
               WHERE l.etablissement_id = $1 AND j.absence_id = $2 ORDER BY l.cree_le, l.id",
         )
         .bind(etab)
@@ -2159,7 +2160,16 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Ok(rows)
+        Ok(rows
+            .into_iter()
+            .map(|(justificatif_id, lecteur_user_id, email, medical, quand)| ent_types::assiduite::LectureJustificatifDto {
+                justificatif_id,
+                lecteur_user_id,
+                lecteur: email.unwrap_or_else(|| "compte supprimé".into()),
+                medical,
+                quand,
+            })
+            .collect())
     }
 
     // ── Demandes d'autorisation d'absence (AS-125) ──────────────────────────────────────────

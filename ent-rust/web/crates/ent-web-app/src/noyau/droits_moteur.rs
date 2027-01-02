@@ -22,6 +22,11 @@ impl DroitsMoteur {
         Self { droits }
     }
 
+    /// La liste des droits est arrivée (vide tant que le serveur n'a pas répondu).
+    pub fn charge(&self) -> bool {
+        !self.droits.is_empty()
+    }
+
     /// Possède l'action, quelle que soit la portée (classes, groupes, élèves désignés…).
     pub fn a(&self, action: &str) -> bool {
         self.droits.iter().any(|d| d.action == action)

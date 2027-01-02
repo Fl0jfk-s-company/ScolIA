@@ -179,7 +179,7 @@ async fn m4_modeles_personnel_boite_etablissement_chacun_a_sa_portee() {
         let titre = titre.to_string();
         async move { ent.creer_modele_portee_for_actor(etab, u, role(r), &titre, "Sujet type", "Corps type.", p).await }
     };
-    mk(prof, Role::Prof, "Perso du prof", PorteeModele::Personnel).await.expect("modèle personnel");
+    let perso = mk(prof, Role::Prof, "Perso du prof", PorteeModele::Personnel).await.expect("modèle personnel");
     mk(cpe, Role::Cpe, "Modèle de la VS", PorteeModele::Boite(b)).await.expect("modèle de boîte (membre)");
     mk(dir, Role::Direction, "Modèle de l'établissement", PorteeModele::Etablissement).await.expect("modèle d'établissement");
     // Refus : modèle de boîte par un non-membre, modèle d'établissement par un professeur.
@@ -198,6 +198,11 @@ async fn m4_modeles_personnel_boite_etablissement_chacun_a_sa_portee() {
     if let Ok(v) = anciens {
         assert!(v.iter().all(|m| m.titre != "Modèle de la VS" && m.titre != "Perso du prof"));
     }
+    // Connaître l'identifiant ne suffit pas : le modèle personnel d'un collègue ne s'utilise pas.
+    assert!(matches!(
+        ent.ouvrir_fil_depuis_modele_for_actor(role(Role::Cpe), etab, cpe, perso, cast.eleve_lea_id).await,
+        Err(EntDbError::Forbidden)
+    ));
     // Un parent n'a aucun modèle.
     assert!(matches!(
         ent.modeles_visibles_for_actor(etab, cast.parent_lea.user_id, role(Role::Parent)).await,

@@ -841,3 +841,34 @@ async fn demande_deja_en_attente_remplacee_ou_refusee() {
     assert!(matches!(e, Err(EntDbError::ConflitDossier(_))), "{e:?}");
     tx.rollback().await.unwrap();
 }
+
+/// Socle 1 C1 : une adresse qui a un compte dans un autre établissement reçoit la même réponse qu'un succès ;
+/// aucun compte n'est touché ici, le responsable est noté sans compte.
+#[tokio::test]
+async fn adresse_connue_ailleurs_reponse_neutre() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (d, r) = dir(&c);
+    let ailleurs = Uuid::new_v4();
+    let email = format!("ailleurs-{}@exemple.fr", Uuid::new_v4().simple());
+    let (_, autre) = personne_avec_compte(&ent, ailleurs, "Ailleurs", &email).await;
+    let eleve = eleve_neuf(&ent, etab, "Neutre").await;
+    let foyer = ent.create_foyer_for_actor(r, etab, Some("Foyer neutre")).await.unwrap();
+    let (lien, activation) = ent
+        .rattacher_responsable_foyer_for_actor(
+            r, etab, d, foyer, eleve, &email, Some("Neutre"), None, "https://ent.test", "pere",
+            true, true, true, true, false, None,
+        )
+        .await
+        .expect("aucune erreur qui révélerait l'adresse");
+    assert_ne!(lien.user_id, autre);
+    assert_eq!(activation, Some(true));
+    assert_eq!(compter(&ent, "SELECT count(*) FROM ent_membership WHERE user_id = $1", autre).await, 1);
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_personne WHERE etablissement_id = $1 AND nom = 'Neutre' AND user_id IS NULL", etab).await,
+        1
+    );
+}

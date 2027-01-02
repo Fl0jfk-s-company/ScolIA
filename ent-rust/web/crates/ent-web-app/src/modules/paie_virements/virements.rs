@@ -17,6 +17,8 @@ use crate::noyau::session;
 pub fn PageVirementsPaie() -> impl IntoView {
     let droits = use_droits();
     let moteur = use_droits_moteur();
+    // Partagé : un IBAN validé change la liste des nets à virer.
+    let version = RwSignal::new(0u32);
     view! {
         <Title text="Virement des salaires"/>
         <EnTetePage
@@ -28,9 +30,9 @@ pub fn PageVirementsPaie() -> impl IntoView {
             let m = moteur.get();
             if droits.get().personnel && (m.a("paie.payer") || m.a("paie.iban.valider")) {
                 view! {
-                    {m.a("paie.iban.valider").then(|| view! { <Ibans/> })}
+                    {m.a("paie.iban.valider").then(|| view! { <Ibans version=version/> })}
                     {m.a("paie.payer").then(|| view! {
-                        <Virements peut_fichier=m.a("paie.calculer") peut_ecriture=m.a("comptabilite.saisir")/>
+                        <Virements version=version peut_fichier=m.a("paie.calculer") peut_ecriture=m.a("comptabilite.saisir")/>
                     })}
                 }.into_any()
             } else {
@@ -41,8 +43,7 @@ pub fn PageVirementsPaie() -> impl IntoView {
 }
 
 #[component]
-fn Ibans() -> impl IntoView {
-    let version = RwSignal::new(0u32);
+fn Ibans(version: RwSignal<u32>) -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let liste = LocalResource::new(move || {
         let _ = version.get();
@@ -117,8 +118,7 @@ fn ligne_iban(
 }
 
 #[component]
-fn Virements(peut_fichier: bool, peut_ecriture: bool) -> impl IntoView {
-    let version = RwSignal::new(0u32);
+fn Virements(version: RwSignal<u32>, peut_fichier: bool, peut_ecriture: bool) -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let vue = LocalResource::new(move || {
         let _ = version.get();

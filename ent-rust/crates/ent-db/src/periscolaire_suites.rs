@@ -627,7 +627,8 @@ async fn habilitees_tx(conn: &mut PgConnection, etab: Uuid, eleve_id: Uuid, jour
             SELECT l.personne_id FROM ent_eleve_lien l WHERE l.etablissement_id = $1 AND l.eleve_id = $2
                AND l.personne_id IS NOT NULL AND l.suspendu_le IS NULL
             UNION SELECT c.personne_id FROM ent_eleve_contact_urgence c
-             WHERE c.etablissement_id = $1 AND c.eleve_id = $2 AND c.peut_recuperer AND c.statut = 'valide')
+             WHERE c.etablissement_id = $1 AND c.eleve_id = $2 AND c.peut_recuperer AND c.statut = 'valide'
+               AND (cardinality(c.jours_recuperation) = 0 OR EXTRACT(ISODOW FROM ent_aujourdhui_etab($1))::smallint = ANY(c.jours_recuperation)))
           ORDER BY p.nom, p.prenom, p.id",
     )
     .bind(etab).bind(eleve_id).fetch_all(&mut *conn).await.map_err(db)?;

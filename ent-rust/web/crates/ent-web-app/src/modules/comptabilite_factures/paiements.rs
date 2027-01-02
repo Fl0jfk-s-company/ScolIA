@@ -57,6 +57,7 @@ pub fn PagePaiements() -> impl IntoView {
                 Some(Ok(None)) => view! { <Alerte niveau=Niveau::Avertissement titre="Aucun compte émetteur défini : aucun lot ne peut être généré."/> }.into_any(),
                 Some(Ok(Some(e))) => view! { <p>{format!("{} — {}", e.libelle, e.iban_masque)}</p> }.into_any(),
             }}
+            {move || moteur.get().a("comptabilite.parametrer").then(|| view! { <DefinirEmetteur ecriture=ecriture/> })}
         </section>
         {move || moteur.get().a("paiements_fournisseurs.preparer").then(|| view! { <Preparer a_payer=a_payer ecriture=ecriture/> })}
         <section aria-labelledby="pf-lots">
@@ -87,6 +88,40 @@ pub fn PagePaiements() -> impl IntoView {
             Some(Ok(None)) => ().into_any(),
             Some(Ok(Some(d))) => view! { <DetailLot detail=d fichier=fichier ecriture=ecriture/> }.into_any(),
         }}
+    }
+}
+
+#[component]
+fn DefinirEmetteur(ecriture: Ecriture) -> impl IntoView {
+    let libelle = RwSignal::new(String::new());
+    let titulaire = RwSignal::new(String::new());
+    let iban = RwSignal::new(String::new());
+    let bic = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    view! {
+        <details>
+            <summary>"Définir le compte émetteur"</summary>
+            <p class="texte-attenue">"Le compte de l'établissement qui paie les fournisseurs. L'IBAN est chiffré et ne se réaffiche que masqué. Il ne se change pas tant qu'un lot est en cours. Le changement est tracé au journal."</p>
+            <ChampTexte id="pf-em-libelle" libelle="Nom du compte" valeur=libelle/>
+            <ChampTexte id="pf-em-titulaire" libelle="Titulaire" valeur=titulaire/>
+            <ChampTexte id="pf-em-iban" libelle="IBAN" valeur=iban/>
+            <ChampTexte id="pf-em-bic" libelle="BIC (facultatif)" valeur=bic/>
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                match composer_emetteur(&libelle.get_untracked(), &titulaire.get_untracked(), &iban.get_untracked(), &bic.get_untracked()) {
+                    Err(m) => erreur.set(Some(m)),
+                    Ok(b) => {
+                        erreur.set(None);
+                        ecriture.lancer(async move {
+                            let e = session::client().cg_definir_emetteur(&b).await?;
+                            iban.set(String::new());
+                            bic.set(String::new());
+                            Ok(format!("Compte émetteur enregistré : {}.", e.iban_masque))
+                        })
+                    }
+                }
+            })>"Enregistrer le compte émetteur"</Bouton>
+        </details>
     }
 }
 

@@ -130,7 +130,7 @@ pub fn libelle_raison(code: &str) -> &'static str {
         "deja_a_jour" => "La ligne était déjà dans cet état",
         "constat_adulte_gagne" => "Un adulte a constaté la présence ou la localisation : il l'emporte sur « absent »",
         "ligne_modifiee" => "La ligne a changé depuis le téléchargement de l'appel",
-        "appel_deja_valide" => "L'appel avait déjà été validé par un autre intervenant",
+        "appel_deja_valide" => "L'appel était déjà validé quand la saisie est arrivée",
         "trop_ancienne" => "Opération sur un appel de plus d'un jour",
         "ligne_inconnue" => "L'élève n'est pas dans cet appel",
         _ => "Saisie invalide",
