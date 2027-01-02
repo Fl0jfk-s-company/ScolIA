@@ -164,6 +164,7 @@ async fn outre_mer_heure_locale_juste_et_port_fuseau() {
     let j = ent.structure_journal(&a, "fuseau", None, 10).await.unwrap();
     assert_eq!(j.len(), 1);
     assert_eq!(j[0].apres.as_ref().unwrap()["fuseau"], "Indian/Reunion");
+    assert!(j[0].par_nom.as_deref().is_some_and(|n| !n.is_empty()), "l'historique nomme l'auteur");
     drop(c);
 
     // Changement en cours d'année : confirmation exigée (établissement du labo, année courante).

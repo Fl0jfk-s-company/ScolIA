@@ -39,7 +39,7 @@ use ent_types::bulletin_reglages::PresentationBulletinDto;
 
 use crate::bulletin_reglages::{libelle_decision, libelle_mention};
 use crate::evaluations::{
-    conflit, db, introuvable, refus, statut_periode_tx, texte_borne, types_eva, CalculClasse,
+    conflit, db, introuvable, refus, statut_periode_classe_tx, texte_borne, types_eva, CalculClasse,
 };
 use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt};
@@ -1021,9 +1021,11 @@ impl PgEnt {
     ) -> Result<RapportBulletinsDto, EntDbError> {
         self.exiger_action_bulletins(etab, acteur, role).await?;
         let periode = self.eva_periode(etab, body.periode_id).await?;
-        if periode.statut != NotePeriodeStatut::Fermee {
-            return Err(conflit("période non fermée : bulletin impossible"));
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        if statut_periode_classe_tx(&mut tx, etab, body.periode_id, body.classe_id).await? != NotePeriodeStatut::Fermee {
+            return Err(conflit("période non fermée pour cette classe : bulletin impossible"));
         }
+        tx.commit().await.map_err(db)?;
         if !body.sans_conseil {
             let (attendu,): (bool,) = sqlx::query_as(
                 "SELECT EXISTS (SELECT 1 FROM cns_conseil WHERE etablissement_id = $1 AND classe_id = $3 \
@@ -1093,7 +1095,7 @@ impl PgEnt {
         let habillage = self.habillage_documents(etab).await?;
         let mut crees = Vec::new();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if statut_periode_tx(&mut tx, etab, body.periode_id).await? != NotePeriodeStatut::Fermee {
+        if statut_periode_classe_tx(&mut tx, etab, body.periode_id, body.classe_id).await? != NotePeriodeStatut::Fermee {
             return Err(conflit("période non fermée : bulletin impossible"));
         }
         for (eleve, mut contenu, emp, version) in a_creer {
@@ -1209,9 +1211,11 @@ impl PgEnt {
     ) -> Result<RapportBulletinsDto, EntDbError> {
         self.exiger_action_bulletins(etab, acteur, role).await?;
         let periode = self.eva_periode(etab, body.periode_id).await?;
-        if periode.statut != NotePeriodeStatut::Fermee {
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        if statut_periode_classe_tx(&mut tx, etab, body.periode_id, body.classe_id).await? != NotePeriodeStatut::Fermee {
             return Err(conflit("période rouverte : régénérer après fermeture avant de publier"));
         }
+        tx.commit().await.map_err(db)?;
         let effectif = self
             .eva_effectif(etab, Some(body.classe_id), None, periode.date_debut, periode.date_fin)
             .await?;
@@ -1231,7 +1235,7 @@ impl PgEnt {
         let total = ids.len() as u32;
         let mut publies = Vec::new();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if statut_periode_tx(&mut tx, etab, body.periode_id).await? != NotePeriodeStatut::Fermee {
+        if statut_periode_classe_tx(&mut tx, etab, body.periode_id, body.classe_id).await? != NotePeriodeStatut::Fermee {
             return Err(conflit("période rouverte : régénérer après fermeture avant de publier"));
         }
         // V15, contre-revue E3 (b), défaut prudent (D-069) : la publication directe ne contourne pas le bloquant

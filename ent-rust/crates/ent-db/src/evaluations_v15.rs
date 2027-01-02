@@ -36,7 +36,7 @@ use ent_types::evaluations_v15::*;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::evaluations::{conflit, db, introuvable, refus, statut_periode_tx, texte_borne};
+use crate::evaluations::{conflit, db, introuvable, refus, statut_periode_classe_tx, statut_periode_tx, texte_borne};
 use crate::evaluations_bulletin::rendre_bulletin_pdf_mention;
 use crate::ntf::contrat::DroitRequis;
 use crate::ntf::destinataires::{exclusion, personnes_de_l_eleve, sujet_gele};
@@ -732,8 +732,8 @@ impl PgEnt {
         if bloquants > 0 {
             return Err(conflit("le contrôle a des bloquants : corriger puis contrôler à nouveau"));
         }
-        if statut_periode_tx(&mut tx, etab, body.periode_id).await? != NotePeriodeStatut::Fermee {
-            return Err(conflit("période non fermée : aucune publication possible"));
+        if statut_periode_classe_tx(&mut tx, etab, body.periode_id, body.classe_id).await? != NotePeriodeStatut::Fermee {
+            return Err(conflit("période non fermée pour cette classe : aucune publication possible"));
         }
         if !self.v15_controle_frais(&mut tx, etab, body.classe_id, body.periode_id, realise_le).await? {
             return Err(conflit("bulletins régénérés depuis le contrôle : contrôler à nouveau"));

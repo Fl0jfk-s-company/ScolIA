@@ -433,6 +433,9 @@ pub struct JournalLigne {
     pub apres: Option<Value>,
     pub par: Option<Uuid>,
     pub le: DateTime<Utc>,
+    /// Nom lisible de l'objet et de l'auteur du changement (l'écran n'affiche jamais un identifiant).
+    pub libelle: Option<String>,
+    pub par_nom: Option<String>,
 }
 
 impl PgEnt {
@@ -639,9 +642,20 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let rows = sqlx::query_as::<_, JournalLigne>(
-            "SELECT id, objet, objet_ref, action, avant, apres, par, le FROM ent_structure_journal
-              WHERE etablissement_id = $1 AND objet = $2 AND ($3::text IS NULL OR objet_ref = $3)
-              ORDER BY le DESC, id LIMIT $4",
+            "SELECT j.id, j.objet, j.objet_ref, j.action, j.avant, j.apres, j.par, j.le,
+                    COALESCE(j.apres->>'libelle', j.apres->>'nom', j.avant->>'libelle', j.avant->>'nom', j.apres->>'code',
+                             CASE j.objet
+                               WHEN 'periodisation' THEN (SELECT x.libelle FROM ent_periodisation x WHERE x.etablissement_id = $1 AND x.id::text = j.objet_ref)
+                               WHEN 'periode' THEN (SELECT x.libelle FROM ent_periode x WHERE x.etablissement_id = $1 AND x.id::text = j.objet_ref)
+                               WHEN 'matiere' THEN (SELECT x.libelle FROM ent_matiere x WHERE x.etablissement_id = $1 AND x.id::text = j.objet_ref)
+                               WHEN 'groupe' THEN (SELECT x.libelle FROM ent_groupe x WHERE x.etablissement_id = $1 AND x.id::text = j.objet_ref)
+                               WHEN 'cours' THEN (SELECT x.libelle FROM ent_cours x WHERE x.etablissement_id = $1 AND x.id::text = j.objet_ref)
+                               WHEN 'salle' THEN (SELECT x.libelle FROM ent_salle x WHERE x.etablissement_id = $1 AND x.id::text = j.objet_ref)
+                             END) AS libelle,
+                    (SELECT u.display_name FROM ent_user u WHERE u.id = j.par) AS par_nom
+               FROM ent_structure_journal j
+              WHERE j.etablissement_id = $1 AND j.objet = $2 AND ($3::text IS NULL OR j.objet_ref = $3)
+              ORDER BY j.le DESC, j.id LIMIT $4",
         )
         .bind(a.etablissement_id)
         .bind(objet)

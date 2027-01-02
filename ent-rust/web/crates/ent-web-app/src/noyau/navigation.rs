@@ -1943,7 +1943,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Annonce,
         ));
     }
-    if moteur.a("personnels.absences.conservation") {
+    if moteur.a("personnels.absences.conserver") {
         v.push(entree(
             "Conservation des absences",
             CONSERVATION_ABSENCES,
@@ -4582,5 +4582,53 @@ mod tests_inclusion {
                 .map(|e| e.href)
                 .collect();
         assert_eq!(reste, [APPEL_ECOLE, CAHIER_JOURNAL]);
+    }
+}
+
+/// Un droit mal orthographié n'échoue nulle part : l'écran reste simplement caché, pour tout le monde.
+#[cfg(test)]
+mod tests_cles_de_droit {
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
+    fn sources(dossier: &Path, sortie: &mut String) {
+        for e in std::fs::read_dir(dossier).unwrap() {
+            let chemin = e.unwrap().path();
+            if chemin.is_dir() {
+                sources(&chemin, sortie);
+            } else if chemin.extension().is_some_and(|x| x == "rs") {
+                sortie.push_str(&std::fs::read_to_string(chemin).unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn chaque_droit_teste_par_le_web_existe_sur_le_serveur() {
+        let racine = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let actions =
+            std::fs::read_to_string(racine.join("../../../crates/ent-auth/src/actions.rs"))
+                .unwrap();
+        let mut web = String::new();
+        sources(&racine.join("src"), &mut web);
+        let cles: BTreeSet<&str> = web
+            .split(".a(\"")
+            .skip(1)
+            .filter_map(|reste| reste.split_once('"').map(|(cle, _)| cle))
+            .filter(|cle| {
+                cle.contains('.')
+                    && cle.chars().all(|c| {
+                        c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '_'
+                    })
+            })
+            .collect();
+        assert!(cles.len() > 100, "le relevé des clés a changé de forme");
+        let inconnues: Vec<_> = cles
+            .into_iter()
+            .filter(|cle| !actions.contains(&format!("\"{cle}\"")))
+            .collect();
+        assert!(
+            inconnues.is_empty(),
+            "droits inconnus du serveur : {inconnues:?}"
+        );
     }
 }
