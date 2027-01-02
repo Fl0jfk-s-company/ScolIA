@@ -20,6 +20,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.unit.dp
 import fr.scolia.mobile.app.AppModele
 import fr.scolia.mobile.app.ui.Chargeur
@@ -149,15 +152,18 @@ fun FaitsAccueilDeLEleve(modele: AppModele, eleveId: String) {
 @Composable
 fun PassagesDuJour(modele: AppModele) {
     var version by remember { mutableIntStateOf(0) }
+    // Gardé hors du chargeur : la liste se relit après l'avis et la ligne perd son bouton.
+    var compteRendu by remember { mutableStateOf<String?>(null) }
     Chargeur("passages-$version", modele::sessionPerdue, { lu(siOuvert { modele.client!!.passagesDuJour(LocalDate.now().toString()) }) }) { l, _ ->
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (l == null) Text("Information non disponible.")
             else if (l.isEmpty()) Text("Aucun passage aujourd'hui.")
-            else l.forEach { p ->
+            compteRendu?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("avis-compte-rendu")) }
+            l?.forEach { p ->
                 Ligne("${p.prenom} ${p.nom}", listOfNotNull(p.classe, p.heureArrivee?.take(5)).joinToString(", "), GestesPersonnel.libelleInformation(p))
                 if (GestesPersonnel.peutInformer(p)) {
-                    BoutonEnvoi(modele, "informer-${p.id}", "Informer la famille", GestesPersonnel.intentionInformer(p.id), "La famille a été informée, sans détail médical.") { k ->
-                        modele.client!!.informerFamillePassage(p.id, k)
+                    BoutonEnvoi(modele, "informer-${p.id}", "Informer la famille", GestesPersonnel.intentionInformer(p.id), "Demande traitée.") { k ->
+                        compteRendu = "${p.prenom} ${p.nom} : " + GestesPersonnel.compteRenduAvis(modele.client!!.informerFamillePassage(p.id, k))
                         version++
                     }
                 }

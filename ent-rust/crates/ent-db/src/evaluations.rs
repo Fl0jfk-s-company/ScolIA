@@ -84,6 +84,44 @@ pub(crate) fn texte_borne(v: &str, max: usize) -> Result<String, EntDbError> {
 }
 
 
+/// Statut de la période **pour une classe**, dans la transaction : son seul état de la machine, verrouillé en partage.
+/// Les bulletins se sortent classe par classe, au fil des conseils : le statut global de la période (le minimum de toutes
+/// les classes) les bloquerait tant qu'une seule classe de l'établissement n'a pas clos. Classe sans période rattachée :
+/// le statut global fait foi.
+pub(crate) async fn statut_periode_classe_tx(
+    tx: &mut sqlx::PgConnection,
+    etab: Uuid,
+    periode_id: Uuid,
+    classe_id: Uuid,
+) -> Result<NotePeriodeStatut, EntDbError> {
+    let (periode_classe,): (Option<Uuid>,) = sqlx::query_as("SELECT ent_periode_de_note_pour_classe($1, $2, $3)")
+        .bind(etab)
+        .bind(periode_id)
+        .bind(classe_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+    let Some(periode_classe) = periode_classe else {
+        return statut_periode_tx(tx, etab, periode_id).await;
+    };
+    let rang: Option<(i32,)> = sqlx::query_as(
+        "SELECT COALESCE(eva_etat_rang(etat), 0)::int4 FROM eva_periode_etat
+          WHERE etablissement_id = $1 AND periode_id = $2 AND classe_id = $3 FOR SHARE",
+    )
+    .bind(etab)
+    .bind(periode_classe)
+    .bind(classe_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db)?;
+    Ok(match rang.map_or(0, |r| r.0) {
+        0 => NotePeriodeStatut::parse("ouverte"),
+        1 => NotePeriodeStatut::parse("partielle_appreciations"),
+        _ => Some(NotePeriodeStatut::Fermee),
+    }
+    .unwrap_or(NotePeriodeStatut::Fermee))
+}
+
 /// Relit le statut de la période **dans la transaction** : il est DÉRIVÉ de la machine d'états
 /// (`eva_periode_etat`, vue `ent_note_periode_v`), jamais de la colonne gelée de `ent_note_periode`.
 /// Un verrou partagé sur les états de classe de la période fait attendre un changement concurrent.
