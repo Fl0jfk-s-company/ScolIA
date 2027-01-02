@@ -352,6 +352,26 @@ pub fn AppCoquille() -> impl IntoView {
                     .is_ok_and(|e| !e.comptes.is_empty())
         }
     });
+    let bourses_eleve = LocalResource::new(move || {
+        let concerne = droits.get().mes_absences;
+        async move {
+            concerne
+                && session::client()
+                    .bourses_mes_dossiers()
+                    .await
+                    .is_ok_and(|l| !l.is_empty())
+        }
+    });
+    let membre_commission = LocalResource::new(move || {
+        let personnel = droits.get().personnel;
+        async move {
+            personnel
+                && session::client()
+                    .bourses_mes_fonds_commission()
+                    .await
+                    .is_ok_and(|l| !l.is_empty())
+        }
+    });
     let classe_atsem = LocalResource::new(move || {
         let personnel = droits.get().profil_de_base;
         async move {
@@ -388,6 +408,8 @@ pub fn AppCoquille() -> impl IntoView {
         let base = navigation::avec_livret(base, livret.get() == Some(true));
         let base = navigation::avec_mes_instances(base, mes_instances.get() == Some(true));
         let base = navigation::avec_factures_majeur(base, compte_eleve.get() == Some(true));
+        let base = navigation::avec_bourses_majeur(base, bourses_eleve.get() == Some(true));
+        let base = navigation::avec_ma_commission(base, membre_commission.get() == Some(true));
         let mut v = navigation::avec_compteur_messages(
             navigation::avec_mon_colloscope(
                 navigation::avec_mon_bts(

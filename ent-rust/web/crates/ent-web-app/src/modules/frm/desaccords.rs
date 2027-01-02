@@ -3,7 +3,7 @@
 //! contrôle droits, pièce et état.
 
 use ent_types::frm::{DeclarerDesaccordBody, DesaccordFrm, LeverDesaccordBody};
-use ent_web_api::ApiError;
+use ent_web_api::{ApiError, PieceEleve};
 use ent_web_ui::{
     Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Taille, TonEtat,
     Variante,
@@ -36,6 +36,16 @@ pub fn PageDesaccords() -> impl IntoView {
         }
     });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    // Les pièces du dossier de l'élève : la levée s'appuie sur l'une d'elles.
+    let pieces = LocalResource::new(move || {
+        let e = eleve.get();
+        async move {
+            match e {
+                Some(e) => session::client().pieces_eleve(e).await.unwrap_or_default(),
+                None => Vec::new(),
+            }
+        }
+    });
     let objet = RwSignal::new("image".to_string());
     view! {
         <Title text="Désaccords sur les accords"/>
@@ -57,7 +67,7 @@ pub fn PageDesaccords() -> impl IntoView {
             .into_any(),
             Some(Ok(l)) => view! {
                 <ul class="jvs-liste">
-                    {l.into_iter().map(|d| view! { <LigneDesaccord d=d ecriture=ecriture/> }).collect_view()}
+                    {l.into_iter().map(|d| view! { <LigneDesaccord d=d ecriture=ecriture pieces=pieces/> }).collect_view()}
                 </ul>
             }
             .into_any(),
@@ -90,7 +100,11 @@ pub fn PageDesaccords() -> impl IntoView {
 }
 
 #[component]
-fn LigneDesaccord(d: DesaccordFrm, ecriture: Ecriture) -> impl IntoView {
+fn LigneDesaccord(
+    d: DesaccordFrm,
+    ecriture: Ecriture,
+    pieces: LocalResource<Vec<PieceEleve>>,
+) -> impl IntoView {
     let id = d.id;
     let ouvert = d.leve_le.is_none();
     let piece = RwSignal::new(String::new());
@@ -124,7 +138,15 @@ fn LigneDesaccord(d: DesaccordFrm, ecriture: Ecriture) -> impl IntoView {
                         }
                     }
                 }>
-                    <ChampTexte id=format!("des-piece-{id}") libelle="Identifiant de la pièce du dossier" valeur=piece requis=true/>
+                    {move || {
+                        let mut options = vec![(String::new(), "Choisir une pièce".to_string())];
+                        options.extend(pieces.get().unwrap_or_default().into_iter().map(|p| (p.id.to_string(), p.titre)));
+                        let vide = options.len() == 1;
+                        view! {
+                            <Selection id=format!("des-piece-{id}") libelle="Pièce du dossier qui justifie la levée" valeur=piece options=options/>
+                            {vide.then(|| view! { <p class="texte-attenue">"Aucune pièce au dossier : déposez-la d'abord dans le dossier de l'élève."</p> })}
+                        }
+                    }}
                     <ChampTexte id=format!("des-motif-{id}") libelle="Motif de la levée" valeur=motif requis=true/>
                     {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
                     <Bouton variante=Variante::Secondaire taille=Taille::Compacte soumettre=true en_cours=ecriture.en_cours>"Lever"</Bouton>

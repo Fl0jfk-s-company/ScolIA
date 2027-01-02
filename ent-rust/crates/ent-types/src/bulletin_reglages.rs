@@ -148,6 +148,9 @@ pub struct PresentationBulletinDto {
     pub rang: Option<u32>,
     pub effectif_classe: Option<u32>,
     pub evolution_generale: Option<f64>,
+    /// Moyenne générale de l'année (bulletin de la dernière période).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moyenne_annuelle: Option<f64>,
     pub professeur_principal: Option<String>,
     pub signataire: Option<String>,
     pub phrase_pied: Option<String>,

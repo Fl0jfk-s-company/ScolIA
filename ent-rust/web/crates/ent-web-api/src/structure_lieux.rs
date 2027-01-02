@@ -211,3 +211,26 @@ impl ApiClient {
         .await
     }
 }
+
+/// Une ligne du journal des changements de structure.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct JournalStructureLigne {
+    pub objet_ref: String,
+    pub action: String,
+    pub le: chrono::DateTime<chrono::Utc>,
+}
+
+impl crate::ApiClient {
+    /// `GET /structure/journal?objet=` : les derniers changements d'une famille d'objets.
+    pub async fn journal_structure(
+        &self,
+        objet: &str,
+    ) -> Result<Vec<JournalStructureLigne>, crate::ApiError> {
+        self.appel(
+            crate::Methode::Get,
+            &format!("/structure/journal?objet={objet}&limite=50"),
+            None,
+        )
+        .await
+    }
+}
