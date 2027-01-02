@@ -364,6 +364,20 @@ impl PgEnt {
              SELECT gen_random_uuid(), etablissement_id, $3, matiere_id, libelle, nature, debut + make_interval(days => $4::int), duree_minutes, materiel, anonymat, $5
                FROM ent_exa_epreuve WHERE etablissement_id = $1 AND session_id = $2 AND etat = 'prevue'")
             .bind(etab).bind(id).bind(nid).bind(decalage as i32).bind(acteur).execute(&mut *tx).await.map_err(db)?;
+        // EQ132 : les publics suivent aussi (niveaux tels quels, classes retrouvées par leur code dans la nouvelle année).
+        sqlx::query(
+            "INSERT INTO ent_exa_epreuve_public (id, etablissement_id, epreuve_id, niveau_id, classe_id, cree_par)
+             SELECT gen_random_uuid(), $1, x.epreuve_id, x.niveau_id, x.classe_id, $5 FROM (
+                SELECT DISTINCT n.id AS epreuve_id, p.niveau_id, nc.id AS classe_id
+                  FROM ent_exa_epreuve o
+                  JOIN ent_exa_epreuve n ON n.etablissement_id = o.etablissement_id AND n.session_id = $3 AND n.libelle = o.libelle
+                       AND n.matiere_id IS NOT DISTINCT FROM o.matiere_id AND n.debut = o.debut + make_interval(days => $4::int)
+                  JOIN ent_exa_epreuve_public p ON p.etablissement_id = o.etablissement_id AND p.epreuve_id = o.id
+                  LEFT JOIN ent_classe oc ON oc.etablissement_id = p.etablissement_id AND oc.id = p.classe_id
+                  LEFT JOIN ent_classe nc ON nc.etablissement_id = oc.etablissement_id AND nc.code = oc.code AND nc.annee_id = $6
+                 WHERE o.etablissement_id = $1 AND o.session_id = $2 AND o.etat = 'prevue'
+                   AND (p.niveau_id IS NOT NULL OR nc.id IS NOT NULL)) x")
+            .bind(etab).bind(id).bind(nid).bind(decalage as i32).bind(acteur).bind(annee).execute(&mut *tx).await.map_err(db)?;
         exa_evenement(&mut tx, etab, types::SESSION_CREEE, nid, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(nid)

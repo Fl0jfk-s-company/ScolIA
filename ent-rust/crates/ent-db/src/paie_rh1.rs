@@ -117,13 +117,15 @@ pub(crate) async fn journaliser(
 pub(crate) async fn journaliser_detail(
     conn: &mut PgConnection,
     etab: Uuid,
-    acteur: Uuid,
+    acteur: impl Into<Option<Uuid>>,
     action: &str,
     salarie: Option<Uuid>,
     objet: Option<Uuid>,
     detail: Option<&str>,
     le: DateTime<Utc>,
 ) -> Result<(), EntDbError> {
+    // Vide : geste automatique, dit en détail par l'appelant.
+    let acteur: Option<Uuid> = acteur.into();
     sqlx::query(
         "INSERT INTO ent_rh_journal (id, etablissement_id, le, acteur_user_id, action, salarie_id, objet_id, detail) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",

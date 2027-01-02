@@ -359,6 +359,14 @@ pub(crate) async fn contacts_envoi(
     Ok(Some(contacts))
 }
 
+/// Natures assez importantes pour un SMS de repli (EQ079) : cours annulé, convocation, document à signer.
+pub(crate) fn important_pour_repli_sms(kind: &str) -> bool {
+    kind.contains("convocation")
+        || kind.starts_with("edt_annulation")
+        || kind == "examens.epreuve_annulee"
+        || kind == "documents.signature_rappel"
+}
+
 /// Planifie les envois d'un message selon les préférences de la personne.
 /// Retourne le nombre d'envois nouvellement créés (0 si déjà planifiés).
 pub(crate) async fn planifier_envois(
@@ -371,13 +379,29 @@ pub(crate) async fn planifier_envois(
     };
     let (pref, we) =
         crate::notification_reglages::pour_nature(conn, e.etablissement_id, e.user_id, e.kind).await?;
-    let canaux = canaux_disponibles(
+    let mut canaux = canaux_disponibles(
         &pref,
         e.canaux_voulus,
         contacts.email.is_some(),
         contacts.telephone.is_some(),
         contacts.push,
     );
+    // EQ079 : la personne qui n'a choisi que le SMS reçoit tout de même un avis neutre pour l'important.
+    let repli_sms = canaux.is_empty()
+        && important_pour_repli_sms(e.kind)
+        && contacts.telephone.is_some()
+        && pref.canal_actif("sms")
+        && !pref.canal_actif("email")
+        && !pref.canal_actif("push")
+        && crate::structure_etab::structure::booleen(conn, e.etablissement_id, "notifications.sms_repli").await?;
+    if repli_sms {
+        canaux = vec!["sms"];
+    }
+    let (titre, corps) = if repli_sms {
+        ("ScolIA", "Un message important vous attend dans ScolIA.")
+    } else {
+        (e.titre, e.corps)
+    };
     // Socle 8 N0b (E8) : heures locales dans le fuseau de l'établissement (Europe/Paris par
     // défaut), plus en dur : résumé à 7 h 30 et heures calmes sont ceux de l'établissement.
     let (fuseau, local): (String, NaiveDateTime) = sqlx::query_as(
@@ -404,6 +428,33 @@ pub(crate) async fn planifier_envois(
     } else {
         None
     };
+    // EQ058 : un personnel en absence validée n'est pas dérangé ; l'e-mail attend son retour, rien d'urgent n'est retenu.
+    let retour: Option<NaiveDateTime> = if !crate::notification_reglages::jamais_retardee(e.kind)
+        && !e.kind.starts_with("absence_personnel.")
+        && !e.kind.starts_with("paie.")
+        && crate::structure_etab::structure::booleen(conn, e.etablissement_id, "notifications.silence_absents").await?
+    {
+        sqlx::query_scalar(
+            "SELECT max(a.fin) AT TIME ZONE $3
+               FROM ent_absp_absence a
+               JOIN ent_agent g ON g.etablissement_id = a.etablissement_id AND g.id = a.agent_id
+               JOIN ent_personne p ON p.etablissement_id = g.etablissement_id AND p.id = g.personne_id
+              WHERE a.etablissement_id = $1 AND p.user_id = $2 AND a.cause = 'rh'
+                AND a.etat IN ('validee', 'prise_en_compte', 'traitee') AND a.debut <= $4 AND a.fin > $4",
+        )
+        .bind(e.etablissement_id)
+        .bind(e.user_id)
+        .bind(&fuseau)
+        .bind(maintenant)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?
+    } else {
+        None
+    };
+    if retour.is_some() {
+        canaux.retain(|c| *c == "email");
+    }
     let mut crees = 0usize;
     for canal in canaux {
         let regroupable = e.regroupable && canal != "sms";
@@ -411,6 +462,9 @@ pub(crate) async fn planifier_envois(
             crate::notification_reglages::echeance_avec_we(&pref, we, canal, regroupable, local);
         if let Some(c) = calme {
             cible = crate::notification_reglages::hors_des_deux_calmes(&pref, we, canal, cible, c);
+        }
+        if let Some(r) = retour {
+            cible = cible.max(r);
         }
         let r = sqlx::query(
             "INSERT INTO ent_notification_envoi
@@ -427,8 +481,8 @@ pub(crate) async fn planifier_envois(
         .bind(e.user_id)
         .bind(canal)
         .bind(e.kind)
-        .bind(e.titre)
-        .bind(e.corps)
+        .bind(titre)
+        .bind(corps)
         .bind(e.eleve_id)
         .bind(e.notification_id)
         .bind(e.source_type)
@@ -2047,6 +2101,34 @@ impl Expediteur {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        let plafond = i64::from(plafonds.sms_par_jour);
+        if plafond > 0
+            && (etab_jour + 1) * 100 >= plafond * 80
+            && crate::structure_etab::structure::booleen(&mut tx, e.etablissement_id, "notifications.alerte_budget_sms").await?
+        {
+            let direction: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT DISTINCT user_id FROM ent_membership WHERE etablissement_id = $1 AND role IN ('direction', 'admin')",
+            )
+            .bind(e.etablissement_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            let corps = format!("{} SMS sur {plafond} sont déjà partis aujourd'hui.", etab_jour + 1);
+            crate::notif_modules::notifier_comptes(
+                &mut tx,
+                &crate::notif_modules::Avis {
+                    etablissement_id: e.etablissement_id,
+                    kind: "notifications.budget_sms",
+                    titre: "Plafond de SMS bientôt atteint",
+                    corps: &corps,
+                    eleve_id: None,
+                    objet_id: e.etablissement_id,
+                    cle: format!("budget_sms:{}:{}", e.etablissement_id, debut_jour.date_naive()),
+                },
+                &direction,
+            )
+            .await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(None)
     }

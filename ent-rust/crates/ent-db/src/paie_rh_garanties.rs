@@ -213,7 +213,7 @@ pub(crate) async fn importer_nuits_et_tpt(
     employeur: Uuid,
     mois: NaiveDate,
     periode: Uuid,
-    actor: Uuid,
+    actor: Option<Uuid>,
     maintenant: DateTime<Utc>,
 ) -> Result<(u32, u32), EntDbError> {
     let fin = mois

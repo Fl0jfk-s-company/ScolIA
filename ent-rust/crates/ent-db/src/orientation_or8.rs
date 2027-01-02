@@ -224,6 +224,11 @@ impl PgEnt {
     /// déjà ouvert ou clos pour la même origine n'est jamais rouvert.
     pub async fn orientation_sans_solution_calculer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<CalculSansSolution, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
+        self.orientation_sans_solution_calculer(etab, Some(acteur)).await
+    }
+
+    /// Le calcul lui-même, sans contrôle de droit ; `acteur` vide : fait par le passage automatique.
+    pub(crate) async fn orientation_sans_solution_calculer(&self, etab: Uuid, acteur: Option<Uuid>) -> Result<CalculSansSolution, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
         let atteinte: bool = sqlx::query_scalar("SELECT COALESCE((SELECT date_controle_sans_solution <= ent_aujourdhui_etab($1) FROM ent_ori_parametre_annee WHERE etablissement_id = $1 AND annee_id = $2), false)")

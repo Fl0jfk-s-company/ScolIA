@@ -136,6 +136,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "automatismes.quotidien",
+        9,
+        "Rappels et préparations automatiques",
+        3600,
+        true,
+    ),
+    t(
         "cahier.resume_hebdomadaire",
         24,
         "Résumé du travail de la semaine envoyé aux familles le dimanche soir",
