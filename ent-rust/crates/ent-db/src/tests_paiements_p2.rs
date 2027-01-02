@@ -267,6 +267,7 @@ async fn mandat_papier_scan_obligatoire_et_second_controle() {
     assert!(ent.controler_mandat_papier_for_actor(etab, cpt, r, m.id).await.is_err());
     // Une autre personne habilitée contrôle.
     let a = ent.controler_mandat_papier_for_actor(etab, c.direction.user_id, Role::Direction.as_str(), m.id).await.expect("contrôle");
+    assert_eq!(a.origine, "papier", "l'activation ne change pas l'origine");
     assert_eq!(a.statut, "actif");
     let p = ent.preuve_mandat_for_actor(etab, cpt, r, m.id).await.unwrap();
     assert!(p.mode == "papier" && p.texte_verifie);
@@ -315,6 +316,8 @@ async fn mandat_historique_se_resigne_en_ligne_sans_interruption() {
     let signe = signer(&ent, etab, lea, &mut dev, id).await;
     assert_eq!(signe.statut, "actif");
     assert!(signe.preuve_disponible && !signe.a_resigner && !signe.avenant_en_attente);
+    // Signé en ligne : les écrans ne disent plus « preuve non conservée ».
+    assert_eq!(signe.origine, "electronique");
     let (actifs, a_transmettre): (i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'actif'),
                 (SELECT count(*) FROM ent_fin_mandat_version WHERE etablissement_id = $1 AND mandat_id = $3 AND amendement_a_transmettre)",

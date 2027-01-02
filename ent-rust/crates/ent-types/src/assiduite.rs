@@ -647,6 +647,18 @@ pub struct EntreeFileDto {
     pub contacts_sans_succes: i64,
     pub pris_par: Option<Uuid>,
     pub pris_jusqua: Option<DateTime<Utc>>,
+    /// Autres élèves de la file qui ont un responsable en commun.
+    #[serde(default)]
+    pub meme_famille: Vec<String>,
+}
+
+/// Élève sous vigilance (`GET /assiduite/vigilances`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VigilanceDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub pose_le: DateTime<Utc>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

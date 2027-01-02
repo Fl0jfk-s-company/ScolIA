@@ -271,7 +271,7 @@ pub(crate) async fn journal_tx(
     sqlx::query(
         "INSERT INTO ent_journal_modif (id, etablissement_id, eleve_id, domaine, action, libelle,
                                          payload, visible_famille, actor_user_id, created_at)
-         VALUES ($1,$2,NULL,'personnels',$3,$4,$5,false,$6, now())",
+         VALUES ($1,$2,NULL,'personnels',$3,$4,$5,false,NULLIF($6, '00000000-0000-0000-0000-000000000000'::uuid), now())",
     )
     .bind(Uuid::new_v4())
     .bind(etab)

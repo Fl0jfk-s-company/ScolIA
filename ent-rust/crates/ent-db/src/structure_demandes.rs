@@ -139,6 +139,8 @@ impl PgEnt {
             Some(Role::Parent | Role::Eleve) => Err(introuvable()),
             _ => {
                 self.exiger_referentiel(a, Action::ReferentielGerer).await?;
+                // Élève protégé : absent pour un agent qui n'a pas accès à sa fiche.
+                self.exiger_eleve_visible(etab, a.user_id, a.role, eleve).await?;
                 Ok("personnel")
             }
         }
@@ -161,12 +163,26 @@ impl PgEnt {
         )
         .bind(etab).bind(eleve).bind(annee)
         .fetch_all(&mut *t).await.map_err(db)?;
+        // Une offre réservée à d'autres niveaux que celui de l'élève ne lui est pas proposée.
         let offres: Vec<(Uuid, String)> = sqlx::query_as(
-            "SELECT id, libelle FROM ent_offre_enseignement
-              WHERE etablissement_id = $1 AND annee_id = $2 AND ferme_le IS NULL AND modalite <> 'commun'
-              ORDER BY ordre, libelle",
+            "WITH niveau AS (
+                 SELECT c.niveau_id FROM ent_affectation a
+                   JOIN ent_classe c ON c.id = a.classe_id AND c.etablissement_id = a.etablissement_id
+                  WHERE a.etablissement_id = $1 AND a.eleve_id = $3 AND a.annee_id = $2
+                    AND a.date_debut <= $4 AND (a.date_fin IS NULL OR a.date_fin >= $4)
+                  ORDER BY a.date_debut DESC LIMIT 1)
+             SELECT o.id, o.libelle FROM ent_offre_enseignement o
+              WHERE o.etablissement_id = $1 AND o.annee_id = $2 AND o.ferme_le IS NULL AND o.modalite <> 'commun'
+                AND (NOT EXISTS (SELECT 1 FROM ent_offre_cible c WHERE c.etablissement_id = $1
+                                    AND c.offre_id = o.id AND c.niveau_id IS NOT NULL)
+                     OR NOT EXISTS (SELECT 1 FROM niveau WHERE niveau_id IS NOT NULL)
+                     OR EXISTS (SELECT 1 FROM ent_offre_cible c JOIN niveau n ON n.niveau_id = c.niveau_id
+                                 WHERE c.etablissement_id = $1 AND c.offre_id = o.id)
+                     OR EXISTS (SELECT 1 FROM ent_offre_cible c WHERE c.etablissement_id = $1
+                                    AND c.offre_id = o.id AND c.mef_id IS NOT NULL))
+              ORDER BY o.ordre, o.libelle",
         )
-        .bind(etab).bind(annee)
+        .bind(etab).bind(annee).bind(eleve).bind(domain_eleve::horloge::jour_paris())
         .fetch_all(&mut *t).await.map_err(db)?;
         let vers = |l: Vec<(Uuid, String)>| {
             l.into_iter()
@@ -266,7 +282,10 @@ impl PgEnt {
         .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?)
         .await
         .map_err(db)?;
-        Ok(l.into_iter().map(dto).collect())
+        let mut v: Vec<DemandeStructureDto> = l.into_iter().map(dto).collect();
+        // La demande porte le nom et le motif : un élève protégé en sort pour qui ne voit pas sa fiche.
+        self.retirer_eleves_caches(etab, a.user_id, a.role, &mut v, |d| d.eleve_id).await?;
+        Ok(v)
     }
 
     pub async fn demande_structure_avis(
@@ -390,6 +409,7 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         let (eleve, annee, nature, ajout, retrait, motif_demande, etat) = d;
+        self.exiger_eleve_visible(etab, a.user_id, a.role, eleve).await?;
         if etat != "deposee" {
             return Err(conflit());
         }

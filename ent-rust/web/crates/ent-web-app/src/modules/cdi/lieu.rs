@@ -4,8 +4,8 @@
 use chrono::Datelike;
 use ent_types::cdi_lieu::*;
 use ent_web_ui::{
-    Badge, Bouton, Case, ChampTexte, Confirmation, EtatVide, Selection, Squelette, TonEtat,
-    Variante,
+    Badge, Bouton, Case, ChampTexte, Confirmation, EtatVide, LienBouton, Selection, Squelette,
+    TonEtat, Variante,
 };
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -42,11 +42,19 @@ pub fn Presences(droits: DroitsCdi) -> impl IntoView {
             Some(Ok(None)) => ().into_any(),
             Some(Ok(Some(j))) => view! { <Journee j=j preter=droits.preter ecriture=ecriture/> }.into_any(),
         }}
+        <div class="dis-actions">
+            // CDI-201 : le fait part vers la vie scolaire par la déclaration d'incident (socle 13).
+            {droits.preter.then(|| view! {
+                <LienBouton href="/web/discipline/declarer?lieu=cdi" variante=Variante::Secondaire>"Signaler un incident au CDI"</LienBouton>
+            })}
+            // CDI-202 : un espace du CDI est une salle (socle 19) ; son responsable accepte ou refuse.
+            <LienBouton href="/web/salles" variante=Variante::Secondaire>"Réserver un espace pour une classe"</LienBouton>
+        </div>
         <Envoyer jour=Callback::new(move |_| jour_choisi()) ecriture=ecriture/>
         {droits.preter.then(|| view! { <Ouvrir jour=Callback::new(move |_| jour_choisi()) ecriture=ecriture/> })}
         {droits.parametrer.then(|| view! {
             <Creneaux ecriture=ecriture version=version/>
-            <AlerteNonArrives ecriture=ecriture/>
+            <AlerteNonArrives/>
             <Frequentation/>
         })}
     }
@@ -395,7 +403,9 @@ fn Creneaux(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
 
 /// Alerte à la vie scolaire quand un élève attendu n'arrive pas.
 #[component]
-fn AlerteNonArrives(ecriture: Ecriture) -> impl IntoView {
+fn AlerteNonArrives() -> impl IntoView {
+    // Son propre retour, à côté du bouton : ce réglage est tout en bas de la page.
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
     let actif = RwSignal::new(true);
     let minutes = RwSignal::new("10".to_string());
     Effect::new(move |_| {
@@ -418,6 +428,7 @@ fn AlerteNonArrives(ecriture: Ecriture) -> impl IntoView {
                     Ok("Réglage enregistré.".to_string())
                 })
             })>"Enregistrer"</Bouton>
+            <RetourEcriture ecriture=ecriture/>
         </section>
     }
 }

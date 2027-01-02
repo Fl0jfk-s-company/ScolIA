@@ -8,7 +8,7 @@ use ent_types::cdi_periodiques::*;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use crate::cdi::{CreerExemplaires, NoticeSaisie};
+use crate::cdi::{AuteurSaisi, CreerAutorite, CreerExemplaires, NoticeSaisie};
 use crate::ref_commun::db;
 use crate::sante_s1::{introuvable, refus, texte_ligne};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
@@ -556,6 +556,116 @@ impl PgEnt {
         )
         .await?;
         Ok(())
+    }
+}
+
+// ---- BIB5 : dépouillement des articles ---------------------------------------------------------------------------
+
+impl PgEnt {
+    /// Notice du numéro reçu (il faut qu'il soit au fonds).
+    async fn cdi_numero_notice(&self, etab: Uuid, numero: Uuid) -> Result<Uuid, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n: Option<Option<Uuid>> = sqlx::query_scalar(
+            "SELECT numero_notice_id FROM ent_cdi_numero WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(numero)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        n.ok_or_else(introuvable)?
+            .ok_or_else(|| conflit("recevez d'abord ce numéro dans un rayon pour le dépouiller"))
+    }
+
+    pub async fn cdi_articles_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        numero: Uuid,
+    ) -> Result<Vec<ArticleCdiDto>, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiLire).await?;
+        let parent = self.cdi_numero_notice(etab, numero).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l = sqlx::query(
+            "SELECT n.id, n.titre,
+                    COALESCE((SELECT string_agg(concat_ws(' ', a.prenom, a.nom), ', ' ORDER BY a.nom)
+                       FROM ent_cdi_notice_auteur x JOIN ent_cdi_autorite a
+                         ON a.etablissement_id = x.etablissement_id AND a.id = x.autorite_id
+                      WHERE x.etablissement_id = $1 AND x.notice_id = n.id), ''), n.resume
+               FROM ent_cdi_notice n
+              WHERE n.etablissement_id = $1 AND n.parent_notice_id = $2 AND n.nature_code = 'article' AND n.etat = 'active'
+              ORDER BY n.cree_le LIMIT 200",
+        )
+        .bind(etab)
+        .bind(parent)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.iter()
+            .map(|r| ArticleCdiDto { notice_id: r.get(0), titre: r.get(1), auteurs: r.get(2), resume: r.get(3) })
+            .collect())
+    }
+
+    pub async fn cdi_article_ajouter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        numero: Uuid,
+        b: &ArticleCdiBody,
+    ) -> Result<Uuid, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiCataloguer).await?;
+        let parent = self.cdi_numero_notice(etab, numero).await?;
+        let mut auteurs = Vec::new();
+        if let Some(nom) = b.auteur_nom.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+            let prenom = b.auteur_prenom.as_deref().map(str::trim).filter(|p| !p.is_empty()).map(str::to_string);
+            let a = self
+                .cdi_autorite_creer_for_actor(etab, acteur, role, CreerAutorite { nom: nom.to_string(), prenom })
+                .await?;
+            auteurs.push(AuteurSaisi { autorite_id: a.id, role: "auteur".into() });
+        }
+        let saisie = NoticeSaisie {
+            nature: "article".into(),
+            titre: b.titre.trim().to_string(),
+            sous_titre: None,
+            serie_id: None,
+            rang_serie: None,
+            editeur: None,
+            collection: None,
+            annee: None,
+            isbn: None,
+            issn: None,
+            langue: None,
+            pages: None,
+            niveau: None,
+            genre_code: None,
+            resume: b.resume.as_deref().map(str::trim).filter(|r| !r.is_empty()).map(str::to_string),
+            cote: None,
+            adaptation: None,
+            avertissement: None,
+            lien_ressource: None,
+            origine: None,
+            date_parution: None,
+            auteurs,
+            sujets: vec![],
+            // Un même titre d'article revient d'un numéro à l'autre (rubriques) : ce n'est pas un doublon.
+            confirmer_doublon: true,
+            version: None,
+        };
+        let notice = self.cdi_notice_creer_for_actor(etab, acteur, role, saisie).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query("UPDATE ent_cdi_notice SET parent_notice_id = $3 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(notice.id)
+            .bind(parent)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(notice.id)
     }
 }
 

@@ -53,6 +53,9 @@ pub struct AutomatismeDeclare {
 
 const SANS: &[ParamDeclare] = &[];
 
+/// Paramètre de `assiduite.relance_appel` : heure locale (en minutes depuis minuit) du rappel groupé.
+pub const PARAM_HEURE_RAPPEL: &str = "heure_rappel_fin_journee";
+
 const fn a(
     code: &'static str,
     socle: i16,
@@ -104,15 +107,24 @@ pub const AUTOMATISMES: &[AutomatismeDeclare] = &[
         Mode::Obligatoire,
         Some("assiduite.arret_mois"),
     ),
-    a(
-        "assiduite.relance_appel",
-        12,
-        "Relance d'un appel non fait",
-        "Rappelle au professeur un appel non validé après le délai réglé pour l'assiduité.",
-        false,
-        Mode::Reglable,
-        Some("assiduite.verification"),
-    ),
+    AutomatismeDeclare {
+        code: "assiduite.relance_appel",
+        socle: 12,
+        libelle: "Relance d'un appel non fait",
+        description: "Rappelle au professeur un appel non validé après le délai réglé pour l'assiduité, puis une seule fois en fin de journée pour tous ses appels manquants.",
+        externe: false,
+        mode: Mode::Reglable,
+        tache: Some("assiduite.verification"),
+        params: &[ParamDeclare {
+            code: PARAM_HEURE_RAPPEL,
+            libelle: "Heure du rappel groupé de fin de journée",
+            // Minutes depuis minuit ; l'écran saisit une heure.
+            type_valeur: "duree_minutes",
+            min: 12 * 60,
+            max: 23 * 60,
+            defaut: 17 * 60 + 30,
+        }],
+    },
     a(
         "assiduite.verification",
         12,
@@ -401,6 +413,27 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         Ok(())
+    }
+
+    /// Valeur d'un paramètre dans cet établissement, à défaut celle du catalogue.
+    pub async fn automatisme_parametre(&self, etab: Uuid, code: &str, param: &str) -> Result<i32, EntDbError> {
+        let p = automatisme_declare(code)
+            .and_then(|x| x.params.iter().find(|p| p.code == param))
+            .ok_or_else(introuvable)?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let v: Option<i32> = sqlx::query_scalar(
+            "SELECT v.valeur_entier FROM ent_auto_reglage_param v
+               JOIN ent_auto_reglage r ON r.etablissement_id = v.etablissement_id AND r.id = v.reglage_id
+              WHERE v.etablissement_id = $1 AND r.automatisme_code = $2 AND v.param_code = $3
+                AND v.valeur_entier IS NOT NULL",
+        )
+        .bind(etab)
+        .bind(code)
+        .bind(param)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(v.unwrap_or(p.defaut))
     }
 
     /// Pour les consommateurs : l'automatisme est-il actif dans cet établissement ? (obligatoire = toujours oui.)

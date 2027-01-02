@@ -38,6 +38,11 @@ pub struct ReglementCdiDto {
 pub struct BilanAnnuelCdiDto {
     pub depuis: NaiveDate,
     pub prets: i64,
+    /// Même période de l'année précédente.
+    #[serde(default)]
+    pub prets_n1: i64,
+    #[serde(default)]
+    pub passages_n1: i64,
     pub prets_par_nature: Vec<(String, i64)>,
     pub reservations: i64,
     pub notices_ajoutees: i64,

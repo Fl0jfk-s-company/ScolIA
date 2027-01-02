@@ -231,8 +231,83 @@ fn nature_de(type_document: u8, niveau: u8) -> &'static str {
     }
 }
 
+/// Ponctuation de catalogage MARC21 en fin de sous-zone (« Titre / », « Nom, Prénom, »).
+fn epurer(s: &str) -> String {
+    s.trim_end_matches([' ', '/', ':', ';', ',', '=']).trim().to_string()
+}
+
+/// Notice MARC21 (zone 245). UTF-8 ; le MARC-8 n'est admis que s'il se limite à l'ASCII.
+fn lire_marc21(n: &[u8], z: &[Zone<'_>]) -> Result<NoticeLue, &'static str> {
+    if n.get(9) != Some(&b'a') && !n.is_ascii() {
+        return Err("encodage MARC-8 non pris en charge : exportez en UTF-8");
+    }
+    let premiere = |zone: &Zone<'_>, code: u8| -> Result<Option<String>, &'static str> {
+        match zone.sous_zones.iter().find(|(c, _)| *c == code) {
+            None => Ok(None),
+            Some((_, v)) => Ok(Some(epurer(&decoder(v, false)?)).filter(|s| !s.is_empty())),
+        }
+    };
+    let champ = |etiquette: &[u8], code: u8| -> Result<Option<String>, &'static str> {
+        for zone in z.iter().filter(|z| z.etiquette == etiquette) {
+            if let Some(v) = premiere(zone, code)? {
+                return Ok(Some(v));
+            }
+        }
+        Ok(None)
+    };
+    let titre = champ(b"245", b'a')?.ok_or("titre absent (zone 245)")?;
+    let mut auteurs = Vec::new();
+    for etiquette in [b"100", b"110", b"700", b"710"] {
+        for zone in z.iter().filter(|z| z.etiquette == etiquette) {
+            if auteurs.len() >= AUTEURS_MAX {
+                break;
+            }
+            let Some(entier) = premiere(zone, b'a')? else { continue };
+            // « Nom, Prénom » pour une personne ; une collectivité (x10) garde son nom entier.
+            let (nom, prenom) = match entier.split_once(',') {
+                Some((n, p)) if etiquette.ends_with(b"00") => (epurer(n), Some(epurer(p)).filter(|p| !p.is_empty())),
+                _ => (entier, None),
+            };
+            let role = match premiere(zone, b'4')?.as_deref() {
+                Some("ill") => "illustrateur",
+                Some("trl") => "traducteur",
+                _ => "auteur",
+            };
+            auteurs.push((nom, prenom, role));
+        }
+    }
+    let mut exemplaires = Vec::new();
+    for zone in z.iter().filter(|z| z.etiquette == b"852") {
+        if exemplaires.len() >= EXEMPLAIRES_MAX {
+            return Err("plus de 200 exemplaires pour une notice");
+        }
+        exemplaires.push((premiere(zone, b'p')?, premiere(zone, b'h')?));
+    }
+    let premier_mot = |v: Option<String>| v.and_then(|v| v.split_whitespace().next().map(str::to_string));
+    Ok(NoticeLue {
+        nature: nature_de(n[6], n[7]),
+        titre,
+        sous_titre: champ(b"245", b'b')?,
+        isbn: premier_mot(champ(b"020", b'a')?),
+        issn: premier_mot(champ(b"022", b'a')?),
+        editeur: champ(b"264", b'b')?.or(champ(b"260", b'b')?),
+        collection: champ(b"490", b'a')?,
+        annee: champ(b"264", b'c')?.or(champ(b"260", b'c')?).as_deref().and_then(annee_de),
+        langue: champ(b"041", b'a')?.as_deref().and_then(langue_de),
+        pages: champ(b"300", b'a')?.as_deref().and_then(pages_de),
+        resume: champ(b"520", b'a')?.map(|r| r.chars().take(4000).collect()),
+        cote: champ(b"082", b'a')?,
+        auteurs,
+        exemplaires,
+    })
+}
+
 fn lire_notice(n: &[u8]) -> Result<NoticeLue, &'static str> {
     let z = zones(n)?;
+    let a = |e: &[u8]| z.iter().any(|z| z.etiquette == e);
+    if !a(b"200") && a(b"245") {
+        return lire_marc21(n, &z);
+    }
     // Zone 100 $a, positions 26-27 : jeu de caractères (01 ISO 646, 03 ISO 5426, 50 UTF-8).
     let declare_iso = z
         .iter()
@@ -575,8 +650,11 @@ impl PgEnt {
             return Err(conflit("fichier de plus de 5 Mo : découpez-le"));
         }
         let notices = lire_unimarc(&octets).map_err(conflit)?;
-        let mut r = ResultatImportCdi { notices: 0, exemplaires: 0, erreurs: Vec::new() };
+        let mut r = ResultatImportCdi { notices: 0, exemplaires: 0, erreurs: Vec::new(), lot_id: None };
         let mut vus = VusImport::default();
+        if !i.apercu {
+            vus.lot = Some(self.cdi_lot_ouvrir(etab, acteur, "marc").await?);
+        }
         for (n, lue) in notices.into_iter().enumerate() {
             let ou = format!("notice {}", n + 1);
             match lue {
@@ -587,6 +665,7 @@ impl PgEnt {
                 Err(m) => r.erreurs.push(format!("{ou} : {m}")),
             }
         }
+        r.lot_id = vus.lot;
         Ok(r)
     }
 }
@@ -688,6 +767,23 @@ pub(crate) mod tests {
         assert_eq!(n.langue.as_deref(), Some("fr"));
         assert_eq!(n.auteurs, [("Saint-Exupéry".to_string(), Some("Antoine de".to_string()), "auteur")]);
         assert_eq!(n.exemplaires, [(Some("0001234".to_string()), Some("R SAI".to_string()))]);
+    }
+
+    #[test]
+    fn une_notice_marc21_est_lue() {
+        let n = notice(&[
+            ("020", &[(b'a', b"9782070360024 (br)")]),
+            ("100", &[(b'a', b"Camus, Albert,")]),
+            ("245", &[(b'a', b"L'etranger /"), (b'b', b"roman")]),
+            ("260", &[(b'b', b"Gallimard,"), (b'c', b"1972.")]),
+            ("852", &[(b'p', b"CDI-9"), (b'h', b"R CAM")]),
+        ]);
+        let l = lire_notice(&n).expect("lue");
+        assert_eq!((l.titre.as_str(), l.sous_titre.as_deref()), ("L'etranger", Some("roman")));
+        assert_eq!(l.isbn.as_deref(), Some("9782070360024"));
+        assert_eq!(l.auteurs, vec![("Camus".to_string(), Some("Albert".to_string()), "auteur")]);
+        assert_eq!((l.editeur.as_deref(), l.annee), (Some("Gallimard"), Some(1972)));
+        assert_eq!(l.exemplaires, vec![(Some("CDI-9".to_string()), Some("R CAM".to_string()))]);
     }
 
     #[test]

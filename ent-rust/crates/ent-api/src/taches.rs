@@ -72,6 +72,16 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         (d.clone(), d.lancer())
     });
 
+    // Cases « professeur principal » cochées avant qu'elles ne nomment la mission : rattrapées une fois.
+    let ent = state.ent.clone();
+    tokio::spawn(async move {
+        match ent.pp_rattraper_partout().await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("{n} mission(s) de professeur principal rattrapée(s)"),
+            Err(e) => tracing::warn!("rattrapage des professeurs principaux : {e}"),
+        }
+    });
+
     // Inscriptions (I0) : expédition des messages mis en file par les réactions, hors de
     // toute transaction métier (reprise et échecs tracés en base).
     let expediteur_inscriptions = distributeur_actif().then(|| {

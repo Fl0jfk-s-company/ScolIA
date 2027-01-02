@@ -64,6 +64,32 @@ impl ApiClient {
             .await
     }
 
+    pub async fn cdi_articles(
+        &self,
+        numero: Uuid,
+    ) -> Result<Vec<ent_types::cdi_periodiques::ArticleCdiDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/cdi/numeros/{numero}/articles"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn cdi_ajouter_article(
+        &self,
+        numero: Uuid,
+        b: &ent_types::cdi_periodiques::ArticleCdiBody,
+    ) -> Result<Uuid, ApiError> {
+        let corps = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/cdi/numeros/{numero}/articles"),
+            Some(corps),
+        )
+        .await
+    }
+
     pub async fn cdi_bulletiner(
         &self,
         id: Uuid,

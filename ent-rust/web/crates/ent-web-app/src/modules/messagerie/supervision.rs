@@ -11,7 +11,7 @@ use leptos_router::hooks::use_query_map;
 use uuid::Uuid;
 
 use super::modele::{en_local, libelle_date_heure};
-use super::moderation_modele::{motif_ecrit, options, MOTIFS_RETRAIT};
+use super::moderation_modele::{motif_ecrit, options, MOTIFS_GEL, MOTIFS_RETRAIT};
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{message_echec, Ecriture};
 use crate::noyau::session;
@@ -170,12 +170,41 @@ fn ExporterFil(fil: Memo<Option<Uuid>>) -> impl IntoView {
             en_cours.set(false);
         });
     };
+    let motif_gel = RwSignal::new(MOTIFS_GEL[0].0.to_string());
+    let gel = RwSignal::new(None::<String>);
+    let geler = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Some(f) = fil.get_untracked() else {
+            return;
+        };
+        let m = motif_gel.get_untracked();
+        erreur.set(None);
+        gel.set(None);
+        leptos::task::spawn_local(async move {
+            match session::client().geler_conversation(f, &m).await {
+                Ok(pose) => gel.set(Some(
+                    if pose {
+                        "Conversation gelée : rien n'en sera effacé ni modifié."
+                    } else {
+                        "Cette conversation était déjà gelée."
+                    }
+                    .to_string(),
+                )),
+                Err(e) => erreur.set(Some(message_echec(e))),
+            }
+        });
+    };
     view! {
         <Show when=move || droits.get().direction>
             <details>
                 <summary>"Exporter pour une plainte ou une réquisition"</summary>
                 <p>"La conversation doit être gelée. Le document porte l'empreinte de chaque message ; l'export est journalisé."</p>
                 {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                {move || gel.get().map(|m| view! { <p role="status">{m}</p> })}
+                <form on:submit=geler novalidate>
+                    <Selection id="gel-motif" libelle="Motif du gel" valeur=motif_gel options=options(&MOTIFS_GEL)/>
+                    <Bouton soumettre=true variante=Variante::Secondaire>"Geler la conversation"</Bouton>
+                </form>
                 <form on:submit=exporter novalidate>
                     <ChampTexte id="export-motif" libelle="Motif" valeur=motif/>
                     <ChampTexte id="export-reference" libelle="Référence (plainte, réquisition)" valeur=reference/>

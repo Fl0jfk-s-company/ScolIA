@@ -5558,7 +5558,19 @@ impl PgEnt {
                 "aucun payeur défini pour cette catégorie à cette date (tâche ouverte pour le secrétariat)",
             ));
         };
-        let parts: Vec<(Uuid, i64)> = lus.rang1().map(|p| (p.foyer_id, p.part_bps)).collect();
+        let mut parts: Vec<(Uuid, i64)> = lus.rang1().map(|p| (p.foyer_id, p.part_bps)).collect();
+        // FAC-219 : consommation d'un seul jour, option « selon la garde » de l'élève : au parent de ce jour.
+        let un_jour = b.periode_debut.filter(|d| b.periode_fin.is_none_or(|f| f == *d));
+        // Ni la scolarité ni les frais (caution, dossier) ne suivent la garde : ils gardent les pourcentages.
+        if let Some(jour) = un_jour.filter(|_| matches!(categorie.as_str(), "restauration" | "activite" | "internat")) {
+            if !lus.rang1().any(|p| p.type_debiteur == "organisme")
+                && crate::finances_alternance::alternance_active(&mut tx, etab, b.eleve_id).await?
+            {
+                if let Some(f) = crate::finances_alternance::payeur_du_jour(&mut tx, etab, b.eleve_id, jour, &parts).await? {
+                    parts = vec![(f, 10_000)];
+                }
+            }
+        }
         let total = b.montant_unitaire_centimes * b.quantite as i64;
         let p = params_tx(&mut tx, etab).await?;
         let annee = annee_de(&p, b.periode_debut.unwrap_or_else(aujourd_hui));

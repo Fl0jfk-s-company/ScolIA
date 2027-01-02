@@ -388,9 +388,6 @@ pub const TACHES_A_VENIR: &[&str] = &[
     "eleve.quoi_de_neuf",
     "classe.quoi_de_neuf",
     "action.preparer",
-    "paiements.expliquer_rejet",
-    "paiements.suggerer_identification",
-    "paiements.resume_file",
     "paiements.preparer_relance",
     "paiements.preparer_plan",
 ];

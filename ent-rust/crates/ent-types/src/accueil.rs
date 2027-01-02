@@ -198,7 +198,7 @@ pub struct PointageSaisieDto {
 pub struct PresentsAlerteDto {
     pub produite_le: DateTime<Utc>,
     pub alerte: AlerteDto,
-    /// Élèves comptés présents ou en retard à l'appel du jour.
+    /// Élèves comptés présents ou en retard à l'appel du jour, ou présents au CDI (CDI-200).
     pub eleves_en_classe: i32,
     /// Internes présents ou à chercher (port de l'internat).
     pub internes: i32,

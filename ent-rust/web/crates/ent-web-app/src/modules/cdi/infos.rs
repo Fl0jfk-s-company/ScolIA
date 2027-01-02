@@ -25,6 +25,10 @@ fn texte_bilan(b: &BilanAnnuelCdiDto) -> String {
         b.pertes,
         b.passages
     );
+    s.push_str(&format!(
+        "Même période l'an dernier : {} prêts, {} passages\r\n",
+        b.prets_n1, b.passages_n1
+    ));
     if let Some(n) = b.eleves_accueillis {
         s.push_str(&format!("Élèves accueillis : {n}\r\n"));
     }

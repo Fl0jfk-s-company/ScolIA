@@ -385,6 +385,8 @@ fn DialoguePp(
     ouvert: RwSignal<bool>,
     ecriture: Ecriture,
 ) -> impl IntoView {
+    // La case ne nomme la mission que pour qui peut nommer (le serveur tranche) : le dire.
+    let droits = crate::noyau::coquille::use_droits_moteur();
     view! {
         <Dialogue ouvert=ouvert titre="Professeur principal" id="dialogue-pp">
             {move || {
@@ -401,9 +403,11 @@ fn DialoguePp(
                                 on_choisir=Callback::new(move |p: PersonnelDto| {
                                     ouvert.set(false);
                                     let (id, nom, l) = (c.id, p.label.clone(), libelle.clone());
+                                    let peut = droits.get_untracked().a_etablissement("missions.gerer");
                                     ecriture.lancer(async move {
                                         session::client().designer_professeur_principal(id, p.user_id).await?;
-                                        Ok(format!("{nom} est professeur principal de {l}."))
+                                        let suite = if peut { "" } else { " La nomination de professeur principal, qui ouvre les dossiers de la classe, reste à valider par une personne habilitée (Personnels, missions)." };
+                                        Ok(format!("{nom} est professeur principal de {l}.{suite}"))
                                     });
                                 })
                             />

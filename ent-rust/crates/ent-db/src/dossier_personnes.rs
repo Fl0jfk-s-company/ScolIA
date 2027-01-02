@@ -2697,6 +2697,7 @@ impl PgEnt {
     /// Lecture : qui lit les contacts de l'élève côté administration (les familles ne le voient pas).
     pub async fn relais_eleve_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, eleve_id: Uuid) -> Result<Vec<RelaisCommunication>, EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer).await?;
+        self.exiger_eleve_visible(etab, actor, role, eleve_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = sqlx::query_as(
             "SELECT id, nom, telephone, langue, mineur FROM ent_eleve_relais
@@ -2715,6 +2716,7 @@ impl PgEnt {
     pub async fn relais_declarer_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, eleve_id: Uuid, nom: &str,
         telephone: Option<&str>, langue: Option<&str>, mineur: bool) -> Result<Uuid, EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer).await?;
+        self.exiger_eleve_visible(etab, actor, role, eleve_id).await?;
         let propre = |v: Option<&str>, max: usize| v.map(str::trim).filter(|v| !v.is_empty()).map(|v| v.chars().take(max).collect::<String>());
         let nom = nom.trim();
         if !(2..=120).contains(&nom.chars().count()) {
@@ -2747,6 +2749,7 @@ impl PgEnt {
 
     pub async fn relais_retirer_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, eleve_id: Uuid, id: Uuid) -> Result<(), EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer).await?;
+        self.exiger_eleve_visible(etab, actor, role, eleve_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_eleve_relais SET retire_le = now() WHERE etablissement_id = $1 AND eleve_id = $2 AND id = $3 AND retire_le IS NULL")
             .bind(etab)

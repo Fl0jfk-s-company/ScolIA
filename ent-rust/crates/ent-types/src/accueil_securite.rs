@@ -87,3 +87,81 @@ pub struct FrequenceSaisieDto {
     /// 0 : pas de rappel.
     pub frequence_mois: i32,
 }
+
+/// Planification d'un exercice (AS11).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ExerciceSaisieDto {
+    pub kind: String,
+    pub scenario: String,
+    pub prevu_le: NaiveDate,
+    #[serde(default)]
+    pub observateurs: String,
+}
+
+/// Préalables cochés avant le lancement (ACS-292).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrealablesDto {
+    pub forces_prevenues: bool,
+    pub communaute_informee: bool,
+    pub eleves_besoins_prepares: bool,
+    pub sans_arme_factice: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConstatDto {
+    pub texte: String,
+    pub auteur_nom: String,
+    pub le: DateTime<Utc>,
+}
+
+/// Durées mesurées sur l'alerte de l'exercice, en secondes depuis le déclenchement.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChronometrageDto {
+    pub premier_pointage: Option<i64>,
+    pub dernier_pointage: Option<i64>,
+    pub levee: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ExerciceDto {
+    pub id: Uuid,
+    pub kind: String,
+    /// Vide pour qui ne prépare pas les exercices.
+    pub scenario: String,
+    pub observateurs: String,
+    pub prevu_le: NaiveDate,
+    pub prealables: PrealablesDto,
+    /// `prevu`, `en_cours`, `realise` ou `annule`.
+    pub etat: String,
+    /// Le même scénario a déjà servi au précédent exercice de cette nature.
+    pub scenario_repete: bool,
+    pub chronometrage: ChronometrageDto,
+    pub familles_informees_le: Option<DateTime<Utc>>,
+    pub transmis_le: Option<DateTime<Utc>>,
+    pub transmis_a: Option<String>,
+    pub constats: Vec<ConstatDto>,
+}
+
+/// Exercices faits depuis le 1er septembre, par nature, face à ce que demande la périodicité réglée.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CompteurExerciceDto {
+    pub kind: String,
+    pub faits: i64,
+    pub attendus: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ExercicesDto {
+    pub exercices: Vec<ExerciceDto>,
+    pub compteurs: Vec<CompteurExerciceDto>,
+    /// Planifie, coche les préalables, transmet.
+    pub peut_preparer: bool,
+    /// Lance l'exercice et informe les familles.
+    pub peut_lancer: bool,
+}
+
+/// Message aux familles, constat ou destinataire de la transmission.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TexteExerciceDto {
+    pub texte: String,
+}

@@ -50,6 +50,49 @@ fn main() -> ExitCode {
     }
 }
 
+/// Premier compte du jeu portant ce profil.
+async fn compte_du_profil(
+    ent: &ent_db::PgEnt,
+    jeu: &ent_demo::Jeu,
+    etab: uuid::Uuid,
+    mdp: &str,
+    profil: &str,
+) -> Result<uuid::Uuid, String> {
+    let t = jeu.tables.get("14_comptes").ok_or("14_comptes absent")?;
+    let (courriels, profils) = (t.colonne("courriel"), t.colonne("profil"));
+    let courriel = profils
+        .iter()
+        .position(|p| *p == profil)
+        .map(|i| courriels[i])
+        .ok_or_else(|| format!("aucun compte « {profil} » dans le jeu"))?;
+    ent.login(courriel, mdp, etab)
+        .await
+        .map(|s| s.user_id)
+        .map_err(|e| format!("connexion ({profil}) : {e}"))
+}
+
+/// Les premiers comptes de famille du jeu qui se connectent.
+async fn comptes_famille(
+    ent: &ent_db::PgEnt,
+    jeu: &ent_demo::Jeu,
+    etab: uuid::Uuid,
+    mdp: &str,
+    combien: usize,
+) -> Result<Vec<uuid::Uuid>, String> {
+    let t = jeu.tables.get("14_comptes").ok_or("14_comptes absent")?;
+    let (courriels, profils) = (t.colonne("courriel"), t.colonne("profil"));
+    let mut comptes = Vec::new();
+    for (i, _) in profils.iter().enumerate().filter(|(_, p)| **p == "famille") {
+        if comptes.len() == combien {
+            break;
+        }
+        if let Ok(s) = ent.login(courriels[i], mdp, etab).await {
+            comptes.push(s.user_id);
+        }
+    }
+    Ok(comptes)
+}
+
 /// Premier compte de direction du jeu : certains droits (autorisations) ne sont pas donnés à l'administrateur.
 async fn compte_de_direction(
     ent: &ent_db::PgEnt,
@@ -82,6 +125,15 @@ async fn services(
         .await
         .map_err(|e| e.to_string())?;
     println!("services : {r:?}");
+    // Une place de périscolaire proposée et une salle sur validation, pour les montrer à l'écran.
+    let prof = compte_du_profil(ent, jeu, etab, mdp, "prof").await?;
+    ent_demo::charger_attente_salle::charger_attente_salle(ent, jeu, etab, direction, prof)
+        .await
+        .map_err(|e| e.to_string())?;
+    let familles = comptes_famille(ent, jeu, etab, mdp, 10).await?;
+    ent_demo::charger_attente_salle::charger_covoiturage(ent, etab, direction, &familles)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -601,6 +653,14 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                     // Après les services (cantine) et le post-bac (étudiants BTS).
                     match ent_demo::charger_modules::charger_complements_essais(&ent, &jeu, etab, admin).await {
                         Ok((n, a)) => println!("compléments d'essai : {n} inscription(s) à la cantine, {a} apprenti(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    // Après les élèves et les classes : de quoi demander à changer d'enseignement.
+                    match ent_demo::charger_options::charger_options(&ent, &jeu, etab, admin).await {
+                        Ok((o, l)) => println!("options : {o} offre(s), {l} élève(s) de 3e en latin"),
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);

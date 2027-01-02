@@ -110,3 +110,23 @@ pub struct ResultatBulletinageCdi {
     #[serde(default)]
     pub avertissement: Option<String>,
 }
+
+/// Dépouillement d'un numéro : un article devient une notice que la recherche trouve.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArticleCdiBody {
+    pub titre: String,
+    #[serde(default)]
+    pub auteur_nom: Option<String>,
+    #[serde(default)]
+    pub auteur_prenom: Option<String>,
+    #[serde(default)]
+    pub resume: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArticleCdiDto {
+    pub notice_id: Uuid,
+    pub titre: String,
+    pub auteurs: String,
+    pub resume: Option<String>,
+}

@@ -189,6 +189,17 @@ async fn choix_du_plat_la_veille_et_panne_qui_prolonge_l_heure_limite() {
     let p = ent.repas_choix_previsions_for_actor(etab, "direction", act, jour).await.unwrap();
     assert_eq!(p.iter().map(|x| (x.plat_id, x.nb_choix)).collect::<Vec<_>>(), vec![(poulet, 0), (omelette, 1)]);
     assert!(ent.repas_choix_previsions_for_actor(etab, "parent", act, jour).await.is_err());
+    // Le « Par plat » de la cuisine suit les choix : l'omelette choisie n'est plus une estimation.
+    let e = ent.repas_effectif_for_actor(etab, "direction", act, jour, avant).await.unwrap();
+    let nb = |n: &str| e.plats.iter().find(|x| x.libelle == n).unwrap().nombre;
+    assert_eq!((nb("Poulet R4c"), nb("Omelette R4c")), (e.total - 1, 1));
+    // Un repas retiré ne compte plus dans les choix.
+    let resa = ent.repas_calendrier_for_actor(etab, parent, "parent", lea, jour, jour, avant).await.unwrap()
+        .into_iter().find(|j| j.activite_id == act).and_then(|j| j.reservation_id).unwrap();
+    ent.repas_reservation_annuler_for_actor(etab, parent, "parent", lea, resa, avant).await.unwrap();
+    let p = ent.repas_choix_previsions_for_actor(etab, "direction", act, jour).await.unwrap();
+    assert!(p.iter().all(|x| x.nb_choix == 0));
+    ent.repas_reserver_for_actor(etab, parent, "parent", lea, act, &[jour], avant).await.unwrap();
 
     // La veille à 18 h passée : plus de changement, sauf panne déclarée qui repousse la limite.
     let veille = jour - Duration::days(1);

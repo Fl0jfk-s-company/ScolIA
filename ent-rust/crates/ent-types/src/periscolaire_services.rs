@@ -229,3 +229,37 @@ pub struct IndicateursServicesDto {
     pub covoit_annonces: i64,
     pub covoit_accords: i64,
 }
+
+/// Fait d'une ligne de car : perturbation, élèves non montés, incident ou exercice d'évacuation. Aucun nom d'élève.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FaitLigneDto {
+    pub jour: chrono::NaiveDate,
+    /// `perturbation`, `non_monte`, `incident` ou `exercice`.
+    pub genre: String,
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct IncidentLigneBody {
+    pub jour: chrono::NaiveDate,
+    pub nature: String,
+    pub description: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ExerciceCarBody {
+    pub jour: chrono::NaiveDate,
+    pub eleves: i32,
+    #[serde(default)]
+    pub duree_secondes: Option<i32>,
+    #[serde(default)]
+    pub observations: String,
+}
+
+/// Compte du covoiturage qui republie ou sollicite beaucoup (30 derniers jours).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CompteCovoitARegarderDto {
+    pub nom: String,
+    pub annonces: i64,
+    pub demandes: i64,
+}

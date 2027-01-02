@@ -2,6 +2,7 @@
 //! l'abri, pointer, lever.
 
 use ent_types::accueil::{AlerteDto, AlerteReglageDto, AlerteSaisieDto, DangerSaisieDto};
+use ent_web_api::ApiError;
 use ent_web_ui::{
     Alerte, Bouton, Case, ChampTexte, Confirmation, EnTetePage, Niveau, Selection, Squelette,
     Variante,
@@ -35,7 +36,10 @@ pub fn PageSurete() -> impl IntoView {
             titre="Mise en sûreté".to_string()
             sous_titre="Alerte en cours, personnes à l'abri et élèves à retrouver.".to_string()
         />
-        <p class="fin-rangee"><a href="/web/surete/registre">"Registre de sécurité et rappels d'exercice"</a></p>
+        <p class="fin-rangee">
+            <a href="/web/surete/exercices">"Exercices de sûreté"</a>" · "
+            <a href="/web/surete/registre">"Registre de sécurité et rappels d'exercice"</a>
+        </p>
         <p><a href="/web/ppms">"Consignes PPMS"</a></p>
         <RetourEcriture ecriture=ecriture/>
         {move || match ouverte.get() {
@@ -44,7 +48,12 @@ pub fn PageSurete() -> impl IntoView {
             Some(Ok(None)) => view! { <Declencher ecriture=ecriture lancee=lancee/> }.into_any(),
             Some(Ok(Some(a))) => {
                 let id = a.id;
-                view! { <EnCours a=a ecriture=ecriture lancee=lancee/> <Decisions alerte=id/> }.into_any()
+                let exercice = a.exercice;
+                view! {
+                    <EnCours a=a ecriture=ecriture lancee=lancee/>
+                    {exercice.then(|| view! { <AlerteReelle ecriture=ecriture lancee=lancee/> })}
+                    <Decisions alerte=id/>
+                }.into_any()
             }
         }}
         <Signalements/>
@@ -78,6 +87,9 @@ fn Declencher(ecriture: Ecriture, lancee: RwSignal<Option<Uuid>>) -> impl IntoVi
                     options={ALERTES.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect::<Vec<_>>()}/>
                 <Case id="sur-exercice" libelle="Ceci est un exercice" coche=exercice/>
             </div>
+            {move || (exercice.get() && matches!(genre.get().as_str(), "intrusion" | "confinement")).then(|| view! {
+                <p>"Cet exercice demande quatre préalables : "<a href="/web/surete/exercices">"lancez-le depuis sa fiche"</a>"."</p>
+            })}
             <div class="dis-actions">
                 <Bouton variante=Variante::Danger on_click=Callback::new(move |_| confirmer.set(true))>
                     {move || if exercice.get() { "Déclencher un exercice" } else { "Déclencher une alerte réelle" }}
@@ -85,6 +97,40 @@ fn Declencher(ecriture: Ecriture, lancee: RwSignal<Option<Uuid>>) -> impl IntoVi
             </div>
             <Confirmation ouvert=confirmer id="sur-confirmer" titre="Déclencher l'alerte ?"
                 message="Vérifiez la nature et la case « exercice » avant de confirmer."
+                libelle_confirmer="Déclencher" danger=true on_confirmer=envoyer/>
+        </section>
+    }
+}
+
+/// Pendant un exercice, une alerte réelle reste possible : elle arrête l'exercice (R-AS14).
+#[component]
+fn AlerteReelle(ecriture: Ecriture, lancee: RwSignal<Option<Uuid>>) -> impl IntoView {
+    let genre = RwSignal::new("intrusion".to_string());
+    let confirmer = RwSignal::new(false);
+    let envoyer = Callback::new(move |_| {
+        let b = AlerteSaisieDto {
+            kind: genre.get_untracked(),
+            exercice: false,
+        };
+        ecriture.lancer(async move {
+            session::client().declencher_alerte(&b).await.map(|a| {
+                lancee.set(Some(a.id));
+                "Alerte réelle déclenchée, exercice arrêté.".to_string()
+            })
+        });
+    });
+    view! {
+        <section aria-labelledby="sur-reelle">
+            <h2 id="sur-reelle" class="vs-section-titre">"Ce n'est plus un exercice"</h2>
+            <div class="dis-ligne">
+                <Selection id="sur-reelle-kind" libelle="Nature" valeur=genre
+                    options={ALERTES.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect::<Vec<_>>()}/>
+                <Bouton variante=Variante::Danger on_click=Callback::new(move |_| confirmer.set(true))>
+                    "Déclencher une alerte réelle"
+                </Bouton>
+            </div>
+            <Confirmation ouvert=confirmer id="sur-reelle-confirmer" titre="Alerte réelle ?"
+                message="L'exercice s'arrête et l'alerte réelle part immédiatement."
                 libelle_confirmer="Déclencher" danger=true on_confirmer=envoyer/>
         </section>
     }
@@ -138,6 +184,10 @@ fn EnCours(a: AlerteDto, ecriture: Ecriture, lancee: RwSignal<Option<Uuid>>) -> 
         {(lancee.get_untracked() == Some(id)).then(|| view! { <ConfirmerAuteur id=id lancee=lancee/> })}
         {move || match presents.get() {
             None => view! { <Squelette lignes=4 libelle="Comptage des présents…"/> }.into_any(),
+            // Hors cellule de crise : pas de « Accès refusé » au milieu d'une alerte, seulement ce qu'il y a à faire.
+            Some(Err(e @ ApiError::Interdit(_))) if !e.est_enrolement_requis() => view! {
+                <p>"Le décompte des présents est tenu par la cellule de crise. Suivez la consigne d'alerte."</p>
+            }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| presents.refetch())/> }.into_any(),
             Some(Ok((p, noms))) => view! {
                 <p>{format!(
@@ -176,6 +226,11 @@ fn EnCours(a: AlerteDto, ecriture: Ecriture, lancee: RwSignal<Option<Uuid>>) -> 
     }
 }
 
+/// Bloc réservé à d'autres profils : on le masque plutôt que d'afficher un refus au milieu de l'écran d'alerte.
+fn reserve<T>(lu: Option<Result<T, ApiError>>) -> bool {
+    matches!(lu, Some(Err(e @ ApiError::Interdit(_))) if !e.est_enrolement_requis())
+}
+
 /// Signaux des témoins encore ouverts.
 #[component]
 fn Signalements() -> impl IntoView {
@@ -186,7 +241,7 @@ fn Signalements() -> impl IntoView {
         async move { session::client().signalements_danger().await }
     });
     view! {
-        <section aria-labelledby="sur-signaux">
+        <section aria-labelledby="sur-signaux" hidden=move || reserve(liste.get())>
             <h2 id="sur-signaux" class="vs-section-titre">"Dangers signalés"</h2>
             <RetourEcriture ecriture=ecriture/>
             {move || match liste.get() {
@@ -239,7 +294,7 @@ fn Decisions(alerte: Uuid) -> impl IntoView {
         })
     });
     view! {
-        <section aria-labelledby="sur-decisions">
+        <section aria-labelledby="sur-decisions" hidden=move || reserve(liste.get())>
             <h2 id="sur-decisions" class="vs-section-titre">"Décisions de la cellule de crise"</h2>
             <RetourEcriture ecriture=ecriture/>
             {move || match liste.get() {
@@ -282,7 +337,7 @@ fn ReglageAvis() -> impl IntoView {
         })
     });
     view! {
-        <section aria-labelledby="sur-reglage">
+        <section aria-labelledby="sur-reglage" hidden=move || reserve(lu.get())>
             <h2 id="sur-reglage" class="vs-section-titre">"Avis aux personnels"</h2>
             <RetourEcriture ecriture=ecriture/>
             <Case id="sur-prevenir" libelle="Prévenir tous les personnels sur ScolIA quand une alerte s'ouvre ou se lève" coche=coche/>

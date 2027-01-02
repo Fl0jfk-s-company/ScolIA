@@ -914,6 +914,11 @@ jobs:
       CARGO_BUILD_JOBS: "2"
       LEPTOS_OUTPUT_NAME: ent-web
       LEPTOS_SITE_PKG_DIR: pkg
+      # 01-01 : « runner perdu » vers 50 min (mémoire) dans 3 courses sur 12. Avant la fusion (PR, file, course à la
+      # main), pas d'optimisation globale (LTO) : le job vérifie que le WebAssembly compile et se précompresse, rien
+      # n'en est livré. La course d'ENT après fusion (push) garde le profil de production complet.
+      CARGO_PROFILE_WASM_RELEASE_LTO: ${{ github.event_name == 'push' && 'true' || 'off' }}
+      CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: ${{ github.event_name == 'push' && '1' || '16' }}
     defaults:
       run:
         working-directory: ent-rust/web

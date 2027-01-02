@@ -37,6 +37,9 @@ pub struct RecapDepartDto {
     /// Matériel et ouvrages prêtés à l'agent, pas encore rendus.
     #[serde(default)]
     pub prets_a_rendre: i64,
+    /// Badges d'accès qu'il détient (ou vient de rendre) et qui ne sont pas encore désactivés (R-RM20).
+    #[serde(default)]
+    pub badges_a_desactiver: i64,
     /// Parmi les conversations, celles avec des familles ou des élèves : elles recevront un message.
     #[serde(default)]
     pub conversations_familles: i64,

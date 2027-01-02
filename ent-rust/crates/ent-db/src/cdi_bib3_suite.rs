@@ -28,6 +28,8 @@ impl PgEnt {
             return Err(introuvable());
         }
         let jour = domain_eleve::horloge::jour_paris();
+        // Le nom d'un élève protégé ne part pas par courriel ni sur un écran verrouillé.
+        let protege = !self.eleves_proteges_parmi(etab, &[eleve]).await?.is_empty();
         let mut t = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut t, etab).await?;
         let eleve_nom: Option<String> = sqlx::query_scalar(
@@ -48,7 +50,8 @@ impl PgEnt {
         if destinataires.is_empty() {
             return Err(refus(RefusMetier::Conflit, "Personne ne tient le CDI pour le moment : contactez l'établissement."));
         }
-        let corps = format!("La famille de {nom} demande les titres des documents en prêt. Répondez par la messagerie si vous le jugez bon.");
+        let qui = if protege { "d'un élève au dossier protégé (voyez la direction)".to_string() } else { format!("de {nom}") };
+        let corps = format!("La famille {qui} demande les titres des documents en prêt. Répondez par la messagerie si vous le jugez bon.");
         for user_id in destinataires {
             notifier_personne(
                 &mut t,

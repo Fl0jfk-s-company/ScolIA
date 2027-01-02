@@ -510,7 +510,7 @@ async fn role_du_type_tx(
     };
     sqlx::query(
         "INSERT INTO ent_role (id, etablissement_id, nom, description, modele, created_by_user_id)
-         VALUES ($1, $2, $3, $4, $5, $6)",
+         VALUES ($1, $2, $3, $4, $5, NULLIF($6, '00000000-0000-0000-0000-000000000000'::uuid))",
     )
     .bind(id)
     .bind(etab)
@@ -583,7 +583,7 @@ async fn appliquer_role_tx(
             sqlx::query(
                 "INSERT INTO ent_role_attribution
                      (id, role_id, etablissement_id, user_id, debut, fin, attribue_par_user_id, source, source_ref)
-                 VALUES ($1, $2, $3, $4, $5, NULL, $6, 'mission', $7)",
+                 VALUES ($1, $2, $3, $4, $5, NULL, NULLIF($6, '00000000-0000-0000-0000-000000000000'::uuid), 'mission', $7)",
             )
             .bind(id)
             .bind(role_id)
@@ -657,7 +657,7 @@ async fn fermer_attributions_vides_tx(
         }
         if annulee {
             sqlx::query(
-                "UPDATE ent_role_attribution SET clos_le = now(), clos_par_user_id = $2
+                "UPDATE ent_role_attribution SET clos_le = now(), clos_par_user_id = NULLIF($2, '00000000-0000-0000-0000-000000000000'::uuid)
                   WHERE id = $1 AND etablissement_id = $3 AND source = 'mission' AND clos_le IS NULL",
             )
             .bind(a)
@@ -796,7 +796,7 @@ async fn nommer_tx(
     sqlx::query(
         "INSERT INTO ent_mission (id, etablissement_id, type_id, agent_id, annee_id, du, au, origine, origine_ref,
                                   cree_par_user_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, '00000000-0000-0000-0000-000000000000'::uuid))",
     )
     .bind(mission_id)
     .bind(etab)
@@ -1928,7 +1928,7 @@ impl PgEnt {
     }
 }
 
-async fn terminer_tx(
+pub(crate) async fn terminer_tx(
     tx: &mut TenantTx<'_>,
     etab: Uuid,
     actor: Uuid,
@@ -2001,7 +2001,7 @@ pub(crate) async fn annuler_tx(
         .map_err(db)?
         .ok_or_else(introuvable)?;
         sqlx::query(
-            "UPDATE ent_mission SET annule_le = now(), annule_par_user_id = $3
+            "UPDATE ent_mission SET annule_le = now(), annule_par_user_id = NULLIF($3, '00000000-0000-0000-0000-000000000000'::uuid)
               WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
@@ -2030,6 +2030,32 @@ pub(crate) async fn annuler_tx(
             actor,
         )
         .await?;
+    Ok(())
+}
+
+/// Mission posée par la case « professeur principal » de la structure des cours (voir `pp_mission`).
+pub(crate) async fn nommer_structure_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    actor: Uuid,
+    agent_id: Uuid,
+    perimetres: &[PerimetreMissionDto],
+    annee_id: Uuid,
+    jour: NaiveDate,
+) -> Result<(), EntDbError> {
+    let n = Nomination {
+        type_id: None,
+        type_code: Some("professeur_principal"),
+        agent_id,
+        perimetres,
+        du: None,
+        au: None,
+        annee_id: Some(annee_id),
+        origine: "structure",
+        origine_ref: None,
+        socle: None,
+    };
+    nommer_tx(tx, etab, actor, &n, jour).await?;
     Ok(())
 }
 

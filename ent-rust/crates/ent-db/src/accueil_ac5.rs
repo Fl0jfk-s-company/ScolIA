@@ -140,10 +140,14 @@ impl PgEnt {
             zones.iter().map(|z| z.presents.len() + z.a_chercher.len() + z.infirmerie.len()).sum();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (en_classe,): (i64,) = sqlx::query_as(
-            "SELECT count(DISTINCT li.eleve_id) FROM ent_appel_ligne li \
+            "SELECT count(*) FROM (SELECT li.eleve_id FROM ent_appel_ligne li \
                JOIN ent_appel a ON a.etablissement_id = li.etablissement_id AND a.id = li.appel_id \
               WHERE li.etablissement_id = $1 AND a.jour = ent_aujourdhui_etab($1, $2) \
-                AND li.etat IN ('present', 'retard')",
+                AND li.etat IN ('present', 'retard') \
+             UNION SELECT eleve_id FROM ent_cdi_venue \
+              WHERE etablissement_id = $1 AND jour = ent_aujourdhui_etab($1, $2) AND statut IN ('present', 'parti') \
+                AND arrivee <= ($2::timestamptz AT TIME ZONE ent_internat_fuseau($1))::time \
+                AND (depart IS NULL OR depart > ($2::timestamptz AT TIME ZONE ent_internat_fuseau($1))::time)) p",
         )
         .bind(etab)
         .bind(a.declenchee_le)

@@ -72,6 +72,7 @@ fn Formulaire(ecran: EcranReglagesBulletinDto, recharger: Callback<()>) -> impl 
     let mises_en_garde = coche(r.mises_en_garde);
     let competences = coche(r.competences);
     let projets = coche(r.projets);
+    let activites = coche(r.activites);
     let stages = coche(r.stages);
     let attestations = coche(r.attestations);
     let accompagnements = coche(r.accompagnements);
@@ -112,6 +113,7 @@ fn Formulaire(ecran: EcranReglagesBulletinDto, recharger: Callback<()>) -> impl 
             mises_en_garde: mises_en_garde.get(),
             competences: competences.get(),
             projets: projets.get(),
+            activites: activites.get(),
             stages: stages.get(),
             attestations: attestations.get(),
             accompagnements: accompagnements.get(),
@@ -187,6 +189,7 @@ fn Formulaire(ecran: EcranReglagesBulletinDto, recharger: Callback<()>) -> impl 
                 {case("br-mises", "Mises en garde", mises_en_garde)}
                 {case("br-competences", "Compétences (éléments travaillés, bilan de fin de cycle)", competences)}
                 {case("br-projets", "Projets (EPI, parcours…)", projets)}
+                {case("br-activites", "Activités périscolaires suivies (clubs, ateliers, AS)", activites)}
                 {case("br-stages", "Stages de la période", stages)}
                 {case("br-attestations", "Attestations obtenues", attestations)}
                 {case("br-accompagnements", "Accompagnements (PAP, PPS), pour la famille seulement", accompagnements)}
