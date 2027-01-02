@@ -32,6 +32,14 @@ use modele::{
 // Organisateur
 // ---------------------------------------------------------------------------
 
+/// Des créneaux ne se proposent pas dans le passé (jour saisi au format AAAA-MM-JJ).
+fn jour_a_venir(jour: &str) -> Result<(), String> {
+    match jour.trim().parse::<chrono::NaiveDate>() {
+        Ok(j) if j < aujourdhui() => Err("Ce jour est déjà passé.".to_string()),
+        _ => Ok(()),
+    }
+}
+
 #[component]
 pub fn PageRencontres() -> impl IntoView {
     let rencontres = LocalResource::new(|| async { session::client().rencontres().await });
@@ -46,7 +54,10 @@ pub fn PageRencontres() -> impl IntoView {
             sous_titre="Proposez des créneaux par enseignant, ouvrez la prise de rendez-vous aux familles de la classe.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
-        <FormulaireRencontre classes=classes ecriture=ecriture/>
+        // Sans le droit d'organiser (lecture refusée), pas de formulaire de création.
+        {move || matches!(rencontres.get(), Some(Ok(_))).then(|| view! {
+            <FormulaireRencontre classes=classes ecriture=ecriture/>
+        })}
         <section class="ra-section" aria-labelledby="renc-liste">
             <h2 id="renc-liste" class="vs-section-titre">"Rencontres"</h2>
             {move || match rencontres.get() {
@@ -62,7 +73,9 @@ pub fn PageRencontres() -> impl IntoView {
                 Some(Ok(l)) => view! { <ListeRencontres rencontres=l choisie=choisie ecriture=ecriture/> }.into_any(),
             }}
         </section>
-        {move || choisie.get().map(|r| view! { <DetailRencontre rencontre=r/> })}
+        {move || choisie.get().map(|r| view! {
+            <DetailRencontre rencontre=r recharger=Callback::new(move |_| rencontres.refetch())/>
+        })}
     }
 }
 
@@ -181,7 +194,7 @@ fn ListeRencontres(
 }
 
 #[component]
-fn DetailRencontre(rencontre: RencontreDto) -> impl IntoView {
+fn DetailRencontre(rencontre: RencontreDto, recharger: Callback<()>) -> impl IntoView {
     let (id, classe_id) = (rencontre.id, rencontre.classe_id);
     let planning =
         LocalResource::new(move || async move { session::client().planning_rencontre(id).await });
@@ -194,15 +207,20 @@ fn DetailRencontre(rencontre: RencontreDto) -> impl IntoView {
     let duree = RwSignal::new("10".to_string());
     let nombre = RwSignal::new("6".to_string());
     let erreur = RwSignal::new(None::<String>);
-    let ecriture_creneaux = Ecriture::nouveau(Callback::new(move |_| planning.refetch()));
+    let ecriture_creneaux = Ecriture::nouveau(Callback::new(move |_| {
+        planning.refetch();
+        recharger.run(());
+    }));
     let fin_soiree = RwSignal::new("20:00".to_string());
     let erreur_plage = RwSignal::new(None::<String>);
-    let generer = move |_| match composer_plage(
-        &jour.get_untracked(),
-        &heure.get_untracked(),
-        &fin_soiree.get_untracked(),
-        &duree.get_untracked(),
-    ) {
+    let generer = move |_| match jour_a_venir(&jour.get_untracked()).and_then(|()| {
+        composer_plage(
+            &jour.get_untracked(),
+            &heure.get_untracked(),
+            &fin_soiree.get_untracked(),
+            &duree.get_untracked(),
+        )
+    }) {
         Err(m) => erreur_plage.set(Some(m)),
         Ok(body) => {
             erreur_plage.set(None);
@@ -221,13 +239,15 @@ fn DetailRencontre(rencontre: RencontreDto) -> impl IntoView {
             <form
                 on:submit=move |ev| {
                     ev.prevent_default();
-                    match composer_creneaux(
-                        &enseignant.get_untracked(),
-                        &jour.get_untracked(),
-                        &heure.get_untracked(),
-                        &duree.get_untracked(),
-                        &nombre.get_untracked(),
-                    ) {
+                    match jour_a_venir(&jour.get_untracked()).and_then(|()| {
+                        composer_creneaux(
+                            &enseignant.get_untracked(),
+                            &jour.get_untracked(),
+                            &heure.get_untracked(),
+                            &duree.get_untracked(),
+                            &nombre.get_untracked(),
+                        )
+                    }) {
                         Err(m) => erreur.set(Some(m)),
                         Ok(body) => {
                             erreur.set(None);
@@ -347,7 +367,7 @@ fn GestesCreneau(creneau: Uuid, statut: String, passe: bool, ecriture: Ecriture)
         }
     };
     match statut.as_str() {
-        "libre" => bouton("Bloquer", Callback::new(move |_| bloquer(true))).into_any(),
+        "libre" if !passe => bouton("Bloquer", Callback::new(move |_| bloquer(true))).into_any(),
         "bloque" => bouton("Débloquer", Callback::new(move |_| bloquer(false))).into_any(),
         "reserve" => view! {
             {passe.then(|| view! {
