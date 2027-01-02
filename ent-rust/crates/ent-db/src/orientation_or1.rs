@@ -222,7 +222,8 @@ fn optionnel(t: &Option<String>, max: usize) -> bool {
     t.as_deref().is_none_or(|s| texte_ligne(s, 1, max))
 }
 
-pub(crate) async fn ori_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn ori_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: Uuid, acteur: impl Into<Option<Uuid>>) -> Result<(), EntDbError> {
+    let acteur: Option<Uuid> = acteur.into();
     conn.publier(MetierEventDraft {
         etablissement_id: etab,
         type_name: type_name.to_string(),
@@ -230,7 +231,7 @@ pub(crate) async fn ori_evenement(conn: &mut PgConnection, etab: Uuid, type_name
         aggregate_id: id,
         eleve_id: None,
         payload: serde_json::json!({ "id": id }),
-        actor_user_id: Some(acteur.to_string()),
+        actor_user_id: acteur.map(|a| a.to_string()),
     })
     .await?;
     Ok(())

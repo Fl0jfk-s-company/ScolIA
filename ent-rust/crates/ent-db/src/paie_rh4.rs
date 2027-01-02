@@ -100,6 +100,17 @@ impl PgEnt {
     ) -> Result<PeriodeDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::PaieVariablesGerer)
             .await?;
+        self.rh_ouvrir_periode(etab, Some(actor), s, maintenant).await
+    }
+
+    /// Le geste lui-même, sans contrôle de droit ; `actor` vide : fait par le passage automatique.
+    pub(crate) async fn rh_ouvrir_periode(
+        &self,
+        etab: Uuid,
+        actor: Option<Uuid>,
+        s: &OuvrirPeriodeBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<PeriodeDto, EntDbError> {
         let mois = premier_du_mois(s.mois);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if mois > premier_du_mois(jour_etab(&mut tx, etab, maintenant).await?) {
@@ -142,6 +153,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if cree > 0 {
+            let mut detail = mois.format("%Y-%m").to_string();
+            if actor.is_none() {
+                detail.push_str(".automatique");
+            }
             journaliser_detail(
                 &mut tx,
                 etab,
@@ -149,7 +164,7 @@ impl PgEnt {
                 "periode_ouverte",
                 None,
                 Some(l.0),
-                Some(&mois.format("%Y-%m").to_string()),
+                Some(&detail),
                 maintenant,
             )
             .await?;
@@ -189,6 +204,17 @@ impl PgEnt {
     ) -> Result<ImportVariablesDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::PaieVariablesGerer)
             .await?;
+        self.rh_importer_variables(etab, Some(actor), periode, maintenant).await
+    }
+
+    /// La reprise elle-même, sans contrôle de droit ; `actor` vide : faite par le passage automatique.
+    pub(crate) async fn rh_importer_variables(
+        &self,
+        etab: Uuid,
+        actor: Option<Uuid>,
+        periode: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<ImportVariablesDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (employeur, mois, etat): (Uuid, NaiveDate, String) = sqlx::query_as(
             "SELECT employeur_id, mois, etat FROM ent_rh_periode WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -392,7 +418,7 @@ impl PgEnt {
                 "variables_importees",
                 None,
                 Some(periode),
-                None,
+                actor.is_none().then_some("automatique"),
                 maintenant,
             )
             .await?;
@@ -588,7 +614,7 @@ async fn inserer_variable(
     mois_fait: NaiveDate,
     source_type: &str,
     source_id: Uuid,
-    actor: Uuid,
+    actor: Option<Uuid>,
     maintenant: DateTime<Utc>,
 ) -> Result<u32, EntDbError> {
     if quantite == 0 {

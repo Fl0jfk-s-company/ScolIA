@@ -86,6 +86,11 @@ impl PgEnt {
     /// Génère les trois échéances d'un accord en mode `famille` (une seule fois par dossier).
     pub async fn bourses_echeances_generer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, dossier: Uuid) -> Result<Vec<EcheanceVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
+        self.bourses_echeances_generer(etab, Some(acteur), dossier).await
+    }
+
+    /// Le geste lui-même, sans contrôle de droit ; `acteur` vide : fait par le passage automatique.
+    pub(crate) async fn bourses_echeances_generer(&self, etab: Uuid, acteur: Option<Uuid>, dossier: Uuid) -> Result<Vec<EcheanceVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = sqlx::query("SELECT eleve_id, statut, mode_versement, montant_annuel_centimes FROM brs_dossier WHERE etablissement_id = $1 AND id = $2 FOR SHARE")
             .bind(etab)

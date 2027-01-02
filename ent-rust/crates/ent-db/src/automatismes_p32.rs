@@ -50,30 +50,6 @@ impl PgEnt {
         Ok(comptes)
     }
 
-    /// Une personne (compte et rôle) au nom de qui faire un geste automatique : elle en a le droit.
-    pub(crate) async fn acteur_du_droit(&self, etab: Uuid, action: Action) -> Result<Option<(Uuid, String)>, EntDbError> {
-        let mut comptes = self.p32_porteurs(etab, action).await?;
-        comptes.sort();
-        for compte in comptes {
-            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            let roles: Vec<String> = sqlx::query_scalar(
-                "SELECT role FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve') ORDER BY role",
-            )
-            .bind(etab)
-            .bind(compte)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
-            tx.commit().await.map_err(db)?;
-            for role in roles {
-                if self.a_action_etablissement(etab, compte, &role, action).await? {
-                    return Ok(Some((compte, role)));
-                }
-            }
-        }
-        Ok(None)
-    }
-
     /// EQ106 : un rappel à chaque signataire encore attendu, sept jours avant l'échéance.
     pub async fn p32_rappels_signature(&self, etab: Uuid, jour: NaiveDate) -> Result<usize, EntDbError> {
         if !self.p32_actif(etab, "documents.rappel_signature").await? {
@@ -278,12 +254,9 @@ impl PgEnt {
         if dossiers.is_empty() {
             return Ok(0);
         }
-        let Some((acteur, role)) = self.acteur_du_droit(etab, Action::BoursesGerer).await? else {
-            return Ok(0);
-        };
         let mut n = 0;
         for dossier in dossiers {
-            match self.bourses_echeances_generer_for_actor(etab, acteur, &role, dossier).await {
+            match self.bourses_echeances_generer(etab, None, dossier).await {
                 Ok(_) => n += 1,
                 Err(e) => tracing::warn!(%etab, %dossier, "versements de bourse : {e}"),
             }
@@ -311,10 +284,7 @@ impl PgEnt {
         if !atteinte {
             return Ok(0);
         }
-        let Some((acteur, role)) = self.acteur_du_droit(etab, Action::OrientationGerer).await? else {
-            return Ok(0);
-        };
-        let c = self.orientation_sans_solution_calculer_for_actor(etab, acteur, &role).await?;
+        let c = self.orientation_sans_solution_calculer(etab, None).await?;
         Ok((c.ouverts_affelnet + c.ouverts_parcoursup) as usize)
     }
 
@@ -333,9 +303,6 @@ impl PgEnt {
         if employeurs.is_empty() {
             return Ok(0);
         }
-        let Some((acteur, role)) = self.acteur_du_droit(etab, Action::PaieVariablesGerer).await? else {
-            return Ok(0);
-        };
         let mois = crate::paie_rh4::premier_du_mois(jour);
         let mut n = 0;
         for employeur in employeurs {
@@ -354,12 +321,12 @@ impl PgEnt {
                 Some((_, etat)) if etat != "ouverte" => continue,
                 Some((id, _)) => id,
                 None => {
-                    self.rh_ouvrir_periode_a(etab, acteur, &role, &ent_types::paie_rh::OuvrirPeriodeBody { employeur_id: employeur, mois }, Utc::now())
+                    self.rh_ouvrir_periode(etab, None, &ent_types::paie_rh::OuvrirPeriodeBody { employeur_id: employeur, mois }, Utc::now())
                         .await?
                         .id
                 }
             };
-            if let Err(e) = self.rh_importer_variables_a(etab, acteur, &role, periode, Utc::now()).await {
+            if let Err(e) = self.rh_importer_variables(etab, None, periode, Utc::now()).await {
                 tracing::warn!(%etab, "préparation de la paie : {e}");
                 continue;
             }

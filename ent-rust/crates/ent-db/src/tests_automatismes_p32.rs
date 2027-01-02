@@ -167,3 +167,117 @@ async fn candidats_sans_public_gardes_par_le_passage() {
     let restants = compter(&ent, "SELECT count(*) FROM ent_exa_candidat WHERE epreuve_id = $1 AND retire_le IS NULL", epreuve).await;
     assert_eq!(restants, 1, "le candidat posé par un autre module reste");
 }
+
+/// Lignes dont l'auteur est renseigné ou vide, pour l'établissement.
+async fn auteurs(ent: &PgEnt, table: &str, colonne: &str, etab: Uuid) -> (i64, i64) {
+    sqlx::query_as(&format!("SELECT count({colonne}), count(*) - count({colonne}) FROM {table} WHERE etablissement_id = $1"))
+    .bind(etab)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn les_echeances_de_bourse_automatiques_n_ont_pas_d_auteur() {
+    use crate::bourses_b0::{AccorderDossier, CreerCampagne, OuvrirDossier};
+    let Some((ent, cast)) = crate::tests_evaluations::labo().await else { return };
+    let (etab, dir, compta) = (cast.etablissement_id, cast.direction.user_id, cast.compta.user_id);
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let cmd = CreerCampagne { annee_scolaire: "2090-2091".into(), libelle: "Auto".into(), ouverture: jour, cloture_prevue: jour + Duration::days(30) };
+    let camp = ent.bourses_campagne_creer_for_actor(etab, compta, "compta", cmd).await.unwrap();
+    let d = ent
+        .bourses_dossier_ouvrir_for_actor(etab, compta, "compta", OuvrirDossier { campagne_id: camp.id, eleve_id: cast.eleve_tom_id, reference_externe: None })
+        .await
+        .unwrap();
+    ent.bourses_dossier_accorder_for_actor(etab, compta, "compta", d.id, AccorderDossier { version: d.version, echelon: 3, montant_annuel_centimes: 90_000, mode_versement: "famille".into() })
+        .await
+        .unwrap();
+    regler(&ent, etab, dir, "bourses.versements_auto", json!(true)).await;
+    assert!(ent.p32_versements_bourse(etab).await.unwrap() >= 1);
+    let (nommes, vides) = auteurs(&ent, "brs_echeance", "genere_par", etab).await;
+    assert_eq!((nommes, vides >= 3), (0, true));
+}
+
+#[tokio::test]
+async fn le_suivi_des_eleves_sans_solution_ouvert_seul_n_a_pas_d_auteur() {
+    use crate::orientation_or1::MajParametres;
+    let Some((ent, cast)) = crate::tests_sante_s3::labo().await else { return };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    ent.referentiel_annee_courante_assuree(etab).await.unwrap();
+    let compte = cast.eleves.iter().find_map(|e| e.compte.as_ref()).expect("un élève avec compte").user_id;
+    ent.orientation_admission_declarer_for_actor(etab, compte, "eleve", "sans_proposition".into()).await.unwrap();
+    let p = ent.orientation_parametres_for_actor(etab, dir, "direction", None).await.unwrap();
+    let hier = (Utc::now() - Duration::days(1)).date_naive();
+    ent.orientation_parametres_maj_for_actor(etab, dir, "direction", MajParametres { annee_id: None, demi_journees_prevues_defaut: p.demi_journees_prevues_defaut, date_controle_sans_solution: Some(hier), date_cloture_suivi: None, version: Some(p.version) })
+        .await
+        .unwrap();
+    regler(&ent, etab, dir, "orientation.sans_solution_auto", json!(true)).await;
+    assert!(ent.p32_sans_solution(etab).await.unwrap() >= 1);
+    let (nommes, vides) = auteurs(&ent, "ent_ori_suivi", "ouvert_par", etab).await;
+    assert_eq!((nommes, vides >= 1), (0, true));
+    let evenements: i64 = compter(&ent, "SELECT count(*) FROM ent_metier_event WHERE etablissement_id = $1 AND type = 'orientation.sans_solution' AND actor_user_id IS NOT NULL", etab).await;
+    assert_eq!(evenements, 0);
+}
+
+#[tokio::test]
+async fn la_paie_preparee_seule_n_accuse_personne_et_ne_se_repete_pas() {
+    use crate::tests_paie_rh1::{agent_de, cadre, salarie};
+    use chrono::Datelike;
+    let Some((ent, cast)) = labo().await else { return };
+    let c = cadre(&ent, &cast).await;
+    let etab = c.etab;
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let mois = jour.with_day(1).unwrap();
+    let agent = agent_de(&ent, etab, cast.prof.user_id).await;
+    salarie(&ent, &c, agent).await;
+    let absence = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_absp_absence (id, etablissement_id, agent_id, cause, etat, debut, fin, saisie_par_user_id, saisie_canal) \
+         VALUES ($1, $2, $3, 'rh', 'validee', $4::timestamptz, $4::timestamptz + interval '2 days', $5, 'agent')",
+    )
+    .bind(absence)
+    .bind(etab)
+    .bind(agent)
+    .bind(mois)
+    .bind(cast.prof.user_id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_absp_element_paie (id, etablissement_id, agent_id, absence_id, mois, nature_code, quantite, unite) \
+         VALUES ($1, $2, $3, $4, $5, 'maladie', 3, 'jour')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(agent)
+    .bind(absence)
+    .bind(mois)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    regler(&ent, etab, cast.direction.user_id, "paie.preparation_auto", json!(true)).await;
+    ent.p32_paie(etab, jour).await.unwrap();
+
+    // La période : aucun auteur, et le journal le dit.
+    assert_eq!(auteurs(&ent, "ent_rh_periode", "ouverte_par_user_id", etab).await, (0, 1));
+    let journal = "SELECT count(*) FROM ent_rh_journal WHERE etablissement_id = $1 AND acteur_user_id IS NULL AND detail LIKE '%automatique'";
+    assert_eq!(compter(&ent, "SELECT count(*) FROM ent_rh_journal WHERE etablissement_id = $1 AND action = 'periode_ouverte' AND acteur_user_id IS NULL AND detail LIKE '%.automatique'", etab).await, 1);
+    // Les variables : idem.
+    assert_eq!(auteurs(&ent, "ent_rh_variable", "cree_par_user_id", etab).await, (0, 1));
+    assert_eq!(compter(&ent, "SELECT count(*) FROM ent_rh_journal WHERE etablissement_id = $1 AND action = 'variables_importees' AND acteur_user_id IS NULL AND detail = 'automatique'", etab).await, 1);
+
+    // Rejouée sans rien de nouveau : aucune ligne de plus.
+    let lignes = "SELECT count(*) FROM ent_rh_journal WHERE etablissement_id = $1";
+    let avant = compter(&ent, lignes, etab).await;
+    ent.p32_paie(etab, jour).await.unwrap();
+    ent.p32_paie(etab, jour).await.unwrap();
+    assert_eq!(compter(&ent, lignes, etab).await, avant);
+
+    // Une absence annulée après coup : une seule reprise la dit, puis plus rien.
+    forcer(&ent, sqlx::query("UPDATE ent_absp_absence SET etat = 'annulee' WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(absence)).await;
+    ent.p32_paie(etab, jour).await.unwrap();
+    assert_eq!(compter(&ent, lignes, etab).await, avant + 1);
+    ent.p32_paie(etab, jour).await.unwrap();
+    assert_eq!(compter(&ent, lignes, etab).await, avant + 1);
+    assert_eq!(compter(&ent, journal, etab).await, 3, "période, reprise, correction");
+}
