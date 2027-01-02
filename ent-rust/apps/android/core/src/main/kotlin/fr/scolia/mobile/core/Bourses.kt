@@ -57,7 +57,7 @@ data class AidesFamille(
 /** Bourses et aides (socle 26) : décisions, primes, aides locales et fonds des enfants, en lecture seule. Famille seulement. */
 val MODULE_BOURSES = Module("BOURSES", "Bourses", 106, "liste")
 
-val DECLARATION_BOURSES = declarer(MODULE_BOURSES) { it.profil == Profil.FAMILLE }
+val DECLARATION_BOURSES = declarer(MODULE_BOURSES) { it.profil == Profil.FAMILLE || (it.profil == Profil.ELEVE && it.eleveMajeur) }
 
 object Bourses {
     val NOMS_TRIMESTRES = listOf("1er trimestre", "2e trimestre", "3e trimestre")

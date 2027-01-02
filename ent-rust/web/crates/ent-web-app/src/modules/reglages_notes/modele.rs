@@ -1,7 +1,8 @@
 //! Logique d'écran pure des réglages de notes : préparation des saisies et coefficient affiché.
 
 use ent_types::evaluations::{
-    ChoixNomDto, CoefLigneDto, CoefMatiereBody, CoefficientsDto, ReglesCalculDto,
+    ChoixNomDto, CoefLigneDto, CoefMatiereBody, CoefSousMatiereBody, CoefSousMatiereDto,
+    CoefficientsDto, ReglesCalculDto,
 };
 use uuid::Uuid;
 
@@ -89,6 +90,41 @@ pub fn effectif(d: &CoefficientsDto, cible: Cible, matiere: Uuid) -> Effectif {
             propre: false,
         },
     }
+}
+
+/// Poids des sous-matières : seuls les champs modifiés partent ; un champ vidé retire le coefficient.
+pub fn preparer_sous_matieres(
+    saisies: &[(CoefSousMatiereDto, String)],
+) -> Result<Vec<CoefSousMatiereBody>, String> {
+    let mut envois = Vec::new();
+    for (lu, texte) in saisies {
+        if texte.trim().is_empty() {
+            if lu.coef.is_some() {
+                envois.push(CoefSousMatiereBody {
+                    matiere_id: lu.id,
+                    retirer: true,
+                    ..Default::default()
+                });
+            }
+            continue;
+        }
+        let coef = lire_nombre(texte)
+            .filter(|c| *c > 0.0 && *c <= 100.0)
+            .ok_or_else(|| {
+                format!(
+                    "{} : le coefficient est un nombre entre 0 et 100 (0 exclu).",
+                    lu.libelle
+                )
+            })?;
+        if lu.coef != Some(coef) {
+            envois.push(CoefSousMatiereBody {
+                matiere_id: lu.id,
+                coef,
+                retirer: false,
+            });
+        }
+    }
+    Ok(envois)
 }
 
 /// « 1,5 » ou « 2 ».
@@ -302,5 +338,26 @@ mod tests {
         assert_eq!(preparer_regles(&s).unwrap().bonus_seuil, Some(10.0));
         s.bonus_seuil = String::new();
         assert!(preparer_regles(&s).is_err());
+    }
+
+    #[test]
+    fn un_champ_vide_retire_et_un_champ_intact_ne_part_pas() {
+        let lu = |coef| CoefSousMatiereDto {
+            id: Uuid::from_u128(7),
+            libelle: "Oral".into(),
+            matiere_libelle: "Anglais".into(),
+            coef,
+        };
+        let saisies = vec![
+            (lu(Some(2.0)), "2".to_string()),
+            (lu(Some(2.0)), " ".to_string()),
+            (lu(None), String::new()),
+            (lu(None), "1,5".to_string()),
+        ];
+        let envois = preparer_sous_matieres(&saisies).expect("saisies");
+        assert_eq!(envois.len(), 2);
+        assert!(envois[0].retirer);
+        assert_eq!(envois[1].coef, 1.5);
+        assert!(preparer_sous_matieres(&[(lu(None), "0".to_string())]).is_err());
     }
 }

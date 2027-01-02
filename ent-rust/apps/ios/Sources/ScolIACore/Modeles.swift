@@ -206,13 +206,16 @@ public struct Me: Codable, Equatable, Sendable {
     public let assurance: String
     public let client: String
     public let passkeyObligatoire: Bool
+    /// L'élève lié est majeur (le serveur revérifie à chaque action).
+    public let eleveMajeur: Bool
 
     public init(userId: String, email: String, etablissementId: String, role: String, eleveId: String? = nil,
                 passkeyCount: Int = 0, portee: String = "complete", assurance: String = "", client: String = "",
-                passkeyObligatoire: Bool = false) {
+                passkeyObligatoire: Bool = false, eleveMajeur: Bool = false) {
         self.userId = userId; self.email = email; self.etablissementId = etablissementId; self.role = role
         self.eleveId = eleveId; self.passkeyCount = passkeyCount; self.portee = portee
         self.assurance = assurance; self.client = client; self.passkeyObligatoire = passkeyObligatoire
+        self.eleveMajeur = eleveMajeur
     }
 
     public init(from decoder: Decoder) throws {
@@ -227,6 +230,7 @@ public struct Me: Codable, Equatable, Sendable {
         assurance = try c.decodeIfPresent(String.self, forKey: .assurance) ?? ""
         client = try c.decodeIfPresent(String.self, forKey: .client) ?? ""
         passkeyObligatoire = try c.decodeIfPresent(Bool.self, forKey: .passkeyObligatoire) ?? false
+        eleveMajeur = try c.decodeIfPresent(Bool.self, forKey: .eleveMajeur) ?? false
     }
 }
 

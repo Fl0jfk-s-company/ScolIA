@@ -48,6 +48,7 @@ class ContexteModule(
     val droits: List<Droit>,
     val enseigne: Boolean,
     val dejaVisibles: Set<Module>,
+    val eleveMajeur: Boolean = false,
 ) {
     /** Le droit `action` existe, avec une portée acceptée par `portee`. */
     fun a(action: String, portee: (String) -> Boolean = { true }) = droits.any { it.action == action && portee(it.portee) }

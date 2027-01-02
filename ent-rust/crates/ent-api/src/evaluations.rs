@@ -13,7 +13,7 @@ use axum::{Json, Router};
 use ent_types::evaluations::{
     DemandeATraiterDto, DemandeExplicationDto, DemandeExplicationSaisieDto, ReponseDemandeDto,
     AppreciationBody, AppreciationDto, AvisVoeuBody, BilanCycleBody, BilanCycleDto,
-    BulletinDetailDto, BulletinDto, CoefMatiereBody, CoefficientsDto, ConseilDto, CreerConseilBody,
+    BulletinDetailDto, BulletinDto, CoefMatiereBody, CoefSousMatiereBody, CoefficientsDto, ConseilDto, CreerConseilBody,
     DecisionConseilBody, DecisionConseilDto, DemandeAppuiBody, ExportLivretDto, GenererBulletinsBody, VisaLotDto,
     PeriodeNotesDto, PreparationConseilDto, PublierBulletinsBody, RapportBulletinsDto,
     ReglesCalculDto, ReleveEleveDto, ReponseFamilleBody, ServiceEvaluationDto,
@@ -44,6 +44,10 @@ pub fn routes() -> Router<AppState> {
         .route("/evaluations/periodes/{id}/journal", get(journal_periode))
         .route("/evaluations/regles", get(regles).put(definir_regles))
         .route("/evaluations/coefficients", get(coefficients).put(coefficient))
+        .route(
+            "/evaluations/coefficients-sous-matieres",
+            put(coefficient_sous_matiere),
+        )
         // Grille
         .route("/evaluations/grille", get(grille))
         .route("/evaluations/devoirs", post(creer_devoir))
@@ -206,6 +210,18 @@ async fn coefficient(
 ) -> Res<StatusCode> {
     s.ent
         .definir_coef_matiere_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn coefficient_sous_matiere(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<CoefSousMatiereBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .definir_coef_sous_matiere_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)

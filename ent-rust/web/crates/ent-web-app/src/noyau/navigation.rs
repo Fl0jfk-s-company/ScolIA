@@ -729,6 +729,18 @@ pub fn avec_bourses_majeur(mut entrees: Vec<EntreeNav>, a_des_dossiers: bool) ->
     entrees
 }
 
+/// « Mes informations » pour l'élève majeur : signaler une correction de sa propre fiche.
+pub fn avec_informations_majeur(mut entrees: Vec<EntreeNav>, est_majeur: bool) -> Vec<EntreeNav> {
+    if est_majeur && !entrees.iter().any(|e| e.href == MES_INFORMATIONS) {
+        entrees.push(entree(
+            "Mes informations (élève majeur)",
+            MES_INFORMATIONS,
+            NomIcone::Personne,
+        ));
+    }
+    entrees
+}
+
 /// « Ma commission » : proposé au membre d'une commission de fonds (le serveur dit lesquels).
 pub fn avec_ma_commission(mut entrees: Vec<EntreeNav>, est_membre: bool) -> Vec<EntreeNav> {
     if est_membre {
@@ -2707,6 +2719,14 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         ] {
             v.push(entree(titre, href, NomIcone::Salle));
         }
+    }
+    // Socle 24 : journal des gestes financiers (tout avec `facturation.journal`, sinon les siens avec `facturation.lire`).
+    if moteur.peut_lire_facturation() || moteur.a_etablissement("facturation.journal") {
+        v.push(entree(
+            "Journal financier",
+            JOURNAL_FINANCIER,
+            NomIcone::Salle,
+        ));
     }
     // Socle 24 : guichet (payeur présent) et payeurs d'un élève ; le serveur reste juge.
     if moteur.a_etablissement("facturation.guichet") || moteur.peut_lire_facturation() {

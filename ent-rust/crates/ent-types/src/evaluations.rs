@@ -125,6 +125,25 @@ pub struct ChoixClasseDto {
     pub matieres: Vec<Uuid>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CoefSousMatiereDto {
+    pub id: Uuid,
+    pub libelle: String,
+    pub matiere_libelle: String,
+    /// Absent : aucun coefficient propre, la sous-matière pèse 1.
+    pub coef: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CoefSousMatiereBody {
+    pub matiere_id: Uuid,
+    #[serde(default)]
+    pub coef: f64,
+    /// Retire le coefficient : la sous-matière reprend 1.
+    #[serde(default)]
+    pub retirer: bool,
+}
+
 /// Coefficient en vigueur aujourd'hui ; sans cible renseignée, c'est le coefficient par défaut.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CoefLigneDto {
@@ -142,6 +161,9 @@ pub struct CoefficientsDto {
     pub niveaux: Vec<ChoixNomDto>,
     pub classes: Vec<ChoixClasseDto>,
     pub lignes: Vec<CoefLigneDto>,
+    /// Sous-matières (matières rattachées à une autre) et leur poids dans la moyenne de la matière.
+    #[serde(default)]
+    pub sous_matieres: Vec<CoefSousMatiereDto>,
 }
 
 // ───────────────────────────── Grille ─────────────────────────────

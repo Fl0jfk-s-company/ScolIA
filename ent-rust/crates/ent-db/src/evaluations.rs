@@ -27,7 +27,7 @@ use domain_eleve::{today_utc, DomainError, NotePeriodeStatut};
 use ent_auth::{Action, Role};
 use ent_events::{types, AggregateKind, MetierEventDraft};
 use ent_types::evaluations::{
-    ChoixClasseDto, ChoixNomDto, CoefLigneDto, CoefMatiereBody, CoefficientsDto, LigneClasseDto, MatiereColonneDto, PeriodeNotesDto, ReglesCalculDto,
+    ChoixClasseDto, ChoixNomDto, CoefLigneDto, CoefMatiereBody, CoefSousMatiereBody, CoefSousMatiereDto, CoefficientsDto, LigneClasseDto, MatiereColonneDto, PeriodeNotesDto, ReglesCalculDto,
     ReleveEleveDto, ReleveEvaluationDto, ReleveMatiereDto, ServiceEvaluationDto, StatsDto,
     VueClasseDto,
 };
@@ -934,6 +934,22 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let sous_matieres: Vec<(Uuid, String, String, Option<i64>)> = sqlx::query_as(
+            "SELECT m.id, m.libelle, p.libelle, (c.coef * 1000)::bigint
+               FROM ent_matiere m
+               JOIN ent_matiere p ON p.id = m.parent_id AND p.etablissement_id = m.etablissement_id
+               LEFT JOIN eva_coefficient_sous_matiere c
+                 ON c.etablissement_id = m.etablissement_id AND c.matiere_id = m.id AND c.annee_id = $2
+                AND c.valable_du <= $3 AND (c.valable_au IS NULL OR c.valable_au >= $3)
+              WHERE m.etablissement_id = $1
+              ORDER BY p.libelle, m.libelle",
+        )
+        .bind(etab)
+        .bind(annee)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await?;
         let nom = |(id, libelle)| ChoixNomDto { id, libelle };
         Ok(CoefficientsDto {
@@ -964,7 +980,154 @@ impl PgEnt {
                     hors_moyenne_generale: hors,
                 })
                 .collect(),
+            sous_matieres: sous_matieres
+                .into_iter()
+                .map(|(id, libelle, matiere_libelle, coef_m)| CoefSousMatiereDto {
+                    id,
+                    libelle,
+                    matiere_libelle,
+                    coef: coef_m.map(|c| c as f64 / 1000.0),
+                })
+                .collect(),
         })
+    }
+
+    /// Poids d'une sous-matière dans la moyenne de sa matière, pour l'année en cours (`matieres.gerer`).
+    /// Daté comme un coefficient de matière : jamais rétroactif, corrigeable le jour de sa saisie.
+    pub async fn definir_coef_sous_matiere_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        body: &CoefSousMatiereBody,
+    ) -> Result<(), EntDbError> {
+        Self::exiger_staff(role)?;
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::MatieresGerer)
+            .await?
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        let coef_m = if body.retirer {
+            0
+        } else {
+            domain_eleve::evaluation::centiemes(body.coef)
+                .filter(|c| *c > 0 && *c <= 10_000)
+                .ok_or_else(|| refus("coefficient invalide (0 < coefficient ≤ 100)"))?
+                * 10
+        };
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let annee = self.eva_annee_courante(etab).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_matiere
+                             WHERE etablissement_id = $1 AND id = $2 AND parent_id IS NOT NULL)",
+        )
+        .bind(etab)
+        .bind(body.matiere_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !existe {
+            return Err(introuvable());
+        }
+        let courant: Option<(Uuid, i64, NaiveDate)> = sqlx::query_as(
+            "SELECT id, (coef * 1000)::bigint, valable_du FROM eva_coefficient_sous_matiere
+              WHERE etablissement_id = $1 AND annee_id = $2 AND matiere_id = $3
+                AND valable_du <= $4 AND (valable_au IS NULL OR valable_au >= $4)
+              FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(annee)
+        .bind(body.matiere_id)
+        .bind(jour)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        if body.retirer && courant.is_none() {
+            return Ok(());
+        }
+        if let Some((id, actuel_m, depuis)) = courant {
+            if !body.retirer && actuel_m == coef_m {
+                return Ok(());
+            }
+            if depuis >= jour {
+                if body.retirer {
+                    return Err(conflit(
+                        "un réglage posé aujourd'hui ne se retire qu'à partir de demain : corrigez plutôt sa valeur",
+                    ));
+                }
+                let publie: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM ent_bulletin b JOIN eva_coefficient_sous_matiere c
+                                     ON c.etablissement_id = b.etablissement_id
+                                    WHERE c.etablissement_id = $1 AND c.id = $2
+                                      AND b.publie_le IS NOT NULL AND b.genere_le >= c.cree_le)",
+                )
+                .bind(etab)
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+                if publie {
+                    return Err(conflit(
+                        "un bulletin a été publié depuis cette saisie : le nouveau coefficient se pose à partir de demain",
+                    ));
+                }
+                sqlx::query(
+                    "INSERT INTO eva_coefficient_correction (etablissement_id, coefficient_id, ancien_coef,
+                            nouveau_coef, ancien_hors_moyenne, nouveau_hors_moyenne, corrige_par)
+                     SELECT etablissement_id, id, coef, $3::bigint / 1000.0, false, false, $4
+                       FROM eva_coefficient_sous_matiere WHERE etablissement_id = $1 AND id = $2",
+                )
+                .bind(etab)
+                .bind(id)
+                .bind(coef_m)
+                .bind(acteur)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+                sqlx::query(
+                    "UPDATE eva_coefficient_sous_matiere SET coef = $3::bigint / 1000.0
+                      WHERE etablissement_id = $1 AND id = $2",
+                )
+                .bind(etab)
+                .bind(id)
+                .bind(coef_m)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+                tx.commit().await?;
+                return Ok(());
+            }
+            sqlx::query(
+                "UPDATE eva_coefficient_sous_matiere SET valable_au = $3 WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .bind(jour - chrono::Duration::days(1))
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        if !body.retirer {
+            sqlx::query(
+                "INSERT INTO eva_coefficient_sous_matiere
+                    (id, etablissement_id, annee_id, matiere_id, coef, valable_du, cree_par)
+                 VALUES ($1, $2, $3, $4, $5::bigint / 1000.0, $6, $7)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(annee)
+            .bind(body.matiere_id)
+            .bind(coef_m)
+            .bind(jour)
+            .bind(acteur)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Coefficient d'une matière pour un niveau, ou pour une classe qui fait exception (`matieres.gerer`).
