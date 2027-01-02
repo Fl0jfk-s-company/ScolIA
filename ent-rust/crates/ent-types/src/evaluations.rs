@@ -576,6 +576,9 @@ pub struct BulletinLigneDto {
     pub matiere: String,
     pub coef: f64,
     pub moyenne: Option<f64>,
+    /// Moyenne de l'année dans la matière (bulletin de la dernière période).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moyenne_annuelle: Option<f64>,
     pub moyenne_classe: Option<f64>,
     pub min: Option<f64>,
     pub max: Option<f64>,

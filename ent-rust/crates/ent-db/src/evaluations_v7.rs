@@ -39,7 +39,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::evaluations::{conflit, db, introuvable, refus};
-use crate::evaluations_v1::{coefficient_matiere_tx, moyennes_tx, moyennes_tx_avec, regles_tx};
+use crate::evaluations_v1::{annuelles_tx, coefficient_matiere_tx, moyennes_tx, moyennes_tx_avec, regles_tx};
 use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -290,6 +290,10 @@ impl PgEnt {
         let revisions_ouvertes =
             crate::structure_etab::structure::booleen(&mut tx, etab, "evaluations.demandes_revision").await?;
         let calc = moyennes_tx(&mut tx, etab, eleve, periode, true).await?;
+        // La moyenne de l'année n'a de sens qu'à partir de la deuxième période.
+        let annee = annuelles_tx(&mut tx, etab, eleve, periode, true).await?;
+        let annee = (annee.periodes.len() > 1).then_some(annee);
+        let annuelle_de = |m: Uuid| annee.as_ref().and_then(|a| a.matieres.get(&m)).and_then(|x| x.affichee_m);
 
         // Résultats publiés de la période (même sélection que le moteur : une évaluation une fois, la fiche conservée
         // d'abord). Ni la note privée, ni le motif, ni l'auteur.
@@ -442,6 +446,7 @@ impl PgEnt {
                 matiere_id: (!m.sans_matiere && !m.matiere_id.is_nil()).then_some(m.matiere_id),
                 matiere_libelle: libelle(m.matiere_id),
                 moyenne_m: m.moyenne.affichee_m,
+                moyenne_annuelle_m: annuelle_de(m.matiere_id),
                 coef_m: m.coef_m,
                 hors_moyenne_generale: m.hors_moyenne_generale,
                 explication: m.moyenne.explication_fr(&calc.regles),
@@ -454,6 +459,7 @@ impl PgEnt {
                 matiere_id: (!m.is_nil() && !cours_seuls.contains(&m)).then_some(m),
                 matiere_libelle: libelle(m),
                 moyenne_m: None,
+                moyenne_annuelle_m: annuelle_de(m),
                 coef_m: 0,
                 hors_moyenne_generale: true,
                 explication: Vec::new(),
@@ -529,6 +535,14 @@ impl PgEnt {
             matieres,
             moyenne_generale_m: calc.generale.affichee_m,
             explication_generale: calc.generale.explication_fr(&calc.regles),
+            moyenne_annuelle_m: annee.as_ref().and_then(|a| a.generale.affichee_m),
+            mention_annuelle: annee.as_ref().map(|a| {
+                let methode = match a.methode {
+                    MethodeAnnuelle::MoyenneDesPeriodes => "moyenne des périodes",
+                    MethodeAnnuelle::ToutesLesEvaluations => "toutes les évaluations",
+                };
+                format!("Calcul : {methode}. Périodes : {}.", a.periodes.join(", "))
+            }),
             retirees,
         })
     }
