@@ -49,7 +49,7 @@ fn periode_par_defaut(periodes: &[PeriodeNotesDto]) -> String {
 
 #[component]
 pub fn PageBulletinsTiers() -> impl IntoView {
-    let periodes = LocalResource::new(|| async { session::client().periodes_notes().await });
+    let periodes = LocalResource::new(|| async { session::client().periodes_notes_annee().await });
     view! {
         <Title text="Bulletins du logiciel tiers"/>
         <EnTetePage

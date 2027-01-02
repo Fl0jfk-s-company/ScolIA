@@ -12,9 +12,6 @@ use crate::notif_modules::{notifier_comptes, Avis};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
-/// Délai laissé à une pièce avant de la signaler comme manquante.
-const JOURS_TOLERES: i64 = 7;
-
 impl PgEnt {
     /// Passage d'un établissement ; `None` si la comptabilisation automatique n'y est pas active ou si personne ne la tient.
     pub async fn cg_comptabilisation_planifiee(
@@ -69,7 +66,11 @@ impl PgEnt {
                 maintenant,
             )
             .await?;
-        let limite = jour - Duration::days(JOURS_TOLERES);
+        // Délai laissé à une pièce avant de la signaler comme manquante (réglable).
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let toleres = crate::structure_etab::structure::entier(&mut tx, etab, "comptabilite.piece_manquante_jours").await?;
+        tx.commit().await.map_err(db)?;
+        let limite = jour - Duration::days(toleres);
         if limite >= du {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             let manquantes =
@@ -83,7 +84,7 @@ impl PgEnt {
                         kind: "comptabilite.controle",
                         titre: "Comptabilité à vérifier",
                         corps: &format!(
-                            "{} pièce(s) des finances sont sans écriture depuis plus de {JOURS_TOLERES} jours : ouvrez « Comptabiliser la période ».",
+                            "{} pièce(s) des finances sont sans écriture depuis plus de {toleres} jours : ouvrez « Comptabiliser la période ».",
                             manquantes.len()
                         ),
                         eleve_id: None,

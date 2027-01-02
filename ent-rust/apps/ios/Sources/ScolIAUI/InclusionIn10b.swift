@@ -58,7 +58,7 @@ struct EcranMesConvocations: View {
         List {
             Chargeur(modele: modele, cle: "mes-convocations-\(langue ?? "fr")", charger: { direct(try await sansOracle([MaConvocation]()) { try await modele.client!.mesConvocations(langue: langue) }) }) { liste, _ in
                 if liste.isEmpty { Text("Aucune convocation.") }
-                ForEach(liste) { c in Convocation(c: c, langue: langue) }
+                ForEach(liste) { c in Convocation(modele: modele, c: c, langue: langue) }
             }
         }
         .navigationTitle("Convocations")
@@ -67,6 +67,7 @@ struct EcranMesConvocations: View {
 }
 
 private struct Convocation: View {
+    let modele: AppModele
     let c: MaConvocation
     let langue: String?
 
@@ -85,6 +86,18 @@ private struct Convocation: View {
             if let r = c.releve, !r.isEmpty {
                 Text("Décisions prises").font(Academie.police(.subheadline).bold())
                 ForEach(Array(r.enumerated()), id: \.offset) { _, d in Text("• \(InclusionIn10b.libelleDecision(d))") }
+            }
+            if c.accuseConvocation != true {
+                BoutonEnvoi(modele: modele, id: "convocation-accuse-\(c.reunionId)", libelle: "J'ai bien reçu la convocation",
+                            intention: "convocation-accuse:\(c.reunionId)", fait: "Réception notée.") { k in
+                    try await modele.client!.accuserConvocation(c.reunionId, objet: "convocation", cle: k)
+                }
+            }
+            if c.releve != nil, c.accuseReleve != true {
+                BoutonEnvoi(modele: modele, id: "releve-accuse-\(c.reunionId)", libelle: "J'ai pris connaissance du relevé",
+                            intention: "releve-accuse:\(c.reunionId)", fait: "Réception notée.") { k in
+                    try await modele.client!.accuserConvocation(c.reunionId, objet: "releve", cle: k)
+                }
             }
         }
     }

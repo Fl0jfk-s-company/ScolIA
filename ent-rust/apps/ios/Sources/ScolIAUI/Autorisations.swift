@@ -122,6 +122,17 @@ private struct DecisionAccord: View {
                         Button("Retirer mon accord", role: .destructive) { retirer = true }.disabled(envoi)
                     }
                 }
+                // FRM-119 et FRM-282 : prévenir l'établissement sans changer la réponse.
+                Section {
+                    BoutonEnvoi(modele: modele, id: "accord-signaler-erreur", libelle: "Signaler une erreur",
+                                intention: "accord-signaler:erreur:\(a.objetCode):\(s.eleveId ?? "")", fait: "Erreur signalée à l'établissement.") { k in
+                        try await modele.client!.signalerAccord(a.objetCode, eleveId: s.eleveId, nature: "erreur", cle: k)
+                    }
+                    BoutonEnvoi(modele: modele, id: "accord-signaler-refus", libelle: "Faire respecter mon refus",
+                                intention: "accord-signaler:refus:\(a.objetCode):\(s.eleveId ?? "")", fait: "L'établissement est prévenu de votre refus.") { k in
+                        try await modele.client!.signalerAccord(a.objetCode, eleveId: s.eleveId, nature: "refus", cle: k)
+                    }
+                }
             }
         }
         .navigationTitle(a.libelle)

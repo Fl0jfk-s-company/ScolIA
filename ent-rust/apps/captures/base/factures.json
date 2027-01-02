@@ -1,0 +1,58 @@
+{
+  "route": "GET /finances/famille",
+  "statut": 200,
+  "corps": {
+    "comptes": [
+      {
+        "foyer": "Foyer Martin",
+        "mode_paiement": "prelevement",
+        "solde_centimes": -45000,
+        "credit_centimes": 2500,
+        "foyer_id": "00000000-0000-4000-8000-000000000040",
+        "factures": [
+          {
+            "id": "00000000-0000-4000-8000-000000000041",
+            "numero": "F2026-000123",
+            "type_piece": "facture",
+            "statut": "emise",
+            "libelle": "Scolarité, deuxième trimestre",
+            "annee_scolaire": "2026-2027",
+            "total_centimes": 45000,
+            "regle_centimes": 0,
+            "reste_centimes": 45000
+          }
+        ],
+        "echeances": [
+          {
+            "facture_numero": "F2026-000123",
+            "echeance": {
+              "libelle": "Échéance 1 sur 3",
+              "date_echeance": "2027-01-15",
+              "montant_centimes": 15000,
+              "couvert_centimes": 0,
+              "etat": "a_venir",
+              "prelevement": null
+            }
+          }
+        ],
+        "mandats": [
+          {
+            "rum": "SCOLIA-2026-0042",
+            "iban_masque": "FR76 **** **** 1234",
+            "titulaire": "Mme Martin",
+            "statut": "actif"
+          }
+        ],
+        "soldes_comptabilite": []
+      }
+    ],
+    "releves": [
+      {
+        "foyer_id": "00000000-0000-4000-8000-000000000040",
+        "du_centimes": 45000,
+        "comment_payer": "Le prélèvement du 15 janvier est déjà programmé",
+        "contact": "Comptabilité, 01 02 03 04 05"
+      }
+    ]
+  }
+}

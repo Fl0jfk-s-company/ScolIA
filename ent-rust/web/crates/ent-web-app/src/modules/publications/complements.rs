@@ -106,8 +106,8 @@ pub fn TableauBudget() -> impl IntoView {
                         {t.niveaux.into_iter().map(|n| view! {
                             <li class="jvs-ligne">
                                 {format!(
-                                    "{} : {:.1} avis en moyenne, {} famille(s) sur {} au seuil",
-                                    n.niveau, n.avis_moyens_7j, n.nb_au_dela, n.nb_familles
+                                    "{} : {} avis en moyenne, {} famille(s) sur {} au seuil",
+                                    n.niveau, format!("{:.1}", n.avis_moyens_7j).replace('.', ","), n.nb_au_dela, n.nb_familles
                                 )}
                             </li>
                         }).collect_view()}

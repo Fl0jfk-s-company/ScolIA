@@ -56,6 +56,7 @@ import fr.scolia.mobile.core.conclureSignatureAccord
 import fr.scolia.mobile.core.preparerSignatureAccord
 import fr.scolia.mobile.core.mesAccords
 import fr.scolia.mobile.core.retirerAccord
+import fr.scolia.mobile.core.signalerAccord
 import kotlinx.coroutines.launch
 
 /**
@@ -235,6 +236,13 @@ private fun EcranDecision(modele: AppModele, s: MesAccordsSujet, a: MonAccord, r
             OutlinedButton(onClick = { retirer = true }, enabled = !envoi, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("autorisation-retirer")) {
                 Text("Retirer mon accord")
             }
+        }
+        // FRM-119 et FRM-282 : prévenir l'établissement sans changer la réponse.
+        BoutonEnvoi(modele, "accord-signaler-erreur", "Signaler une erreur", "accord-signaler:erreur:${a.objetCode}:${s.eleveId.orEmpty()}", "Erreur signalée à l'établissement.") { k ->
+            client.signalerAccord(a.objetCode, s.eleveId, "erreur", k)
+        }
+        BoutonEnvoi(modele, "accord-signaler-refus", "Faire respecter mon refus", "accord-signaler:refus:${a.objetCode}:${s.eleveId.orEmpty()}", "L'établissement est prévenu de votre refus.") { k ->
+            client.signalerAccord(a.objetCode, s.eleveId, "refus", k)
         }
     }
 

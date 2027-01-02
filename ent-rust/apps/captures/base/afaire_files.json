@@ -1,0 +1,16 @@
+{
+  "route": "GET /afaire/files",
+  "statut": 200,
+  "corps": {
+    "tuiles": [
+      {
+        "code": "justificatifs",
+        "libelle": "Justificatifs d'absence",
+        "ouvertes": 7,
+        "en_retard": 2,
+        "prises_par_moi": 1,
+        "prises_par_autres": 0
+      }
+    ]
+  }
+}

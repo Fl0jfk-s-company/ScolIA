@@ -66,10 +66,16 @@ class CapturesEcransTest {
     }
 
     /** Serveur factice : rejoue les fixtures du contrat mobile par « MÉTHODE /chemin » (segments `{x}` joker). */
-    private class ApiFixtures(dossier: File, extras: Map<String, String> = emptyMap()) : Transport {
-        // Réponses propres aux essais (écrans sans fixture de contrat) : elles passent avant les fixtures dorées.
+    private class ApiFixtures(
+        dossier: File,
+        extras: Map<String, String> = emptyMap(),
+        donnees: List<File> = emptyList(),
+        private val panne: Boolean = false,
+    ) : Transport {
+        // Réponses propres aux essais (écrans sans fixture de contrat), puis données d'essai des captures : elles passent
+        // avant les fixtures dorées.
         private val routes: List<Pair<Regex, String>> =
-            extras.map { (route, corps) -> motif(route) to corps } + charger(dossier)
+            extras.map { (route, corps) -> motif(route) to corps } + donnees.flatMap { charger(it) } + charger(dossier)
         val absentes = sortedSetOf<String>()
         @Volatile var dernierAppel = System.nanoTime()
 
@@ -77,6 +83,10 @@ class CapturesEcransTest {
             dernierAppel = System.nanoTime()
             val chemin = "/" + requete.url.substringAfter("://").substringAfter('/').substringBefore('?')
             val cle = "${requete.methode} $chemin"
+            // État d'erreur : toutes les lectures échouent, sauf de quoi entrer dans l'écran (identité, droits, enfants).
+            if (panne && requete.methode == "GET" && SAUF_EN_PANNE.none { chemin.startsWith(it) } && chemin != "/famille/enfants") {
+                return ReponseHttp(503, PANNE)
+            }
             val corps = routes.firstOrNull { it.first.matches(cle) }?.second
             if (corps == null) {
                 absentes += cle
@@ -86,6 +96,10 @@ class CapturesEcransTest {
         }
 
         companion object {
+            private val SAUF_EN_PANNE = listOf("/auth/", "/roles/")
+            private const val PANNE =
+                """{"erreur":{"code":"service.indisponible","message":"Service momentanément indisponible. Réessayez dans quelques minutes.","champs":[],"trace":"essai"}}"""
+
             private fun motif(route: String): Regex =
                 Regex(route.split('/').joinToString("/") { if (it.startsWith("{")) "[^/]+" else Regex.escape(it) })
 
@@ -102,6 +116,14 @@ class CapturesEcransTest {
                 return trouvees.map { (route, corps) -> motif(route) to corps }
             }
         }
+    }
+
+    private companion object {
+        /** Les écrans ouverts tous les jours, capturés en plus avec des textes longs et en panne. */
+        val QUOTIDIEN = setOf(
+            "A_FAIRE", "APPEL", "MESSAGERIE", "NOTES", "CANTINE", "REPAS", "PORTE_MONNAIE", "FACTURES", "ABSENCES",
+            "MES_ABSENCES", "CDI",
+        )
     }
 
     private class Persona(val nom: String, val role: String, val droits: List<Droit>, val eleveId: String? = null)
@@ -200,6 +222,30 @@ class CapturesEcransTest {
     @Test
     fun ecrans_de_l_eleve() = parcourir(personas[4])
 
+    // ---------- Écrans du quotidien : textes longs et état d'erreur ----------
+
+    @Test
+    fun quotidien_long_du_professeur() = quotidien(personas[0], "long", panne = false)
+
+    @Test
+    fun quotidien_long_de_la_famille() = quotidien(personas[3], "long", panne = false)
+
+    @Test
+    fun quotidien_long_de_l_eleve() = quotidien(personas[4], "long", panne = false)
+
+    @Test
+    fun quotidien_erreur_du_professeur() = quotidien(personas[0], "erreur", panne = true)
+
+    @Test
+    fun quotidien_erreur_de_la_famille() = quotidien(personas[3], "erreur", panne = true)
+
+    @Test
+    fun quotidien_erreur_de_l_eleve() = quotidien(personas[4], "erreur", panne = true)
+
+    private fun quotidien(p: Persona, variante: String, panne: Boolean) =
+        // En panne, aucune lecture n'aboutit : il n'y a pas de dossier « erreur », seules les données de base servent à entrer.
+        parcourir(p, "${variante}__${p.nom}", listOfNotNull(if (panne) null else donnees(variante), donnees("base")), panne, QUOTIDIEN)
+
     // ---------- Essais après clic des écrans récents (visio, accidents, familles à prévenir, message à tous,
     // assistant, plan de classe, exercices, avenants, appel dicté) ----------
 
@@ -212,7 +258,7 @@ class CapturesEcransTest {
     )
 
     private fun connecter(p: Persona): ApiFixtures {
-        val api = ApiFixtures(dossierContrat(), ReponsesEssais.toutes)
+        val api = ApiFixtures(dossierContrat(), ReponsesEssais.toutes, listOf(donnees("base")))
         val client = ApiClient(rattachement.baseUrl, api, { "jeton-test" })
         val lecteur = LecteurHorsLigne(client, CacheMemoire(), { "t" })
         val m = me(p)
@@ -357,8 +403,14 @@ class CapturesEcransTest {
     )
 
     /** Un persona : l'écran d'accueil, puis chaque module que ses droits ouvrent (onglets, puis menu « Plus »). */
-    private fun parcourir(p: Persona) {
-        val api = ApiFixtures(dossierContrat())
+    private fun parcourir(
+        p: Persona,
+        prefixe: String = p.nom,
+        dossiers: List<File> = listOf(donnees("base")),
+        panne: Boolean = false,
+        seulement: Set<String>? = null,
+    ) {
+        val api = ApiFixtures(dossierContrat(), donnees = dossiers, panne = panne)
         val client = ApiClient(rattachement.baseUrl, api, { "jeton-test" })
         val lecteur = LecteurHorsLigne(client, CacheMemoire(), { "t" })
         val m = me(p)
@@ -366,17 +418,17 @@ class CapturesEcransTest {
         modele.brancherPourTest(rattachement, client, lecteur, EtatConnexion.Connecte(m, espace), verrou = false)
         afficher()
         laisserCharger(api)
-        for (module in espace.modules) {
+        for (module in espace.modules.filter { seulement == null || it.name in seulement }) {
             try {
                 ouvrir(module, espace.autres.contains(module))
                 laisserCharger(api)
-                capturer("${p.nom}__${module.name}")
+                capturer("${prefixe}__${module.name}")
             } catch (e: Throwable) {
                 echecs += "${p.nom}/${module.name} : ${e::class.simpleName} ${e.message?.lineSequence()?.take(4)?.joinToString(" ") { it.trim() }}"
             }
         }
-        File(sortie, "${p.nom}__routes_sans_fixture.txt").writeText(api.absentes.joinToString("\n", postfix = "\n"))
-        File(sortie, "${p.nom}__modules.txt").writeText(espace.modules.joinToString("\n", postfix = "\n") { it.name })
+        File(sortie, "${prefixe}__routes_sans_fixture.txt").writeText(api.absentes.joinToString("\n", postfix = "\n"))
+        File(sortie, "${prefixe}__modules.txt").writeText(espace.modules.joinToString("\n", postfix = "\n") { it.name })
         // Les captures obtenues restent publiées ; on échoue en dernier pour que la CI le dise.
         check(echecs.isEmpty()) { "écrans non capturés : ${echecs.joinToString(" ; ")}" }
     }
@@ -387,6 +439,13 @@ class CapturesEcransTest {
         // Le menu « Plus » est plus haut que l'écran : sans défilement, le clic tombe à côté.
         if (dansPlus) entree.performScrollTo()
         entree.performClick()
+    }
+
+    /** Données d'essai partagées avec l'iPhone (`ent-rust/apps/captures`, voir `generer.py`). */
+    private fun donnees(variante: String): File {
+        val d = File(dossierContrat(), "../../apps/captures/$variante").canonicalFile
+        check(d.isDirectory) { "données des captures introuvables : $d" }
+        return d
     }
 
     private fun dossierContrat(): File {

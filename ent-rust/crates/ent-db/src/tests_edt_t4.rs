@@ -1290,6 +1290,17 @@ async fn as3_sortie_anticipee_calculee_et_famille_prevenue_une_fois() {
     autoriser(false).await.unwrap();
     assert_eq!(ent.sorties_anticipees_prevenir(e, local).await.unwrap(), 0);
     autoriser(true).await.unwrap();
+    // Annonce à 7 h 30 pour une fin à 9 h : à temps avec une heure de délai (défaut), trop tard avec deux.
+    crate::tests_reglages_p28::forcer(
+        &ent,
+        sqlx::query("UPDATE ent_edt_modification SET cree_le = $2::timestamp AT TIME ZONE ent_internat_fuseau($1) WHERE etablissement_id = $1")
+            .bind(e)
+            .bind(c.lundi.and_time(h(7, 30))),
+    )
+    .await;
+    crate::tests_reglages_p28::regler(&ent, e, cast.direction.user_id, "sorties.delai_anticipee_minutes", serde_json::json!(120)).await;
+    assert_eq!(ent.sorties_anticipees_prevenir(e, local).await.unwrap(), 0, "délai réglé non tenu");
+    crate::tests_reglages_p28::regler(&ent, e, cast.direction.user_id, "sorties.delai_anticipee_minutes", serde_json::json!(60)).await;
     let n = ent.sorties_anticipees_prevenir(e, local).await.unwrap();
     assert!(n >= 1, "{n}");
     let jour = ent.sorties_anticipees_du_jour_essai(e, c.lundi).await.unwrap();

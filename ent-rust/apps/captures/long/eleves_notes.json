@@ -1,0 +1,102 @@
+{
+  "route": "GET /eleves/{id}/notes",
+  "statut": 200,
+  "corps": [
+    {
+      "date_note": "2027-03-08",
+      "devoir_id": "00000000-0000-4000-8000-000000000001",
+      "eleve_id": "00000000-0000-4000-8000-000000000002",
+      "id": "00000000-0000-4000-8000-000000000003",
+      "libelle": "DS Potions T1 : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+      "matiere_id": "00000000-0000-4000-8000-000000000004",
+      "matiere_libelle": "Histoire-géographie, enseignement moral et civique",
+      "periode_id": "00000000-0000-4000-8000-000000000005",
+      "sur": 20.0,
+      "valeur": 14.5
+    },
+    {
+      "date_note": "2027-03-08",
+      "devoir_id": "00000000-0000-4000-8000-000000000006",
+      "eleve_id": "00000000-0000-4000-8000-000000000002",
+      "id": "00000000-0000-4000-8000-000000000007",
+      "libelle": "Interro Français lab (Harry BN-A) : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+      "matiere_id": "00000000-0000-4000-8000-000000000008",
+      "matiere_libelle": "Histoire-géographie, enseignement moral et civique",
+      "periode_id": "00000000-0000-4000-8000-000000000005",
+      "sur": 20.0,
+      "valeur": 14.0
+    },
+    {
+      "date_note": "2027-03-08",
+      "devoir_id": "00000000-0000-4000-8000-000000000009",
+      "eleve_id": "00000000-0000-4000-8000-000000000002",
+      "id": "00000000-0000-4000-8000-000000000010",
+      "libelle": "Interro Potions lab (Harry BC-A) : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+      "matiere_id": "00000000-0000-4000-8000-000000000004",
+      "matiere_libelle": "Histoire-géographie, enseignement moral et civique",
+      "periode_id": "00000000-0000-4000-8000-000000000005",
+      "sur": 20.0,
+      "valeur": 15.0
+    },
+    {
+      "date_note": "2027-03-08",
+      "devoir_id": "00000000-0000-4000-8000-000000000011",
+      "eleve_id": "00000000-0000-4000-8000-000000000002",
+      "id": "00000000-0000-4000-8000-000000000012",
+      "libelle": "Harry CH-A : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+      "matiere_id": "00000000-0000-4000-8000-000000000004",
+      "matiere_libelle": "Histoire-géographie, enseignement moral et civique",
+      "periode_id": "00000000-0000-4000-8000-000000000005",
+      "sur": 20.0,
+      "valeur": 14.0
+    },
+    {
+      "date_note": "2027-03-08",
+      "devoir_id": "00000000-0000-4000-8000-000000000013",
+      "eleve_id": "00000000-0000-4000-8000-000000000002",
+      "id": "00000000-0000-4000-8000-000000000014",
+      "libelle": "Harry CA-A : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+      "matiere_id": "00000000-0000-4000-8000-000000000004",
+      "matiere_libelle": "Histoire-géographie, enseignement moral et civique",
+      "periode_id": "00000000-0000-4000-8000-000000000005",
+      "sur": 20.0,
+      "valeur": 13.0
+    },
+    {
+      "date_note": "2027-03-08",
+      "devoir_id": "00000000-0000-4000-8000-000000000015",
+      "eleve_id": "00000000-0000-4000-8000-000000000002",
+      "id": "00000000-0000-4000-8000-000000000016",
+      "libelle": "Interro Potions lab (Harry BV-A) : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+      "matiere_id": "00000000-0000-4000-8000-000000000004",
+      "matiere_libelle": "Histoire-géographie, enseignement moral et civique",
+      "periode_id": "00000000-0000-4000-8000-000000000005",
+      "sur": 20.0,
+      "valeur": 12.5
+    },
+    {
+      "date_note": "2027-03-08",
+      "devoir_id": "00000000-0000-4000-8000-000000000017",
+      "eleve_id": "00000000-0000-4000-8000-000000000002",
+      "id": "00000000-0000-4000-8000-000000000018",
+      "libelle": "Interro chapitre 2 : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+      "matiere_id": "00000000-0000-4000-8000-000000000004",
+      "matiere_libelle": "Histoire-géographie, enseignement moral et civique",
+      "periode_id": "00000000-0000-4000-8000-000000000005",
+      "sur": 20.0,
+      "valeur": 16.0
+    },
+    {
+      "date_note": "2027-03-08",
+      "devoir_id": "00000000-0000-4000-8000-000000000019",
+      "eleve_id": "00000000-0000-4000-8000-000000000002",
+      "id": "00000000-0000-4000-8000-000000000020",
+      "libelle": "Contrôle T0 démo bulletin : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+      "matiere_id": "00000000-0000-4000-8000-000000000004",
+      "matiere_libelle": "Histoire-géographie, enseignement moral et civique",
+      "periode_id": "00000000-0000-4000-8000-000000000021",
+      "sur": 20.0,
+      "valeur": 15.0
+    }
+  ]
+}

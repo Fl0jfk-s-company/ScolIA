@@ -538,6 +538,11 @@ async fn demande_de_titres_depart_et_tuiles() {
         .bind(etab).bind(lea).bind(domain_eleve::horloge::jour_paris() + Duration::days(10)).execute(ent.pool_verif()).await.unwrap();
     let d = departs().await.unwrap().into_iter().find(|d| d.eleve_id == lea).expect("départ listé");
     assert_eq!(d.en_cours, 1);
+    // Le délai est réglable : à sept jours, un départ dans dix jours n'est pas encore signalé.
+    let regler = |n: i64| crate::tests_reglages_p28::regler(&ent, etab, cast.direction.user_id, "cdi.rappel_depart_jours", serde_json::json!(n));
+    regler(7).await;
+    assert!(departs().await.unwrap().iter().all(|d| d.eleve_id != lea));
+    regler(30).await;
 
     // Tuiles : le documentaliste voit des nombres ; la famille n'a pas cette tuile.
     let t = ent.tuile_cdi_documentaliste(etab, adm, "admin").await.unwrap().expect("tuile documentaliste");

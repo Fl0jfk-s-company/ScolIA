@@ -429,6 +429,8 @@ mod tests_cdi_campagne;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cdi_lieu;
 #[cfg(all(test, feature = "labo"))]
+mod tests_reglages_p28;
+#[cfg(all(test, feature = "labo"))]
 mod tests_cdi_portail;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cdi_stock;
