@@ -549,7 +549,7 @@ impl PgEnt {
         let aipd = Self::ia_aipd_attestee(&mut tx, etab).await?;
         let contrat: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $1 AND classe = 'standard' \
-               AND actif_du <= now() AND (actif_au IS NULL OR actif_au > now()) AND reference_contrat IS NOT NULL)",
+               AND actif_au IS NULL AND reference_contrat IS NOT NULL)",
         )
         .bind(etab)
         .fetch_one(&mut *tx)
@@ -610,7 +610,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let m: Option<String> = sqlx::query_scalar(
             "SELECT modele_code FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $1 AND classe = 'standard' \
-             AND actif_du <= now() AND (actif_au IS NULL OR actif_au > now()) LIMIT 1",
+             AND actif_au IS NULL LIMIT 1",
         )
         .bind(etab)
         .fetch_optional(&mut *tx)
@@ -1087,7 +1087,7 @@ impl PgEnt {
         let fournisseur_disponible: bool = if tache.avec_modele {
             sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $1 AND classe = $2 \
-                 AND actif_du <= now() AND (actif_au IS NULL OR actif_au > now()))",
+                 AND actif_au IS NULL)",
             )
             .bind(etab)
             .bind(tache.classe.code())
