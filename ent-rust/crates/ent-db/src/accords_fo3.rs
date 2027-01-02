@@ -748,12 +748,7 @@ impl PgEnt {
             .await?
             .ok_or(EntDbError::ConflitDossier("aucune version publiée"))?;
         let doc: Option<(i32,)> =
-            sqlx::query_as(
-                "SELECT 1 FROM ent_doc_document WHERE etablissement_id = $1 AND id = $2 AND eleve_id = $3
-                 UNION ALL
-                 SELECT 1 FROM ent_eleve_document WHERE etablissement_id = $1 AND id = $2 AND eleve_id = $3
-                 LIMIT 1",
-            )
+            sqlx::query_as("SELECT 1 FROM ent_doc_document WHERE etablissement_id = $1 AND id = $2 AND eleve_id = $3")
                 .bind(etab)
                 .bind(document_id)
                 .bind(eleve_id)
