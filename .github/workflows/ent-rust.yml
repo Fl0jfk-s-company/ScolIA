@@ -280,6 +280,14 @@ jobs:
             fi
           done
           echo "OK : ent-api sans feature labo ne contient ni mot de passe public ni route de labo."
+      - name: "MS0 : l'outil de reprise ne lit que des fichiers (ni base ni réseau)"
+        run: |
+          set -eu
+          arbre=$(cargo tree --locked -p ent-reprise -e normal --prefix none)
+          if printf '%s\n' "$arbre" | grep -E '^(sqlx|tokio-postgres|postgres|reqwest|hyper|aws-sdk)[ -]'; then
+            echo "::error::ent-reprise ne doit ouvrir ni base ni connexion réseau"
+            exit 1
+          fi
       - uses: ./.github/actions/arret-rapide
         if: failure()
 

@@ -375,8 +375,15 @@ fn VueGroupe(g: SortieGroupeDto, version: RwSignal<u32>) -> impl IntoView {
                         session::client().internat_ajouter_accompagnateur(id, user).await?;
                         Ok(format!("{nom} accompagne la sortie."))
                     }))/>
+                <RecherchePersonnel id="gv-acc-retrait" libelle="Retirer un accompagnateur" action="Retirer"
+                    on_choisir=Callback::new(move |(user, nom): (Uuid, String)| ecriture.lancer(async move {
+                        session::client().internat_retirer_accompagnateur(id, user).await?;
+                        Ok(format!("{nom} n'accompagne plus la sortie."))
+                    }))/>
             </section>
         })}
+
+        {gestes.appels.then(|| view! { <Remplacement id=id ecriture=ecriture/> })}
 
         {gestes.inviter.then(|| view! {
             <InviterEleves id=id ecriture=ecriture
@@ -398,11 +405,54 @@ fn VueGroupe(g: SortieGroupeDto, version: RwSignal<u32>) -> impl IntoView {
                         {matches!(p.etat.as_str(), "en_attente" | "invite").then(|| view! {
                             <AccordHorsLigne groupe=id eleve=p.eleve_id ecriture=ecriture/>
                         })}
+                        {(gestes.inviter && !matches!(p.etat.as_str(), "parti" | "rentre" | "retire")).then(|| {
+                            let eleve = p.eleve_id;
+                            view! {
+                                <BoutonConfirme id=format!("gv-retirer-{eleve}") libelle="Retirer" titre="Retirer l'élève" danger=true
+                                    message="L'élève ne participera plus à cette sortie. Continuer ?".to_string() desactive=desactive
+                                    on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                                        session::client().internat_retirer_eleve(id, eleve).await?;
+                                        Ok("Élève retiré de la sortie.".to_string())
+                                    }))/>
+                            }
+                        })}
+                        {(gestes.appels && p.etat == "rentre").then(|| {
+                            let eleve = p.eleve_id;
+                            view! {
+                                <BoutonConfirme id=format!("gv-annuler-retour-{eleve}") libelle="Annuler le retour" titre="Annuler le retour"
+                                    message="L'élève sera de nouveau noté parti (erreur de pointage). Continuer ?".to_string() desactive=desactive
+                                    on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                                        session::client().internat_annuler_retour(id, eleve, "erreur_pointage").await?;
+                                        Ok("Retour annulé.".to_string())
+                                    }))/>
+                            }
+                        })}
                     </li>
                 }).collect_view()}
             </ul>
             {(!g.ecartes.is_empty()).then(|| view! {
                 <p class="texte-attenue">{format!("{} élève(s) écarté(s) à l'invitation.", g.ecartes.len())}</p>
+            })}
+        </section>
+    }
+}
+
+/// Remplacer un accompagnateur pendant la sortie : on choisit celui qui part, puis celui qui arrive.
+#[component]
+fn Remplacement(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let ancien = RwSignal::new(None::<(Uuid, String)>);
+    view! {
+        <section class="classe-section" aria-labelledby="gv-rempl">
+            <h2 id="gv-rempl">"Remplacer un accompagnateur"</h2>
+            <RecherchePersonnel id="gv-rempl-ancien" libelle="Accompagnateur remplacé" action="Choisir"
+                on_choisir=Callback::new(move |v: (Uuid, String)| ancien.set(Some(v)))/>
+            {move || ancien.get().map(|(a, nom)| view! {
+                <p>{format!("Remplacement de {nom}.")}</p>
+                <RecherchePersonnel id="gv-rempl-nouveau" libelle="Remplaçant" action="Remplacer"
+                    on_choisir=Callback::new(move |(n, nouveau): (Uuid, String)| ecriture.lancer(async move {
+                        session::client().internat_remplacer_accompagnateur(id, a, n).await?;
+                        Ok(format!("{nouveau} remplace l'accompagnateur choisi."))
+                    }))/>
             })}
         </section>
     }

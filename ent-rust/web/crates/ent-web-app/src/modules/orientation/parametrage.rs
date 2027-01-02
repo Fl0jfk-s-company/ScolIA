@@ -77,8 +77,85 @@ pub fn Parametrage() -> impl IntoView {
         <Reglages/>
         <Calendrier/>
         <Types/>
+        <Formations/>
         <ChampsFiche/>
         <EchelleAvis/>
+    }
+}
+
+const STATUTS_FORMATION: [(&str, &str); 6] = [
+    ("public", "Public"),
+    ("prive_contrat", "Privé sous contrat"),
+    ("prive_hors_contrat", "Privé hors contrat"),
+    ("apprentissage", "Apprentissage"),
+    ("superieur", "Enseignement supérieur"),
+    ("autre", "Autre"),
+];
+
+/// Catalogue des formations visées : ce que les vœux et les correspondances d'affectation proposent.
+#[component]
+fn Formations() -> impl IntoView {
+    let liste = LocalResource::new(|| async { session::client().ori_formations().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    let libelle = RwSignal::new(String::new());
+    let etablissement = RwSignal::new(String::new());
+    let commune = RwSignal::new(String::new());
+    let uai = RwSignal::new(String::new());
+    let statut = RwSignal::new("public".to_string());
+    let statuts: Vec<(String, String)> = STATUTS_FORMATION
+        .iter()
+        .map(|(c, l)| (c.to_string(), l.to_string()))
+        .collect();
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <section class="fgc-section" aria-labelledby="ori-par-formations">
+            <h2 id="ori-par-formations" class="vs-section-titre">"Catalogue des formations"</h2>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune formation" message="Ajoutez les formations que vos élèves demandent."/> }.into_any(),
+                Some(Ok(l)) => l.into_iter().map(|f| {
+                    let (id, archive) = (f.id, f.archive);
+                    view! {
+                        <p>
+                            <strong>{f.libelle.clone()}</strong> " — " {f.etablissement_libelle.clone()} " "
+                            {archive.then(|| view! { <Badge libelle="Archivée" ton=TonEtat::Avertissement/> " " })}
+                            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                ecriture.lancer(async move {
+                                    session::client().ori_referentiel_archiver("formations", id, !archive).await?;
+                                    Ok(if archive { "Formation rétablie." } else { "Formation archivée." }.to_string())
+                                });
+                            })>{if archive { "Rétablir" } else { "Archiver" }}</Bouton>
+                        </p>
+                    }
+                }).collect_view().into_any(),
+            }}
+            <details>
+                <summary>"Ajouter une formation"</summary>
+                <form class="fgc-formulaire" novalidate=true on:submit=move |ev: leptos::ev::SubmitEvent| {
+                    ev.prevent_default();
+                    let l = libelle.get_untracked().trim().to_string();
+                    let e = etablissement.get_untracked().trim().to_string();
+                    if l.is_empty() || e.is_empty() { return }
+                    let facultatif = |v: String| Some(v.trim().to_string()).filter(|v| !v.is_empty());
+                    let (c, u, s) = (facultatif(commune.get_untracked()), facultatif(uai.get_untracked()), statut.get_untracked());
+                    ecriture.lancer(async move {
+                        session::client().ori_formation_ajouter(&l, &e, c.as_deref(), &s, u.as_deref()).await?;
+                        libelle.try_set(String::new());
+                        Ok("Formation ajoutée.".to_string())
+                    });
+                }>
+                    <ChampTexte id="ori-par-f-lib" libelle="Formation" valeur=libelle requis=true/>
+                    <ChampTexte id="ori-par-f-etab" libelle="Établissement d'accueil" valeur=etablissement requis=true/>
+                    <ChampTexte id="ori-par-f-commune" libelle="Commune (facultatif)" valeur=commune/>
+                    <ChampTexte id="ori-par-f-uai" libelle="Code UAI (facultatif)" valeur=uai/>
+                    <Selection id="ori-par-f-statut" libelle="Statut" valeur=statut options=statuts/>
+                    <div class="fgc-actions">
+                        <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Ajouter"</Bouton>
+                    </div>
+                </form>
+            </details>
+        </section>
     }
 }
 

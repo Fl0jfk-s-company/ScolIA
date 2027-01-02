@@ -2462,6 +2462,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             REPAS_COMMENSAUX,
             NomIcone::Salle,
         ));
+        v.push(entree(
+            "Paniers des familles",
+            REPAS_PANIERS,
+            NomIcone::Salle,
+        ));
     }
     if moteur.peut_gerer_repas() || (droits.personnel && moteur.peut_lire_facturation()) {
         v.push(entree(

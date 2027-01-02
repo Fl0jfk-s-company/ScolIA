@@ -55,6 +55,20 @@ impl ApiClient {
             .await
     }
 
+    /// `PATCH /internat/chambres/{id}` : modifie, ferme ou retire une chambre.
+    pub async fn modifier_chambre_internat(
+        &self,
+        id: Uuid,
+        body: &ent_types::internat::ChambreModifDto,
+    ) -> Result<ChambreEtendueDto, ApiError> {
+        self.appel(
+            Methode::Patch,
+            &format!("/internat/chambres/{id}"),
+            Some(corps(body)?),
+        )
+        .await
+    }
+
     /// `GET /internat/chambres/{id}/lits`.
     pub async fn lits_internat(&self, chambre: Uuid) -> Result<Vec<LitDto>, ApiError> {
         self.appel(

@@ -371,6 +371,11 @@ pub async fn executer_simulation(
 ) -> Result<ResultatSimulation, ErreurReprise> {
     use crate::reprise::{self, ModeExecution};
     use sha2::{Digest, Sha256};
+    // MS0 : démo, labo et essais ne reçoivent jamais de données réelles ; aucun réglage pour passer outre.
+    if ent_auth::env_non_prod() {
+        ent_reprise::garde::exiger_export_sans_donnees_reelles(&options.dump)
+            .map_err(|e| ErreurReprise::Refus(e.to_string()))?;
+    }
     let decodage = ent_reprise::decodage::decoder_export(options)
         .map_err(|e| ErreurReprise::Refus(e.to_string()))?;
     let execution = reprise::ouvrir_execution(

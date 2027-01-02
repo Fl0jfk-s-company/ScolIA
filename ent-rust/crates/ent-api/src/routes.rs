@@ -812,6 +812,7 @@ pub fn router() -> Router<AppState> {
         .route("/ecoles/livret/{annee}/{eleve}/{periode}/appreciation", put(apprecier_livret_e3))
         .route("/ecoles/livret/{annee}/{eleve}/{periode}/viser", post(viser_livret_e3))
         .route("/ecoles/livret/{annee}/{eleve}/{periode}/rouvrir", post(rouvrir_livret_e3))
+        .route("/ecoles/onde/{site}/journal", get(journal_onde_ecole_e4))
         .route("/ecoles/onde/{site}/{nature}", get(exporter_onde_ecole_e4))
         .route("/ecoles/classes/{classe}/equipe", get(lister_equipe_classe_e5).post(affecter_equipe_classe_e5))
         .route("/ecoles/equipe/{id}/annuler", post(annuler_equipe_classe_e5))
@@ -15348,6 +15349,20 @@ mod tests_export_onde {
         assert!(debut_export_onde("admissions", None, au).is_err());
         assert!(debut_export_onde("radiations", None, au).is_err());
     }
+}
+
+async fn journal_onde_ecole_e4(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(site): Path<Uuid>,
+) -> Result<Json<Vec<ent_db::ExportOndeTrace>>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_onde_journal_for_actor(session.etablissement_id, &session.role, site)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn exporter_onde_ecole_e4(

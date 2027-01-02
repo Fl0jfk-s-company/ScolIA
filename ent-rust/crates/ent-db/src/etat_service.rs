@@ -303,7 +303,7 @@ impl PgEnt {
         Ok(())
     }
 
-    /// Clôt avec un compte rendu. Si des données ont pu être touchées, l'établissement est invité à ouvrir une violation (27).
+    /// Clôt avec un compte rendu. Si des données ont pu être touchées, une violation est inscrite chez l'établissement (27).
     pub async fn plateforme_incident_clore(&self, id: Uuid, compte_rendu: &str, donnees_touchees: bool) -> Result<i64, EntDbError> {
         let compte_rendu = compte_rendu.trim();
         if !(10..=4000).contains(&compte_rendu.chars().count()) {
@@ -329,8 +329,17 @@ impl PgEnt {
                 .await
                 .map_err(db)?
         };
+        if donnees_touchees {
+            // RGP-241 : la violation est inscrite d'office chez chaque établissement touché ; il la qualifie et décide.
+            let intitule: String = format!("Incident ScolIA : {titre}").chars().take(200).collect();
+            for etab in &cibles {
+                if let Err(e) = self.violations_declarer_systeme(*etab, "plateforme.incident", id, &intitule, Some(compte_rendu), None).await {
+                    tracing::warn!(error = %e, etablissement_id = %etab, "violation non inscrite après un incident de plateforme");
+                }
+            }
+        }
         let suite = if donnees_touchees {
-            "\nDes données ont pu être touchées : ouvrez une violation dans « Protection des données ». Le délai de 72 heures court dès maintenant.\n"
+            "\nDes données ont pu être touchées : qualifiez la violation dans « Protection des données » (ouvrez-la si elle n'y figure pas). Le délai de 72 heures court dès maintenant.\n"
         } else {
             ""
         };
