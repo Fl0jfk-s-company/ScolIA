@@ -259,7 +259,7 @@ fn communication_aller_retour() {
         r#"{"creneau_id":"00000000-0000-0000-0000-000000000001","rencontre_id":"00000000-0000-0000-0000-000000000002",
             "enseignant_user_id":"00000000-0000-0000-0000-000000000003","enseignant_nom":"Rogue",
             "debut":"2026-11-10T17:00:00Z","fin":"2026-11-10T17:10:00Z","statut":"reserve",
-            "eleve_prenom":"Harry","eleve_nom":"Potter","responsable_nom":"Lily Potter"}"#,
+            "eleve_prenom":"Harry","eleve_nom":"Potter","responsable_nom":"Lily Potter","presence":null}"#,
     );
 }
 
