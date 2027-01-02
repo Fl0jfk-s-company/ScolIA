@@ -435,6 +435,7 @@ mod tests {
             eleve_prenom: Some("Léa".into()),
             eleve_nom: Some("Martin".into()),
             responsable_nom: Some("Claire Martin".into()),
+            presence: None,
         }
     }
 

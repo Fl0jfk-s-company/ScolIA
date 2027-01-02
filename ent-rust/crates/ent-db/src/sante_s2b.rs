@@ -612,6 +612,10 @@ impl PgEnt {
         )
         .await
         .map_err(refus_avis)?;
+        // Jamais « famille informée » quand personne n'est avisé : la transaction est abandonnée.
+        if c.cree && c.retenus.is_empty() {
+            return Err(refus(RefusMetier::Conflit, "Personne n'a pu être avisé : contactez la famille directement."));
+        }
         tx.commit().await.map_err(db)?;
         Ok(c.cree)
     }

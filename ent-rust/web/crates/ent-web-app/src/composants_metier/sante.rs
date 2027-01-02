@@ -53,7 +53,7 @@ pub fn libelle_issue(code: &str) -> &'static str {
 
 pub fn libelle_info_famille(code: &str) -> &'static str {
     match code {
-        "informee" => "Famille informée",
+        "informee" => "Avis envoyé",
         "a_informer" => "À informer",
         _ => "Famille non informée",
     }
@@ -186,7 +186,7 @@ mod tests {
         assert_eq!(libelle_motif("pai_suivi"), "Suivi PAI");
         assert_eq!(libelle_motif("inconnu"), "Autre");
         assert_eq!(libelle_issue("renvoi_domicile"), "Renvoi au domicile");
-        assert_eq!(libelle_info_famille("informee"), "Famille informée");
+        assert_eq!(libelle_info_famille("informee"), "Avis envoyé");
         assert_eq!(ton_info_famille("a_informer"), TonEtat::Avertissement);
         assert_eq!(libelle_partie("chef_etablissement"), "Chef d'établissement");
         assert_eq!(libelle_kind_dispositif("pps"), "PPS");
