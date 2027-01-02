@@ -42,7 +42,7 @@ pub fn PageComplementsCompta() -> impl IntoView {
         {move || a(&["achats.demander", "comptabilite.saisir"]).then(|| view! { <Devises/> })}
         {move || a(&["comptabilite.lire"]).then(|| view! { <Analytique/> })}
         {move || a(&["comptabilite.lire"]).then(|| view! { <DossierProcedures/> })}
-        {move || (!a(&["achats.demander", "fournisseurs.gerer", "budget.voter", "comptabilite.parametrer", "fournisseurs.iban.valider",
+        {move || (moteur.get().charge() && !a(&["achats.demander", "fournisseurs.gerer", "budget.voter", "comptabilite.parametrer", "fournisseurs.iban.valider",
                       "paiements_fournisseurs.preparer", "paiements_fournisseurs.valider", "comptabilite.lire", "comptabilite.saisir"]))
             .then(|| view! { <AccesRefuse message="Cette page est réservée à la comptabilité et à qui demande des achats."/> })}
     }
