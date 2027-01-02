@@ -105,6 +105,7 @@ pub fn libelle_statut(s: &str) -> &'static str {
         "apercu" => "Aperçu prêt",
         "lancee" => "Lancée",
         "annulee" => "Annulée",
+        "retiree" => "Retirée",
         _ => "Inconnu",
     }
 }
@@ -113,7 +114,7 @@ pub fn ton_statut(s: &str) -> TonEtat {
     match s {
         "lancee" => TonEtat::Ok,
         "apercu" => TonEtat::Info,
-        "annulee" => TonEtat::Neutre,
+        "annulee" | "retiree" => TonEtat::Neutre,
         _ => TonEtat::Avertissement,
     }
 }

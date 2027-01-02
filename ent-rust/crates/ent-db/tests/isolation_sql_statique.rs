@@ -52,6 +52,7 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("recuperation_repo.rs", "UPDATE ent_session SET revoked_at = now() WHERE user_id = $1", "finalisation : révocation de toutes les sessions de la personne (A1)"),
     ("recuperation_repo.rs", "SET statut = 'terminee', closed_at = now() WHERE id = $1", "clôture par id lu dans la même transaction"),
     ("recuperation_repo.rs", "DELETE FROM ent_recuperation_passkey WHERE created_at < $1", "purge globale des demandes closes ou périmées (maintenance)"),
+    ("recuperation_repo.rs", "SELECT r.id FROM ent_recuperation_passkey r JOIN ent_user u", "tâche de fond : retraits demandés par la direction et échus, tous établissements ; ne rend que des ids, chacun est relu et verrouillé avant d'être appliqué"),
     ("comptes_securite_repo.rs", "SELECT r.id FROM ent_recuperation_passkey r", "accès de secours : un seul par récupération de la PERSONNE (D-018), tous établissements ; l'ouverture qui suit est bornée à l'établissement"),
     // Compte inactif anonymisé par l'outil d'exploitation (socle 27, RGP-175) : identité globale, aucune route.
     ("comptes_inactifs.rs", "DELETE FROM ent_session WHERE user_id = $1", "anonymisation d'un compte inactif (RGP-175) : la PERSONNE, tous établissements, sans rattachement depuis 36 mois, revérifiée et verrouillée"),

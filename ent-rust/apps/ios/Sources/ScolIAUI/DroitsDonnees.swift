@@ -91,7 +91,7 @@ struct EcranDroitsDonnees: View {
                 }
             }
         }
-        .navigationTitle("Mes droits sur mes données")
+        .navigationTitle("Mes données")
         .masqueSiCapture()
     }
 

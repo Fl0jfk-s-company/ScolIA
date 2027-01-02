@@ -53,7 +53,16 @@ pub(crate) fn OrdreTuiles(tuiles: RwSignal<Vec<TuilePreference>>, masquer: bool)
                                 <Bouton taille=Taille::Compacte variante=Variante::Secondaire desactive=Signal::stored(descendre)
                                     libelle_accessible=l_descendre
                                     on_click=Callback::new(move |_| tuiles.update(|l| modele::deplacer(l, i, false)))>"↓"</Bouton>
-                                {montrer_bouton.then(|| view! {
+                                {masquer.then(|| {
+                                    let texte = if t.epinglee { "Désépingler" } else { "Épingler" };
+                                    view! {
+                                        <Bouton taille=Taille::Compacte variante=Variante::Discret libelle_accessible=format!("{texte} {}", t.titre)
+                                            on_click=Callback::new(move |_| tuiles.update(|l| modele::epingler(l, i)))>
+                                            {texte}
+                                        </Bouton>
+                                    }
+                                })}
+                                {(montrer_bouton && !t.epinglee).then(|| view! {
                                     <Bouton taille=Taille::Compacte variante=Variante::Discret libelle_accessible=l_masquer
                                         on_click=Callback::new(move |_| tuiles.update(|l| modele::basculer(l, i)))>{etat}</Bouton>
                                 })}

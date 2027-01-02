@@ -43,7 +43,7 @@ struct EcranPlanningService: View {
                 }
             }
         }
-        .navigationTitle("Mon planning de service")
+        .navigationTitle("Planning de service")
     }
 
     private func echange(_ e: EchangeService) -> some View {

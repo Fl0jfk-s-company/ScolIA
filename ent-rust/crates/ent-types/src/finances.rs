@@ -148,6 +148,17 @@ pub struct ReductionDto {
     /// Élèves bénéficiaires (réductions `personnel` / `autre`).
     #[serde(default)]
     pub eleves: Vec<Uuid>,
+    /// Les mêmes avec leur nom et leurs dates, pour savoir à qui la retirer.
+    #[serde(default)]
+    pub beneficiaires: Vec<BeneficiaireReductionDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BeneficiaireReductionDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub du: Option<NaiveDate>,
+    pub au: Option<NaiveDate>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -798,10 +809,28 @@ pub struct SortieBody {
     pub motif: Option<String>,
 }
 
+/// Une facture du relevé de sortie.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneReleveSortieDto {
+    pub numero: String,
+    pub foyer_id: Uuid,
+    pub foyer: String,
+    pub libelle: String,
+    pub emise_le: Option<NaiveDate>,
+    pub total_centimes: i64,
+    pub regle_centimes: i64,
+    pub reste_centimes: i64,
+    /// La facture porte aussi un autre élève du foyer.
+    pub partagee: bool,
+}
+
 /// Ce que coûterait ou rendrait une sortie à cette date, sans rien écrire (F16).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApercuSortieDto {
     pub date_sortie: NaiveDate,
+    /// Relevé de sortie : les factures portant l'élève, avec ce qui reste dû. Vide sans le droit de lire la facturation.
+    #[serde(default)]
+    pub releve: Vec<LigneReleveSortieDto>,
     /// Avoirs que la sortie proposerait (un par ligne facturée dont des mois sont postérieurs à la sortie).
     pub avoirs: Vec<ApercuAvoirDto>,
     pub total_credit_centimes: i64,

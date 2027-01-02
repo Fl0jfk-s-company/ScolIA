@@ -45,7 +45,7 @@ struct EcranRemplacementsCours: View {
                 }
             }
         }
-        .navigationTitle("Mes remplacements de cours")
+        .navigationTitle("Remplacements")
         .masqueSiCapture()
     }
 

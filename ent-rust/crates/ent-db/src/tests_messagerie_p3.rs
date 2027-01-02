@@ -334,6 +334,7 @@ async fn p3_course_reelle_une_annulation_ouverte_pendant_le_distributeur_rien_ne
         cast.direction.user_id,
         cast.parent_lea.user_id,
     );
+    crate::tests_messagerie_p2::vider_les_avis_du_jeu(&ent, etab).await;
     let (fil, _) = fil_de_lily(&ent, &cast, "Course réelle").await;
     let m = message_differe(&ent, etab, dir, fil, "Annulé pendant le passage").await;
     let avis = avis_planifie(&ent, etab, lily, cast.eleve_lea_id, m).await;

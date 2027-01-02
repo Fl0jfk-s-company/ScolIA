@@ -165,7 +165,12 @@ fn Suivi(
             Ok::<_, ApiError>((
                 c.continuite_tableau(id).await?,
                 c.continuite_non_joints(id).await?,
-                c.continuite_accueil(id).await?,
+                // La liste d'accueil est réservée à qui active : un accompagnant qui suit seulement ne la voit pas.
+                match c.continuite_accueil(id).await {
+                    Ok(l) => Some(l),
+                    Err(ApiError::Interdit(_)) => None,
+                    Err(e) => return Err(e),
+                },
             ))
         }
     });
@@ -225,7 +230,7 @@ fn Suivi(
                             </ul>
                         </details>
                     })}
-                    <Liste titre="À accueillir sur place" eleves=accueil vide="Aucun élève à accueillir."/>
+                    {accueil.map(|l| view! { <Liste titre="À accueillir sur place" eleves=l vide="Aucun élève à accueillir."/> })}
                 }.into_any(),
             }}
             {move || peut_activer.get().then(|| view! {

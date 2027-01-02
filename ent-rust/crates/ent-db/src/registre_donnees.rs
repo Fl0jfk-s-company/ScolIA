@@ -2403,6 +2403,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_passkey_challenge", "identite_acces", Portee::Technique).perso().neutralise(N_PURGE).avec_etab(),
     t("ent_passkey_credential", "identite_acces", Portee::CompteMultiEtablissement).perso().export().avec_etab(),
     t("ent_password_reset", "identite_acces", Portee::Technique).perso().neutralise(N_PURGE),
+    t("ent_pay_caution_declaree", "finances", Portee::Etablissement).perso().export(),
     t("ent_pay_cosignataire_deces", "finances", Portee::Etablissement).perso().export(),
     t("ent_pay_creance_perte", "finances", Portee::Etablissement),
     t("ent_pay_creancier", "finances", Portee::Etablissement),

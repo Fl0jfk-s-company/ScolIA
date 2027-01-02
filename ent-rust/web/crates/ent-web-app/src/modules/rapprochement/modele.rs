@@ -52,6 +52,35 @@ pub fn libelle_regle(regle: &str) -> &'static str {
     }
 }
 
+/// Ce à quoi une ligne est rapprochée, en clair.
+pub fn libelle_cible(objet_type: &str) -> &'static str {
+    match objet_type {
+        "prelevement" => "prélèvement",
+        "reglement" => "règlement d'une famille",
+        "remise" => "remise en banque",
+        "frais_bancaires" => "frais bancaires",
+        _ => "autre (avec motif)",
+    }
+}
+
+/// Ce que défaire va produire, dit avant le geste ; `None` : ce rapprochement ne se défait pas ici.
+pub fn effet_de_defaire(
+    objet_type: &str,
+    regle: &str,
+    avec_ecriture: bool,
+) -> Option<&'static str> {
+    match (objet_type, regle) {
+        ("prelevement", _) => None,
+        (_, "reference_facture" | "manuel_facture") => Some(
+            "Le paiement créé par ce rapprochement est annulé : la pièce redevient due, son reçu n'est plus valable et le payeur est prévenu.",
+        ),
+        ("frais_bancaires", _) if avec_ecriture => {
+            Some("Une écriture inverse est passée en comptabilité. La première reste lisible.")
+        }
+        _ => Some("Seul le lien est retiré : ce qui était déjà enregistré ne change pas."),
+    }
+}
+
 /// Résumé d'un rapprochement pour l'annonce vocale et le bandeau.
 pub fn resume_resultat(examinees: i64, liees: i64, exceptions: i64, taux: i64) -> String {
     if examinees == 0 {
@@ -270,5 +299,16 @@ mod tests_profil {
         let mut s = base();
         s.libelle = "";
         assert!(composer_profil(&s).is_err());
+    }
+
+    #[test]
+    fn defaire_dit_son_effet() {
+        assert!(effet_de_defaire("prelevement", "e2e", false).is_none());
+        assert!(effet_de_defaire("reglement", "manuel_facture", false)
+            .is_some_and(|m| m.contains("redevient due")));
+        assert!(effet_de_defaire("frais_bancaires", "frais", true)
+            .is_some_and(|m| m.contains("écriture inverse")));
+        assert!(effet_de_defaire("remise", "montant_date", false)
+            .is_some_and(|m| m.contains("Seul le lien")));
     }
 }

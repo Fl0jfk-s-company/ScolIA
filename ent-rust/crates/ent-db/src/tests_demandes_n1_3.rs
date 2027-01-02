@@ -1027,6 +1027,8 @@ async fn t_nj91_deposant_trace() {
         0,
         "mes_hse : le bénéficiaire ou le demandeur, pas le déposant"
     );
+    let mien = w.ent.mes_hse_for_actor(w.etab(), prof.user).await.unwrap();
+    assert!(mien[0].attend_confirmation && mien[0].a_confirmer, "c'est au collègue de confirmer");
     // Avant la confirmation du collègue : pas de décision, pas dans la file à décider.
     let r = w
         .decider(
@@ -1058,6 +1060,8 @@ async fn t_nj91_deposant_trace() {
         .confirmer_hse_for_actor(w.etab(), prof.user, prof.role, &w.src(&prof).await, e.id)
         .await
         .unwrap(); // idempotent
+    let mien = w.ent.mes_hse_for_actor(w.etab(), prof.user).await.unwrap();
+    assert!(!mien[0].attend_confirmation && !mien[0].a_confirmer);
     let file = w
         .ent
         .hse_a_decider_for_actor(w.etab(), dir2.user, dir2.role, &w.src(&dir2).await)

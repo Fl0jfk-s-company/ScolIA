@@ -177,6 +177,18 @@ struct IdentifiantCree {
 }
 
 impl ApiClient {
+    /// Suis-je référent de la vigilance ? (aucun refus à sonder)
+    pub async fn vigilance_ouverte(&self) -> Result<bool, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct Acces {
+            ouvert: bool,
+        }
+        let r: Acces = self
+            .appel(Methode::Get, "/messagerie/vigilance/acces", None)
+            .await?;
+        Ok(r.ouvert)
+    }
+
     pub async fn vigilance_messagerie(&self) -> Result<Vec<SignalVigilance>, ApiError> {
         self.appel(Methode::Get, "/messagerie/vigilance", None)
             .await

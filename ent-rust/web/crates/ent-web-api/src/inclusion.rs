@@ -270,6 +270,19 @@ impl ApiClient {
         self.appel(Methode::Get, &chemin, None).await
     }
 
+    /// `POST /inclusion/besoins` (INC-110) : signaler une difficulté observée, sans diagnostic.
+    pub async fn inclusion_besoin_signaler(
+        &self,
+        eleve: Uuid,
+        texte: &str,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "eleve_id": eleve, "texte": texte });
+        let _: serde_json::Value = self
+            .appel(Methode::Post, "/inclusion/besoins", Some(corps))
+            .await?;
+        Ok(())
+    }
+
     /// `GET /inclusion/besoins` : besoins signalés, à traiter.
     pub async fn inclusion_besoins(&self) -> Result<Vec<BesoinInclusion>, ApiError> {
         self.appel(Methode::Get, "/inclusion/besoins", None).await

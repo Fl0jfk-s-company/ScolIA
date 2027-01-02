@@ -461,6 +461,7 @@ pub fn contact_depuis(
     telephone: &str,
     relation: &str,
     peut_recuperer: bool,
+    jours_recuperation: Vec<i16>,
 ) -> Result<ContactBody, String> {
     let nom = texte(nom).ok_or("Le nom du contact est obligatoire.")?;
     let telephone = texte(telephone).ok_or("Un contact d'urgence doit avoir un téléphone.")?;
@@ -476,6 +477,7 @@ pub fn contact_depuis(
         relation,
         ordre: 1,
         peut_recuperer,
+        jours_recuperation,
         commentaire: None,
     })
 }
@@ -947,8 +949,8 @@ mod tests {
         assert!(s.personne().is_err());
         assert!(valider_motif("  ").is_err());
         assert_eq!(valider_motif(" JAF 2026 ").unwrap(), "JAF 2026");
-        assert!(contact_depuis("Dursley", "", "", "tante", true).is_err());
-        let c = contact_depuis("Dursley", "Pétunia", "01 02", "tante", true).unwrap();
+        assert!(contact_depuis("Dursley", "", "", "tante", true, vec![]).is_err());
+        let c = contact_depuis("Dursley", "Pétunia", "01 02", "tante", true, vec![1]).unwrap();
         assert!(c.peut_recuperer && c.personne_id.is_none());
     }
 

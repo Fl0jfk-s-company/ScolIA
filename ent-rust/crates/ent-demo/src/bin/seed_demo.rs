@@ -502,6 +502,19 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                         }
                     }
                     match ent_demo::charger_vie::Vie::ouvrir(&ent, &jeu, etab, admin).await {
+                        Ok(mut vie) => match ent_demo::charger_vie::charger_pv_conseils(&mut vie).await {
+                            Ok(n) => println!("procès-verbaux de conseil : {n} validé(s)"),
+                            Err(e) => {
+                                eprintln!("{e}");
+                                return ExitCode::from(1);
+                            }
+                        },
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_vie::Vie::ouvrir(&ent, &jeu, etab, admin).await {
                         Ok(mut vie) => match ent_demo::charger_vie::charger_demandes(&mut vie).await {
                             Ok(n) => println!("demandes : démarches ouvertes, {n} demande(s) déposée(s)"),
                             Err(e) => eprintln!("  demandes de démonstration non chargées : {e}"),
@@ -661,6 +674,13 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                     // Après les élèves et les classes : de quoi demander à changer d'enseignement.
                     match ent_demo::charger_options::charger_options(&ent, &jeu, etab, admin).await {
                         Ok((o, l)) => println!("options : {o} offre(s), {l} élève(s) de 3e en latin"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_options::charger_professeurs_principaux(&ent, &jeu, etab, admin).await {
+                        Ok(n) => println!("professeurs principaux : {n} classe(s) pourvue(s)"),
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);

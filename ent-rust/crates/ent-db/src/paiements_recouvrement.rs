@@ -981,6 +981,9 @@ impl PgEnt {
         foyer_existe(&mut tx, etab, b.foyer_id).await?;
         crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, b.foyer_id).await?;
         verrou_foyer(&mut tx, etab, b.foyer_id).await?;
+        if b.origine == "caution" {
+            exiger_caution_disponible(&mut tx, etab, b.foyer_id, b.montant_centimes, None).await?;
+        }
         let id = inserer_credit(
             &mut tx,
             etab,
@@ -1013,6 +1016,58 @@ impl PgEnt {
         Ok(d)
     }
 
+    /// Caution du foyer : encaissée, déclarée, déjà rendue, et ce qui peut encore l'être.
+    pub async fn caution_foyer_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, foyer: Uuid) -> Result<CautionFoyerDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+        let mut tx = self.fin_tx(etab).await?;
+        foyer_existe(&mut tx, etab, foyer).await?;
+        let c = caution_foyer(&mut tx, etab, foyer, None).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(c)
+    }
+
+    /// Déclare reçue une caution qui n'est pas passée par l'ENT (reprise, chèque conservé) : motif, trace, jamais effacée.
+    pub async fn declarer_caution_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, b: &DeclarerCautionBody) -> Result<CautionFoyerDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationExporter).await?;
+        if b.montant_centimes <= 0 || b.montant_centimes > 100_000_000 {
+            return Err(invalide("montant invalide"));
+        }
+        let motif = motif_valide(&b.motif)?;
+        if motif.chars().count() < 3 {
+            return Err(invalide("motif de 3 caractères au moins"));
+        }
+        let mut tx = self.fin_tx(etab).await?;
+        foyer_existe(&mut tx, etab, b.foyer_id).await?;
+        crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, b.foyer_id).await?;
+        verrou_foyer(&mut tx, etab, b.foyer_id).await?;
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_pay_caution_declaree (id, etablissement_id, foyer_id, montant_centimes, motif, declare_par)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(b.foyer_id)
+        .bind(b.montant_centimes)
+        .bind(&motif)
+        .bind(actor)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        journaliser_tx(
+            &mut tx,
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "caution.declarer", "caution")
+                .objet(id)
+                .foyer(b.foyer_id)
+                .montant(b.montant_centimes)
+                .motif(&motif),
+        )
+        .await?;
+        let c = caution_foyer(&mut tx, etab, b.foyer_id, None).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(c)
+    }
+
     /// Second regard sur un crédit saisi à la main : sans lui, il n'est ni imputable ni remboursable.
     pub async fn valider_credit_for_actor(
         &self,
@@ -1039,6 +1094,17 @@ impl PgEnt {
         }
         if crate::individu::meme_individu_opt(&mut tx, etab, cree_par, actor).await? {
             return Err(conflit("le créateur d'un crédit ne le valide pas : une autre personne le fait"));
+        }
+        // Le chèque de caution a pu revenir impayé depuis la saisie.
+        let (origine,): (String,) = sqlx::query_as("SELECT origine FROM ent_pay_credit WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if origine == "caution" {
+            verrou_foyer(&mut tx, etab, foyer).await?;
+            exiger_caution_disponible(&mut tx, etab, foyer, montant, Some(id)).await?;
         }
         sqlx::query("UPDATE ent_pay_credit SET valide_par = $3, valide_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -2382,6 +2448,58 @@ pub(crate) async fn demander_tx(
     )
     .await?;
     Ok(id)
+}
+
+/// Part caution des factures du foyer réellement réglée (le reste de la pièce est servi d'abord), plus les déclarations, moins
+/// les restitutions déjà au registre (`exclure` : le crédit en cours de validation). Une caution : article du modèle `CAUTION`
+/// ou tenu sur un compte de dépôts reçus (275).
+async fn caution_foyer(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, exclure: Option<Uuid>) -> Result<CautionFoyerDto, EntDbError> {
+    let (encaissee, declaree, rendue): (i64, i64, i64) = sqlx::query_as(
+        "WITH pieces AS (
+            SELECT f.total_centimes AS total,
+                   sum(l.quantite::BIGINT * l.montant_unitaire_centimes)::BIGINT AS caution,
+                   coalesce((SELECT sum(e.montant_centimes) FROM ent_fac_encaissement e
+                              WHERE e.etablissement_id = f.etablissement_id AND e.facture_id = f.id), 0)::BIGINT AS encaisse,
+                   coalesce((SELECT sum(x.montant_centimes) FROM ent_fin_lettrage x
+                              WHERE x.etablissement_id = f.etablissement_id AND x.facture_id = f.id AND x.piece = 'avoir'), 0)::BIGINT AS avoirs
+              FROM ent_fac_facture f
+              JOIN ent_fac_ligne l ON l.etablissement_id = f.etablissement_id AND l.facture_id = f.id
+              JOIN ent_fin_article a ON a.etablissement_id = l.etablissement_id AND a.id = l.article_id
+             WHERE f.etablissement_id = $1 AND f.foyer_id = $2 AND f.type_piece = 'facture' AND f.statut <> 'brouillon'
+               AND (a.modele_code = 'CAUTION' OR a.compte_produit LIKE '275%')
+             GROUP BY f.id, f.etablissement_id, f.total_centimes
+         )
+         SELECT coalesce((SELECT sum(greatest(0, least(
+                    caution - greatest(0, avoirs - (total - caution)),
+                    encaisse - greatest(0, total - caution - avoirs)))) FROM pieces), 0)::BIGINT,
+                coalesce((SELECT sum(montant_centimes) FROM ent_pay_caution_declaree WHERE etablissement_id = $1 AND foyer_id = $2), 0)::BIGINT,
+                coalesce((SELECT sum(montant_centimes) FROM ent_pay_credit WHERE etablissement_id = $1 AND foyer_id = $2
+                            AND origine = 'caution' AND id IS DISTINCT FROM $3), 0)::BIGINT",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .bind(exclure)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(CautionFoyerDto {
+        encaissee_centimes: encaissee,
+        declaree_centimes: declaree,
+        rendue_centimes: rendue,
+        disponible_centimes: (encaissee + declaree - rendue).max(0),
+    })
+}
+
+/// R : on ne rend pas plus de caution qu'on n'en a reçu.
+async fn exiger_caution_disponible(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, montant: i64, exclure: Option<Uuid>) -> Result<(), EntDbError> {
+    let c = caution_foyer(conn, etab, foyer, exclure).await?;
+    if montant > c.disponible_centimes {
+        return Err(EntDbError::ConflitDossierDetail(format!(
+            "la restitution dépasse la caution reçue : {} reçus et pas encore rendus. Si la caution a été reçue hors de l'ENT (ancien logiciel, chèque conservé), la déclarer reçue d'abord",
+            crate::finances::euros(c.disponible_centimes)
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

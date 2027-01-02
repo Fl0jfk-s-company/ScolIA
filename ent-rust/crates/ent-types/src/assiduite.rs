@@ -287,6 +287,32 @@ pub struct LigneMaClasseDto {
     pub precedentes: i64,
 }
 
+/// Page de la classe du professeur principal : les absences et retards du jour. `visible` est faux (et la liste
+/// vide) à qui n'est pas professeur principal de cette classe, ou si l'établissement a fermé cette vue.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClasseJourDto {
+    pub visible: bool,
+    pub jour: NaiveDate,
+    pub lignes: Vec<LigneClasseJourDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneClasseJourDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    /// « matin », « après-midi » ou des heures ; vide pour un simple retard.
+    pub absences: Vec<String>,
+    pub retards: Vec<String>,
+    /// « À régulariser », « Excusée » ou « Non justifiée » ; `None` pour un simple retard.
+    pub etat: Option<String>,
+    pub motif: Option<String>,
+    /// Un motif existe mais il est de santé ou réservé à la vie scolaire.
+    pub motif_masque: bool,
+    pub demi_journees: i64,
+    pub non_justifiees: i64,
+    pub recentes: i64,
+}
+
 /// Vue du professeur (R-AS21) : seulement l'état de régularisation, aucun motif.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EpisodeVueProfesseurDto {
@@ -391,6 +417,16 @@ pub struct DeposerJustificatifBody {
 pub struct LienJustificatifDto {
     pub url: String,
     pub expires_at: i64,
+}
+
+/// Une lecture d'une pièce justificative (journal réservé à qui peut lire le médical).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LectureJustificatifDto {
+    pub justificatif_id: Uuid,
+    pub lecteur_user_id: Uuid,
+    pub lecteur: String,
+    pub medical: bool,
+    pub quand: DateTime<Utc>,
 }
 
 /// Motif d'établissement (le service ne rend à la famille que les motifs actifs et visibles).

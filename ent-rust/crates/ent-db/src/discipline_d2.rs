@@ -1571,7 +1571,18 @@ impl PgEnt {
                     && i16::try_from(jour.weekday().number_from_monday()).ok()
                         == Some(g.jour_semaine)
             }) {
-                if ferie {
+                // Vacances et fermetures de l'établissement, en plus des jours fériés.
+                let (ferme,): (bool,) = sqlx::query_as(
+                    "SELECT EXISTS (SELECT 1 FROM ent_periode_vacances v WHERE v.etablissement_id = $1 AND $2 BETWEEN v.debut AND v.fin)
+                         OR EXISTS (SELECT 1 FROM ent_jour_calendrier j WHERE j.etablissement_id = $1 AND j.jour = $2 AND j.site_id IS NULL
+                                     AND j.kind IN ('ferme', 'ferie', 'vacances'))",
+                )
+                .bind(etab)
+                .bind(jour)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+                if ferie || ferme {
                     bilan.ignorees.push((jour, g.id));
                     continue;
                 }
@@ -2282,6 +2293,67 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         Ok(rows.len())
+    }
+
+    /// EQ072 : les séances des huit prochaines semaines existent toujours pour les créneaux actifs (réglable). Elles sont
+    /// créées au nom d'une personne qui gère les retenues ; une séance annulée n'est jamais recréée.
+    pub async fn discipline_seances_auto(&self, etab: Uuid) -> Result<u32, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if !crate::structure_etab::structure::booleen(&mut tx, etab, "discipline.seances_retenue_auto").await? {
+            return Ok(0);
+        }
+        let actifs: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_dis_retenue_gabarit WHERE etablissement_id = $1 AND actif")
+            .bind(etab)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if actifs == 0 {
+            return Ok(0);
+        }
+        let mut comptes = self.porteurs_du_droit_conn(&mut tx, etab, Action::DisciplineRetenuesGerer).await?;
+        comptes.sort();
+        let mut candidats = Vec::new();
+        for c in comptes {
+            let roles: Vec<String> = sqlx::query_scalar(
+                "SELECT role FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve') ORDER BY role",
+            )
+            .bind(etab)
+            .bind(c)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            candidats.extend(roles.into_iter().map(|r| (c, r)));
+        }
+        tx.commit().await.map_err(db)?;
+        let mut auteur = None;
+        for (c, role) in candidats {
+            if self.a_action_etablissement(etab, c, &role, Action::DisciplineRetenuesGerer).await? {
+                auteur = Some((c, role));
+                break;
+            }
+        }
+        let Some((acteur, role)) = auteur else {
+            return Ok(0);
+        };
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        Ok(self
+            .discipline_generer_seances_for_actor(etab, acteur, &role, jour, jour + Duration::days(56))
+            .await?
+            .creees as u32)
+    }
+
+    pub async fn discipline_seances_auto_tache(&self) -> Result<usize, EntDbError> {
+        let mut total = 0;
+        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("discipline_seances_auto"))
+            .await
+            .map_err(db)?
+        {
+            match self.discipline_seances_auto(etab).await {
+                Ok(n) => total += n as usize,
+                Err(e) => tracing::warn!(%etab, "séances de retenue : {e}"),
+            }
+        }
+        Ok(total)
     }
 
     /// Tâche système : rappels de la veille dans chaque établissement ; un établissement en erreur n'arrête pas les

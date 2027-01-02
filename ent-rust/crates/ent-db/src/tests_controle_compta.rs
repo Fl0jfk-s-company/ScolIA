@@ -361,3 +361,75 @@ fn bilan_classe_1_et_depreciations() {
     assert_eq!((m("provisions"), m("emprunts"), m("fonds_dedies")), (Some(1_000), Some(2_000), Some(3_000)));
     assert_eq!((m("creances"), m("disponibilites"), m("dettes")), (Some(7_500), Some(8_800), Some(0)));
 }
+
+/// PAY-179 — un rapprochement daté d'une période comptable close ne se défait plus, et le refus le dit.
+#[tokio::test]
+async fn rapprochement_d_une_periode_close_ne_se_defait_pas() {
+    use ent_types::paiements_banque::{AffecterBody, ImporterReleveBody};
+    let Some((ent, cast)) = labo().await else { return };
+    let c = cadre(&ent, &cast).await;
+    let seq = format!("{}", Uuid::new_v4().as_u128() % 90_000_000 + 1000);
+    let contenu = crate::tests_paiements_p5::camt(&seq, "NOTPROVIDED", 4_100, 4_200, "F9999-000002", 1_300).replace("2026-03", "2026-09").replace("09-31", "09-30");
+    let imp = ent
+        .importer_releve_for_actor(c.etab, c.compta, COMPTA, &ImporterReleveBody { format: "camt".into(), contenu, profil_id: None, compte_confirme: true })
+        .await
+        .unwrap();
+    let ligne = ent.lignes_releve_for_actor(c.etab, c.compta, COMPTA, imp.releves[0].id, None).await.unwrap()[0].id;
+    let corps = AffecterBody { cible: "autre".into(), objet_id: None, motif: Some("virement de la mairie".into()) };
+    let lien = ent.affecter_ligne_for_actor(c.etab, c.compta, COMPTA, ligne, &corps).await.unwrap();
+    sqlx::query("UPDATE ent_cg_periode SET etat = 'close', close_le = now(), close_par_user_id = $3 WHERE etablissement_id = $1 AND exercice_id = $2 AND debut = DATE '2026-09-01'")
+        .bind(c.etab)
+        .bind(c.exercice)
+        .bind(c.sec)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let r = ent.annuler_rapprochement_for_actor(c.etab, c.compta, COMPTA, lien.id, "erreur de saisie").await;
+    assert!(format!("{r:?}").contains("close"), "{r:?}");
+}
+
+/// PAY-215 / socle 48 — une perte sur créance passe en écriture (654 contre la famille), une seule fois.
+#[tokio::test]
+async fn une_perte_sur_creance_passe_en_compte_654() {
+    let Some((ent, cast)) = labo().await else { return };
+    let c = cadre(&ent, &cast).await;
+    let facture = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_fac_facture (id, etablissement_id, foyer_id, compte_id, numero, libelle, statut, total_centimes, emise_at)
+         VALUES ($1, $2, $3, $4, $5, 'Scolarité', 'emise', 12000, TIMESTAMPTZ '2026-09-10 10:00Z')",
+    )
+    .bind(facture)
+    .bind(c.etab)
+    .bind(cast.foyer_lea_id)
+    .bind(c.fin_compte)
+    .bind(format!("PERTE-{}", &facture.simple().to_string()[..8]))
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_pay_creance_perte (id, etablissement_id, facture_id, montant_centimes, motif, decide_par, decide_le)
+         VALUES ($1, $2, $3, 7000, 'Effacement', $4, TIMESTAMPTZ '2026-10-15 10:00Z')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(c.etab)
+    .bind(facture)
+    .bind(c.sec)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let periode = ent_types::comptabilite::ComptabiliserFinancesBody { du: d(2026, 10, 1), au: d(2026, 10, 31) };
+    let r = ent.cg_comptabiliser_finances_a(c.etab, c.sec, SEC, &periode, t(9, 15)).await.unwrap();
+    assert_eq!(r.pertes, 1, "{:?}", r.refuses);
+    let (debit,): (i64,) = sqlx::query_as(
+        "SELECT COALESCE(SUM(l.debit_centimes), 0)::BIGINT FROM ent_cg_ecriture_ligne l
+           JOIN ent_cg_compte k ON k.id = l.compte_id AND k.etablissement_id = l.etablissement_id
+          WHERE l.etablissement_id = $1 AND k.numero = '654000'",
+    )
+    .bind(c.etab)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(debit, 7_000);
+    let encore = ent.cg_comptabiliser_finances_a(c.etab, c.sec, SEC, &periode, t(9, 16)).await.unwrap();
+    assert_eq!(encore.pertes, 0);
+}

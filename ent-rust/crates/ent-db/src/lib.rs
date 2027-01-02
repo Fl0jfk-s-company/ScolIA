@@ -590,6 +590,7 @@ pub mod msg_matrice;
 mod msg_m2;
 pub use msg_m2::{ApercuDestinataires, ConversationApercu, DestinataireApercu};
 mod msg_m3;
+mod msg_prof;
 pub use msg_m3::{
     cible_de_boite, urgence_deterministe, BoiteAccueil, BoiteVue, CanalEntrant, HoraireSaisie, HoraireVue, LigneFile,
     MembreVue, MessagerieResolue, NoteInterne, OuvertureBoite, ParamBoite, SaisieBoite, SaisieTelephone,
@@ -1384,6 +1385,7 @@ pub mod inscriptions_pieces;
 pub mod documents_pieces_dossier;
 pub mod inscriptions_accords;
 pub mod inscriptions_reactions;
+mod inscriptions_effacement;
 mod inscriptions_effectifs;
 mod inscriptions_echeances;
 mod inscriptions_avis_externe;

@@ -171,6 +171,20 @@ pub struct RemiseDto {
     pub total_centimes: i64,
     pub cree_le: DateTime<Utc>,
     pub reglement_ids: Vec<Uuid>,
+    /// Chèques du bordereau et nom de l'établissement : donnés à l'ouverture d'un bordereau, pas dans la liste.
+    #[serde(default)]
+    pub lignes: Vec<RemiseLigneDto>,
+    #[serde(default)]
+    pub etablissement: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemiseLigneDto {
+    pub famille: String,
+    /// Numéro du chèque saisi à l'encaissement.
+    pub reference: Option<String>,
+    pub montant_centimes: i64,
+    pub recu_le: chrono::NaiveDate,
 }
 
 /// Recharge de porte-monnaie en espèces pas encore entrée en caisse.

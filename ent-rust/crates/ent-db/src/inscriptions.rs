@@ -399,6 +399,10 @@ pub fn actions_personnel(
     if decider && nature == "admission" && decision_admise(statut) {
         a.push("decider".into());
     }
+    // INS-57 : la direction protège un responsable à tout moment, dossier clos compris.
+    if decider {
+        a.push("non_solliciter".into());
+    }
     if valider {
         let validable = match nature {
             "admission" => statut == "admis",
@@ -1880,6 +1884,8 @@ impl PgEnt {
         actions.extend(crate::inscriptions_modele::actions_transition(
             &d.nature, &d.etat, g, dec,
         ));
+        // I16 : chaque lecture du dossier par le personnel est tracée ; sans trace, pas de lecture.
+        self.tracer_consultation_dossier(etab, actor, role, id, d.eleve_id).await?;
         let mut dto = self.dossier_dto(etab, d, LecteurDossier::Personnel, actions).await?;
         // Le motif interne de la décision est réservé à `inscriptions.decider` (D-069 M8).
         if !dec {

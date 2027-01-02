@@ -6,7 +6,8 @@
 
 use chrono::{Datelike, Duration, NaiveDate, NaiveTime, Timelike};
 use ent_types::agenda::{
-    ApercuPublication, AudienceDto, ElementAgenda, NouvelEvenement, SourceIndisponible, VueAgenda,
+    ApercuPublication, AudienceDto, ElementAgenda, NouveauCoupon, NouvelEvenement,
+    SourceIndisponible, VueAgenda,
 };
 use ent_web_ui::TonEtat;
 use uuid::Uuid;
@@ -314,6 +315,37 @@ pub fn composer_evenement(s: &SaisieEvenement<'_>) -> Result<NouvelEvenement, St
         invites: vec![],
         coupon: None,
     })
+}
+
+/// Description et coupon-réponse facultatifs d'un nouvel événement. Le coupon demande une question et au moins deux
+/// réponses, une par ligne.
+pub fn completer_evenement(
+    mut n: NouvelEvenement,
+    description: &str,
+    question: &str,
+    choix: &str,
+) -> Result<NouvelEvenement, String> {
+    n.description = Some(description.trim().to_string()).filter(|d| !d.is_empty());
+    let question = question.trim();
+    let choix: Vec<String> = choix
+        .lines()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .map(str::to_string)
+        .collect();
+    n.coupon =
+        match (question.is_empty(), choix.len()) {
+            (true, 0) => None,
+            (false, 2..) => Some(NouveauCoupon {
+                question: question.to_string(),
+                choix,
+            }),
+            _ => return Err(
+                "Un coupon-réponse demande une question et au moins deux réponses, une par ligne."
+                    .into(),
+            ),
+        };
+    Ok(n)
 }
 
 /// Audiences possibles à la publication : (code, libellé). `classe` demande une classe.
@@ -1278,5 +1310,38 @@ mod tests {
         assert!(nom_correspond("Hélène Le-Goff", "goff hele"));
         assert!(nom_correspond("Hélène Le-Goff", ""));
         assert!(!nom_correspond("Hélène Le-Goff", "martin"));
+    }
+}
+
+#[cfg(test)]
+mod tests_completer {
+    use super::*;
+
+    fn nu() -> NouvelEvenement {
+        composer_evenement(&SaisieEvenement {
+            type_code: "reunion",
+            titre: "Point",
+            jour: "2027-03-04",
+            jour_fin: "",
+            heure_debut: "",
+            heure_fin: "",
+            lieu: "",
+            confidentialite: "",
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn coupon_et_description_sont_facultatifs_mais_complets() {
+        let n = completer_evenement(nu(), " ", "", "").unwrap();
+        assert!(n.description.is_none() && n.coupon.is_none());
+        let n =
+            completer_evenement(nu(), "Ordre du jour", "Viendrez-vous ?", "Oui\n\nNon\n").unwrap();
+        assert_eq!(
+            n.coupon.unwrap().choix,
+            vec!["Oui".to_string(), "Non".to_string()]
+        );
+        assert!(completer_evenement(nu(), "", "Viendrez-vous ?", "Oui").is_err());
+        assert!(completer_evenement(nu(), "", "", "Oui\nNon").is_err());
     }
 }

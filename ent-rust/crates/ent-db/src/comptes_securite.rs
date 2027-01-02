@@ -455,8 +455,8 @@ fermez les sessions inconnues : ouvrez l'ENT comme d'habitude, puis « Sécurit�
     }
 
     /// La direction réinitialise les passkeys d'un membre. La personne est toujours prévenue. Avec un délai, rien n'est
-    /// retiré tout de suite : la personne reçoit les mêmes liens que dans la récupération en libre-service (annuler,
-    /// puis terminer une fois le délai passé).
+    /// retiré tout de suite : la personne est prévenue et peut annuler ; sans annulation, le retrait s'applique seul à
+    /// l'échéance (`appliquer_retraits_passkeys_echus`).
     pub async fn reset_passkeys_direction(
         &self,
         etab: Uuid,
@@ -486,7 +486,7 @@ Connectez-vous avec votre mot de passe, puis enregistrez une nouvelle passkey.",
         if self.recup.creer(cible, etab, &hash).await?.is_none() {
             return Err(EntDbError::ConflitDossier("Une réinitialisation est déjà en attente pour ce compte."));
         }
-        let effectif_le = self.demarrer_recuperation_passkey(&brut, base_url, i64::from(delai)).await?;
+        let effectif_le = self.demarrer_recuperation_passkey(&brut, base_url, i64::from(delai), true).await?;
         self.audit_compte(
             etab,
             acteur,

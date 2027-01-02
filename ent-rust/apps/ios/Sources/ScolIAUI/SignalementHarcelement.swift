@@ -40,7 +40,7 @@ struct EcranSignalementHarcelement: View {
                 }
             }
         }
-        .navigationTitle("Signaler un harcèlement")
+        .navigationTitle("Harcèlement")
         .masqueSiCapture()
         .confirmationDialog("Envoyer ce signalement ?", isPresented: $confirmer, titleVisibility: .visible) {
             Button("Envoyer") { Task { await envoyer() } }

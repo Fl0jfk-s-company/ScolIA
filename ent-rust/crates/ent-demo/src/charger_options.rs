@@ -5,6 +5,7 @@
 use ent_db::structure_enseignements::{Ajout, Modification};
 use ent_db::structure_offre::OffreSaisie;
 use ent_db::{Acteur, PgEnt};
+use ent_types::personnels_missions::{NommerPpLotBody, PpClasseBody};
 use uuid::Uuid;
 
 use crate::{ErreurDemo, Jeu};
@@ -126,4 +127,75 @@ pub async fn charger_options(
         inscrits += 1;
     }
     Ok((creees, inscrits))
+}
+
+/// Professeurs principaux : la mission ouvre les écrans du PP (orientation, stages, assiduité). Les services d'enseignement
+/// les marquent déjà ; sans mission, la démo ne les voit nulle part. Rejouable : les classes déjà pourvues sont gardées.
+pub async fn charger_professeurs_principaux(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<usize, ErreurDemo> {
+    let table = |nom: &str| jeu.tables.get(nom).ok_or_else(|| ErreurDemo::Lecture(nom.into()));
+    let services = table("08_enseignements")?;
+    let comptes = table("14_comptes")?;
+    let (s_classe, s_prof, s_pp) = (
+        services.colonne("classe"),
+        services.colonne("enseignant_id"),
+        services.colonne("professeur_principal"),
+    );
+    let (c_sujet, c_courriel, c_mdp) = (
+        comptes.colonne("sujet_id"),
+        comptes.colonne("courriel"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
+    let tableau = ent
+        .tableau_pp_for_actor(etab, admin, "admin", None)
+        .await
+        .map_err(etape("professeurs principaux"))?;
+    let jour = chrono::Utc::now().date_naive();
+    let mut nominations = Vec::new();
+    for classe in tableau.classes.iter().filter(|c| c.professeurs_principaux.is_empty()) {
+        let Some(prof) = (0..s_classe.len())
+            .find(|i| s_classe[*i] == classe.classe && s_pp[*i] == "1")
+            .map(|i| s_prof[i])
+        else {
+            continue;
+        };
+        let Some(c) = (0..c_sujet.len()).find(|i| c_sujet[*i] == prof) else {
+            continue;
+        };
+        let user = ent
+            .login(c_courriel[c], c_mdp[c], etab)
+            .await
+            .map_err(etape("connexion d'un compte"))?
+            .user_id;
+        let Some(agent) = ent
+            .agent_du_compte(etab, user, jour)
+            .await
+            .map_err(etape("fiche agent"))?
+        else {
+            continue;
+        };
+        nominations.push(PpClasseBody {
+            classe_id: classe.classe_id,
+            agent_id: agent.agent_id,
+        });
+    }
+    let n = nominations.len();
+    if n > 0 {
+        ent.nommer_pp_lot_for_actor(
+            etab,
+            admin,
+            "admin",
+            &NommerPpLotBody {
+                nominations,
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(etape("nomination des professeurs principaux"))?;
+    }
+    Ok(n)
 }

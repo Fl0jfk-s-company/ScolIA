@@ -12,7 +12,9 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
-use super::modele::{libelle_champ, libelle_etape, libelle_option, libelle_statut, ISSUES};
+use super::modele::{
+    libelle_champ, libelle_etape, libelle_option, libelle_resultat, libelle_statut, ISSUES,
+};
 use crate::modules::cahier::fichiers::{
     lire_fichier_choisi, ouvrir_adresse, FichierChoisi, Lecture,
 };
@@ -97,7 +99,7 @@ fn Dossier(d: DossierDto, ecriture: Ecriture) -> impl IntoView {
         "{} · {} · {}",
         d.numero,
         d.nature,
-        libelle_statut(&d.statut)
+        libelle_resultat(&d.statut, d.issue.as_deref())
     );
     let titre = d.objet.clone().unwrap_or_else(|| d.nature.clone());
     let service = d.cote_service;

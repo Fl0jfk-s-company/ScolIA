@@ -57,13 +57,14 @@ async fn fiche_eleve(c: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<Uu
 
 async fn categorie_id(c: &mut PgConnection, etab: Uuid, code: &str) -> Result<Uuid, EntDbError> {
     let cat = CategorieEmprunteur::parse(code).ok_or_else(|| invalide("catégorie d'emprunteur inconnue"))?;
+    crate::cdi_pret::amorcer_categories_tx(c, etab).await?;
     sqlx::query_scalar("SELECT id FROM ent_pret_categorie WHERE etablissement_id = $1 AND code = $2")
         .bind(etab)
         .bind(cat.code())
         .fetch_optional(&mut *c)
         .await
         .map_err(db)?
-        .ok_or_else(|| conflit("catégories non initialisées : les amorcer d'abord"))
+        .ok_or_else(|| conflit("catégorie de prêt introuvable"))
 }
 
 fn date_fr(s: &str) -> Option<NaiveDate> {

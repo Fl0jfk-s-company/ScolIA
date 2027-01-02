@@ -49,3 +49,12 @@ pub struct NoteBoiteDto {
     pub transfert: bool,
     pub cree_le: DateTime<Utc>,
 }
+
+/// Un professeur à qui une famille peut écrire à propos de son enfant.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfesseurJoignableDto {
+    pub user_id: Uuid,
+    pub nom: String,
+    pub matieres: Option<String>,
+    pub professeur_principal: bool,
+}

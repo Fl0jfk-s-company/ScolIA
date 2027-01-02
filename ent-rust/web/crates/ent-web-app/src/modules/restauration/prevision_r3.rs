@@ -77,8 +77,21 @@ pub fn PagePrevisionRepas() -> impl IntoView {
 fn Prevision(options: Vec<(String, String)>, gerer: bool) -> impl IntoView {
     let service = RwSignal::new(options.first().map(|o| o.0.clone()).unwrap_or_default());
     let jour = RwSignal::new(String::new());
-    // La date est posée après l'hydratation : demain.
-    Effect::new(move |_| jour.set((aujourdhui() + Duration::days(1)).to_string()));
+    // La date est posée après l'hydratation : le prochain jour de service (à défaut, demain).
+    Effect::new(move |_| {
+        let Ok(activite) = service.get_untracked().parse::<Uuid>() else {
+            return;
+        };
+        leptos::task::spawn_local(async move {
+            let j = session::client()
+                .repas_prochain_jour(activite)
+                .await
+                .unwrap_or_else(|_| aujourdhui() + Duration::days(1));
+            if jour.get_untracked().is_empty() {
+                jour.set(j.to_string());
+            }
+        });
+    });
     let choix = Memo::new(move |_| {
         Some((
             service.get().parse::<Uuid>().ok()?,

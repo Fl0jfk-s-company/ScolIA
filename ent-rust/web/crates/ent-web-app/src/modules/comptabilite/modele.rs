@@ -285,16 +285,17 @@ pub fn composer_periode_faits(du: &str, au: &str) -> Result<(NaiveDate, NaiveDat
 }
 
 pub fn phrase_rapport_faits(r: &RapportFaitsDto) -> String {
-    let n = r.factures + r.avoirs + r.encaissements + r.rejets;
+    let n = r.factures + r.avoirs + r.encaissements + r.rejets + r.pertes;
     if n == 0 && r.refuses.is_empty() {
         return "Rien à comptabiliser : tout est déjà en écriture.".into();
     }
     format!(
-        "{} facture(s), {} avoir(s), {} règlement(s), {} rejet(s) mis en brouillard ; {} fait(s) à traiter.",
+        "{} facture(s), {} avoir(s), {} règlement(s), {} rejet(s), {} perte(s) mis en brouillard ; {} fait(s) à traiter.",
         r.factures,
         r.avoirs,
         r.encaissements,
         r.rejets,
+        r.pertes,
         r.refuses.len()
     )
 }

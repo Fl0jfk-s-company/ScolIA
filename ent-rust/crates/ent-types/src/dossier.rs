@@ -335,6 +335,9 @@ pub struct ContactUrgenceDto {
     pub relation: String,
     pub ordre: i16,
     pub peut_recuperer: bool,
+    /// Jours (1 = lundi … 7 = dimanche) ; vide : tous les jours.
+    #[serde(default)]
+    pub jours_recuperation: Vec<i16>,
     pub statut: String,
     pub commentaire: Option<String>,
 }
@@ -351,6 +354,8 @@ pub struct ContactBody {
     pub ordre: i16,
     #[serde(default)]
     pub peut_recuperer: bool,
+    #[serde(default)]
+    pub jours_recuperation: Vec<i16>,
     #[serde(default)]
     pub commentaire: Option<String>,
 }

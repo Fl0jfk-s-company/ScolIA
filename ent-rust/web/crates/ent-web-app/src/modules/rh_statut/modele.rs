@@ -31,7 +31,8 @@ pub const TRAITEMENTS: [(&str, &str); 4] = [
     ("suivi", "Suivi seul"),
     ("rien", "Rien"),
 ];
-pub const NATURES_ENGAGEMENT: [(&str, &str); 18] = [
+pub const NATURES_ENGAGEMENT: [(&str, &str); 19] = [
+    ("a_preciser", "Nature à préciser"),
     ("titulaire", "Titulaire"),
     ("stagiaire", "Stagiaire"),
     ("contractuel", "Contractuel"),
@@ -50,6 +51,19 @@ pub const NATURES_ENGAGEMENT: [(&str, &str); 18] = [
     ("service_civique", "Service civique"),
     ("apprenti", "Apprenti"),
     ("stagiaire_ecole", "Stagiaire d'école"),
+];
+/// Anomalies rendues par le contrôle d'un état, dites en clair.
+pub const ANOMALIES_ETAT: [(&str, &str); 4] = [
+    ("etat_vide", "L'état ne contient aucune ligne"),
+    (
+        "engagement_sans_regime",
+        "Engagement sans régime confirmé à la date de la ligne",
+    ),
+    ("contrat_echu", "Contrat terminé avant le mois de l'état"),
+    (
+        "ecart_mois_precedent",
+        "Service fait le mois précédent, absent ce mois-ci",
+    ),
 ];
 pub const NATURES_PAYEUR: [(&str, &str); 5] = [
     ("etat_rectorat", "État (rectorat)"),

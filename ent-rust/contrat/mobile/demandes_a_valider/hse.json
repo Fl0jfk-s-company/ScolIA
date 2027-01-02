@@ -1,6 +1,8 @@
 {
   "corps": [
     {
+      "a_confirmer": false,
+      "attend_confirmation": false,
       "decision": null,
       "demande_id": "00000000-0000-0000-0000-000000000005",
       "fait_quarts": 0,

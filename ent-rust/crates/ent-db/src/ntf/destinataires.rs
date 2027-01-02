@@ -11,8 +11,8 @@
 //! - dédoublonnage par destination (deux parents, un même numéro, un seul envoi, CN-33).
 //!
 //! Le jour d'établissement vient de `ent_aujourdhui_etab(établissement, instant)` : jamais `current_date`.
-//! L'élève lui-même (`EleveDest`) et les **organisations** (organisme payeur, `organisation_ref`) restent à
-//! brancher quand leurs sources existent (socles 4 et 24) ; le schéma les porte déjà.
+//! L'élève majeur est destinataire des natures qui le déclarent (`EleveDest`, [`eleve_lui_meme`]). Les
+//! **organisations** (organisme payeur, `organisation_ref`) restent à brancher quand leur source existe.
 
 use super::contrat::*;
 use super::reglages::PrefCategorie;
@@ -185,6 +185,45 @@ pub async fn personnes_de_l_eleve(
         .collect())
 }
 
+/// L'élève comme destinataire de ses propres avis (`EleveDest`) : sa ligne « personne », avec son compte s'il en
+/// a un. `seulement_majeur` : `None` tant qu'il est mineur (émancipé = majeur, tutelle = jamais). La personne d'un
+/// élève porte son identifiant.
+pub async fn eleve_lui_meme(
+    conn: &mut PgConnection,
+    etablissement_id: Uuid,
+    eleve_id: Uuid,
+    seulement_majeur: bool,
+    maintenant: DateTime<Utc>,
+) -> Result<Option<LigneLien>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT e.id AS personne_id, c.user_id AS compte_id, NULL::uuid AS foyer_id,
+                false AS fusionnee, false AS suspendu, false AS hors_dates, false AS interdit,
+                true AS rubrique_ouverte, true AS sante_ok,
+                EXISTS (SELECT 1 FROM ent_personne_reserve r
+                         WHERE r.etablissement_id = e.etablissement_id AND r.personne_id = e.id
+                           AND r.ne_pas_solliciter) AS ne_pas_solliciter,
+                true AS membre_parent,
+                COALESCE(NULLIF(btrim(u.email), ''), p.email) AS email,
+                COALESCE(NULLIF(btrim(u.telephone), ''), p.telephone) AS telephone,
+                EXISTS (SELECT 1 FROM ent_push_device d
+                         WHERE d.etablissement_id = e.etablissement_id AND d.user_id = c.user_id
+                           AND ent_push_actif(d.revoked_at, d.session_id, d.last_seen_at, d.user_id, d.etablissement_id)) AS push
+           FROM ent_eleve e
+           LEFT JOIN ent_personne p ON p.etablissement_id = e.etablissement_id AND p.id = e.id
+           LEFT JOIN ent_eleve_compte c ON c.etablissement_id = e.etablissement_id AND c.eleve_id = e.id
+           LEFT JOIN ent_user u ON u.id = c.user_id
+          WHERE e.etablissement_id = $1 AND e.id = $2
+            AND (NOT $4 OR ent_internat_eleve_majeur(e.etablissement_id, e.id,
+                                                     ent_aujourdhui_etab(e.etablissement_id, $3)))",
+    )
+    .bind(etablissement_id)
+    .bind(eleve_id)
+    .bind(maintenant)
+    .bind(seulement_majeur)
+    .fetch_optional(&mut *conn)
+    .await
+}
+
 /// Un sujet est-il gelé (décès de l'élève, CN-13) ?
 pub async fn sujet_gele(
     conn: &mut PgConnection,
@@ -215,6 +254,12 @@ pub async fn reclasser(
 ) -> Result<Option<&'static str>, sqlx::Error> {
     if sujet_gele(conn, etablissement_id, "eleve", eleve_id).await? {
         return Ok(Some(exclusion::GEL));
+    }
+    if personne_id == eleve_id {
+        return Ok(match eleve_lui_meme(conn, etablissement_id, eleve_id, true, maintenant).await? {
+            Some(l) => classer(&l, droit),
+            None => Some(exclusion::LIEN_SUSPENDU),
+        });
     }
     let toutes = personnes_de_l_eleve(conn, etablissement_id, eleve_id, droit, maintenant).await?;
     Ok(toutes

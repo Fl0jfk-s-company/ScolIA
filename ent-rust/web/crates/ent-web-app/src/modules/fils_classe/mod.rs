@@ -205,6 +205,9 @@ fn Ouvrir(classes: Vec<ClasseOuvrableFil>) -> impl IntoView {
     }
 }
 
+/// Taille d'un lot de messages servi par le serveur.
+const LOT: usize = 60;
+
 #[component]
 pub fn PageFilClasse() -> impl IntoView {
     let params = use_params_map();
@@ -221,12 +224,27 @@ pub fn PageFilClasse() -> impl IntoView {
 fn Fil(id: Uuid) -> impl IntoView {
     let detail =
         LocalResource::new(move || async move { session::client().fils_classe_detail(id).await });
-    let messages = LocalResource::new(move || async move {
-        let api = session::client();
-        let l = api.fils_classe_messages(id, None).await?;
-        // Ouvrir vaut lire ; un échec sera retenté à la relecture suivante.
-        let _ = api.fils_classe_lu(id).await;
-        Ok::<_, ent_web_api::ApiError>(l)
+    // Le serveur sert les 60 derniers messages ; « plus anciens » ajoute un lot, gardé aux relectures suivantes.
+    let lots = RwSignal::new(1usize);
+    let messages = LocalResource::new(move || {
+        let voulus = lots.get();
+        async move {
+            let api = session::client();
+            let mut l = api.fils_classe_messages(id, None).await?;
+            let mut encore = l.len() >= LOT;
+            for _ in 1..voulus {
+                let Some(premier) = l.first().filter(|_| encore).map(|m| m.id) else {
+                    break;
+                };
+                let mut avant = api.fils_classe_messages(id, Some(premier)).await?;
+                encore = avant.len() >= LOT;
+                avant.append(&mut l);
+                l = avant;
+            }
+            // Ouvrir vaut lire ; un échec sera retenté à la relecture suivante.
+            let _ = api.fils_classe_lu(id).await;
+            Ok::<_, ent_web_api::ApiError>((l, encore))
+        }
     });
     relire_toutes_les(15, Callback::new(move |_| messages.refetch()));
     let recharger = Callback::new(move |_| {
@@ -239,7 +257,7 @@ fn Fil(id: Uuid) -> impl IntoView {
             <LienBouton href=BASE variante=Variante::Secondaire>"Tous les fils"</LienBouton>
         </div>
         {move || detail.get().map(|d| match d {
-            Ok(d) => view! { <Corps detail=d messages=messages recharger=recharger/> }.into_any(),
+            Ok(d) => view! { <Corps detail=d messages=messages lots=lots recharger=recharger/> }.into_any(),
             Err(e) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
         })}
     }
@@ -248,7 +266,8 @@ fn Fil(id: Uuid) -> impl IntoView {
 #[component]
 fn Corps(
     detail: DetailFilClasse,
-    messages: LocalResource<Result<Vec<MessageFilClasse>, ent_web_api::ApiError>>,
+    messages: LocalResource<Result<(Vec<MessageFilClasse>, bool), ent_web_api::ApiError>>,
+    lots: RwSignal<usize>,
     recharger: Callback<()>,
 ) -> impl IntoView {
     let id = detail.fil.id;
@@ -335,7 +354,12 @@ fn Corps(
         {(!quitte).then(|| view! {
             <Transition fallback=|| view! { <Squelette lignes=4 libelle="Chargement des messages…"/> }>
                 {move || messages.get().map(|r| match r {
-                    Ok(l) => view! {
+                    Ok((l, encore)) => view! {
+                        {encore.then(|| view! {
+                            <Bouton variante=Variante::Discret on_click=Callback::new(move |_| lots.update(|n| *n += 1))>
+                                "Voir les messages plus anciens"
+                            </Bouton>
+                        })}
                         <ol class="msg-fil" aria-label="Messages">
                             {l.into_iter().map(|m| view! { <Bulle m=m moderer=moderer ecriture=ecriture/> }).collect_view()}
                         </ol>

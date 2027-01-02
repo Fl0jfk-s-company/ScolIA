@@ -793,6 +793,13 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        // Le niveau noté par le professeur principal ne servait qu'à équilibrer les classes (STR-73/79).
+        sqlx::query("UPDATE ent_rep_eleve SET niveau = NULL, modifie_le = now() WHERE etablissement_id = $1 AND campagne_id = $2")
+            .bind(etab)
+            .bind(campagne)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         sqlx::query("UPDATE ent_rep_campagne SET etat = 'publiee', publie_le = now(), publie_par = $3, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(campagne)

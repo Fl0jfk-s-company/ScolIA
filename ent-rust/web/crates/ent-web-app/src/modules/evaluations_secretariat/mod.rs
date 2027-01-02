@@ -556,9 +556,8 @@ fn Lots(classe: Uuid, periode: Uuid) -> impl IntoView {
         let n = nature.get_untracked();
         ecriture.lancer(async move {
             let d = session::client().eva15_lot(classe, periode, &n).await?;
-            let m = phrase_lot(&d);
             lot.set(Some(d));
-            Ok(m)
+            Ok("Lot préparé.".to_string())
         });
     };
     let options = vec![

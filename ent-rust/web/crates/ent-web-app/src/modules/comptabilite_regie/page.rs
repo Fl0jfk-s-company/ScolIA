@@ -215,6 +215,7 @@ fn DetailRegie(
                 </div>
             })}
             {move || moteur.get().a("regie.depenser").then(|| (active && avance_faite).then(|| view! { <SaisirDepense regie_id=id ecriture=ecriture/> }))}
+            {move || (moteur.get().a("regie.gerer") && active).then(|| view! { <ModifierRegie id=id ecriture=ecriture/> })}
             <h3>"Mouvements d'avance"</h3>
             {move || match mouvements.get() {
                 None => view! { <Squelette lignes=1 libelle="Chargement des mouvements…"/> }.into_any(),
@@ -227,6 +228,41 @@ fn DetailRegie(
                 }.into_any(),
             }}
         </section>
+    }
+}
+
+#[component]
+fn ModifierRegie(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let libelle = RwSignal::new(String::new());
+    let regisseur = RwSignal::new(None::<(Uuid, String)>);
+    let plafond_avance = RwSignal::new(String::new());
+    let plafond_depense = RwSignal::new(String::new());
+    let delai = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    view! {
+        <details>
+            <summary>"Modifier la régie"</summary>
+            <p class="texte-attenue">"Seuls les champs remplis sont changés."</p>
+            <ChampTexte id="rg-mod-libelle" libelle="Libellé" valeur=libelle/>
+            <ChoixPersonnel id="rg-mod-regisseur".to_string() choisi=regisseur/>
+            <ChampTexte id="rg-mod-pa" libelle="Plafond d'avance (€)" valeur=plafond_avance inputmode="decimal"/>
+            <ChampTexte id="rg-mod-pd" libelle="Plafond par dépense (€)" valeur=plafond_depense inputmode="decimal"/>
+            <ChampTexte id="rg-mod-delai" libelle="Délai du justificatif (heures)" valeur=delai inputmode="numeric"/>
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let r = regisseur.get_untracked().map(|(i, _)| i);
+                match composer_modification(&libelle.get_untracked(), r, &plafond_avance.get_untracked(), &plafond_depense.get_untracked(), &delai.get_untracked()) {
+                    Err(m) => erreur.set(Some(m)),
+                    Ok(b) => {
+                        erreur.set(None);
+                        ecriture.lancer(async move {
+                            let r = session::client().cg_modifier_regie(id, &b).await?;
+                            Ok(format!("Régie {} modifiée.", r.code))
+                        })
+                    }
+                }
+            })>"Enregistrer"</Bouton>
+        </details>
     }
 }
 

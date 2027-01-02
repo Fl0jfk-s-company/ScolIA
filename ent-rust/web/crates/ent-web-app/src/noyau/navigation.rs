@@ -2450,6 +2450,14 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.peut_gerer_repas() {
         v.push(entree("Badges du self", REPAS_BADGES, NomIcone::Salle));
     }
+    // RES-170 : le surveillant du self pointe les commensaux, sans la gestion.
+    if moteur.peut_scanner_repas() && !moteur.peut_gerer_repas() {
+        v.push(entree(
+            "Repas des commensaux",
+            REPAS_COMMENSAUX,
+            NomIcone::Salle,
+        ));
+    }
     if moteur.peut_gerer_repas() || (droits.personnel && moteur.peut_lire_facturation()) {
         v.push(entree(
             "Comptes de la cantine",

@@ -157,6 +157,12 @@ fn Fiche(detail: FournisseurDetailDto, ecriture: Ecriture) -> impl IntoView {
                 move || (gerer() && archivable && !doublons.is_empty())
                     .then(|| view! { <ProposerFusion id=id doublons=doublons.clone() ecriture=ecriture/> })
             }
+            {
+                let avant = SaisieFiche::depuis(&f);
+                let modifiable = !matches!(f.etat.as_str(), "archive" | "fusionne");
+                move || (gerer() && modifiable)
+                    .then(|| view! { <ModifierFiche id=id avant=avant.clone() ecriture=ecriture/> })
+            }
             <h3>"Contacts"</h3>
             {if detail.contacts.is_empty() {
                 view! { <p class="texte-attenue">"Aucun contact enregistré. Le contre-appel d'un IBAN se fait sur le numéro d'un contact connu avant la proposition."</p> }.into_any()
@@ -512,6 +518,76 @@ fn SaisirVigilance(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                     }
                 }
             })>"Enregistrer"</Bouton>
+        </details>
+    }
+}
+
+#[component]
+fn ModifierFiche(id: Uuid, avant: SaisieFiche, ecriture: Ecriture) -> impl IntoView {
+    let raison = RwSignal::new(avant.raison_sociale.clone());
+    let siren = RwSignal::new(avant.siren.clone());
+    let siret = RwSignal::new(avant.siret.clone());
+    let tva = RwSignal::new(avant.tva_intracom.clone());
+    let adresse = RwSignal::new(avant.adresse.clone());
+    let cp = RwSignal::new(avant.code_postal.clone());
+    let ville = RwSignal::new(avant.ville.clone());
+    let courriel = RwSignal::new(avant.courriel.clone());
+    let telephone = RwSignal::new(avant.telephone.clone());
+    let delai = RwSignal::new(avant.delai.clone());
+    let fin_de_mois = RwSignal::new(avant.fin_de_mois);
+    let categorie = RwSignal::new(avant.categorie_code.clone());
+    let erreur = RwSignal::new(None::<String>);
+    let categories = LocalResource::new(|| async { session::client().cg_categories_achat().await });
+    let avant = StoredValue::new(avant);
+    view! {
+        <details>
+            <summary>"Modifier la fiche"</summary>
+            <p class="texte-attenue">"L'IBAN ne se change pas ici : il se propose plus bas, puis une autre personne le valide après un contre-appel."</p>
+            <ChampTexte id="fo-m-raison" libelle="Raison sociale" valeur=raison requis=true/>
+            <ChampTexte id="fo-m-siren" libelle="SIREN" valeur=siren/>
+            <ChampTexte id="fo-m-siret" libelle="SIRET" valeur=siret/>
+            <ChampTexte id="fo-m-tva" libelle="N° de TVA intracommunautaire" valeur=tva/>
+            <ChampTexte id="fo-m-adresse" libelle="Adresse" valeur=adresse/>
+            <ChampTexte id="fo-m-cp" libelle="Code postal" valeur=cp/>
+            <ChampTexte id="fo-m-ville" libelle="Ville" valeur=ville/>
+            <ChampTexte id="fo-m-courriel" libelle="Courriel" valeur=courriel/>
+            <ChampTexte id="fo-m-tel" libelle="Téléphone" valeur=telephone/>
+            <ChampTexte id="fo-m-delai" libelle="Délai de règlement (jours)" valeur=delai inputmode="numeric"/>
+            <Case id="fo-m-fdm" libelle="Fin de mois" coche=fin_de_mois/>
+            {move || {
+                let mut options = vec![(String::new(), "— inchangée —".to_string())];
+                if let Some(Ok(c)) = categories.get() {
+                    options.extend(c.into_iter().filter(|c| c.actif).map(|c| (c.code, c.libelle)));
+                }
+                view! { <Selection id="fo-m-cat" libelle="Catégorie habituelle" valeur=categorie options=options/> }
+            }}
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let apres = SaisieFiche {
+                    raison_sociale: raison.get_untracked(),
+                    siren: siren.get_untracked(),
+                    siret: siret.get_untracked(),
+                    tva_intracom: tva.get_untracked(),
+                    adresse: adresse.get_untracked(),
+                    code_postal: cp.get_untracked(),
+                    ville: ville.get_untracked(),
+                    courriel: courriel.get_untracked(),
+                    telephone: telephone.get_untracked(),
+                    delai: delai.get_untracked(),
+                    fin_de_mois: fin_de_mois.get_untracked(),
+                    categorie_code: categorie.get_untracked(),
+                };
+                match composer_modification_fournisseur(&avant.get_value(), &apres) {
+                    Err(m) => erreur.set(Some(m)),
+                    Ok(b) => {
+                        erreur.set(None);
+                        ecriture.lancer(async move {
+                            session::client().cg_modifier_fournisseur(id, &b).await?;
+                            Ok("Fiche fournisseur mise à jour.".to_string())
+                        })
+                    }
+                }
+            })>"Enregistrer la fiche"</Bouton>
         </details>
     }
 }

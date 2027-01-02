@@ -229,6 +229,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "discipline.seances_retenue",
+        13,
+        "Création des séances de retenue à venir",
+        86400,
+        false,
+    ),
+    t(
         "discipline.vigilance",
         13,
         "Vigilance disciplinaire",
@@ -616,6 +623,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         "suivi.alertes_dossier",
         36,
         "Avis à la cellule après un déménagement ou un nouveau responsable",
+        3600,
+        false,
+    ),
+    t(
+        "suivi.demandes_sans_lecteur",
+        36,
+        "Avis à la direction quand une demande d'élève à un adulte de confiance n'a pas de lecteur",
         3600,
         false,
     ),
