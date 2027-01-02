@@ -55,8 +55,9 @@ impl ApiClient {
         &self,
         limite: i64,
         avant: Option<chrono::DateTime<chrono::Utc>>,
+        filtres: &str,
     ) -> Result<Vec<LigneJournalIaDto>, ApiError> {
-        let mut chemin = format!("/ia/journal?limite={limite}");
+        let mut chemin = format!("/ia/journal?limite={limite}{filtres}");
         if let Some(a) = avant {
             // Horodatage RFC 3339 : le « + » du fuseau serait lu comme une espace, on le code.
             let t = a.to_rfc3339_opts(chrono::SecondsFormat::Micros, true);

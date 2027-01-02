@@ -228,6 +228,10 @@ pub struct FiltreJournal {
     pub tache_code: Option<String>,
     pub du: Option<DateTime<Utc>>,
     pub au: Option<DateTime<Utc>>,
+    /// Seulement les demandes refusées.
+    pub refus_seuls: bool,
+    /// Seulement les demandes qui ont levé une alerte.
+    pub alertes_seules: bool,
 }
 
 /// Ligne de journal rendue à la direction : jamais de contenu, il n'y en a pas.
@@ -285,6 +289,9 @@ impl PgEnt {
                 AND ($3::text IS NULL OR j.tache_code = $3)
                 AND ($4::timestamptz IS NULL OR j.created_at >= $4)
                 AND ($5::timestamptz IS NULL OR j.created_at < $5)
+                AND (NOT $8 OR j.decision LIKE 'refuse%')
+                AND (NOT $9 OR EXISTS (SELECT 1 FROM ent_ia_journal_alerte a
+                                        WHERE a.etablissement_id = j.etablissement_id AND a.journal_id = j.id))
               ORDER BY j.created_at DESC, j.id DESC
               LIMIT $6 OFFSET $7",
         )
@@ -295,6 +302,8 @@ impl PgEnt {
         .bind(filtre.au)
         .bind(limite)
         .bind(decalage)
+        .bind(filtre.refus_seuls)
+        .bind(filtre.alertes_seules)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;

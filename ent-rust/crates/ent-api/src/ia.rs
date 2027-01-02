@@ -553,6 +553,10 @@ struct JournalQuery {
     avant: Option<DateTime<Utc>>,
     limite: Option<i64>,
     decalage: Option<i64>,
+    #[serde(default)]
+    refus: bool,
+    #[serde(default)]
+    alertes: bool,
     /// `csv` : export sans contenu (il n'y en a pas).
     format: Option<String>,
 }
@@ -592,7 +596,13 @@ async fn journal(
         user_id: q.user_id,
         tache_code: q.tache,
         du: q.du,
-        au: q.au.or(q.avant),
+        // La pagination (`avant`) ne dépasse jamais la borne choisie à l'écran.
+        au: match (q.au, q.avant) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        },
+        refus_seuls: q.refus,
+        alertes_seules: q.alertes,
     };
     let l = state
         .ent
