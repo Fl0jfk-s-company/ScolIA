@@ -9,6 +9,7 @@
 //! serveur décide ; l'écran traite le refus.
 //! Réactivité fine : un jeu de signaux par ligne.
 
+use crate::noyau::coquille::use_droits_moteur;
 use chrono::NaiveDate;
 use ent_types::assiduite::{CorrigerLigneBody, HistoLigneDto, IncoherenceV2Dto, LotFeuilleBody};
 use ent_web_api::ApiError;
@@ -121,13 +122,19 @@ fn EcranFeuille(
 
     // INC-162 : les mesures en vigueur, en libellés seulement, pour les élèves de cette feuille. Sans droit : rien.
     let ids: Vec<Uuid> = feuille.eleves.iter().map(|e| e.eleve_id).collect();
+    let moteur = use_droits_moteur();
+    // Le droit est lu avant de demander : sans lui (vie scolaire, par exemple), aucune requête n'est faite.
+    let peut = Memo::new(move |_| moteur.get().peut_lire_amenagements());
     let amenages = LocalResource::new(move || {
-        let ids = ids.clone();
+        let demande = a_demander(peut.get(), &ids);
         async move {
-            session::client()
-                .inclusion_amenages_parmi(&ids)
-                .await
-                .unwrap_or_default()
+            match demande {
+                Some(ids) => session::client()
+                    .inclusion_amenages_parmi(&ids)
+                    .await
+                    .unwrap_or_default(),
+                None => Vec::new(),
+            }
         }
     });
     provide_context(Amenages(Signal::derive(move || {
@@ -1147,5 +1154,23 @@ fn LigneEleve(
                 }}
             </td>
         </tr>
+    }
+}
+
+/// Les élèves dont demander les mesures : seulement avec le droit `amenagements.lire`.
+fn a_demander(peut_lire: bool, ids: &[Uuid]) -> Option<Vec<Uuid>> {
+    (peut_lire && !ids.is_empty()).then(|| ids.to_vec())
+}
+
+#[cfg(test)]
+mod tests_amenagements {
+    use super::*;
+
+    #[test]
+    fn sans_le_droit_aucune_demande() {
+        let ids = [Uuid::from_u128(1)];
+        assert_eq!(a_demander(false, &ids), None);
+        assert_eq!(a_demander(true, &ids), Some(ids.to_vec()));
+        assert_eq!(a_demander(true, &[]), None);
     }
 }

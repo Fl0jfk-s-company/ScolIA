@@ -2026,6 +2026,17 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                                 tracing::warn!("effacement des essais de reprise : {e}")
                             }
                         }
+                        // Socle 30 (AST-281) : le détail nominatif du journal de l'assistant est effacé après un an.
+                        match ent.ia_journal_purger_tous().await {
+                            Ok(n) if n > 0 => {
+                                tracing::info!(n, "lignes du journal de l'assistant dépersonnalisées")
+                            }
+                            Ok(_) => {}
+                            Err(e) => {
+                                echec = true;
+                                tracing::warn!("dépersonnalisation du journal de l'assistant : {e}")
+                            }
+                        }
                         // Socle 27 (G4) : partitions mensuelles des traces d'accès créées à l'avance (mois courant et deux suivants).
                         if let Err(e) = ent.acces_partitions_assurer().await {
                             echec = true;

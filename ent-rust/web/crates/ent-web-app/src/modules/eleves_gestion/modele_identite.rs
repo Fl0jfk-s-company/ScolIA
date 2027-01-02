@@ -57,6 +57,14 @@ pub fn pieces_admissibles(pieces: &[PieceEleve]) -> Vec<(String, String)> {
     o
 }
 
+/// Pièces du dossier à lister, avec l'adresse à demander pour les seules pièces ouvrables par ce lecteur.
+pub fn pieces_du_dossier(pieces: &[PieceEleve]) -> Vec<(uuid::Uuid, String, bool)> {
+    pieces
+        .iter()
+        .map(|p| (p.id, p.titre.clone(), p.accessible))
+        .collect()
+}
+
 /// Saisies d'un changement d'état civil (hors pièce, fournie ensuite).
 #[derive(Clone, Debug, Default)]
 pub struct SaisieChangement {
@@ -263,6 +271,7 @@ mod tests {
             titre: tiroir.into(),
             tiroir: tiroir.into(),
             confidentialite: conf.into(),
+            accessible: true,
         };
         let o = pieces_admissibles(&[
             p("administratif", "standard"),
@@ -271,5 +280,19 @@ mod tests {
             p("scolaire", "standard"),
         ]);
         assert_eq!(o.len(), 2);
+    }
+
+    #[test]
+    fn une_piece_du_dossier_se_rouvre_sauf_si_le_serveur_la_ferme() {
+        let lue: Vec<PieceEleve> = serde_json::from_value(serde_json::json!([
+            {"id": uuid::Uuid::nil(), "titre": "Acte", "tiroir": "administratif",
+             "confidentialite": "standard", "accessible": true},
+            {"id": uuid::Uuid::nil(), "titre": "Jugement", "tiroir": "administratif",
+             "confidentialite": "restreint", "accessible": false}
+        ]))
+        .unwrap();
+        let l = pieces_du_dossier(&lue);
+        assert_eq!((l[0].1.as_str(), l[0].2), ("Acte", true));
+        assert_eq!((l[1].1.as_str(), l[1].2), ("Jugement", false));
     }
 }

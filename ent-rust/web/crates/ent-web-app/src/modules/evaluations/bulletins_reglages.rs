@@ -63,6 +63,7 @@ fn Formulaire(ecran: EcranReglagesBulletinDto, recharger: Callback<()>) -> impl 
     let moyenne_classe = coche(r.moyenne_classe);
     let min_max = coche(r.min_max);
     let moyenne_generale = coche(r.moyenne_generale);
+    let moyenne_annuelle = coche(r.moyenne_annuelle);
     let rang = coche(r.rang);
     let evolution = coche(r.evolution);
     let absences = coche(r.absences);
@@ -104,6 +105,7 @@ fn Formulaire(ecran: EcranReglagesBulletinDto, recharger: Callback<()>) -> impl 
             moyenne_classe: moyenne_classe.get(),
             min_max: min_max.get(),
             moyenne_generale: moyenne_generale.get(),
+            moyenne_annuelle: moyenne_annuelle.get(),
             rang: rang.get(),
             evolution: evolution.get(),
             absences: absences.get(),
@@ -180,6 +182,7 @@ fn Formulaire(ecran: EcranReglagesBulletinDto, recharger: Callback<()>) -> impl 
                 {case("br-moy-classe", "Moyenne de la classe", moyenne_classe)}
                 {case("br-minmax", "Note la plus basse et la plus haute", min_max)}
                 {case("br-moy-gen", "Moyenne générale", moyenne_generale)}
+                {case("br-moy-annee", "Moyenne de l'année sur le dernier bulletin", moyenne_annuelle)}
                 {case("br-rang", "Rang", rang)}
                 {case("br-evolution", "Évolution depuis la période précédente", evolution)}
                 {case("br-absences", "Absences (demi-journées)", absences)}

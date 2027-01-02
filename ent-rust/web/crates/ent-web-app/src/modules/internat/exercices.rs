@@ -54,8 +54,14 @@ pub fn PageExercicesInternat() -> impl IntoView {
                 <FormExercice batiments=l version=version/>
             }.into_any(),
         }}
+        <p><a href="/web/api/internat/securite/presents-prevus/pdf" download="presents-prevus.pdf">"Liste des présents prévus cette nuit (PDF)"</a></p>
         <section class="classe-section" aria-labelledby="ex-reg">
             <h2 id="ex-reg">"Registre (12 derniers mois)"</h2>
+            {move || {
+                let j = aujourdhui();
+                let adresse = format!("/web/api/internat/securite/exercices/csv?du={}&au={j}", j - Duration::days(365));
+                view! { <p><a href=adresse download="exercices-internat.csv">"Exporter le registre (CSV)"</a></p> }
+            }}
             {move || match registre.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement du registre…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| registre.refetch())/> }.into_any(),

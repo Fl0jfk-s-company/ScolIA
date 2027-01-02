@@ -402,3 +402,45 @@ pub fn Equipements(
         </div>
     }
 }
+
+/// Ligne d'un aménagement de poste : description fonctionnelle et période, jamais de cause.
+pub fn phrase_amenagement(v: &serde_json::Value) -> String {
+    let texte = |c: &str| v[c].as_str().unwrap_or_default();
+    let jour = |c: &str| {
+        texte(c)
+            .parse::<chrono::NaiveDate>()
+            .map(|d| d.format("%d/%m/%Y").to_string())
+            .ok()
+    };
+    let depuis = jour("du").unwrap_or_default();
+    let jusqu = jour("au").map_or_else(String::new, |d| format!(" au {d}"));
+    format!(
+        "{} (du {depuis}{jusqu})",
+        texte("description_fonctionnelle")
+    )
+}
+
+/// RHP-202 : les aménagements saisis se relisent, salarié par salarié.
+#[component]
+pub fn AmenagementsSalarie(liste: Vec<SalarieChoixDto>, version: RwSignal<u32>) -> impl IntoView {
+    let salarie = RwSignal::new(premier(&liste));
+    let en_vigueur = LocalResource::new(move || {
+        let _ = version.get();
+        let choisi = salarie_choisi(&salarie.get()).ok();
+        async move {
+            match choisi {
+                Some(s) => session::client().rh_amenagements_salarie(s).await.ok(),
+                None => None,
+            }
+        }
+    });
+    view! {
+        <Selection id="sst-lire-salarie" libelle="Aménagements en vigueur de" valeur=salarie options=options(&liste)/>
+        {move || en_vigueur.get().flatten().map(|l| if l.is_empty() {
+            view! { <p class="texte-attenue">"Aucun aménagement en vigueur."</p> }.into_any()
+        } else {
+            let lignes = l.iter().map(phrase_amenagement).collect::<Vec<_>>();
+            view! { <ul class="rhe-liste">{lignes.into_iter().map(|t| view! { <li class="rhe-ligne">{t}</li> }).collect_view()}</ul> }.into_any()
+        })}
+    }
+}

@@ -110,7 +110,7 @@ fn jeu_fictif_est_complet_et_conforme() {
         TABLES_INVENTAIRE_T0 + TABLES_DEPUIS_T0.len()
     );
     assert!(r.lignes_total > 500);
-    assert!(r.empreintes.iter().all(|v| v.verdict == Verdict::Conforme) && r.empreintes.len() == 2);
+    assert!(r.empreintes.iter().all(|v| v.verdict == Verdict::Conforme) && r.empreintes.len() == 3);
     // Collections par nom.
     assert!(
         r.collections.contains_key("internat__rooms")

@@ -455,6 +455,8 @@ async fn export_en_ecart_de_schema_laisse_une_trace_sans_rien_charger_de_faux() 
         src.replacen("COPY public.tarif (id,", "COPY public.tarif (id_x,", 1),
     )
     .unwrap();
+    // Le jeu modifié reste fictif : ses empreintes sont recalculées.
+    resommer(&d);
     let etab = Uuid::new_v4();
     let r = executer_simulation(&pool, etab, &o, CibleExecution::Jetable, None)
         .await
@@ -465,4 +467,17 @@ async fn export_en_ecart_de_schema_laisse_une_trace_sans_rien_charger_de_faux() 
         r.simulation.par_objet["tarif"].lues
     );
     assert!(!r.zone.contains_key("reprise.next_tarif"));
+}
+
+fn resommer(d: &std::path::Path) {
+    let sommes = ent_reprise::empreintes::ecrire_sommes(
+        d,
+        &[
+            "dump.sql",
+            "objets_s3.tsv",
+            ent_reprise::garde::MARQUE_JEU_FICTIF,
+        ],
+    )
+    .unwrap();
+    std::fs::write(d.join("SHA256SUMS"), sommes).unwrap();
 }

@@ -88,6 +88,21 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /paiements/cautions/declarations/{id}/annulation`.
+    pub async fn caution_annuler_declaration(
+        &self,
+        id: Uuid,
+        motif: &str,
+    ) -> Result<CautionFoyerDto, ApiError> {
+        let c = serde_json::json!({ "motif": motif });
+        self.appel(
+            Methode::Post,
+            &format!("/paiements/cautions/declarations/{id}/annulation"),
+            Some(c),
+        )
+        .await
+    }
+
     /// `POST /paiements/credits/dormants` : la famille est partie, le délai de restitution court.
     pub async fn credits_dormants(&self, foyer: Uuid) -> Result<Vec<CreditDto>, ApiError> {
         let c = serde_json::json!({ "foyer_id": foyer });

@@ -28,6 +28,18 @@ pub struct AnomalieExportOnde {
     pub code: &'static str,
 }
 
+/// Ligne du journal des exports ONDE d'une école (le fichier lui-même n'est jamais conservé).
+#[derive(Debug, Clone, Serialize)]
+pub struct ExportOndeTrace {
+    pub nature: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub nb_lignes: i32,
+    pub nb_anomalies: i32,
+    pub par_nom: Option<String>,
+    pub cree_le: chrono::DateTime<chrono::Utc>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ExportOnde {
     pub version: &'static str,
@@ -78,6 +90,43 @@ const SELECT_RADIATIONS: &str = "
      ORDER BY a.eleve_id, a.date_fin DESC";
 
 impl PgEnt {
+    /// Cent derniers exports ONDE de l'école : qui, quand, quoi, combien de lignes.
+    pub async fn ecole_onde_journal_for_actor(
+        &self,
+        etablissement_id: Uuid,
+        role: &str,
+        site_id: Uuid,
+    ) -> Result<Vec<ExportOndeTrace>, EntDbError> {
+        if !Self::peut_etablissement(role, Action::ExportsOfficiels) {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let rows = sqlx::query(
+            "SELECT x.nature, x.du, x.au, x.nb_lignes, x.nb_anomalies, x.cree_le, u.display_name AS par_nom
+               FROM public.ent_ecole_onde_export x
+               LEFT JOIN public.ent_user u ON u.id = x.par_user_id
+              WHERE x.etablissement_id = $1 AND x.site_id = $2
+              ORDER BY x.cree_le DESC, x.id LIMIT 100",
+        )
+        .bind(etablissement_id)
+        .bind(site_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(rows
+            .iter()
+            .map(|r| ExportOndeTrace {
+                nature: r.get("nature"),
+                du: r.get("du"),
+                au: r.get("au"),
+                nb_lignes: r.get("nb_lignes"),
+                nb_anomalies: r.get("nb_anomalies"),
+                par_nom: r.get("par_nom"),
+                cree_le: r.get("cree_le"),
+            })
+            .collect())
+    }
+
     /// Produit l'export ONDE d'une école et le consigne au journal.
     pub async fn ecole_onde_exporter_for_actor(
         &self,

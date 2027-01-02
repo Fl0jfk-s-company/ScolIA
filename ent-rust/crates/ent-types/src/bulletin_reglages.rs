@@ -16,6 +16,10 @@ pub fn libelle_type_classe(t: &str) -> &'static str {
     }
 }
 
+fn coche() -> bool {
+    true
+}
+
 /// Ce qui apparaît sur le bulletin d'un type de classe.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReglageBulletinDto {
@@ -29,6 +33,9 @@ pub struct ReglageBulletinDto {
     pub moyenne_classe: bool,
     pub min_max: bool,
     pub moyenne_generale: bool,
+    /// Moyenne de l'année, par matière et générale, sur le bulletin de la dernière période.
+    #[serde(default = "coche")]
+    pub moyenne_annuelle: bool,
     pub rang: bool,
     pub evolution: bool,
     pub absences: bool,
@@ -67,6 +74,7 @@ impl ReglageBulletinDto {
             moyenne_classe: true,
             min_max: false,
             moyenne_generale: true,
+            moyenne_annuelle: true,
             rang: false,
             evolution: true,
             absences: true,
@@ -148,6 +156,9 @@ pub struct PresentationBulletinDto {
     pub rang: Option<u32>,
     pub effectif_classe: Option<u32>,
     pub evolution_generale: Option<f64>,
+    /// Moyenne générale de l'année (bulletin de la dernière période).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moyenne_annuelle: Option<f64>,
     pub professeur_principal: Option<String>,
     pub signataire: Option<String>,
     pub phrase_pied: Option<String>,

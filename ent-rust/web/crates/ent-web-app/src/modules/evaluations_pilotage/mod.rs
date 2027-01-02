@@ -659,10 +659,57 @@ fn FicheCommune(c: CommuneDto, version: RwSignal<u32>) -> impl IntoView {
                 }.into_any()
             }}
         </section>
+        {move || direction().then(|| view! { <Rattachement id=id version=version ecriture=ecriture/> })}
         <Comparaison id=id version=version/>
         {move || (examen && direction()).then(|| view! { <Ecarts id=id version=version/> })}
     }
 }
+
+/// Direction : les évaluations que les professeurs ont créées et qui peuvent rejoindre celle-ci.
+#[component]
+fn Rattachement(id: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
+    let candidates = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().eva10_candidates(id).await }
+    });
+    view! {
+        <section class="classe-section" aria-labelledby="evc-ajout">
+            <h2 id="evc-ajout">"Rattacher des évaluations"</h2>
+            {move || match candidates.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des évaluations possibles…"/> }.into_any(),
+                Some(Err(e)) => view! {
+                    <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| candidates.refetch())/>
+                }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! {
+                    <p class="texte-attenue">{MENTION_AUCUNE_CANDIDATE}</p>
+                }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="evp-liste">
+                        {l.into_iter().map(|e| {
+                            let eid = e.evaluation_id;
+                            let etiquette = format!("Rattacher {} ({})", e.titre, e.cours_libelle);
+                            view! {
+                                <li class="evp-carte">
+                                    <p><strong>{e.cours_libelle.clone()}</strong>" — "{e.titre.clone()}</p>
+                                    <Bouton variante=Variante::Secondaire libelle_accessible=etiquette
+                                        en_cours=Signal::derive(move || ecriture.en_cours.get())
+                                        on_click=Callback::new(move |_| {
+                                            ecriture.lancer(async move {
+                                                session::client().eva10_rattacher(id, vec![eid]).await
+                                                    .map(|_| "Évaluation rattachée.".to_string())
+                                            });
+                                        })>"Rattacher"</Bouton>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </section>
+    }
+}
+
+const MENTION_AUCUNE_CANDIDATE: &str = "Aucune évaluation à rattacher. Les professeurs doivent avoir créé une évaluation notée à la même date et sur le même barème, une seule par cours.";
 
 #[component]
 fn Comparaison(id: Uuid, version: RwSignal<u32>) -> impl IntoView {

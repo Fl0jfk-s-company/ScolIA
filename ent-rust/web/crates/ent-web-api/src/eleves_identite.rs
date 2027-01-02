@@ -24,6 +24,15 @@ pub struct PieceEleve {
     pub titre: String,
     pub tiroir: String,
     pub confidentialite: String,
+    /// Faux : le serveur refuse l'ouverture à ce lecteur (autorisation à demander).
+    #[serde(default)]
+    pub accessible: bool,
+}
+
+/// Lien court vers le fichier d'une pièce (`POST /documents/{id}/lien`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LienPiece {
+    pub url: String,
 }
 
 /// Dépôt d'une pièce justificative (`POST /eleves/{id}/documents`).
@@ -137,6 +146,12 @@ impl ApiClient {
     /// `GET /eleves/{id}/documents` : les pièces du dossier (métadonnées).
     pub async fn pieces_eleve(&self, eleve: Uuid) -> Result<Vec<PieceEleve>, ApiError> {
         self.appel(Methode::Get, &format!("/eleves/{eleve}/documents"), None)
+            .await
+    }
+
+    /// `POST /documents/{id}/lien` : adresse courte du fichier, droits relus par le serveur.
+    pub async fn lien_piece_eleve(&self, document: Uuid) -> Result<LienPiece, ApiError> {
+        self.appel(Methode::Post, &format!("/documents/{document}/lien"), None)
             .await
     }
 

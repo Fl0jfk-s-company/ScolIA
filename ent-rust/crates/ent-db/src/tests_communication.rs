@@ -842,6 +842,15 @@ async fn rencontres_parents_professeurs_de_bout_en_bout() {
     assert!(ent.annuler_reservation(etab, tom, "parent", pris.creneau_id, None).await.is_err());
     let libre = ent.annuler_reservation(etab, lea, "parent", pris.creneau_id, None).await.unwrap();
     assert_eq!(libre.statut, "libre");
+    // L'enseignant du créneau annule son rendez-vous, avec un motif ; un collègue ne le peut pas.
+    let pris = ent.reserver_creneau(etab, lea, mes_creneaux[1].id, eleve).await.unwrap();
+    assert!(ent.annuler_reservation(etab, cast.cpe.user_id, "professeur", pris.creneau_id, Some("Absent")).await.is_err());
+    assert!(ent.annuler_reservation(etab, cast.prof.user_id, "professeur", pris.creneau_id, None).await.is_err());
+    let libre = ent
+        .annuler_reservation(etab, cast.prof.user_id, "professeur", pris.creneau_id, Some("Réunion imprévue"))
+        .await
+        .unwrap();
+    assert_eq!(libre.statut, "libre");
     // Rappels : idempotents.
     ent.reserver_creneau(etab, lea, mes_creneaux[2].id, eleve).await.unwrap();
     let t = demain_9h() - Duration::hours(2) - Duration::days(0);

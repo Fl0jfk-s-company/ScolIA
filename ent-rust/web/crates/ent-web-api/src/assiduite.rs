@@ -764,3 +764,20 @@ mod tests {
         assert_eq!(f.requete(), "?etat=tous&avec_justificatif=true&limite=50");
     }
 }
+
+/// Profil académique proposé à la règle d'assiduité (les champs détaillés restent côté serveur).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct ProfilAcademiqueResume {
+    pub id: uuid::Uuid,
+    pub code_academie: String,
+    pub version: i32,
+    pub libelle: String,
+}
+
+impl ApiClient {
+    /// `GET /assiduite/profils-academiques`.
+    pub async fn profils_academiques(&self) -> Result<Vec<ProfilAcademiqueResume>, ApiError> {
+        self.appel(Methode::Get, "/assiduite/profils-academiques", None)
+            .await
+    }
+}

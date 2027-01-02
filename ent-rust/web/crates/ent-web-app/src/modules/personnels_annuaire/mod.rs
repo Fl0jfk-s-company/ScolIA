@@ -23,12 +23,12 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 use gestion::{
-    AccesCompte, AjouterALaFiche, GesteEngagement, IdentiteRestreinte, ModifierIdentite,
-    NouvelEngagement, Secours, TerminerLigne,
+    AccesCompte, AjouterALaFiche, GesteEngagement, Identifiants, IdentiteRestreinte,
+    ModifierIdentite, NouvelEngagement, Secours, TerminerLigne,
 };
 use modele::{
     engagement_en_cours, etats_du_filtre, libelle_alerte, libelle_etat, libelle_etat_invitation,
-    libelle_motif_fin, libelle_systeme, options_filtres, options_profils, periode, peut_annuler,
+    libelle_motif_fin, options_filtres, options_profils, periode, peut_annuler,
     peut_inviter_par_email, peut_relancer, phrase_engagement, phrase_invitation,
     phrase_qualification, sous_titre, ton_etat, ton_etat_invitation,
 };
@@ -307,19 +307,12 @@ fn CorpsFiche(fiche: FicheAgentDto, ecriture: Ecriture) -> impl IntoView {
                 }.into_any()
             }}
         </section>
-        {(!fiche.identifiants.is_empty()).then(|| view! {
-            <section class="anp-section" aria-labelledby="anp-identifiants">
-                <h2 id="anp-identifiants" class="vs-section-titre">"Identifiants"</h2>
-                <ul class="anp-liste">
-                    {fiche.identifiants.iter().map(|i| view! {
-                        <li class="anp-ligne">
-                            <strong>{libelle_systeme(&i.systeme)}</strong>
-                            <span>{i.valeur.clone()}</span>
-                        </li>
-                    }).collect_view()}
-                </ul>
-            </section>
-        })}
+        {
+            let identifiants = fiche.identifiants.clone();
+            move || (!identifiants.is_empty() || gere.get()).then(|| view! {
+                <Identifiants agent=id identifiants=identifiants.clone() gere=gere ecriture=ecriture/>
+            })
+        }
         {fiche.contacts_urgence.as_ref().map(|c| view! {
             <section class="anp-section" aria-labelledby="anp-urgence">
                 <h2 id="anp-urgence" class="vs-section-titre">"Contacts d'urgence"</h2>

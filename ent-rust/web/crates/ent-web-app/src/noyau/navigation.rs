@@ -11,6 +11,8 @@ pub const ACCUEIL: &str = "/web";
 pub const EMPLOI_DU_TEMPS: &str = "/web/emploi-du-temps";
 /// EDT de la semaine (personnel, classe, salle, élève) : S2-5.
 pub const EDT_SEMAINE: &str = "/web/edt/semaine";
+/// Tableau « demain » (socle 10, T4) : `edt.demain_lire` (vie scolaire comprise).
+pub const EDT_DEMAIN: &str = "/web/edt/demain";
 /// Création, modification et import des cours de l'emploi du temps (`edt.gerer`).
 pub const EDT_COURS: &str = "/web/edt/cours";
 /// Absences de personnel et remplacements (`edt.gerer`) : S2-5.
@@ -633,6 +635,8 @@ pub const MON_ACTIVITE: &str = "/web/moi/activite";
 
 /// Socle 26 : gestion des bourses (droit `bourses.gerer`).
 pub const BOURSES: &str = "/web/bourses";
+pub const MES_BOURSES: &str = "/web/mes-bourses";
+pub const MA_COMMISSION: &str = "/web/ma-commission";
 /// Socle 51 : unités post-bac et CPGE (droits `postbac.unites` ou `postbac.cpge`).
 pub const POSTBAC: &str = "/web/postbac";
 /// Socle 51 : colles du colleur (droit `cpge.colles`).
@@ -708,6 +712,27 @@ pub fn avec_factures_majeur(mut entrees: Vec<EntreeNav>, a_un_compte: bool) -> V
             MES_FACTURES,
             NomIcone::Annonce,
         ));
+    }
+    entrees
+}
+
+/// « Bourses » pour l'élève : seulement quand le serveur lui montre des dossiers (élève majeur), qu'il ait ou non un
+/// compte de facturation.
+pub fn avec_bourses_majeur(mut entrees: Vec<EntreeNav>, a_des_dossiers: bool) -> Vec<EntreeNav> {
+    if a_des_dossiers && !entrees.iter().any(|e| e.href == MES_BOURSES) {
+        entrees.push(entree(
+            "Bourses (élève majeur)",
+            MES_BOURSES,
+            NomIcone::Salle,
+        ));
+    }
+    entrees
+}
+
+/// « Ma commission » : proposé au membre d'une commission de fonds (le serveur dit lesquels).
+pub fn avec_ma_commission(mut entrees: Vec<EntreeNav>, est_membre: bool) -> Vec<EntreeNav> {
+    if est_membre {
+        entrees.push(entree("Ma commission", MA_COMMISSION, NomIcone::Personne));
     }
     entrees
 }
@@ -869,6 +894,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel && moteur.a("edt.maintenant_lire") {
         v.push(entree("Où est… ?", OU_EST, NomIcone::Personne));
+    }
+    if droits.personnel && moteur.a("edt.demain_lire") {
+        v.push(entree("Demain", EDT_DEMAIN, NomIcone::Agenda));
     }
     // Socle 10 : demandes des professeurs, file de l'adjoint, abonnement à un agenda (le serveur revérifie chaque route).
     if moteur.a("edt.demande_faire") {
@@ -2457,6 +2485,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             REPAS_COMMENSAUX,
             NomIcone::Salle,
         ));
+        v.push(entree(
+            "Paniers des familles",
+            REPAS_PANIERS,
+            NomIcone::Salle,
+        ));
     }
     if moteur.peut_gerer_repas() || (droits.personnel && moteur.peut_lire_facturation()) {
         v.push(entree(
@@ -2959,6 +2992,17 @@ pub fn avec_compteur_messages(mut entrees: Vec<EntreeNav>, non_lus: i64) -> Vec<
     entrees
 }
 
+/// « Liens à confirmer » : proposé en tête de menu à toute personne que l'établissement a déclarée responsable et
+/// qui n'a pas encore répondu (quel que soit son profil : le compte existait peut-être pour un autre usage).
+pub fn avec_liens_a_confirmer(mut entrees: Vec<EntreeNav>, en_attente: usize) -> Vec<EntreeNav> {
+    if en_attente > 0 {
+        let mut e = entree("Liens à confirmer", MES_LIENS, NomIcone::Personne);
+        e.badge = libelle_compteur(i64::try_from(en_attente).unwrap_or(i64::MAX));
+        entrees.insert(entrees.len().min(1), e);
+    }
+    entrees
+}
+
 /// Écrans de saisie : navigation réduite au rail d'icônes pour laisser la place au tableau.
 pub fn ecran_de_saisie(chemin: &str) -> bool {
     chemin == APPEL || chemin.starts_with(&format!("{APPEL}/"))
@@ -2968,6 +3012,20 @@ pub fn ecran_de_saisie(chemin: &str) -> bool {
 mod tests {
     use super::*;
     use crate::noyau::droits::droits_du_role;
+
+    #[test]
+    fn un_lien_a_confirmer_se_voit_au_menu_quel_que_soit_le_profil() {
+        for role in ["prof", "parent"] {
+            let base = entrees(droits_du_role(role));
+            assert!(base.iter().all(|e| e.href != MES_LIENS));
+            assert_eq!(avec_liens_a_confirmer(base.clone(), 0), base);
+            let v = avec_liens_a_confirmer(base, 2);
+            assert_eq!(
+                (v[1].href.as_str(), v[1].badge.as_deref()),
+                (MES_LIENS, Some("2"))
+            );
+        }
+    }
 
     #[test]
     fn circuit_du_prelevement_au_menu_de_la_comptabilite() {
@@ -4506,7 +4564,13 @@ mod tests_inclusion {
         let eleve = entrees(droits_du_role("eleve"));
         assert!(!a(&eleve));
         assert!(!a(&avec_factures_majeur(eleve.clone(), false)));
-        assert!(a(&avec_factures_majeur(eleve, true)));
+        assert!(a(&avec_factures_majeur(eleve.clone(), true)));
+        let bourses = |v: &[EntreeNav]| v.iter().any(|e| e.href == MES_BOURSES);
+        assert!(!bourses(&avec_bourses_majeur(eleve.clone(), false)));
+        assert!(bourses(&avec_bourses_majeur(eleve.clone(), true)));
+        assert!(avec_ma_commission(eleve, true)
+            .iter()
+            .any(|e| e.href == MA_COMMISSION));
     }
 
     #[test]
