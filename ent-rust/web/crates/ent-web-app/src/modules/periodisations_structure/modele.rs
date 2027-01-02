@@ -107,7 +107,6 @@ pub fn libelle_cibles(p: &PeriodisationDto, niveaux: &[NiveauDto]) -> String {
     }
 }
 
-/// Création : un modèle (trimestres ou semestres) et des cibles. Les périodes se règlent ensuite une à une.
 /// Nouvelles cibles d'une périodisation : le défaut et les niveaux choisis ; les cibles par MEF ou par classe, qui ne
 /// se règlent pas ici, sont gardées.
 pub fn composer_cibles(
@@ -139,6 +138,7 @@ pub fn composer_cibles(
     cibles
 }
 
+/// Création : un modèle (trimestres ou semestres) et des cibles. Les périodes se règlent ensuite une à une.
 pub fn composer_creation(
     code: &str,
     libelle: &str,
