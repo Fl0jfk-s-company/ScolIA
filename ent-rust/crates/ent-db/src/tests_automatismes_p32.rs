@@ -141,3 +141,29 @@ async fn changement_de_regime_refuse_hors_dates_aussi_en_facturation() {
     let erreur = format!("{r:?}");
     assert!(r.is_err() && erreur.contains("non autorisée"), "{erreur}");
 }
+
+/// Une liste de candidats posée sans public (CCF de BTS) n'est jamais vidée par le passage automatique.
+#[tokio::test]
+async fn candidats_sans_public_gardes_par_le_passage() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    ent.referentiel_annee_courante_assuree(etab).await.unwrap();
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let fin: chrono::NaiveDate = sqlx::query_scalar("SELECT date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante")
+        .bind(etab).fetch_one(ent.pool_verif()).await.unwrap();
+    let au = (jour + Duration::days(5)).min(fin);
+    let session = ent.examens_session_creer_for_actor(etab, dir, "direction", crate::examens_ex2::NouvelleSession {
+        annee_id: None, nature: "interne".into(), gabarit_code: None, titre: format!("CCF-{}", Uuid::new_v4().simple()),
+        du: jour, au, responsable_user_id: None, regle_notes: None,
+    }).await.unwrap();
+    let debut = au.and_hms_opt(11, 0, 0).unwrap().and_utc();
+    let epreuve = ent.examens_epreuve_ajouter_for_actor(etab, dir, "direction", session, crate::examens_ex2::NouvelleEpreuve {
+        matiere_id: None, libelle: "Épreuve en cours de formation".into(), nature: "ecrit".into(), debut, duree_minutes: 60, materiel: None, anonymat: None,
+    }).await.unwrap();
+    forcer(&ent, sqlx::query(
+        "INSERT INTO ent_exa_candidat (id, etablissement_id, epreuve_id, eleve_id) VALUES (gen_random_uuid(), $1, $2, $3)",
+    ).bind(etab).bind(epreuve).bind(cast.eleve_lea_id)).await;
+    ent.p32_candidats(etab, jour).await.unwrap();
+    let restants = compter(&ent, "SELECT count(*) FROM ent_exa_candidat WHERE epreuve_id = $1 AND retire_le IS NULL", epreuve).await;
+    assert_eq!(restants, 1, "le candidat posé par un autre module reste");
+}

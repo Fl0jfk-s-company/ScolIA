@@ -153,12 +153,12 @@ impl PgEnt {
                 &mut tx,
                 &Avis {
                     etablissement_id: etab,
-                    kind: "publications.lecture_manquante",
+                    kind: "publications.non_lecteurs",
                     titre: "Des familles n'ont pas lu",
                     corps: &corps,
                     eleve_id: None,
                     objet_id: publication,
-                    cle: format!("lecture_manquante:{publication}:{jour}"),
+                    cle: format!("non_lecteurs:{publication}:{jour}"),
                 },
                 &[auteur],
             )
@@ -178,7 +178,13 @@ impl PgEnt {
         let organisateurs = self.p32_porteurs(etab, Action::ExamensSessionGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let epreuves: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM ent_exa_epreuve WHERE etablissement_id = $1 AND etat = 'prevue' AND debut > now() ORDER BY debut",
+            // Seules les épreuves dont les candidats viennent d'un public : ailleurs (CCF de BTS, liste posée par un
+            // autre module), un recalcul les retirerait tous.
+            "SELECT x.id FROM ent_exa_epreuve x
+              WHERE x.etablissement_id = $1 AND x.etat = 'prevue' AND x.debut > now()
+                AND EXISTS (SELECT 1 FROM ent_exa_epreuve_public p WHERE p.etablissement_id = x.etablissement_id AND p.epreuve_id = x.id)
+                AND NOT EXISTS (SELECT 1 FROM ent_bts_exa_epreuve b WHERE b.etablissement_id = x.etablissement_id AND b.exa_epreuve_id = x.id)
+              ORDER BY x.debut",
         )
         .bind(etab)
         .fetch_all(&mut *tx)
