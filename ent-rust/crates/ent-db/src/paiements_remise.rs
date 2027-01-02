@@ -190,11 +190,13 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let (etablissement,): (String,) = sqlx::query_as("SELECT name FROM ent_etablissement WHERE id = $1")
-            .bind(etab)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let (etablissement,): (String,) = sqlx::query_as(
+            "SELECT coalesce((SELECT nom FROM ent_etablissement WHERE id = $1), 'Établissement')",
+        )
+        .bind(etab)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         Ok(RemiseDto {
             id,
             numero,
