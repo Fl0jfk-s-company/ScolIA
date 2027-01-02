@@ -362,6 +362,37 @@ async fn s0_avis_de_passage_d_un_eleve_majeur() {
     }
 }
 
+/// Avis servi par la brique : un seul avis par passage, et un élève sorti n'empêche pas d'enregistrer le passage.
+#[tokio::test]
+async fn s0_avis_par_la_brique_une_seule_fois_et_jamais_bloquant() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, lea) = (cast.etablissement_id, cast.eleve_lea_id);
+    let (i, ri) = inf(&cast);
+    crate::tests_notifications_n1::basculer(&ent, etab, crate::ntf::catalogue::PASSAGE_INFIRMERIE.code).await;
+    let p = ent.enregistrer_passage_for_actor(i, ri, passage(&cast, lea, true)).await.unwrap();
+    assert!(!p.avises.is_empty() && !p.personne_a_aviser);
+    distribuer(&ent, etab).await;
+    let avis = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_ntf_avis WHERE etablissement_id = $1 AND eleve_id = $2 AND nature = $3")
+            .bind(etab)
+            .bind(lea)
+            .bind(crate::ntf::catalogue::PASSAGE_INFIRMERIE.code)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap()
+    };
+    assert_eq!(avis().await, 1, "le consommateur n'ajoute pas un second avis");
+    sqlx::query("INSERT INTO eleve_diffusion_coupee (etablissement_id, eleve_id) VALUES ($1, $2)")
+        .bind(etab)
+        .bind(lea)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let p = ent.enregistrer_passage_for_actor(i, ri, passage(&cast, lea, true)).await.expect("passage enregistré");
+    assert!(p.personne_a_aviser && p.avises.is_empty());
+    assert_eq!(avis().await, 1);
+}
+
 #[tokio::test]
 async fn s0_passage_cloture_une_fois_et_corrections_tracees() {
     let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };

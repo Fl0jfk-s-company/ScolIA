@@ -2036,9 +2036,13 @@ async fn informer_famille_tx(
     acteur: Uuid,
 ) -> Result<Option<Vec<String>>, EntDbError> {
     let reglage = crate::ntf::service::reglage_nature(conn, etab, PASSAGE_INFIRMERIE.code).await.map_err(db)?;
-    let mut noms = if reglage.desactivee {
+    // Élève décédé ou sorti : aucun avis ne part, par aucun des deux chemins ; le passage reste enregistré.
+    let arrete = crate::ntf::destinataires::sujet_gele(conn, etab, "eleve", eleve_id).await.map_err(db)?
+        || crate::conservation_ports_ent::diffusion_coupee(conn, etab, eleve_id, PASSAGE_INFIRMERIE.code, None).await.map_err(db)?;
+    let par_brique = reglage.via_brique;
+    let mut noms = if reglage.desactivee || arrete {
         Vec::new()
-    } else if reglage.via_brique {
+    } else if par_brique {
         // La brique sert cette nature : l'ancien circuit se tait, c'est elle qui avise.
         let maintenant: DateTime<Utc> = sqlx::query_scalar("SELECT now()").fetch_one(&mut *conn).await.map_err(db)?;
         let avis = aviser(
@@ -2097,7 +2101,8 @@ async fn informer_famille_tx(
         types_sante::FAMILLE_INFORMEE,
         passage_id,
         Some(eleve_id),
-        json!({ "passage_id": passage_id, "jour": jour.to_string() }),
+        // `avise` : l'avis est déjà créé ci-dessus, le consommateur de la brique n'en crée pas un second.
+        json!({ "passage_id": passage_id, "jour": jour.to_string(), "avise": par_brique }),
         acteur,
     )
     .await?;
