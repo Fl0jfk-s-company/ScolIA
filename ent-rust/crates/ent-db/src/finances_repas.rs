@@ -123,6 +123,29 @@ async fn comptes_de_la_periode(
                 c.dus_valides += dus;
                 c.remises += remises;
             }
+            // Un panier famille remplace le repas du jour (socle 40) : ce jour sort des jours dus, sauf s'il en
+            // est déjà sorti (cause de non-repas) ou s'il est couvert par une remise accordée.
+            let remplaces: Vec<(Uuid, i64)> = sqlx::query_as(
+                "SELECT p.eleve_id, count(*) FROM ent_repas_panier_remis p
+                  WHERE p.etablissement_id = $1 AND p.jour BETWEEN $2 AND $3
+                    AND NOT EXISTS (SELECT 1 FROM ent_repas_non_repas_v n
+                                     WHERE n.etablissement_id = p.etablissement_id AND n.eleve_id = p.eleve_id
+                                       AND n.activite_id = p.activite_id AND n.jour = p.jour)
+                    AND NOT EXISTS (SELECT 1 FROM ent_repas_demande_remise r
+                                     WHERE r.etablissement_id = p.etablissement_id AND r.eleve_id = p.eleve_id
+                                       AND r.statut = 'accordee' AND p.jour BETWEEN r.du AND r.au)
+                  GROUP BY p.eleve_id",
+            )
+            .bind(etab)
+            .bind(debut)
+            .bind(fin)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            for (eleve, n) in remplaces {
+                let c = comptes.entry(eleve).or_default();
+                c.dus_valides = (c.dus_valides - n).max(0);
+            }
         }
         jour = fin + chrono::Duration::days(1);
     }

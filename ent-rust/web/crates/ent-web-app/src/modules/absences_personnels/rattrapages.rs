@@ -67,6 +67,9 @@ fn Contenu() -> impl IntoView {
         if m.a("personnels.absences.valider") || m.a("personnels.absences.lire_nature") {
             o.push(OptionSegment::new("suivi", "Suivi de l'établissement"));
         }
+        if m.a("rcd.gerer") {
+            o.push(OptionSegment::new("perdues", "Cours perdus par les élèves"));
+        }
         o
     };
     view! {
@@ -80,8 +83,63 @@ fn Contenu() -> impl IntoView {
             let m = moteur.get();
             let suivi = m.a("personnels.absences.valider") || m.a("personnels.absences.lire_nature");
             match section.get().as_str() {
+                "perdues" if m.a("rcd.gerer") => view! { <SectionCoursPerdus/> }.into_any(),
                 "suivi" if suivi => view! { <SectionSuivi version=version noms=noms ecriture=ecriture/> }.into_any(),
                 _ => view! { <SectionMes version=version noms=noms ecriture=ecriture/> }.into_any(),
+            }
+        }}
+    }
+}
+
+// ───────────────────────────── Cours perdus (ABP-198) ─────────────────────────────
+
+/// Les heures de cours que les élèves n'ont pas eues, à rattraper sans dette d'un agent.
+#[component]
+fn SectionCoursPerdus() -> impl IntoView {
+    let aujourd = crate::noyau::temps::aujourdhui();
+    let du = RwSignal::new(
+        (aujourd - chrono::Duration::days(60))
+            .format("%Y-%m-%d")
+            .to_string(),
+    );
+    let au = RwSignal::new(aujourd.format("%Y-%m-%d").to_string());
+    let liste = LocalResource::new(move || {
+        let bornes = (
+            du.get().parse::<chrono::NaiveDate>(),
+            au.get().parse::<chrono::NaiveDate>(),
+        );
+        async move {
+            match bornes {
+                (Ok(du), Ok(au)) => {
+                    Some(session::client().absp_heures_eleves_perdues(du, au).await)
+                }
+                _ => None,
+            }
+        }
+    });
+    view! {
+        <ChampTexte id="absp-perdus-du" libelle="Du" valeur=du genre="date"/>
+        <ChampTexte id="absp-perdus-au" libelle="Au" valeur=au genre="date"/>
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement des cours perdus…"/> }.into_any(),
+            Some(None) => view! { <p>"Indiquez les deux dates."</p> }.into_any(),
+            Some(Some(Err(e))) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Some(Ok(l))) if l.is_empty() => view! {
+                <EtatVide titre="Aucun cours perdu" message="Aucun cours non assuré sur cette période."/>
+            }.into_any(),
+            Some(Some(Ok(l))) => {
+                let total: i32 = l.iter().map(|s| s.minutes).sum();
+                view! {
+                    <p role="status">{format!("{} cours non assurés, soit {}.", l.len(), heures_texte(f64::from(total) / 60.0))}</p>
+                    <ul class="ui-liste">
+                        {l.into_iter().map(|s| view! {
+                            <li class="ui-liste__element">
+                                <span class="ui-liste__principal">{format!("{} · {}", s.classe, s.matiere)}</span>
+                                <span class="ui-liste__detail">{format!("{} de {} à {}", date_complete(s.jour), s.heure_debut.format("%H:%M"), s.heure_fin.format("%H:%M"))}</span>
+                            </li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any()
             }
         }}
     }

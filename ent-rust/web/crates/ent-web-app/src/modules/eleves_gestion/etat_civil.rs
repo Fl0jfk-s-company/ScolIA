@@ -12,11 +12,11 @@ use uuid::Uuid;
 
 use super::modele::{options, SaisieIdentite};
 use super::modele_identite::{
-    avec_piece, motif_sensible, pieces_admissibles, preparer_changement, preparer_usage,
-    SaisieChangement, SaisieUsage, MOTIFS_CHANGEMENT, MOTIFS_USAGE,
+    avec_piece, motif_sensible, pieces_admissibles, pieces_du_dossier, preparer_changement,
+    preparer_usage, SaisieChangement, SaisieUsage, MOTIFS_CHANGEMENT, MOTIFS_USAGE,
 };
 use crate::modules::cahier::fichiers::{lire_fichier_choisi, FichierChoisi, Lecture};
-use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::session;
 
 #[component]
@@ -162,6 +162,14 @@ pub fn ChangementEtatCivil(eleve: Uuid, recharger: Callback<()>) -> impl IntoVie
                     "Enregistrer le changement"
                 </Bouton>
             </form>
+            {move || pieces.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
+                <h3>"Pièces du dossier"</h3>
+                <ul class="ui-liste">
+                    {pieces_du_dossier(&l).into_iter().map(|(id, titre, ouvrable)| view! {
+                        <LignePiece id=id titre=titre ouvrable=ouvrable/>
+                    }).collect_view()}
+                </ul>
+            })}
             <Confirmation
                 ouvert=ouvert
                 id="ec-confirmer"
@@ -171,6 +179,40 @@ pub fn ChangementEtatCivil(eleve: Uuid, recharger: Callback<()>) -> impl IntoVie
                 on_confirmer=confirmer
             />
         </section>
+    }
+}
+
+/// Une pièce du dossier : le lien court est demandé au geste, puis ouvert dans un nouvel onglet (la saisie
+/// en cours reste en place).
+#[component]
+fn LignePiece(id: Uuid, titre: String, ouvrable: bool) -> impl IntoView {
+    let lien = RwSignal::new(None::<String>);
+    let erreur = RwSignal::new(None::<String>);
+    let libelle = format!("Ouvrir la pièce {titre}");
+    let obtenir = Callback::new(move |_| {
+        erreur.set(None);
+        leptos::task::spawn_local(async move {
+            let client = session::client();
+            match client.lien_piece_eleve(id).await {
+                Ok(l) => lien.set(Some(client.adresse_signee(&l.url))),
+                Err(e) => erreur.set(Some(message_echec(e))),
+            }
+        });
+    });
+    view! {
+        <li class="ui-liste__element">
+            <span class="ui-liste__titre">{titre}</span>
+            {ouvrable.then(|| view! {
+                <Bouton variante=Variante::Secondaire libelle_accessible=libelle on_click=obtenir>"Obtenir la pièce"</Bouton>
+            })}
+            {(!ouvrable).then(|| view! { <span class="texte-attenue">"Accès sur autorisation"</span> })}
+            {move || lien.get().map(|u| view! {
+                <a class="ui-btn ui-btn--primaire ui-btn--compact" href=u target="_blank" rel="external noopener noreferrer">
+                    "Ouvrir (lien valable quelques minutes)"
+                </a>
+            })}
+            {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+        </li>
     }
 }
 

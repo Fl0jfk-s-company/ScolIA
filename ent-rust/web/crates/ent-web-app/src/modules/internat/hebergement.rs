@@ -324,6 +324,52 @@ fn SectionZones(zones: Vec<ZoneDto>, ecriture: Ecriture) -> impl IntoView {
 // Chambres et lits
 // ---------------------------------------------------------------------------
 
+/// INT-104/105 : corriger une chambre, la fermer ou la retirer. Le serveur refuse ce que ses occupants interdisent.
+#[component]
+fn ModifierChambre(chambre: ChambreEtendueDto, ecriture: Ecriture) -> impl IntoView {
+    let id = chambre.id;
+    let code = RwSignal::new(chambre.code.clone());
+    let capacite = RwSignal::new(chambre.capacite.to_string());
+    let etat = RwSignal::new(chambre.etat.clone());
+    let pmr = RwSignal::new(chambre.accessible_pmr);
+    let notes = RwSignal::new(chambre.notes_entretien.clone().unwrap_or_default());
+    let erreur = RwSignal::new(None::<String>);
+    let etats: Vec<(String, String)> = ["active", "fermee", "retiree"]
+        .iter()
+        .map(|e| (e.to_string(), libelle_etat_chambre(e).to_string()))
+        .collect();
+    view! {
+        <details>
+            <summary>{format!("Modifier la chambre {}", chambre.code)}</summary>
+            <ChampTexte id=format!("heb-mc-code-{id}") libelle="Numéro" valeur=code/>
+            <ChampTexte id=format!("heb-mc-cap-{id}") libelle="Nombre de lits" valeur=capacite inputmode="numeric"/>
+            <Selection id=format!("heb-mc-etat-{id}") libelle="État" valeur=etat options=etats/>
+            <Case id=format!("heb-mc-pmr-{id}") libelle="Accessible aux personnes à mobilité réduite" coche=pmr/>
+            <ChampTexte id=format!("heb-mc-notes-{id}") libelle="Notes d'entretien (sans nom d'élève)" valeur=notes/>
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let Ok(n) = capacite.get_untracked().trim().parse::<i16>() else {
+                    erreur.set(Some("Nombre de lits : un nombre entier.".to_string()));
+                    return;
+                };
+                erreur.set(None);
+                let corps = ent_types::internat::ChambreModifDto {
+                    code: Some(code.get_untracked().trim().to_string()),
+                    capacite: Some(n),
+                    etat: Some(etat.get_untracked()),
+                    accessible_pmr: Some(pmr.get_untracked()),
+                    notes_entretien: Some(notes.get_untracked()),
+                    ..Default::default()
+                };
+                ecriture.lancer(async move {
+                    session::client().modifier_chambre_internat(id, &corps).await?;
+                    Ok("Chambre modifiée.".to_string())
+                });
+            })>"Enregistrer"</Bouton>
+        </details>
+    }
+}
+
 #[component]
 fn SectionChambres(
     zones: Vec<ZoneDto>,
@@ -397,7 +443,7 @@ fn SectionChambres(
                 <h3 class="vs-section-titre">{titre}</h3>
                 <ul class="jvs-liste">
                     {liste.into_iter().map(|c| {
-                        let pour_lits = c.clone();
+                        let (pour_lits, pour_modifier) = (c.clone(), c.clone());
                         let nom = format!("{} · étage {} · {}", c.batiment, c.etage, c.code);
                         view! {
                             <li class="jvs-ligne">
@@ -409,6 +455,7 @@ fn SectionChambres(
                                     on_click=Callback::new(move |_| lits_de.set(Some(pour_lits.clone())))>
                                     "Lits"
                                 </Bouton>
+                                {move || moteur.get().peut_gerer_internat().then(|| view! { <ModifierChambre chambre=pour_modifier.clone() ecriture=ecriture/> })}
                             </li>
                         }
                     }).collect_view()}

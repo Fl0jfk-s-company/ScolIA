@@ -36,8 +36,8 @@ use crate::noyau::navigation;
 use crate::noyau::session;
 use crate::noyau::temps::{aujourdhui, date_complete, date_longue, maintenant};
 use modele::{
-    composer_cloture, composer_contrainte, composer_pai, composer_passage, heure_d_arrivee,
-    ErreurChamp, SaisieCloture, SaisieContrainte, SaisiePai, SaisiePassage,
+    composer_cloture, composer_contrainte, composer_pai, composer_passage, compte_rendu_avis,
+    heure_d_arrivee, ErreurChamp, SaisieCloture, SaisieContrainte, SaisiePai, SaisiePassage,
 };
 
 /// Adresse de la fiche santé d'un élève.
@@ -221,8 +221,8 @@ fn ListePassages(
                                                     libelle_accessible=a
                                                     on_click=Callback::new(move |_| {
                                                         ecriture.lancer(async move {
-                                                            session::client().informer_famille_passage(id).await?;
-                                                            Ok("La famille a été informée (sans détail médical).".to_string())
+                                                            let p = session::client().informer_famille_passage(id).await?;
+                                                            Ok(compte_rendu_avis("", &p))
                                                         });
                                                     })
                                                 >
@@ -290,12 +290,7 @@ fn NouveauPassage(jour_texte: RwSignal<String>, ecriture: Ecriture) -> impl Into
                 erreurs.set(Vec::new());
                 ecriture.lancer(async move {
                     let p = session::client().creer_passage_sante(&corps).await?;
-                    Ok(if p.famille_information == "informee" {
-                        "Passage enregistré ; la famille a été informée (sans détail médical)."
-                            .to_string()
-                    } else {
-                        "Passage enregistré.".to_string()
-                    })
+                    Ok(compte_rendu_avis("Passage enregistré. ", &p))
                 });
                 note.set(String::new());
                 soins.set(String::new());

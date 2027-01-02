@@ -107,6 +107,19 @@ pub fn peut_annuler(m: &MissionDto) -> bool {
     !m.annulee
 }
 
+/// Gestes pour passer une mission à un collègue, comme le serveur les admet : le transfert définitif demande
+/// `missions.gerer` (liste de l'établissement), la délégation datée demande `delegations.gerer`. `true` = définitif.
+pub fn gestes_de_passage(miennes: bool, gerer: bool, delegue: bool, terminable: bool) -> Vec<bool> {
+    let mut v = Vec::new();
+    if terminable && gerer && !miennes {
+        v.push(true);
+    }
+    if terminable && delegue {
+        v.push(false);
+    }
+    v
+}
+
 pub fn periode(du: NaiveDate, au: Option<NaiveDate>) -> String {
     match au {
         Some(fin) => format!("{} → {}", du.format("%d/%m/%Y"), fin.format("%d/%m/%Y")),
@@ -586,5 +599,15 @@ mod tests {
             phrase_raison(&r),
             "Enseigne dans un cours de l'élève, depuis le 01/09/2026"
         );
+    }
+
+    #[test]
+    fn confier_n_est_propose_qu_a_qui_le_serveur_l_accepte() {
+        // Professeur, sur sa propre mission : le serveur refuserait la délégation.
+        assert!(gestes_de_passage(true, false, false, true).is_empty());
+        // Direction : transférer ET confier dans la liste de l'établissement.
+        assert_eq!(gestes_de_passage(false, true, true, true), [true, false]);
+        assert_eq!(gestes_de_passage(true, false, true, true), [false]);
+        assert!(gestes_de_passage(false, true, true, false).is_empty());
     }
 }

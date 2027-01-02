@@ -1755,7 +1755,7 @@ pub use controle_demarrage::DroitAnnulation;
 pub use ecole_e0::{ClasseNiveau, EcoleProfil, EcoleProfilSaisi};
 pub use ecole_e6::{ConventionCommune, ConventionCommuneSaisie, ListeCommune};
 pub use ecole_e5::{MembreEquipeClasse, MembreEquipeSaisi};
-pub use ecole_e4::{AnomalieExportOnde, ExportOnde, NiveauEleve};
+pub use ecole_e4::{AnomalieExportOnde, ExportOnde, ExportOndeTrace, NiveauEleve};
 pub use ecole_e3::{LigneLivretFamille, LivretFamille, LivretPeriode, PositionLivret};
 pub use ecole_e2::{EntreeCahierJournal, EntreeCahierSaisie, PageCahierJournal};
 pub use ecole_e1::{AppelEcole, CompteAbsences, LigneAppelEcole, LigneAppelSaisie};

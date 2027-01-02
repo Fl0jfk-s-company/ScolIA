@@ -15,7 +15,7 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
-use super::{date_facultative, jour, MOTIFS_LEVEE, MOTIFS_PHOTO};
+use super::{basculer_usage, date_facultative, jour, libelle_usages, MOTIFS_LEVEE, MOTIFS_PHOTO};
 use crate::modules::cahier::fichiers::{lire_fichier_choisi, FichierChoisi, Lecture};
 use crate::modules::eleves_gestion::modele::options;
 use crate::noyau::coquille::use_droits_moteur;
@@ -396,11 +396,25 @@ fn Coordonnees(eleve: Uuid) -> impl IntoView {
                                 "refusee" => "refusée",
                                 _ => "retirée",
                             };
+                            let usages = StoredValue::new(c.usages.clone());
+                            let mut bascules: Vec<(&'static str, String, String)> = Vec::new();
+                            if active {
+                                for (usage, nom) in [("notifications", "les notifications"), ("urgence", "l'urgence")] {
+                                    let pris = c.usages.iter().any(|u| u == usage);
+                                    // L'urgence exige une coordonnée vérifiée : pas de bouton qui échouerait.
+                                    if !pris && usage == "urgence" && !verifiee {
+                                        continue;
+                                    }
+                                    let texte = format!("{} pour {nom}", if pris { "Ne plus utiliser" } else { "Utiliser" });
+                                    let lu = format!("{texte} : {}", c.valeur);
+                                    bascules.push((usage, texte, lu));
+                                }
+                            }
                             view! {
                                 <li class="ui-liste__element">
                                     <div class="ui-liste__principal">
                                         <span class="ui-liste__titre">{c.valeur.clone()}</span>
-                                        <span class="ui-liste__detail">{format!("{} · {etat}", c.type_)}</span>
+                                        <span class="ui-liste__detail">{format!("{} · {etat} · {}", c.type_, libelle_usages(&c.usages))}</span>
                                     </div>
                                     {proposee.then(|| view! {
                                         <Bouton on_click=Callback::new(move |_| ecriture.lancer(async move {
@@ -426,6 +440,17 @@ fn Coordonnees(eleve: Uuid) -> impl IntoView {
                                             });
                                         })>"Vérifier"</Bouton>
                                     })}
+                                    {bascules.into_iter().map(|(usage, texte, lu)| view! {
+                                        <Bouton variante=Variante::Secondaire libelle_accessible=lu
+                                            desactive=Signal::derive(move || ecriture.en_cours.get())
+                                            on_click=Callback::new(move |_| {
+                                                let u = usages.with_value(|l| basculer_usage(l, usage));
+                                                ecriture.lancer(async move {
+                                                    session::client().modifier_usages_coordonnee(id, u).await?;
+                                                    Ok("Usages de la coordonnée mis à jour.".to_string())
+                                                });
+                                            })>{texte}</Bouton>
+                                    }).collect_view()}
                                     {active.then(|| view! {
                                         <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ecriture.lancer(async move {
                                             session::client().retirer_coordonnee_eleve(id, "erreur_de_saisie").await?;

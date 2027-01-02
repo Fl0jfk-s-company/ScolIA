@@ -353,8 +353,46 @@ pub fn composer_demande(
     })
 }
 
+/// Une ligne du journal d'une période : « 12/03/2031 à 14:05, M. Durand : fermée → ouverte (erreur de saisie) ».
+pub fn phrase_journal(j: &ent_types::evaluations::JournalPeriodeDto) -> String {
+    let qui = if j.acteur_nom.is_empty() {
+        "Compte supprimé"
+    } else {
+        &j.acteur_nom
+    };
+    let motif = j
+        .motif
+        .as_deref()
+        .map(|m| format!(" ({m})"))
+        .unwrap_or_default();
+    format!(
+        "{}, {qui} : {} → {}{motif}",
+        crate::noyau::temps::date_heure_paris(j.cree_le),
+        libelle_statut_periode(&j.statut_avant),
+        libelle_statut_periode(&j.statut_apres),
+    )
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn le_journal_dit_qui_a_rouvert_et_pourquoi() {
+        let p = super::phrase_journal(&ent_types::evaluations::JournalPeriodeDto {
+            id: uuid::Uuid::nil(),
+            periode_id: uuid::Uuid::nil(),
+            statut_avant: "fermee".into(),
+            statut_apres: "ouverte".into(),
+            motif: Some("erreur de saisie".into()),
+            acteur_user_id: uuid::Uuid::nil(),
+            acteur_nom: "Mme Durand".into(),
+            cree_le: chrono::DateTime::from_timestamp(0, 0).expect("date"),
+        });
+        assert!(
+            p.contains("Mme Durand") && p.ends_with("(erreur de saisie)"),
+            "{p}"
+        );
+    }
+
     #[test]
     fn services_deja_dans_mes_enseignements_ne_sont_pas_repetes() {
         let id = |n: u128| Uuid::from_u128(n);

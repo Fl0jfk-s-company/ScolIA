@@ -7,7 +7,7 @@ use super::*;
 use crate::evaluations_v1::*;
 use crate::tests_evaluations::labo;
 use chrono::NaiveDate;
-use domain_eleve::evaluation_moteur::{Comptage, ReglesMoteur, StatutCalcul};
+use domain_eleve::evaluation_moteur::{Comptage, MethodeAnnuelle, ReglesMoteur, StatutCalcul};
 use domain_eleve::CreateEleve;
 use sqlx::Row;
 use uuid::Uuid;
@@ -2498,4 +2498,121 @@ async fn vues_de_compatibilite_rendent_la_forme_des_anciennes_tables() {
             .await
             .is_err()
     );
+}
+
+// ───────────────────────── Moyenne de l'année (21 V2) ─────────────────────────
+
+/// Ajoute une période (périodisation `None` : celle de l'établissement, comme T1 et T2).
+async fn periode_annee(ent: &PgEnt, w: &W, pz: Option<Uuid>, code: &str, kind: &str, debut: NaiveDate, fin: NaiveDate) -> Uuid {
+    let p = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_periode (id, etablissement_id, annee_id, periodisation_id, code, libelle, kind, ordre,
+                                  date_debut, date_fin, origine)
+         VALUES ($1, $2, $3, $4, $5, $5, $6, 3, $7, $8, 'service')",
+    )
+    .bind(p)
+    .bind(w.etab)
+    .bind(w.annee)
+    .bind(pz)
+    .bind(code)
+    .bind(kind)
+    .bind(debut)
+    .bind(fin)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    p
+}
+
+async fn noter(ent: &PgEnt, w: &W, date: NaiveDate, titre: &str, eleve: Uuid, valeur_m: i64) {
+    let ev = evaluation(ent, w, w.cours_maths, date, titre, 20.0, 1.0, Comptage::Normal, true).await;
+    ent.eva_v1_ecrire_resultat_for_actor(w.etab, w.prof, PROF, &note(ev, eleve, valeur_m))
+        .await
+        .unwrap();
+}
+
+async fn annuelle(ent: &PgEnt, w: &W, eleve: Uuid, periode: Uuid) -> (Option<i64>, Option<i64>, Vec<String>, bool) {
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), w.etab).await.unwrap();
+    let a = annuelles_tx(&mut tx, w.etab, eleve, periode, false).await.unwrap();
+    tx.commit().await.unwrap();
+    (
+        a.matieres.get(&w.maths).and_then(|m| m.affichee_m),
+        a.generale.affichee_m,
+        a.periodes,
+        a.derniere,
+    )
+}
+
+async fn methode(ent: &PgEnt, w: &W, m: MethodeAnnuelle) {
+    let regles = ReglesMoteur { annuelle: m, ..ReglesMoteur::default() };
+    ent.eva_v1_definir_regles_for_actor(w.etab, w.direction, DIR, w.annee, &regles, 500)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn moyenne_de_l_annee_sur_trois_trimestres_avec_une_periode_manquante() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let w = monde_v1(&ent, &cast).await;
+    let t3 = periode_annee(&ent, &w, None, "T3", "trimestre", d(2032, 4, 1), d(2032, 6, 30)).await;
+    let a = w.eleves_a[0];
+    // T1 : 10 et 12 (moyenne 11) ; T2 : rien ; T3 : 16.
+    noter(&ent, &w, d(2031, 10, 1), "C1", a, 10_000).await;
+    noter(&ent, &w, d(2031, 11, 1), "C2", a, 12_000).await;
+    noter(&ent, &w, d(2032, 5, 1), "C3", a, 16_000).await;
+
+    let (maths, generale, periodes, derniere) = annuelle(&ent, &w, a, t3).await;
+    assert_eq!(maths, Some(13_500), "moyenne des périodes : T2, sans note, est ignorée");
+    assert_eq!(generale, Some(13_500));
+    assert_eq!(periodes, ["T1", "T2", "T3"]);
+    assert!(derniere);
+    // Au T2, l'année s'arrête au T2 : le T3 n'y entre pas.
+    let (maths, _, periodes, derniere) = annuelle(&ent, &w, a, w.t2).await;
+    assert_eq!(maths, Some(11_000));
+    assert_eq!(periodes, ["T1", "T2"]);
+    assert!(!derniere);
+
+    methode(&ent, &w, MethodeAnnuelle::ToutesLesEvaluations).await;
+    let (maths, generale, _, _) = annuelle(&ent, &w, a, t3).await;
+    assert_eq!(maths, Some(12_670), "toutes les évaluations : (10 + 12 + 16) / 3");
+    assert_eq!(generale, Some(12_670));
+}
+
+#[tokio::test]
+async fn moyenne_de_l_annee_sur_deux_semestres() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let w = monde_v1(&ent, &cast).await;
+    // La classe A passe en semestres : les trimestres de l'établissement ne comptent pas pour elle.
+    let pz = Uuid::new_v4();
+    exec(
+        &ent,
+        "INSERT INTO ent_periodisation (id, etablissement_id, annee_id, code, libelle, usage) VALUES ($1, $2, $3, 'SEM', 'Semestres', 'evaluation')",
+        vec![u(pz), u(w.etab), u(w.annee)],
+    )
+    .await;
+    exec(
+        &ent,
+        "INSERT INTO ent_periodisation_cible (id, etablissement_id, annee_id, usage, periodisation_id, classe_id)
+         VALUES ($1, $2, $3, 'evaluation', $4, $5)",
+        vec![u(Uuid::new_v4()), u(w.etab), u(w.annee), u(pz), u(w.classe_a)],
+    )
+    .await;
+    let s1 = periode_annee(&ent, &w, Some(pz), "S1", "semestre", d(2031, 9, 1), d(2032, 1, 31)).await;
+    let s2 = periode_annee(&ent, &w, Some(pz), "S2", "semestre", d(2032, 2, 1), d(2032, 6, 30)).await;
+    let a = w.eleves_a[0];
+    noter(&ent, &w, d(2031, 10, 1), "C1", a, 8_000).await;
+    noter(&ent, &w, d(2032, 3, 1), "C2", a, 15_000).await;
+
+    let (maths, generale, periodes, derniere) = annuelle(&ent, &w, a, s2).await;
+    assert_eq!(maths, Some(11_500));
+    assert_eq!(generale, Some(11_500));
+    assert_eq!(periodes, ["S1", "S2"]);
+    assert!(derniere);
+    let (_, _, periodes, derniere) = annuelle(&ent, &w, a, s1).await;
+    assert_eq!(periodes, ["S1"]);
+    assert!(!derniere);
 }

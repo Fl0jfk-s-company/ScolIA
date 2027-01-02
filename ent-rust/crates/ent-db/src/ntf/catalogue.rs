@@ -1004,7 +1004,8 @@ pub const AVIS: &[AvisSurEvenement] = &[
     AvisSurEvenement {
         evenement: "infirmerie.famille_informee",
         nature: &PASSAGE_INFIRMERIE,
-        filtre: |_| true,
+        // Déjà avisée par le geste de l'infirmerie, qui nomme les destinataires : pas de second avis.
+        filtre: |e| e.payload_bool("avise") != Some(true),
         cle: |e| cle_fait(e, "infirmerie"),
         parametres: |e| jour_de(e, "jour"),
     },

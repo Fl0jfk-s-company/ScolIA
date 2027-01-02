@@ -189,9 +189,55 @@ pub fn adresse_abonnement(origine: &str, chemin: &str) -> Option<String> {
         .then(|| format!("{origine}{chemin}"))
 }
 
+/// Une phrase par jour qui demande quelque chose : le temps estimé la veille, les évaluations, et la mention d'un
+/// repère dépassé. Les jours vides ne disent rien.
+pub fn phrases_charge(jours: &[ent_types::cahier_c4::ChargeJourEleveDto]) -> Vec<String> {
+    jours
+        .iter()
+        .filter(|j| j.minutes_soir_precedent > 0 || j.nb_evaluations > 0 || !j.au_dessus.is_empty())
+        .map(|j| {
+            let mut morceaux = Vec::new();
+            if j.minutes_soir_precedent > 0 {
+                morceaux.push(format!(
+                    "{} la veille",
+                    libelle_duree(j.minutes_soir_precedent)
+                ));
+            }
+            if j.nb_evaluations > 0 {
+                morceaux.push(format!("{} évaluation(s)", j.nb_evaluations));
+            }
+            let chargee = if j.au_dessus.is_empty() {
+                ""
+            } else {
+                " (journée chargée)"
+            };
+            format!(
+                "{} : {}{chargee}",
+                crate::noyau::temps::date_longue(j.jour),
+                morceaux.join(", ")
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_charge_ne_parle_que_des_jours_qui_demandent_quelque_chose() {
+        let jour =
+            |j: u32, minutes, au_dessus: Vec<String>| ent_types::cahier_c4::ChargeJourEleveDto {
+                jour: chrono::NaiveDate::from_ymd_opt(2031, 3, j).expect("date"),
+                nb_evaluations: 0,
+                nb_travaux: 0,
+                minutes_soir_precedent: minutes,
+                au_dessus,
+            };
+        let p = phrases_charge(&[jour(3, 0, vec![]), jour(4, 90, vec!["minutes".into()])]);
+        assert_eq!(p.len(), 1);
+        assert!(p[0].ends_with("(journée chargée)"), "{}", p[0]);
+    }
     use uuid::Uuid;
 
     fn ligne(

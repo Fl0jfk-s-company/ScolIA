@@ -684,12 +684,14 @@ impl PgEnt {
         {
             return Err(EntDbError::Forbidden);
         }
-        let rows: Vec<(Uuid, Uuid, String, String, Option<String>, Uuid, chrono::DateTime<chrono::Utc>)> =
+        let rows: Vec<(Uuid, Uuid, String, String, Option<String>, Uuid, String, chrono::DateTime<chrono::Utc>)> =
             sqlx::query_as(
-                "SELECT id, periode_id, statut_avant, statut_apres, motif, acteur_user_id, cree_le
-                   FROM ent_note_periode_journal
-                  WHERE etablissement_id = $1 AND periode_id = $2
-                  ORDER BY cree_le DESC, id DESC",
+                "SELECT j.id, j.periode_id, j.statut_avant, j.statut_apres, j.motif, j.acteur_user_id,
+                        COALESCE(NULLIF(u.display_name, ''), u.email, ''), j.cree_le
+                   FROM ent_note_periode_journal j
+                   LEFT JOIN ent_user u ON u.id = j.acteur_user_id
+                  WHERE j.etablissement_id = $1 AND j.periode_id = $2
+                  ORDER BY j.cree_le DESC, j.id DESC",
             )
             .bind(etab)
             .bind(periode_id)
@@ -698,7 +700,7 @@ impl PgEnt {
             .map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(|(id, periode_id, a, b, motif, acteur_user_id, cree_le)| {
+            .map(|(id, periode_id, a, b, motif, acteur_user_id, acteur_nom, cree_le)| {
                 ent_types::evaluations::JournalPeriodeDto {
                     id,
                     periode_id,
@@ -706,6 +708,7 @@ impl PgEnt {
                     statut_apres: b,
                     motif,
                     acteur_user_id,
+                    acteur_nom,
                     cree_le,
                 }
             })

@@ -151,6 +151,21 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /eleves/coordonnees/{coord}/usages` : remplace les usages d'une coordonnée active.
+    pub async fn modifier_usages_coordonnee(
+        &self,
+        coordonnee: Uuid,
+        usages: Vec<String>,
+    ) -> Result<CoordonneeEleveDto, ApiError> {
+        let b = ent_types::eleve_protection::UsagesBody { usages };
+        self.appel(
+            Methode::Post,
+            &format!("/eleves/coordonnees/{coordonnee}/usages"),
+            Some(corps(&b)?),
+        )
+        .await
+    }
+
     pub async fn decider_coordonnee(
         &self,
         coordonnee: Uuid,
