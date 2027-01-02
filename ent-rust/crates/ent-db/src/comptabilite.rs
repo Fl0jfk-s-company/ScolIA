@@ -88,7 +88,7 @@ pub(crate) fn empreinte(
 pub(crate) async fn geste(
     conn: &mut PgConnection,
     etab: Uuid,
-    acteur: Uuid,
+    acteur: impl Into<Option<Uuid>>,
     action: &str,
     objet: Option<Uuid>,
     detail: Option<&str>,
@@ -100,7 +100,7 @@ pub(crate) async fn geste(
     )
     .bind(Uuid::new_v4())
     .bind(etab)
-    .bind(acteur)
+    .bind(acteur.into())
     .bind(action)
     .bind(objet)
     .bind(detail)
@@ -1605,6 +1605,17 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<IntegriteDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+        self.cg_controler_integrite(etab, Some(actor), exercice, maintenant).await
+    }
+
+    /// Le contrôle sans vérification de droit ; `actor` vide : passage automatique.
+    pub(crate) async fn cg_controler_integrite(
+        &self,
+        etab: Uuid,
+        actor: Option<Uuid>,
+        exercice: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<IntegriteDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ok: Option<bool> =
             sqlx::query_scalar("SELECT true FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2")

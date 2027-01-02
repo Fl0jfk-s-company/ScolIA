@@ -179,7 +179,18 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<SceauDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
-        let integrite = self.cg_verifier_integrite_a(etab, actor, role, exercice, maintenant).await?;
+        self.sceller(etab, Some(actor), exercice, maintenant).await
+    }
+
+    /// Le sceau sans vérification de droit ; `actor` vide : passage automatique, qui ne nomme personne.
+    async fn sceller(
+        &self,
+        etab: Uuid,
+        actor: Option<Uuid>,
+        exercice: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<SceauDto, EntDbError> {
+        let integrite = self.cg_controler_integrite(etab, actor, exercice, maintenant).await?;
         if !integrite.anomalies.is_empty() {
             return Err(conflit("sceau refusé : l'intégrité de l'exercice n'est pas propre"));
         }
@@ -351,6 +362,16 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<Option<SceauDto>, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
+        self.sceller_si_change(etab, Some(actor), exercice, maintenant).await
+    }
+
+    async fn sceller_si_change(
+        &self,
+        etab: Uuid,
+        actor: Option<Uuid>,
+        exercice: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Option<SceauDto>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (t, _) = tetes(&mut tx, etab, exercice).await?;
         let dernier: Option<String> = sqlx::query_scalar(
@@ -365,15 +386,15 @@ impl PgEnt {
         if t.is_empty() || dernier.as_deref() == Some(empreinte_tetes(&t).as_str()) {
             return Ok(None);
         }
-        self.cg_sceller_a(etab, actor, role, exercice, maintenant).await.map(Some)
+        self.sceller(etab, actor, exercice, maintenant).await.map(Some)
     }
 
-    /// CGA-351 : le sceau quotidien d'un établissement. Un exercice déjà scellé dans les 20 dernières heures attend le lendemain.
-    /// Rend le nombre de sceaux posés.
+    /// CGA-351 : le sceau quotidien d'un établissement, sans auteur. Un exercice clos reste repris tant que son sceau manque ;
+    /// un exercice déjà scellé dans les 20 dernières heures attend le lendemain. Rend le nombre de sceaux posés.
     pub async fn cg_sceller_planifie(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<i64, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let exercices: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT x.id FROM ent_cg_exercice x WHERE x.etablissement_id = $1 AND x.etat <> 'clos' \
+            "SELECT x.id FROM ent_cg_exercice x WHERE x.etablissement_id = $1 \
                 AND EXISTS (SELECT 1 FROM ent_cg_ecriture e WHERE e.etablissement_id = x.etablissement_id \
                              AND e.exercice_id = x.id AND e.etat = 'validee') \
                 AND NOT EXISTS (SELECT 1 FROM ent_cg_sceau s WHERE s.etablissement_id = x.etablissement_id \
@@ -384,27 +405,10 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        if exercices.is_empty() {
-            return Ok(0);
-        }
-        // Le sceau porte un auteur : la première personne qui a le droit de paramétrer la comptabilité.
-        let mut porteurs = self.porteurs_du_droit_conn(&mut tx, etab, Action::ComptabiliteParametrer).await?;
-        porteurs.sort();
-        let Some(auteur) = porteurs.first().copied() else {
-            return Ok(0);
-        };
-        let role: String = sqlx::query_scalar(
-            "SELECT role FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 ORDER BY role LIMIT 1",
-        )
-        .bind(etab)
-        .bind(auteur)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let mut poses = 0;
         for exercice in exercices {
-            match self.cg_sceller_si_change_a(etab, auteur, &role, exercice, maintenant).await {
+            match self.sceller_si_change(etab, None, exercice, maintenant).await {
                 Ok(Some(_)) => poses += 1,
                 Ok(None) => {}
                 Err(e) => tracing::warn!(%etab, %exercice, "sceau quotidien : {e}"),
@@ -457,7 +461,7 @@ impl PgEnt {
     async fn actes_comptables(&self, etab: Uuid, limite: i64) -> Result<Vec<ActeComptableDto>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(DateTime<Utc>, String, String, Option<String>)> = sqlx::query_as(
-            "SELECT g.le, COALESCE(u.display_name, ''), g.action, g.detail \
+            "SELECT g.le, CASE WHEN g.acteur_user_id IS NULL THEN 'automatique' ELSE COALESCE(u.display_name, '') END, g.action, g.detail \
                FROM ent_cg_geste g LEFT JOIN ent_user u ON u.id = g.acteur_user_id \
               WHERE g.etablissement_id = $1 ORDER BY g.le DESC, g.id LIMIT $2",
         )

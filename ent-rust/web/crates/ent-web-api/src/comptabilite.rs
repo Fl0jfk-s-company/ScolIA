@@ -1008,11 +1008,11 @@ impl ApiClient {
         .await
     }
 
-    /// `POST /comptabilite/exercices/{id}/sceller` (CG16a).
     pub async fn cg_journal_actes(&self) -> Result<Vec<ActeComptableDto>, ApiError> {
         self.appel(Methode::Get, "/comptabilite/actes", None).await
     }
 
+    /// `POST /comptabilite/exercices/{id}/sceller` (CG16a).
     pub async fn cg_sceller(&self, exercice: Uuid) -> Result<SceauDto, ApiError> {
         self.appel(
             Methode::Post,

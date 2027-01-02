@@ -1882,6 +1882,9 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let seuil = crate::structure_etab::structure::entier(&mut tx, etab, "internat.lectures_massives_par_heure").await?;
+        let seuil = usize::try_from(seuil).unwrap_or(usize::MAX);
+        let nuit = crate::structure_etab::structure::booleen(&mut tx, etab, "internat.alerte_lecture_nuit").await?;
         journaliser_lecture_tx(&mut tx, etab, actor, "journal", None, None, maintenant).await?;
         tx.commit().await.map_err(db)?;
         let instants: Vec<(Uuid, DateTime<Utc>)> = rows.iter().map(|r| (r.0, r.5)).collect();
@@ -1900,21 +1903,19 @@ impl PgEnt {
                     eleve_ids: eleve_ids.unwrap_or_default(),
                     a,
                     nom,
-                    inhabituelle: lecture_inhabituelle(en_une_heure, heure, de_service).map(str::to_string),
+                    inhabituelle: lecture_inhabituelle(en_une_heure, heure, de_service || !nuit, seuil).map(str::to_string),
                 }
             })
             .collect())
     }
 }
 
-/// INT-268 : au-delà de ce nombre de lectures sensibles par la même personne en une heure, la lecture est massive.
-const LECTURES_MASSIVES_PAR_HEURE: usize = 30;
-
-/// `massive` : beaucoup de lectures en peu de temps. `hors_service` : en pleine nuit (22 h à 6 h) sans être de service.
-fn lecture_inhabituelle(en_une_heure: usize, heure_locale: i32, de_service: bool) -> Option<&'static str> {
-    if en_une_heure >= LECTURES_MASSIVES_PAR_HEURE {
+/// INT-268. `massive` : à partir du seuil de lectures en une heure. `hors_service` : en pleine nuit (22 h à 6 h) sans être de
+/// service (`excuse` : de service, ou alerte de nuit coupée par l'établissement).
+fn lecture_inhabituelle(en_une_heure: usize, heure_locale: i32, excuse: bool, seuil: usize) -> Option<&'static str> {
+    if en_une_heure >= seuil {
         Some("massive")
-    } else if !de_service && !(6..22).contains(&heure_locale) {
+    } else if !excuse && !(6..22).contains(&heure_locale) {
         Some("hors_service")
     } else {
         None
@@ -1927,11 +1928,12 @@ mod tests_lectures_inhabituelles {
 
     #[test]
     fn la_nuit_sans_service_et_le_volume_sont_signales() {
-        assert_eq!(lecture_inhabituelle(1, 14, false), None);
-        assert_eq!(lecture_inhabituelle(1, 23, true), None);
-        assert_eq!(lecture_inhabituelle(1, 23, false), Some("hors_service"));
-        assert_eq!(lecture_inhabituelle(1, 5, false), Some("hors_service"));
-        assert_eq!(lecture_inhabituelle(30, 14, true), Some("massive"));
+        assert_eq!(lecture_inhabituelle(1, 14, false, 30), None);
+        assert_eq!(lecture_inhabituelle(1, 23, true, 30), None);
+        assert_eq!(lecture_inhabituelle(1, 23, false, 30), Some("hors_service"));
+        assert_eq!(lecture_inhabituelle(1, 5, false, 30), Some("hors_service"));
+        assert_eq!(lecture_inhabituelle(30, 14, true, 30), Some("massive"));
+        assert_eq!(lecture_inhabituelle(30, 14, true, 40), None);
     }
 }
 

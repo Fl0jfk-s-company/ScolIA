@@ -292,7 +292,6 @@ impl PgEnt {
         })
     }
 
-    /// Indicateurs agrégés d'une période (INT-230, INT-231) : des comptes seulement.
     /// INT-232 : les mêmes agrégats pour un export, réservé à qui gère l'internat, et journalisé.
     #[allow(clippy::too_many_arguments)]
     pub async fn exporter_indicateurs_internat_a(
@@ -312,6 +311,7 @@ impl PgEnt {
         Ok(i)
     }
 
+    /// Indicateurs agrégés d'une période (INT-230, INT-231) : des comptes seulement.
     pub async fn indicateurs_internat_a(
         &self,
         etab: Uuid,

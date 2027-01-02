@@ -199,6 +199,7 @@ pub fn rubrique(cle: &str) -> &'static str {
         "messagerie" => "Messagerie",
         "echanges" => "Imports",
         "suivi" => "Suivi social et protection",
+        "internat" => "Internat",
         "appel" => "Appel",
         "sorties" | "accueil" => "Sorties des élèves",
         "assiduite" | "absences" => "Absences",

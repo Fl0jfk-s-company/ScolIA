@@ -717,6 +717,12 @@ async fn sceaux_d_inalterabilite() {
     assert!(actes.iter().any(|a| a.action == "sceau_pose" && !a.acteur.is_empty()), "{actes:?}");
     assert!(ent.cg_exporter_journal_actes_a(c.etab, c.compta, COMPTA).await.unwrap().len() >= actes.len());
     interdit(ent.cg_exporter_journal_actes_a(c.etab, c.sec, SEC).await);
+    // Le passage automatique scelle sans nommer personne.
+    let n3 = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 10), fam.id, 300, 0), false, t(9, 20)).await.unwrap();
+    ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![n3.id] }, t(9, 20)).await.unwrap();
+    assert_eq!(ent.cg_sceller_planifie(c.etab, t(9, 20) + chrono::Duration::days(2)).await.unwrap(), 1);
+    let actes = ent.cg_journal_actes_a(c.etab, c.compta, COMPTA, 100).await.unwrap();
+    assert!(actes.iter().any(|a| a.action == "sceau_pose" && a.acteur == "automatique"), "{actes:?}");
     // Altération hors du service (déclencheurs coupés) : la tête du premier sceau ne correspond plus.
     {
         let mut cx = ent.pool_verif().acquire().await.unwrap();

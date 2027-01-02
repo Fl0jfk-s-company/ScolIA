@@ -197,7 +197,7 @@ fn Lectures() -> impl IntoView {
     let a_revoir = RwSignal::new(false);
     view! {
         <Case id="reg-a-revoir" libelle="Lectures à revoir seulement" coche=a_revoir/>
-        <p class="texte-attenue">"À revoir : beaucoup de lectures en une heure, ou la nuit sans être de service."</p>
+        <p class="texte-attenue">"À revoir : beaucoup de lectures en une heure, ou la nuit sans être de service. Les deux se règlent dans les réglages de l'établissement."</p>
         {move || match r.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement du journal…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| r.refetch())/> }.into_any(),

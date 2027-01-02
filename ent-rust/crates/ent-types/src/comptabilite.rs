@@ -472,7 +472,7 @@ pub struct SyntheseDto {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActeComptableDto {
     pub le: DateTime<Utc>,
-    /// Nom de l'auteur (vide si le compte n'existe plus).
+    /// Nom de l'auteur, « automatique » pour un passage de fond, vide si le compte n'existe plus.
     pub acteur: String,
     pub action: String,
     pub detail: Option<String>,

@@ -1083,6 +1083,8 @@ pub fn registre() -> Vec<DefinitionParam> {
         entier("masques.ecart_vertical", "Masques téléphones : écart entre rangées (mm)", 6, 40, 10, 7),
         entier("masques.bloc_largeur", "Masques téléphones : largeur du bac (mm)", 100, 400, 360, 7),
         entier("masques.bloc_hauteur", "Masques téléphones : hauteur du bac (mm)", 100, 263, 260, 7),
+        entier("internat.lectures_massives_par_heure", "Internat : signaler à revoir les lectures sensibles d'une même personne à partir de ce nombre en une heure", 5, 500, 30, 41),
+        booleen("internat.alerte_lecture_nuit", "Internat : signaler à revoir une lecture sensible faite entre 22 h et 6 h par une personne qui n'est pas de service de nuit", true, 41),
         booleen("voyages.copie_identite_conservee", "Voyages à l'étranger : autoriser un agent à conserver une copie d'une pièce d'identité (sinon, la pièce est seulement vue et notée) ; la copie est détruite un mois après le retour", false, 42),
     ]
 }
