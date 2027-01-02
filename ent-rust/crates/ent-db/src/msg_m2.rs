@@ -532,8 +532,7 @@ impl PgEnt {
                JOIN ent_eleve e ON e.etablissement_id = f.etablissement_id AND e.id = f.eleve_id
               WHERE p.au IS NULL AND p.cote = 'famille' AND f.nature = 'famille' AND f.origine = 'personnel'
                 AND f.foyer_id IS NULL
-                AND ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut,
-                                         ent_aujourdhui_etab(p.etablissement_id))",
+                AND ent_internat_eleve_majeur(p.etablissement_id, e.id, ent_aujourdhui_etab(p.etablissement_id))",
         )
         .await?;
         let borne = crate::service::etablissements_du_test();
@@ -553,8 +552,7 @@ impl PgEnt {
                JOIN ent_msg_fil f ON f.etablissement_id = p.etablissement_id AND f.id = p.fil_id
                JOIN ent_eleve e ON e.etablissement_id = f.etablissement_id AND e.id = f.eleve_id
               WHERE p.motif_sortie = 'majorite'
-                AND NOT coalesce(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision,
-                                     e.date_naissance_statut, ent_aujourdhui_etab(p.etablissement_id)), false)",
+                AND NOT ent_internat_eleve_majeur(p.etablissement_id, e.id, ent_aujourdhui_etab(p.etablissement_id))",
         )
         .await?;
         for (etab, eleve) in retours {
@@ -578,13 +576,17 @@ impl PgEnt {
         eleve_id: Uuid,
     ) -> Result<u64, EntDbError> {
         let jour = self.aujourdhui_etablissement(etablissement_id).await?;
-        if !self
-            .eleve_est_majeur(etablissement_id, eleve_id, jour)
-            .await?
-        {
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+        // Majorité civile, émancipation comprise ; un élève sous tutelle garde ses responsables dans ses fils.
+        let (majeur,): (bool,) = sqlx::query_as("SELECT ent_internat_eleve_majeur($1, $2, $3)")
+            .bind(etablissement_id)
+            .bind(eleve_id)
+            .bind(jour)
+            .fetch_one(&mut *tx)
+            .await?;
+        if !majeur {
             return Ok(0);
         }
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
         let (n,): (i32,) = sqlx::query_as("SELECT ent_msg_majorite_eleve($1, $2)")
             .bind(etablissement_id)
             .bind(eleve_id)

@@ -874,6 +874,16 @@ async fn m2_majorite_les_responsables_sortent_des_fils_ouverts_a_propos_de_l_ele
         .await
         .unwrap();
     tx.commit().await.unwrap();
+    // Sous tutelle, l'élève de 19 ans garde ses responsables ; la tutelle levée, la règle reprend.
+    crate::tests_reglages_p28::forcer(&ent, sqlx::query(
+        "INSERT INTO ent_eleve_capacite (id, etablissement_id, eleve_id, nature, du, piece_document_id)
+         VALUES (gen_random_uuid(), $1, $2, 'tutelle', $3, gen_random_uuid())",
+    ).bind(etab).bind(eleve).bind(domain_eleve::horloge::jour_paris() - Duration::days(30))).await;
+    assert_eq!(ent.appliquer_majorite_eleve(etab, eleve).await.unwrap(), 0);
+    ent.appliquer_majorite_messagerie_tache().await.unwrap();
+    assert!(lit(&ent, etab, mere, Role::Parent, a_propos).await, "tutelle : la lecture reste");
+    crate::tests_reglages_p28::forcer(&ent, sqlx::query("DELETE FROM ent_eleve_capacite WHERE etablissement_id = $1 AND eleve_id = $2")
+        .bind(etab).bind(eleve)).await;
     assert_eq!(ent.appliquer_majorite_eleve(etab, eleve).await.unwrap(), 1);
     assert!(
         !lit(&ent, etab, mere, Role::Parent, a_propos).await,
