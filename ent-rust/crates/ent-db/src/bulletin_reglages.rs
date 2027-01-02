@@ -76,6 +76,7 @@ struct LigneReglage {
     moyenne_classe: bool,
     min_max: bool,
     moyenne_generale: bool,
+    moyenne_annuelle: bool,
     rang: bool,
     evolution: bool,
     absences: bool,
@@ -136,7 +137,7 @@ impl PgEnt {
             "SELECT sans_note, regrouper_par_pole, nom_professeur, professeur_principal, coefficients, moyenne_classe,
                     min_max, moyenne_generale, rang, evolution, absences, retards, appreciation_generale, mentions,
                     mises_en_garde, avis_orientation, signataire, phrase_pied,
-                    competences, projets, stages, attestations, accompagnements, activites
+                    competences, projets, stages, attestations, accompagnements, activites, moyenne_annuelle
                FROM ent_bul_reglage WHERE etablissement_id = $1 AND type_classe = $2",
         )
         .bind(etab)
@@ -156,6 +157,7 @@ impl PgEnt {
                 moyenne_classe: l.moyenne_classe,
                 min_max: l.min_max,
                 moyenne_generale: l.moyenne_generale,
+                moyenne_annuelle: l.moyenne_annuelle,
                 rang: l.rang,
                 evolution: l.evolution,
                 absences: l.absences,
@@ -287,8 +289,9 @@ impl PgEnt {
             "INSERT INTO ent_bul_reglage (etablissement_id, type_classe, sans_note, regrouper_par_pole, nom_professeur,
                     professeur_principal, coefficients, moyenne_classe, min_max, moyenne_generale, rang, evolution,
                     absences, retards, appreciation_generale, mentions, mises_en_garde, avis_orientation, signataire,
-                    phrase_pied, modifie_par, competences, projets, stages, attestations, accompagnements, activites)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)
+                    phrase_pied, modifie_par, competences, projets, stages, attestations, accompagnements, activites,
+                    moyenne_annuelle)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)
              ON CONFLICT (etablissement_id, type_classe) DO UPDATE SET
                     sans_note = EXCLUDED.sans_note, regrouper_par_pole = EXCLUDED.regrouper_par_pole,
                     nom_professeur = EXCLUDED.nom_professeur, professeur_principal = EXCLUDED.professeur_principal,
@@ -300,7 +303,7 @@ impl PgEnt {
                     signataire = EXCLUDED.signataire, phrase_pied = EXCLUDED.phrase_pied,
                     competences = EXCLUDED.competences, projets = EXCLUDED.projets, stages = EXCLUDED.stages,
                     attestations = EXCLUDED.attestations, accompagnements = EXCLUDED.accompagnements,
-                    activites = EXCLUDED.activites,
+                    activites = EXCLUDED.activites, moyenne_annuelle = EXCLUDED.moyenne_annuelle,
                     version = ent_bul_reglage.version + 1, modifie_le = now(), modifie_par = EXCLUDED.modifie_par",
         )
         .bind(etab)
@@ -330,6 +333,7 @@ impl PgEnt {
         .bind(r.attestations)
         .bind(r.accompagnements)
         .bind(r.activites)
+        .bind(r.moyenne_annuelle)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -526,7 +530,7 @@ fn contenu_fictif(
                     matiere: m.libelle.clone(),
                     coef: 2.0,
                     moyenne: montre.then_some(note),
-                    moyenne_annuelle: None,
+                    moyenne_annuelle: (montre && r.moyenne_annuelle).then_some(note - 0.4),
                     moyenne_classe: (montre && r.moyenne_classe).then_some(12.4),
                     min: (montre && r.min_max).then_some(5.0),
                     max: (montre && r.min_max).then_some(18.5),
@@ -592,7 +596,7 @@ fn contenu_fictif(
             appreciation_generale: r.appreciation_generale,
             rang: (chiffres && r.rang).then_some(8),
             effectif_classe: (chiffres && r.rang).then_some(27),
-            moyenne_annuelle: None,
+            moyenne_annuelle: (chiffres && r.moyenne_generale && r.moyenne_annuelle).then_some(12.6),
             evolution_generale: (chiffres && r.evolution).then_some(0.3),
             professeur_principal: r.professeur_principal.then(|| "Mme Modèle".to_string()),
             signataire: Some(r.signataire.clone()).filter(|s| !s.is_empty()),
@@ -743,6 +747,7 @@ fn vers_trame(c: &BulletinContenuDto, mention: Option<&str>) -> BulletinTrame {
             professeur: l.professeur.clone(),
             regroupement: l.regroupement.clone(),
             evolution: l.evolution,
+            moyenne_annuelle: l.moyenne_annuelle,
         })
         .collect();
     let conseil = c.conseil.as_ref().map(|cs| ParoleConseil {
@@ -854,6 +859,7 @@ fn vers_trame(c: &BulletinContenuDto, mention: Option<&str>) -> BulletinTrame {
         attestations: c.rubriques.attestations.clone(),
         conseil,
         moyenne_generale: c.moyenne_generale,
+        moyenne_generale_annuelle: p.and_then(|p| p.moyenne_annuelle),
         affichage,
         moyenne_generale_classe: c.moyenne_generale_classe,
         evolution_generale: p.and_then(|p| p.evolution_generale),
@@ -889,6 +895,36 @@ mod tests {
         ] {
             assert_eq!(type_classe_de_niveau(n), t, "{n}");
         }
+    }
+
+    /// 21 V2 : la case « Moyenne de l'année » se lit sur le PDF de la trame, par matière et en générale.
+    #[test]
+    fn la_moyenne_de_l_annee_s_imprime_selon_la_case() {
+        let matiere = MatiereBulletinDto {
+            matiere_id: Uuid::nil(),
+            libelle: "Latin".into(),
+            pole: None,
+            affichage: "moyenne".into(),
+            ordre: None,
+        };
+        let texte = |r: &ReglageBulletinDto| {
+            let c = contenu_fictif("Collège", r, std::slice::from_ref(&matiere));
+            let pdf = rendre(&c, Exemplaire::Famille, None, None).expect("rendu par la trame");
+            ent_pdf::releve::texte_des_pages(&pdf).join("\n")
+        };
+        let mut r = ReglageBulletinDto::defaut("college");
+        let coche = texte(&r);
+        for attendu in ["Année", "14,1", "Moyenne de l'année", "12,6"] {
+            assert!(coche.contains(attendu), "{attendu} absent : {coche}");
+        }
+        r.moyenne_annuelle = false;
+        let decoche = texte(&r);
+        for absent in ["Année", "14,1", "Moyenne de l'année", "12,6"] {
+            assert!(!decoche.contains(absent), "{absent} présent : {decoche}");
+        }
+        r.moyenne_annuelle = true;
+        r.sans_note = true;
+        assert!(!texte(&r).contains("Moyenne de l'année"), "jamais sur un bulletin sans note");
     }
 
     #[test]

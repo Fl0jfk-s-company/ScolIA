@@ -730,7 +730,7 @@ impl PgEnt {
             || (r.avis_orientation == "derniere" && complements.derniere_periode);
         // Moyenne de l'année : sur le dernier bulletin, à partir de deux périodes, mêmes notes publiées que le bulletin.
         let mut annuelles = HashMap::new();
-        if complements.derniere_periode && chiffres {
+        if r.moyenne_annuelle && complements.derniere_periode && chiffres {
             if let Some(p) = self.eva_periode_pour_classe(etab, calc.periode.id, calc.classe_id).await? {
                 let mut tx_an = TenantTx::begin(self.pool(), etab).await?;
                 for (id, _, _) in &calc.eleves {
