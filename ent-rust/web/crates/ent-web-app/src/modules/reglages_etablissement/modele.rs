@@ -191,7 +191,12 @@ pub fn rubrique(cle: &str) -> &'static str {
         "structure" | "salles" => "Journée et salles",
         "edt" => "Emploi du temps",
         "voyages" => "Sorties et voyages",
-        "repas" => "Restauration",
+        "repas" | "restauration" => "Restauration",
+        "cdi" => "CDI",
+        "finances" | "paiements" | "comptabilite" => "Facturation et comptabilité",
+        "pilotage" => "Pilotage",
+        "notifications" => "Notifications et heures calmes",
+        "echanges" => "Imports",
         "suivi" => "Suivi social et protection",
         "appel" => "Appel",
         "sorties" | "accueil" => "Sorties des élèves",
@@ -226,6 +231,31 @@ pub fn par_rubrique(liste: &[ParametreDto]) -> Vec<(&'static str, Vec<ParametreD
         }
     }
     sortie
+}
+
+/// Texte de recherche : sans accents ni majuscules.
+fn simplifie(t: &str) -> String {
+    t.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à' | 'â' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' => 'i',
+            'ô' | 'ö' => 'o',
+            'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            '’' => '\'',
+            autre => autre,
+        })
+        .collect()
+}
+
+/// La recherche porte sur le libellé et le nom du groupe ; tous les mots doivent s'y trouver.
+pub fn correspond(recherche: &str, cle: &str, libelle: &str) -> bool {
+    let texte = simplifie(&format!("{} {libelle}", rubrique(cle)));
+    simplifie(recherche)
+        .split_whitespace()
+        .all(|mot| texte.contains(mot))
 }
 
 /// Texte d'une valeur pour un champ ou pour la mention « par défaut ».
@@ -380,6 +410,29 @@ mod tests {
             version: 0,
             modifie_le: None,
         }
+    }
+
+    #[test]
+    fn chaque_groupe_a_un_nom_et_la_recherche_ignore_les_accents() {
+        for cle in [
+            "restauration.x",
+            "cdi.x",
+            "finances.x",
+            "paiements.x",
+            "comptabilite.x",
+            "pilotage.x",
+            "notifications.x",
+            "echanges.x",
+        ] {
+            assert_ne!(rubrique(cle), "Autres", "{cle}");
+        }
+        assert!(correspond(
+            "reserver RESTAUR",
+            "restauration.x",
+            "Rappeler de réserver les repas"
+        ));
+        assert!(!correspond("internat", "cdi.x", "Prêts"));
+        assert!(correspond("  ", "cdi.x", "Prêts"));
     }
 
     #[test]

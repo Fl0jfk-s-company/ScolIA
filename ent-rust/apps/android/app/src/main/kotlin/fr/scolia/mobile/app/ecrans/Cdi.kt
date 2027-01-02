@@ -38,6 +38,10 @@ import fr.scolia.mobile.core.annulerReservationCdi
 import fr.scolia.mobile.core.chercherNoticesCdi
 import fr.scolia.mobile.core.demanderPretCdi
 import fr.scolia.mobile.core.infosCdi
+import fr.scolia.mobile.core.ManuelsEleveCdi
+import fr.scolia.mobile.core.accuserManuelsCdi
+import fr.scolia.mobile.core.manuelsEnfantCdi
+import fr.scolia.mobile.core.mesManuelsCdi
 import fr.scolia.mobile.core.mesDemandesPretCdi
 import fr.scolia.mobile.core.reglagePretMobileCdi
 import fr.scolia.mobile.core.mesPretsCdi
@@ -47,6 +51,8 @@ import fr.scolia.mobile.core.annulerPlaceCdi
 import fr.scolia.mobile.core.placesCdi
 import fr.scolia.mobile.core.reserverPlaceCdi
 import fr.scolia.mobile.core.reserverNoticeCdi
+import fr.scolia.mobile.core.demanderTitresCdi
+import fr.scolia.mobile.core.titresEnRetardCdi
 import kotlinx.coroutines.launch
 
 /** Déclaration de l'écran « CDI » (une ligne dans [RegistreEcrans]). */
@@ -67,9 +73,20 @@ fun EcranCdi(modele: AppModele, c: EtatConnexion.Connecte) {
                 AvecEnfants(modele) { e ->
                     Chargeur("cdi-enfant-${e.id}", modele::sessionPerdue, { directCdi(modele.client!!.pretsEnfantCdi(e.id)) }) { p, _ ->
                         Ligne(e.prenom, Cdi.libelleFamille(p), p.prochaineEcheance?.let { "prochaine échéance ${Cdi.jour(it)}" })
+                        if (p.enCours > 0) {
+                            BoutonEnvoi(modele, "cdi-titres-${e.id}", "Demander les titres au documentaliste", "cdi-titres:${e.id}", "Demande envoyée au documentaliste, qui vous répondra par la messagerie.") { k ->
+                                modele.client!!.demanderTitresCdi(e.id, k)
+                            }
+                        }
                     }
+                    Chargeur("cdi-retards-${e.id}", modele::sessionPerdue, {
+                        directCdi(try { modele.client!!.titresEnRetardCdi(e.id) } catch (x: ErreurApi.Introuvable) { emptyList() })
+                    }) { titres, _ ->
+                        if (titres.isNotEmpty()) Text("En retard depuis plus de trois semaines : ${titres.joinToString(", ")}", Modifier.testTag("cdi-retards-${e.id}"))
+                    }
+                    Manuels(modele, e.id, "Manuels de ${e.prenom}") { modele.client!!.manuelsEnfantCdi(e.id) }
                 }
-                Text("Les titres ne sont pas montrés aux familles.", style = MaterialTheme.typography.bodySmall)
+                Text(Cdi.PHRASE_VIE_PRIVEE, style = MaterialTheme.typography.bodySmall)
             }
             else -> MesPretsCdi(modele, c.espace.profil == Profil.ELEVE)
         }
@@ -81,6 +98,7 @@ private fun MesPretsCdi(modele: AppModele, eleve: Boolean) {
     var version by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
     Chargeur("cdi-moi-$version", modele::sessionPerdue, { directCdi(modele.client!!.mesPretsCdi()) }) { m, _ ->
+        if (eleve) Manuels(modele, "moi", "Mes manuels") { modele.client!!.mesManuelsCdi() }
         Titre("Mes prêts")
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (m.prets.isEmpty()) Text("Aucun prêt en cours.")
@@ -99,6 +117,28 @@ private fun MesPretsCdi(modele: AppModele, eleve: Boolean) {
         Emprunter(modele, version) { message = it; version++ }
         Recherche(modele) { message = it; version++ }
         Infos(modele)
+    }
+}
+
+/** Manuels remis et accusé de réception ; rien tant qu'il n'y a ni manuel ni demande. */
+@Composable
+private fun Manuels(modele: AppModele, cle: String, titre: String, lire: suspend () -> ManuelsEleveCdi) {
+    var version by remember { mutableIntStateOf(0) }
+    Chargeur("cdi-manuels-$cle-$version", modele::sessionPerdue, { directCdi(lire()) }) { m, _ ->
+        val accuse = m.accuse
+        if (m.manuels.isNotEmpty() || accuse != null) {
+            Titre(titre)
+            m.manuels.forEach { Ligne(it.titre, it.codeBarres.ifBlank { null }) }
+            if (accuse != null) {
+                if (m.manuels.isEmpty()) accuse.liste.forEach { Ligne(it, null) }
+                Text(Cdi.phraseAccuse(accuse), style = MaterialTheme.typography.bodySmall)
+                if (accuse.accuseLe == null) {
+                    BoutonEnvoi(modele, "cdi-manuels-$cle", "J'ai bien reçu ces manuels", Cdi.intentionManuels(accuse.id), "Merci, la réception est confirmée.") { k ->
+                        modele.client!!.accuserManuelsCdi(accuse.id, k)
+                    }
+                }
+            }
+        }
     }
 }
 

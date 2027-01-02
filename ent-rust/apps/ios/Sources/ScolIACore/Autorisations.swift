@@ -206,6 +206,13 @@ public enum Autorisations {
 public extension ApiClient {
     func mesAccords() async throws -> [MesAccordsSujet] { try await get("/accords/mes") }
 
+    /// Prévenir l'établissement sans changer la réponse (FRM-119, FRM-282) : `nature` vaut `erreur` ou `refus`.
+    func signalerAccord(_ objetCode: String, eleveId: String?, nature: String, cle: String? = nil) async throws {
+        var corps = ["objet_code": objetCode, "nature": nature]
+        if let eleveId { corps["eleve_id"] = eleveId }
+        _ = try await envoyer("POST", "/accords/mes/signaler", corps: try Self.encodeur.encode(corps), cle: cle)
+    }
+
     /// `cle` : même clé pour la même décision tant que l'issue est incertaine (voir `ClesIntention`).
     func deciderAccord(_ corps: DecisionBody, cle: String? = nil) async throws -> MaDecision {
         try decoder(try await envoyer("POST", "/accords/decider", corps: try Self.encodeur.encode(corps), cle: cle))

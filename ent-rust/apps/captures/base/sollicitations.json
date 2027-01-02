@@ -1,0 +1,5 @@
+{
+  "route": "GET /personnels/absences/mes-sollicitations",
+  "statut": 200,
+  "corps": []
+}

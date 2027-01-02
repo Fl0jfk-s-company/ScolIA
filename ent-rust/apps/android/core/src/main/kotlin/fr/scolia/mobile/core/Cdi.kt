@@ -3,6 +3,7 @@ package fr.scolia.mobile.core
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 
 // ---------- CDI : mes prêts, réservations, prolongation (socle 45, lot BIB3) ----------
 // Sources : `ent-db/src/cdi_reservation.rs` (`MesPrets`, `ReservationVue`, `PretsEnfant`), `cdi_pret.rs` (`PretVue`),
@@ -99,6 +100,22 @@ data class PlaceCdi(
 @Serializable
 data class ReserverPlaceCdiBody(val jour: String, val debut: String, val fin: String)
 
+/** Manuels scolaires d'un élève : ses exemplaires, et la réception à confirmer s'il y en a une demandée. */
+@Serializable
+data class ManuelCdi(val titre: String, @SerialName("code_barres") val codeBarres: String = "")
+
+@Serializable
+data class AccuseManuelsCdi(
+    val id: String,
+    val liste: List<String> = emptyList(),
+    @SerialName("demande_le") val demandeLe: String,
+    @SerialName("accuse_le") val accuseLe: String? = null,
+)
+
+/** `GET /cdi/moi/manuels` et `GET /cdi/enfants/{eleve_id}/manuels`. */
+@Serializable
+data class ManuelsEleveCdi(val manuels: List<ManuelCdi> = emptyList(), val accuse: AccuseManuelsCdi? = null)
+
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide (maximum, retards, file). */
 object Cdi {
     const val PREFIXE_CHEMINS = "/cdi/"
@@ -131,6 +148,9 @@ object Cdi {
     /** Une réservation n'a de sens que si tous les exemplaires sont sortis (le serveur refuse sinon). */
     fun reservable(n: NoticeCdi): Boolean = n.exemplaires > 0 && n.disponibles == 0L
 
+    const val PHRASE_VIE_PRIVEE =
+        "Pour sa vie privée, le titre des documents empruntés par votre enfant n'est pas affiché, sauf, avant 15 ans, après un long retard."
+
     fun libelleFamille(p: PretsEnfantCdi): String = when {
         p.enCours == 0L -> "Aucun prêt en cours"
         p.enRetard > 0 -> "${p.enCours} prêt${if (p.enCours > 1) "s" else ""} en cours, dont ${p.enRetard} en retard"
@@ -152,6 +172,11 @@ object Cdi {
     }
 
     fun intentionPlace(p: PlaceCdi): String = "cdi-place:${p.jour}:${p.debut}"
+
+    fun intentionManuels(accuseId: String): String = "cdi-manuels:$accuseId"
+
+    fun phraseAccuse(a: AccuseManuelsCdi): String =
+        a.accuseLe?.let { "Réception confirmée le ${jour(it)}" } ?: "Le CDI attend votre confirmation depuis le ${jour(a.demandeLe)}."
 
     fun intentionDemande(code: String): String = "cdi-demande:$code"
 
@@ -199,4 +224,23 @@ suspend fun ApiClient.reserverNoticeCdi(noticeId: String, cle: String? = null): 
 
 suspend fun ApiClient.annulerReservationCdi(reservationId: String, cle: String? = null) {
     envoyerSansReponse("POST", "/cdi/moi/reservations/${ApiClient.seg(reservationId)}/annulation", "{}", cle)
+}
+
+/** Titres en retard de plus de trois semaines, seulement avant 15 ans et si l'établissement l'a réglé (le serveur décide). */
+suspend fun ApiClient.titresEnRetardCdi(eleveId: String): List<String> =
+    get("/cdi/enfants/${ApiClient.seg(eleveId)}/retards", ListSerializer(String.serializer()))
+
+/** Le parent demande les titres empruntés : le documentaliste répond par la messagerie. */
+suspend fun ApiClient.demanderTitresCdi(eleveId: String, cle: String? = null) {
+    postSansReponse("/cdi/enfants/${ApiClient.seg(eleveId)}/titres/demande", cle = cle)
+}
+
+suspend fun ApiClient.mesManuelsCdi(): ManuelsEleveCdi = get("/cdi/moi/manuels", ManuelsEleveCdi.serializer())
+
+suspend fun ApiClient.manuelsEnfantCdi(eleveId: String): ManuelsEleveCdi =
+    get("/cdi/enfants/${ApiClient.seg(eleveId)}/manuels", ManuelsEleveCdi.serializer())
+
+/** « J'ai bien reçu ces manuels » : par l'élève ou un titulaire de l'autorité parentale. */
+suspend fun ApiClient.accuserManuelsCdi(accuseId: String, cle: String? = null) {
+    postSansReponse("/cdi/manuels/accuses/${ApiClient.seg(accuseId)}/confirmation", cle = cle)
 }

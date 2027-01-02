@@ -77,3 +77,28 @@ final class CdiTests: XCTestCase {
         ])
     }
 }
+
+/// Gestes de la famille ajoutés au web (paquets 25 à 28) : miroir de `GestesFamilleTest` (Kotlin).
+final class GestesFamilleTests: XCTestCase {
+    func client(_ s: FauxServeur) -> ApiClient {
+        ApiClient(baseURL: FauxServeur.base, transport: s, jeton: { "jeton" }, appli: "ios/1.0.0 (build 1)")
+    }
+
+    func testSignalerDemanderLesTitresEtAccuserAppellentLeServeur() async throws {
+        let s = FauxServeur([
+            "POST /accords/mes/signaler": (204, ""),
+            "GET /cdi/enfants/e1/retards": (200, #"["Dune"]"#),
+            "POST /cdi/enfants/e1/titres/demande": (204, ""),
+            "POST /inclusion/mes-convocations/r1/accuse": (204, ""),
+        ])
+        let c = client(s)
+        try await c.signalerAccord("image", eleveId: "e1", nature: "erreur", cle: "k1")
+        let titres = try await c.titresEnRetardCdi("e1")
+        XCTAssertEqual(titres, ["Dune"])
+        try await c.demanderTitresCdi("e1", cle: "k2")
+        try await c.accuserConvocation("r1", objet: "releve", cle: "k3")
+        XCTAssertEqual(s.recues.count, 4)
+        XCTAssertEqual(String(data: s.recues[0].corps ?? Data(), encoding: .utf8), #"{"eleve_id":"e1","nature":"erreur","objet_code":"image"}"#)
+        XCTAssertEqual(String(data: s.recues[3].corps ?? Data(), encoding: .utf8), #"{"objet":"releve"}"#)
+    }
+}

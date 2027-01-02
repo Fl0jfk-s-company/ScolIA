@@ -1,0 +1,46 @@
+{
+  "route": "GET /afaire",
+  "statut": 200,
+  "corps": {
+    "compteur": 3,
+    "mention": null,
+    "taches": [
+      {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "nature": "doc.signer",
+        "titre": "Signer l'autorisation de sortie",
+        "eleve_prenom": "Léa",
+        "priorite": "bloquante",
+        "etat": "ouverte",
+        "echeance_le": "2027-01-08",
+        "nouveau": true,
+        "action": null,
+        "annee": "2026-2027"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "nature": "doc.deposer",
+        "titre": "Déposer l'attestation d'assurance",
+        "eleve_prenom": "Léa",
+        "priorite": "due",
+        "etat": "ouverte",
+        "echeance_le": "2027-01-15",
+        "nouveau": false,
+        "action": null,
+        "annee": "2026-2027"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "nature": "info",
+        "titre": "Le bulletin du premier trimestre est disponible",
+        "eleve_prenom": null,
+        "priorite": "information",
+        "etat": "en_attente",
+        "echeance_le": null,
+        "nouveau": false,
+        "action": null,
+        "annee": null
+      }
+    ]
+  }
+}

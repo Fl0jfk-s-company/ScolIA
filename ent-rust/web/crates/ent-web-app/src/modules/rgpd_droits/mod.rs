@@ -17,6 +17,7 @@
 //! que `/roles/mes-droits` n'a pas répondu ; aucune date du jour n'est rendue par le serveur (les échéances
 //! viennent du serveur, qui donne aussi son jour de référence).
 
+pub mod arbitrage;
 pub mod effacement;
 pub mod extrait;
 pub mod modele;
@@ -130,6 +131,10 @@ pub fn PageGuichetDroits() -> impl IntoView {
                 </LienBouton>
             })}
         </EnTetePage>
+        {move || moteur.get().peut_arbitrer_demandes_droits()
+            .then(|| view! { <arbitrage::FileAvis/> })}
+        {move || moteur.get().a_etablissement("conformite.gerer")
+            .then(|| view! { <arbitrage::Reglages/> })}
         {move || match file.get() {
             None => view! { <Squelette lignes=6 libelle="Chargement des demandes…"/> }.into_any(),
             Some(Err(e)) => view! {
@@ -497,6 +502,7 @@ fn GrilleIdentite(referentiel: ReferentielGuichetDto) -> impl IntoView {
 
 #[component]
 pub fn PageDemandeDroit() -> impl IntoView {
+    let moteur = use_droits_moteur();
     let params = use_params_map();
     let id = move || {
         params
@@ -527,6 +533,16 @@ pub fn PageDemandeDroit() -> impl IntoView {
                     </LienBouton>
                 </EtatVide>
             }.into_any(),
+            // Le délégué aux données (`droits.arbitrer` sans `droits.traiter`) n'ouvre pas la demande : il ne
+            // voit que les extraits qu'on lui a soumis.
+            Some(Err(ApiError::Interdit(_))) if moteur.get().peut_arbitrer_demandes_droits() => {
+                match id() {
+                    Some(i) => view! {
+                        <extrait::SectionExtrait demande=i ouverte=true echeance=None/>
+                    }.into_any(),
+                    None => ().into_any(),
+                }
+            }
             Some(Err(e)) => view! {
                 <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| fiche.refetch())/>
             }.into_any(),
@@ -590,6 +606,7 @@ fn Fiche(
         d.qualite.clone(),
         d.qualification.clone(),
     );
+    let (echeance_qui_court, jours_restants) = (d.echeance_effective, d.jours_restants);
     let (recue_le, echeance_le, prolongee_jusqu_au) =
         (d.recue_le, d.echeance_le, d.prolongee_jusqu_au);
     let (attente_jours, reouvertures) = (d.identite_attente_jours, d.reouvertures);
@@ -697,7 +714,7 @@ fn Fiche(
             </Tuile>
         </GrilleBento>
 
-        <extrait::SectionExtrait demande=id ouverte=ouverte/>
+        <extrait::SectionExtrait demande=id ouverte=ouverte echeance=Some((echeance_qui_court, jours_restants))/>
         <remise::SectionReponseRemise demande=id ouverte=ouverte/>
         {droits_vus.iter().any(|d| d.droit == "effacement" && matches!(d.decision.as_str(), "accorde" | "partiel"))
             .then(|| view! { <effacement::SectionEffacement demande=id ouverte=ouverte/> })}

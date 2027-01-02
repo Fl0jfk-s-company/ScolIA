@@ -4150,7 +4150,7 @@ async fn inserer(
     Ok(id)
 }
 
-async fn charger(
+pub(crate) async fn charger(
     conn: &mut PgConnection,
     etab: Uuid,
     demande: Uuid,

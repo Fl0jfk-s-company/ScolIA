@@ -57,6 +57,8 @@ class DisciplineFamilleTest {
         )))
         val p = client(s).proceduresFamille("e1").single()
         assertEquals("Procédure D-7 · Décision rendue · Représentant légal", DisciplineFamille.detailProcedure(p))
+        assertEquals("Représentant légal", DisciplineFamille.libelleQualite("representant_legal"))
+        assertEquals("autre", DisciplineFamille.libelleQualite("autre"))
         assertEquals(
             listOf(
                 "Faits reprochés : Violence verbale", "Observations possibles jusqu'au 05/12/2026",

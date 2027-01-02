@@ -84,3 +84,36 @@ class CdiTest {
         )
     }
 }
+
+/** Gestes de la famille ajoutés au web (paquets 25 à 28) : mêmes adresses et mêmes corps sur le mobile. */
+class GestesFamilleTest {
+    private fun client(s: FauxServeur) = ApiClient(FauxServeur.BASE, s, jeton = { "jeton" }, nouvelleCle = { "cle-neuve" })
+
+    @Test
+    fun signaler_demander_les_titres_et_accuser_appellent_le_serveur() = runTest {
+        val s = FauxServeur(mapOf(
+            "POST /accords/mes/signaler" to ReponseHttp(204, ""),
+            "GET /cdi/enfants/e1/retards" to ReponseHttp(200, """["Dune"]"""),
+            "POST /cdi/enfants/e1/titres/demande" to ReponseHttp(204, ""),
+            "POST /inclusion/mes-convocations/r1/accuse" to ReponseHttp(204, ""),
+        ))
+        val c = client(s)
+        c.signalerAccord("image", "e1", "erreur", "k1")
+        c.signalerAccord("image", null, "refus")
+        assertEquals(listOf("Dune"), c.titresEnRetardCdi("e1"))
+        c.demanderTitresCdi("e1", "k2")
+        c.accuserConvocation("r1", "releve", "k3")
+        assertEquals("""{"objet_code":"image","eleve_id":"e1","nature":"erreur"}""", s.recues[0].corps)
+        assertEquals("""{"objet_code":"image","nature":"refus"}""", s.recues[1].corps)
+        assertEquals("""{"objet":"releve"}""", s.recues.last().corps)
+    }
+
+    @Test
+    fun les_accuses_deja_faits_sont_decodes() = runTest {
+        val s = FauxServeur(mapOf("GET /inclusion/mes-convocations" to ReponseHttp(200,
+            """[{"reunion_id":"r1","eleve_id":"e1","nom":"N","prenom":"P","nature":"ess","jour":"2027-01-05","statut":"prevue","qualite":"famille","accuse_convocation":true,"accuse_releve":false}]""")))
+        val l = client(s).mesConvocations()
+        assertTrue(l[0].accuseConvocation)
+        assertFalse(l[0].accuseReleve)
+    }
+}

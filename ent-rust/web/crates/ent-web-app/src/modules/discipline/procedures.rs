@@ -24,7 +24,8 @@ use uuid::Uuid;
 
 use super::modele_d3::{
     corps_engagement, corps_geste, est_close, gestes_proposes, libelle_etat_procedure,
-    libelle_geste, libelle_instance, libelle_qualite, obligations, ton_etat_procedure,
+    libelle_geste, libelle_instance, libelle_qualite, libelle_raison, obligations,
+    ton_etat_procedure,
 };
 use super::procedure_actions::ActionsProcedure;
 use super::procedure_complements::ComplementsProcedure;
@@ -388,7 +389,7 @@ fn Dossier(p: ProcedureDto, version: RwSignal<u32>) -> impl IntoView {
                     view! {
                         <li class="dis-personne">
                             <p><strong>{nom}</strong>" — "{libelle_qualite(&d.qualite)}</p>
-                            <p class="texte-attenue">{d.raison.clone()}</p>
+                            <p class="texte-attenue">{libelle_raison(&d.raison).to_string()}</p>
                             {d.retire_le.map(|r| view! { <p class="texte-attenue">{format!("Retiré le {}", date_heure_paris(r))}</p> })}
                         </li>
                     }

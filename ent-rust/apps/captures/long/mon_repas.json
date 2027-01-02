@@ -1,0 +1,15 @@
+{
+  "route": "GET /repas/mon-repas",
+  "statut": 200,
+  "corps": [
+    {
+      "jour": "2027-01-04",
+      "activite_id": "00000000-0000-4000-8000-000000000020",
+      "service": "dejeuner",
+      "reservation_id": null,
+      "servi": false,
+      "peut_reserver": true,
+      "peut_annuler": false
+    }
+  ]
+}

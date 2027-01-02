@@ -317,6 +317,11 @@ async fn tableau_par_profil_epingles_et_journal() {
     assert_eq!(ent.pilotage_resume_envoyer_a(etab, lundi, 9).await.unwrap(), 1);
     ent.pilotage_resume_abonner(etab, dir, "direction", false).await.unwrap();
     assert_eq!(ent.pilotage_resume_envoyer_a(etab, lundi, 9).await.unwrap(), 0, "désabonné");
+    // Le jour d'envoi est réglable : au mardi, la semaine suivante part le mardi et non le lundi.
+    ent.pilotage_resume_abonner(etab, dir, "direction", true).await.unwrap();
+    crate::tests_reglages_p28::regler(&ent, etab, dir, "pilotage.resume_jour", serde_json::json!(2)).await;
+    assert_eq!(ent.pilotage_resume_envoyer_a(etab, lundi + Duration::days(7), 9).await.unwrap(), 0, "plus le lundi");
+    assert_eq!(ent.pilotage_resume_envoyer_a(etab, lundi + Duration::days(8), 9).await.unwrap(), 1);
 }
 
 fn fin_de_mois(jour: NaiveDate) -> NaiveDate {
