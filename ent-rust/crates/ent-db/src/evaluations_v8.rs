@@ -470,7 +470,8 @@ async fn prendre_instantane_tx(
     Ok((version, calcul.empreinte, true))
 }
 
-/// Après une correction : si la classe a un instantané et n'est pas close, nouvelle version si l'empreinte change.
+/// Après une correction : si la classe a un instantané et n'est pas close, nouvelle version si l'empreinte change, et
+/// tâche « bulletins à générer de nouveau » si la classe en a.
 async fn reversionner_tx(
     tx: &mut TenantTx<'_>,
     etab: Uuid,
@@ -481,8 +482,37 @@ async fn reversionner_tx(
     if !(1..=3).contains(&rang(&cp.etat)) || derniere_version_tx(tx, etab, cp).await?.is_none() {
         return Ok(None);
     }
-    let (v, _, _) = prendre_instantane_tx(tx, etab, cp, Some(par), Some(motif), false).await?;
+    let (v, _, nouveau) = prendre_instantane_tx(tx, etab, cp, Some(par), Some(motif), false).await?;
+    if nouveau && !bulletins_de_classe_tx(tx, etab, cp.classe_id, cp.periode_id).await?.is_empty() {
+        signaler_bulletins_a_refaire_tx(tx, etab, cp.classe_id, cp.periode_id, Some(par), Utc::now()).await?;
+    }
     Ok(Some(v))
+}
+
+/// Verrou exclusif sur l'état d'une classe avant d'écrire une note après l'arrêt : la reprise de l'instantané écrit
+/// ensuite, et passer d'un verrou partagé à un verrou exclusif ferait s'attendre deux corrections l'une l'autre.
+pub(crate) async fn verrouiller_correction_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    periode: Uuid,
+    classe: Uuid,
+) -> Result<(), EntDbError> {
+    classe_periode_tx(tx, etab, periode, classe, true).await.map(|_| ())
+}
+
+/// Après une note écrite sur une période arrêtée (quelle que soit la voie) : nouvel instantané du relevé si ses
+/// moyennes changent, et tâche « bulletins à générer de nouveau » si la classe en a.
+pub(crate) async fn reprendre_apres_ecriture_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    periode: Uuid,
+    classe: Uuid,
+    par: Uuid,
+    motif: &str,
+) -> Result<(), EntDbError> {
+    let cp = classe_periode_tx(tx, etab, periode, classe, true).await?;
+    reversionner_tx(tx, etab, &cp, par, motif).await?;
+    Ok(())
 }
 
 /// Verrou exclusif sur l'état de chaque classe du public (la reprise de l'instantané écrit ensuite : un verrou partagé
@@ -828,7 +858,12 @@ async fn ecrire_avec_effet_tx(
     attendu: Attendu,
 ) -> Result<(crate::evaluations_v1::ResultatEcrit, EffetCorrectionDto), EntDbError> {
     let avant = moyennes_tx(tx, etab, corps.eleve_id, cible.periode.periode_id, false).await?;
-    let ecrit = PgEnt::ecrire_resultat_tx(tx, etab, acteur, true, jour, corps, attendu).await?;
+    let (ecrit, _) = PgEnt::ecrire_resultat_sans_reprise_tx(tx, etab, acteur, true, jour, corps, attendu)
+        .await
+        .map_err(|e| match e {
+            EntDbError::RefusDroitEcriture(_) => EntDbError::Forbidden,
+            autre => autre,
+        })?;
     let apres = moyennes_tx(tx, etab, corps.eleve_id, cible.periode.periode_id, false).await?;
     let generale_avant = avant.generale.affichee_m;
     let generale_apres = apres.generale.affichee_m;

@@ -70,6 +70,46 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /paiements/cautions/{foyer}`.
+    pub async fn caution_foyer(&self, foyer: Uuid) -> Result<CautionFoyerDto, ApiError> {
+        self.appel(Methode::Get, &format!("/paiements/cautions/{foyer}"), None)
+            .await
+    }
+
+    /// `POST /paiements/cautions/declarations`.
+    pub async fn caution_declarer(
+        &self,
+        foyer: Uuid,
+        montant_centimes: i64,
+        motif: &str,
+    ) -> Result<CautionFoyerDto, ApiError> {
+        let c = serde_json::json!({ "foyer_id": foyer, "montant_centimes": montant_centimes, "motif": motif });
+        self.appel(Methode::Post, "/paiements/cautions/declarations", Some(c))
+            .await
+    }
+
+    /// `POST /paiements/cautions/declarations/{id}/annulation`.
+    pub async fn caution_annuler_declaration(
+        &self,
+        id: Uuid,
+        motif: &str,
+    ) -> Result<CautionFoyerDto, ApiError> {
+        let c = serde_json::json!({ "motif": motif });
+        self.appel(
+            Methode::Post,
+            &format!("/paiements/cautions/declarations/{id}/annulation"),
+            Some(c),
+        )
+        .await
+    }
+
+    /// `POST /paiements/credits/dormants` : la famille est partie, le délai de restitution court.
+    pub async fn credits_dormants(&self, foyer: Uuid) -> Result<Vec<CreditDto>, ApiError> {
+        let c = serde_json::json!({ "foyer_id": foyer });
+        self.appel(Methode::Post, "/paiements/credits/dormants", Some(c))
+            .await
+    }
+
     pub async fn bourses_a_verser(&self) -> Result<Vec<BourseAVerserDto>, ApiError> {
         self.appel(Methode::Get, "/paiements/bourses-a-verser", None)
             .await

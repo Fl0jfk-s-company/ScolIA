@@ -3,8 +3,8 @@
 
 use chrono::NaiveDate;
 use ent_types::materiel_suivi::{
-    BienFicheDto, EtatLieuxSaisieDto, FicheBienDto, MouvementStockDto, SalleMaterielDto, StockDto,
-    StockSaisieDto, TraitementDto, TraitementSaisieDto,
+    BienFicheDto, DureePretDto, EtatLieuxSaisieDto, FicheBienDto, MouvementStockDto,
+    SalleMaterielDto, StockDto, StockSaisieDto, TraitementDto, TraitementSaisieDto,
 };
 use ent_web_ui::{Bouton, ChampTexte, Selection, Squelette, Variante, ZoneTexte};
 use leptos::prelude::*;
@@ -298,6 +298,53 @@ fn Fiche(b: BienFicheDto, salles: Vec<SalleMaterielDto>, ecriture: Ecriture) -> 
     }
 }
 
+/// Durée de prêt habituelle par catégorie : elle préremplit la date de retour.
+#[component]
+pub fn DureesPret() -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let durees = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().materiel_durees_pret().await }
+    });
+    let categorie = RwSignal::new(super::modele::CATEGORIES[0].0.to_string());
+    let jours = RwSignal::new(String::new());
+    view! {
+        <details>
+            <summary>"Durées de prêt habituelles"</summary>
+            <RetourEcriture ecriture=ecriture/>
+            {move || durees.get().and_then(|r| r.ok()).map(|l| view! {
+                <ul class="voy-liste voy-liste--simple">
+                    {l.into_iter().map(|d| view! {
+                        <li class="voy-ligne"><span>{format!("{} : {} jour(s)", super::modele::libelle_categorie(&d.categorie), d.jours.unwrap_or_default())}</span></li>
+                    }).collect_view()}
+                </ul>
+            })}
+            <Selection id="mat-duree-cat" libelle="Catégorie" valeur=categorie
+                options={super::modele::CATEGORIES.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect::<Vec<_>>()}/>
+            <ChampTexte id="mat-duree-jours" libelle="Durée en jours (vide : aucune)" valeur=jours genre="number" inputmode="numeric"/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let texte = jours.get_untracked();
+                let n = match texte.trim() {
+                    "" => None,
+                    t => match t.parse::<i32>() {
+                        Ok(n) => Some(n),
+                        Err(_) => {
+                            ecriture.erreur.set(Some("Indiquez un nombre de jours.".to_string()));
+                            return;
+                        }
+                    },
+                };
+                let d = DureePretDto { categorie: categorie.get_untracked(), jours: n };
+                ecriture.lancer(async move {
+                    session::client().materiel_duree_pret_regler(&d).await?;
+                    Ok("Durée enregistrée.".to_string())
+                })
+            })>"Enregistrer"</Bouton>
+        </details>
+    }
+}
+
 /// Fournitures suivies en quantité : ce qui passe sous le seuil vient en tête.
 #[component]
 pub fn Stocks() -> impl IntoView {
@@ -400,6 +447,18 @@ pub fn EtatsLieux() -> impl IntoView {
     let lieu = RwSignal::new(String::new());
     let moment = RwSignal::new("entree".to_string());
     let observations = RwSignal::new(String::new());
+    // Chambre choisie dans la liste ; vide : le lieu est saisi à la main.
+    let chambre = RwSignal::new(None::<uuid::Uuid>);
+    let ouvert = RwSignal::new(false);
+    let chambres = LocalResource::new(move || {
+        let _ = version.get();
+        async move {
+            session::client()
+                .materiel_chambres_etats()
+                .await
+                .unwrap_or_default()
+        }
+    });
     view! {
         <section aria-labelledby="mat-etats-lieux">
             <h2 id="mat-etats-lieux" class="vs-section-titre">"États des lieux"</h2>
@@ -427,17 +486,49 @@ pub fn EtatsLieux() -> impl IntoView {
                     }).collect_view()}
                 </ul>
             })}
-            <details>
+            {move || chambres.get().filter(|l| !l.is_empty()).map(|l| {
+                let entrees = l.iter().filter(|c| c.occupants > 0 && c.entree_le.is_none()).count();
+                let sorties = l.iter().filter(|c| c.entree_le.is_some() && c.sortie_le.is_none()).count();
+                view! {
+                    <details>
+                        <summary>{format!("Chambres de l'internat : {entrees} entrée(s) et {sorties} sortie(s) à faire")}</summary>
+                        <ul class="voy-liste voy-liste--simple">
+                            {l.into_iter().map(|c| {
+                                let id = c.chambre_id;
+                                let nom = c.libelle.clone();
+                                let etat = |d: Option<chrono::DateTime<chrono::Utc>>| d.map(|d| date_longue(d.date_naive())).unwrap_or_else(|| "à faire".into());
+                                let texte = format!("{} ({} occupant(s)) · entrée : {} · sortie : {}", c.libelle, c.occupants, etat(c.entree_le), etat(c.sortie_le));
+                                let m = if c.entree_le.is_none() { "entree" } else { "sortie" };
+                                view! {
+                                    <li class="voy-ligne">
+                                        <span>{texte}</span>
+                                        <Bouton variante=Variante::Discret libelle_accessible=format!("État des lieux de la chambre {nom}") on_click=Callback::new(move |_| {
+                                            chambre.set(Some(id));
+                                            lieu.set(format!("Chambre {nom}"));
+                                            moment.set(m.to_string());
+                                            ouvert.set(true);
+                                        })>"Faire l'état des lieux"</Bouton>
+                                    </li>
+                                }
+                            }).collect_view()}
+                        </ul>
+                    </details>
+                }
+            })}
+            <details prop:open=move || ouvert.get()>
                 <summary>"Faire un état des lieux"</summary>
                 <ChampTexte id="mat-edl-lieu" libelle="Chambre ou local" valeur=lieu/>
                 <Selection id="mat-edl-moment" libelle="Moment" valeur=moment
                     options={vec![("entree".to_string(), "Entrée".to_string()), ("sortie".to_string(), "Sortie".to_string())]}/>
                 <ZoneTexte id="mat-edl-obs" libelle="État constaté (sans nom d'élève)" valeur=observations/>
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                    let e = EtatLieuxSaisieDto { lieu: lieu.get_untracked(), moment: moment.get_untracked(), observations: observations.get_untracked() };
+                    // Un lieu retapé à la main n'est plus la chambre choisie.
+                    let choisie = chambre.get_untracked().filter(|_| lieu.get_untracked().starts_with("Chambre "));
+                    let e = EtatLieuxSaisieDto { chambre_id: choisie, lieu: lieu.get_untracked(), moment: moment.get_untracked(), observations: observations.get_untracked() };
                     ecriture.lancer(async move {
                         session::client().materiel_etat_lieux_creer(&e).await?;
                         observations.set(String::new());
+                        chambre.set(None);
                         Ok("État des lieux enregistré.".to_string())
                     })
                 })>"Enregistrer"</Bouton>

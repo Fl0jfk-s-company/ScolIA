@@ -40,7 +40,7 @@ use ent_types::agenda::{
 use ent_web_api::ApiError;
 use ent_web_ui::{
     classes_bouton, Alerte, Annonce, Badge, Bouton, Case, ChampTexte, Dialogue, EnTetePage,
-    EtatVide, Icone, Niveau, NomIcone, Selection, Squelette, Taille, TonEtat, Variante,
+    EtatVide, Icone, Niveau, NomIcone, Selection, Squelette, Taille, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -52,10 +52,10 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 use modele::{
-    composer_audience, composer_creneau_semaine, composer_evenement, est_annule, horaire,
-    libelle_reponse, libelle_semaine, libelle_source, libelle_sources_indisponibles,
-    libelle_statut, lundi_de, peut_repondre, regrouper_par_jour, resume_apercu, semaine_voisine,
-    ton_reponse, ton_statut, SaisieEvenement, AUDIENCES, SOURCES,
+    completer_evenement, composer_audience, composer_creneau_semaine, composer_evenement,
+    est_annule, horaire, libelle_reponse, libelle_semaine, libelle_source,
+    libelle_sources_indisponibles, libelle_statut, lundi_de, peut_repondre, regrouper_par_jour,
+    resume_apercu, semaine_voisine, ton_reponse, ton_statut, SaisieEvenement, AUDIENCES, SOURCES,
 };
 
 type Donnees = Result<Option<VueAgenda>, ApiError>;
@@ -536,6 +536,8 @@ fn PublicationEvenement(id: Uuid, ecriture: Ecriture) -> impl IntoView {
     let classes = LocalResource::new(|| async { session::client().classes(aujourdhui()).await });
     let apercu = RwSignal::new(None::<(DemandePublication, String)>);
     let erreur = RwSignal::new(None::<String>);
+    // L'aperçu ne change rien : il ne doit pas faire relire le détail, qui effacerait ce même aperçu.
+    let lecture = Ecriture::nouveau(Callback::new(|_| {}));
     // Toute modification des choix invalide l'aperçu (on ne publie que ce qui a été prévisualisé).
     Effect::new(move |_| {
         audience.track();
@@ -557,7 +559,7 @@ fn PublicationEvenement(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                         erreur.set(None);
                         let demande = DemandePublication { audiences, empreinte: None, apercu_seulement: true, ..Default::default() };
                         let sortie = apercu;
-                        ecriture.lancer(async move {
+                        lecture.lancer(async move {
                             let a = session::client().agenda_apercu_publication(id, &demande).await?;
                             let texte = resume_apercu(&a);
                             sortie.set(Some((DemandePublication { empreinte: Some(a.empreinte), apercu_seulement: false, ..demande }, texte)));
@@ -568,6 +570,7 @@ fn PublicationEvenement(id: Uuid, ecriture: Ecriture) -> impl IntoView {
             }
         >
             <h4>"Publier"</h4>
+            <RetourEcriture ecriture=lecture/>
             <Selection id="agd-audience" libelle="Prévenir" valeur=audience options=options_audience/>
             {move || {
                 (audience.get() == "classe").then(|| match classes.get() {
@@ -580,7 +583,7 @@ fn PublicationEvenement(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                 })
             }}
             {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
-            <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>
+            <Bouton variante=Variante::Secondaire soumettre=true en_cours=lecture.en_cours>
                 "Voir l'aperçu"
             </Bouton>
             {move || {
@@ -654,6 +657,9 @@ fn FormulaireEvenement(
     let h_fin = RwSignal::new("18:00".to_string());
     let lieu = RwSignal::new(String::new());
     let confidentialite = RwSignal::new("participants".to_string());
+    let description = RwSignal::new(String::new());
+    let question = RwSignal::new(String::new());
+    let reponses = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let choix = salle_libre::ChoixSalle::nouveau();
     let repeter = RwSignal::new(false);
@@ -695,6 +701,9 @@ fn FormulaireEvenement(
                     heure_fin: &hf,
                     lieu: &l,
                     confidentialite: &c,
+                })
+                .and_then(|n| {
+                    completer_evenement(n, &description.get_untracked(), &question.get_untracked(), &reponses.get_untracked())
                 }) {
                     Err(m) => erreur.set(Some(m)),
                     Ok(n) if repeter.get_untracked() => {
@@ -741,10 +750,15 @@ fn FormulaireEvenement(
             <ChampTexte id="agd-h-debut" libelle="Heure de début (vide : journée entière)" genre="time" valeur=h_debut/>
             <ChampTexte id="agd-h-fin" libelle="Heure de fin" genre="time" valeur=h_fin/>
             <ChampTexte id="agd-lieu" libelle="Lieu" valeur=lieu/>
+            <ZoneTexte id="agd-description" libelle="Description (facultatif)" valeur=description/>
+            <details>
+                <summary>"Demander une réponse (coupon)"</summary>
+                <ChampTexte id="agd-coupon-question" libelle="Question" valeur=question/>
+                <ZoneTexte id="agd-coupon-choix" libelle="Réponses proposées, une par ligne" valeur=reponses/>
+            </details>
             {move || (!repeter.get()).then(|| view! {
                 <salle_libre::SallesLibres
                     choix=choix
-                    ecriture=ecriture
                     id="agd-salle"
                     creneau=Callback::new(move |_| salle_libre::creneau(&jour.get_untracked(), &h_debut.get_untracked(), &h_fin.get_untracked()))
                 />

@@ -44,6 +44,13 @@ async fn as10_lot_idempotent_conflits_et_decision() {
         let res = ent.appel_lot_hors_ligne_for_actor(etab, appel, u, r, lot(vec![op(a.eleve_id, "absent", Some(a.version))])).await;
         assert!(matches!(res, Err(EntDbError::Forbidden)), "{r}");
     }
+    // AS0 : cinq refus dans la journée font une alerte, lue par la vie scolaire seulement.
+    for _ in 0..5 {
+        assert!(ent.appel_v2_lu(etab, appel, cast.profs[1].user_id, "prof").await.is_err());
+    }
+    let alertes = ent.appel_refus_repetes_for_actor(etab, cpe, "cpe").await.unwrap();
+    assert!(alertes.iter().any(|x| x.refus >= 5 && x.appels >= 1), "{alertes:?}");
+    assert!(matches!(ent.appel_refus_repetes_for_actor(etab, prof, "prof").await, Err(EntDbError::Forbidden)));
     assert!(matches!(ent.appel_lot_hors_ligne_for_actor(etab, appel, prof, "prof", lot(vec![])).await, Err(EntDbError::SaisieInvalide(_))));
 
     // Un lot : deux gestes propres + un état inconnu (refusé). Appliqués une fois, historisés au canal hors ligne.
@@ -96,6 +103,13 @@ async fn as10_lot_idempotent_conflits_et_decision() {
     assert_eq!(ent.appel_v2_lu(etab, appel, prof, "prof").await.unwrap().lignes.iter().find(|l| l.eleve_id == a.eleve_id).unwrap().etat, "retard");
     assert!(matches!(ent.appel_conflit_trancher_for_actor(etab, cpe, "cpe", o5.operation_id, TrancherConflit { decision: "ecarter".into(), motif: None }).await, Err(EntDbError::ConflitDossier(_))));
     assert!(ent.appel_conflits_for_actor(etab, cpe, "cpe").await.unwrap().iter().all(|x| x.operation_id != o5.operation_id));
+
+    // Un envoi refusé est dans la même file : impossible à appliquer pour une saisie invalide, on l'écarte.
+    assert!(conflits.iter().any(|x| x.operation_id == o3.operation_id && x.raison_code == "saisie_invalide"));
+    let forcer = TrancherConflit { decision: "appliquer".into(), motif: Some("essai".into()) };
+    assert!(matches!(ent.appel_conflit_trancher_for_actor(etab, cpe, "cpe", o3.operation_id, forcer).await, Err(EntDbError::SaisieInvalide(_))));
+    ent.appel_conflit_trancher_for_actor(etab, cpe, "cpe", o3.operation_id, TrancherConflit { decision: "ecarter".into(), motif: None }).await.unwrap();
+    assert!(ent.appel_conflits_for_actor(etab, cpe, "cpe").await.unwrap().iter().all(|x| x.operation_id != o3.operation_id));
 
     // « Appel fait » demandé dans le lot : validé après les opérations, canal hors ligne ; ensuite un autre geste = conflit, pas d'écriture.
     let mut avec_validation = lot(vec![op(c.eleve_id, "present", Some(c.version))]);

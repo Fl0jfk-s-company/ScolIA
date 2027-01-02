@@ -13,11 +13,16 @@
 
 mod accord;
 mod avis;
+mod avis_externe;
 mod blocage;
 mod commission;
+mod contacts;
+mod contrat;
 mod decision_famille;
 mod decisions;
 mod departs;
+mod dossier_transmis;
+mod effacement;
 mod effectifs;
 mod famille;
 mod frais;
@@ -28,22 +33,30 @@ pub mod modele;
 pub mod modele_commission;
 pub mod modele_decisions;
 pub mod modele_pieces;
+mod non_presentes;
 pub(crate) mod pieces;
 mod recours;
 mod reglages;
 mod regles_pieces;
+mod sessions_tests;
+mod site;
 mod validation;
 
 pub use accord::PageAccord;
+pub use avis_externe::PageAvisExterne;
 pub use commission::PageCommissions;
+pub use contacts::PageContacts;
 pub use decisions::PagePropositions;
+pub use dossier_transmis::PageDossierTransmis;
 pub use effectifs::PageEffectifsPrevisionnels;
 pub use famille::{PageInvitation, PagePreinscription};
 pub use reglages::PageReglagesInscriptions;
+pub use site::PageSiteInscription;
 
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use ent_web_api::types_inscriptions::{
     CampagneBody, CampagneDto, CommentaireBody, ConfirmationReinscriptionBody, DepartBody,
-    DossierDto, PieceDecisionBody, ReglageFormulaireBody, StatutBody,
+    DossierDto, NePasSolliciterBody, PieceDecisionBody, ReglageFormulaireBody, StatutBody,
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
@@ -61,7 +74,7 @@ use ent_web_api::types_inscriptions_pieces::DepotFichiersBody;
 use modele::{
     deja_confirmee, filtrer_dossiers, libelle_nature, libelle_regime, libelle_statut,
     libelle_statut_campagne, niveaux_depuis_texte, peut, piece_a_decider, pieces_depuis_texte,
-    regles_saisies, site_du_niveau, ton_statut, REGIMES,
+    preregle_campagne, regles_saisies, site_du_niveau, ton_statut, PROFILS_CAMPAGNE, REGIMES,
 };
 use modele_pieces::{deposable, etat_fichier};
 use pieces::DepotPiece;
@@ -92,6 +105,7 @@ pub fn PageInscriptions() -> impl IntoView {
         <EnTetePage titre="Inscriptions" sous_titre="Campagnes d'admission et de réinscription, instruction des dossiers".to_string()>
             <LienBouton href="/web/inscriptions/propositions" variante=Variante::Secondaire>"Places proposées"</LienBouton>
             <LienBouton href="/web/inscriptions/commissions" variante=Variante::Secondaire>"Commissions et liste d'attente"</LienBouton>
+            <LienBouton href="/web/inscriptions/contacts" variante=Variante::Secondaire>"Contacts"</LienBouton>
             <LienBouton href="/web/inscriptions/effectifs" variante=Variante::Secondaire>"Prévisions d'effectifs"</LienBouton>
             <LienBouton href="/web/inscriptions/reglages" variante=Variante::Secondaire>"Offres et réglages"</LienBouton>
         </EnTetePage>
@@ -102,6 +116,11 @@ pub fn PageInscriptions() -> impl IntoView {
             }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
             Some(Ok(liste)) => {
+                let admissions: Vec<Uuid> = liste
+                    .iter()
+                    .filter(|c| c.nature == "admission")
+                    .map(|c| c.id)
+                    .collect();
                 let affectes: Vec<Uuid> = liste
                     .iter()
                     .filter(|c| c.nature == "affectes" && c.statut != "fermee" && c.statut != "archivee")
@@ -112,12 +131,17 @@ pub fn PageInscriptions() -> impl IntoView {
                 <NouvelleCampagne recharger=recharger/>
                 {move || choisie.get().filter(|c| affectes.contains(c)).map(|c| view! {
                     <importation::ImportAffectes campagne_id=c recharger=recharger/>
+                    <non_presentes::NonPresentes campagne_id=c recharger=recharger/>
+                })}
+                {move || choisie.get().filter(|c| admissions.contains(c)).map(|c| view! {
+                    <sessions_tests::SessionsTests campagne_id=c/>
                 })}
                 {move || choisie.get().map(|c| view! { <lot::PretsAValider campagne_id=c/> })}
                 {move || choisie.get().map(|c| view! { <DossiersCampagne campagne_id=c/> })}
                 <lot::RelancesFamilles/>
                 <departs::SectionDeparts/>
                 <invitations::SectionInvitations/>
+                <effacement::EffacementCandidats/>
             }.into_any()},
         }}
     }
@@ -207,6 +231,26 @@ fn ListeCampagnes(
             }
         })
     };
+    let publier = move |id: Uuid, visible: bool| {
+        spawn_local(async move {
+            match session::client()
+                .inscription_publier_sur_le_site(id, visible)
+                .await
+            {
+                Ok(()) => {
+                    notifications.succes(if visible {
+                        "La campagne apparaît sur la page publique d'inscription (/web/inscription)."
+                    } else {
+                        "La campagne n'apparaît plus sur la page publique."
+                    });
+                    recharger.run(());
+                }
+                Err(e) => {
+                    notifications.info(message_echec(e));
+                }
+            }
+        })
+    };
     // Programmer n'envoie rien tout de suite : l'ouverture a lieu à la date de la campagne.
     let programmer = move |id: Uuid, statut: &'static str| {
         spawn_local(async move {
@@ -243,6 +287,8 @@ fn ListeCampagnes(
                         let ouverte = c.statut == "ouverte";
                         let libelle_campagne = c.libelle.clone();
                         let champs = c.formulaire.clone();
+                        let publiee = c.regles.page_publique;
+                        let publiable = c.nature == "admission" || c.nature == "en_cours_annee";
                         let regler = Callback::new(move |_| {
                             regle.set(Some(id));
                             lieu.set(champs.lieu_naissance);
@@ -271,6 +317,9 @@ fn ListeCampagnes(
                                     })}
                                     <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(move |_| reprendre(id))>"Reprendre pour l'année suivante"</Bouton>
                                     <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=regler>"Formulaire"</Bouton>
+                                    {publiable.then(|| view! {
+                                        <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(move |_| publier(id, !publiee))>{if publiee { "Retirer de la page publique" } else { "Montrer sur la page publique" }}</Bouton>
+                                    })}
                                 </td>
                             </tr>
                         }
@@ -316,6 +365,13 @@ fn NouvelleCampagne(recharger: Callback<()>) -> impl IntoView {
     let motif = RwSignal::new("facultatif".to_string());
     let erreur = RwSignal::new(None::<String>);
     let en_cours = RwSignal::new(false);
+    let profil = RwSignal::new(String::new());
+    Effect::new(move |_| {
+        if let Some((n, accord)) = preregle_campagne(&profil.get()) {
+            nature.set(n.to_string());
+            deux_responsables.set(accord);
+        }
+    });
     let creer = Callback::new(move |_| {
         let n = match niveaux_depuis_texte(&niveaux.get_untracked()) {
             Ok(n) => n,
@@ -366,6 +422,11 @@ fn NouvelleCampagne(recharger: Callback<()>) -> impl IntoView {
             <summary>"Nouvelle campagne"</summary>
             <form class="pile" on:submit=move |ev| { ev.prevent_default(); creer.run(()); }>
                 {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                <Selection id="ins-profil" libelle="Préremplir selon le type d'établissement" valeur=profil options={
+                    std::iter::once((String::new(), "Ne rien préremplir".to_string()))
+                        .chain(PROFILS_CAMPAGNE.iter().map(|(c, l)| (c.to_string(), l.to_string())))
+                        .collect::<Vec<_>>()
+                }/>
                 <Selection id="ins-nature" libelle="Nature" valeur=nature options=vec![
                     ("admission".to_string(), "Admission (nouveaux élèves)".to_string()),
                     ("reinscription".to_string(), "Réinscription (élèves actuels)".to_string()),
@@ -485,6 +546,39 @@ fn Instruction(id: Uuid, apres: Callback<()>) -> impl IntoView {
     }
 }
 
+/// INS-57 : geste de la direction sur un responsable, avec motif et confirmation.
+#[component]
+fn NonSollicitation(dossier: Uuid, rang: i16, recharger: Callback<()>) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let motif = RwSignal::new(String::new());
+    let ecriture = Ecriture::nouveau(recharger);
+    let confirmer = Callback::new(move |_| {
+        let b = NePasSolliciterBody {
+            rang,
+            motif: motif.get_untracked(),
+        };
+        ecriture.lancer(async move {
+            let r = session::client().ne_pas_solliciter_responsable(dossier, &b).await?;
+            Ok(format!(
+                "Cette personne ne sera plus contactée ({} message(s) et {} invitation(s) annulés).",
+                r.envois_annules, r.invitations_annulees
+            ))
+        });
+    });
+    view! {
+        " "
+        <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Ne plus solliciter (danger, décision de justice)"</Bouton>
+        {move || ouvert.get().then(|| view! {
+            <div class="carte">
+                <p>"Plus aucune demande d'accord, invitation ou relance ne partira vers cette personne, et les liens déjà reçus cessent de fonctionner."</p>
+                <ZoneTexte id=format!("ins-nps-{rang}") libelle="Motif (conservé chiffré, jamais affiché)" valeur=motif requis=true/>
+                <Bouton variante=Variante::Secondaire on_click=confirmer en_cours=ecriture.en_cours>"Confirmer"</Bouton>
+            </div>
+        })}
+        <RetourEcriture ecriture=ecriture/>
+    }
+}
+
 #[component]
 fn DetailDossier(dossier: DossierDto, recharger: Callback<()>) -> impl IntoView {
     let notifications = use_notifications();
@@ -573,12 +667,14 @@ fn DetailDossier(dossier: DossierDto, recharger: Callback<()>) -> impl IntoView 
                             if r.formulaire.meme_foyer { "" } else { " · foyer distinct" },
                             r.invitation.clone().map(|i| format!(" · invitation {i}")).unwrap_or_default(),
                         )}
-                        {reserve.ne_pas_solliciter.then(|| view! { " " <Badge libelle="À ne pas solliciter (à confirmer par la direction)" ton=TonEtat::Avertissement/> })}
+                        {reserve.ne_pas_solliciter.then(|| view! { " " <Badge libelle="À ne pas solliciter" ton=TonEtat::Avertissement/> })}
                         {reserve.adresse_a_proteger.then(|| view! { " " <Badge libelle="Adresse protégée" ton=TonEtat::Avertissement/> })}
+                        {(a("non_solliciter") && r.rang > 1).then(|| view! { <NonSollicitation dossier=id rang=r.rang recharger=recharger/> })}
                     </li>
                 }
             }).collect_view()}
         </ul>
+        {a("non_solliciter").then(|| view! { <effacement::Consultations dossier=id/> })}
         <h4>"Pièces"</h4>
         <table class="tableau"><caption class="ui-sr">"Pièces du dossier"</caption>
             <thead><tr><th scope="col">"Pièce"</th><th scope="col">"État"</th><th scope="col">"Fichier"</th><th scope="col">"Décision"</th></tr></thead>
@@ -620,6 +716,7 @@ fn DetailDossier(dossier: DossierDto, recharger: Callback<()>) -> impl IntoView 
         {(dossier.nature == "admission").then(|| view! {
             <avis::PanneauAvis dossier_id=id/>
             <avis::PanneauConditions dossier_id=id recharger=recharger/>
+            <contrat::PanneauContrat dossier_id=id admis={dossier.etat == "admis"}/>
             <frais::PanneauFrais dossier_id=id/>
         })}
         // Lecture : le serveur refuse qui n'a pas le droit ; l'écriture suit le moteur, dans le panneau.

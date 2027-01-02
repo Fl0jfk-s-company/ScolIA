@@ -267,6 +267,7 @@ async fn mandat_papier_scan_obligatoire_et_second_controle() {
     assert!(ent.controler_mandat_papier_for_actor(etab, cpt, r, m.id).await.is_err());
     // Une autre personne habilitée contrôle.
     let a = ent.controler_mandat_papier_for_actor(etab, c.direction.user_id, Role::Direction.as_str(), m.id).await.expect("contrôle");
+    assert_eq!(a.origine, "papier", "l'activation ne change pas l'origine");
     assert_eq!(a.statut, "actif");
     let p = ent.preuve_mandat_for_actor(etab, cpt, r, m.id).await.unwrap();
     assert!(p.mode == "papier" && p.texte_verifie);
@@ -282,4 +283,50 @@ async fn mandat_papier_scan_obligatoire_et_second_controle() {
     .await
     .is_err());
     vider(&ent, etab, c.foyer_lea_id).await;
+}
+
+/// Mandat historique invité à re-signer : le payeur signe, l'ancien reste actif jusque-là, un seul mandat à la fin.
+#[tokio::test]
+async fn mandat_historique_se_resigne_en_ligne_sans_interruption() {
+    let Some((ent, c)) = labo().await else { return };
+    let (etab, lea, tom) = (c.etablissement_id, c.parent_lea.user_id, c.parent_tom.user_id);
+    vider(&ent, etab, c.foyer_lea_id).await;
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_fac_sepa_mandat (id, etablissement_id, foyer_id, rum, iban, titulaire, statut, signe_at, payeur_user_id)
+         VALUES ($1, $2, $3, 'H-' || $1::text, $4, 'Lily Potter', 'actif', now() - interval '60 days', $5)",
+    )
+    .bind(id)
+    .bind(etab)
+    .bind(c.foyer_lea_id)
+    .bind(IBAN)
+    .bind(lea)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let voir = || async {
+        let l = ent.mandats_for_actor(etab, lea, PARENT, None).await.unwrap();
+        l.into_iter().find(|m| m.id == id).expect("mandat")
+    };
+    assert!(voir().await.a_resigner);
+    let mut dev = enroler(&ent, etab, lea).await;
+    assert!(matches!(ent.demarrer_signature_mandat_for_actor(etab, tom, id).await, Err(EntDbError::Forbidden)));
+    ent.demarrer_signature_mandat_for_actor(etab, lea, id).await.expect("défi");
+    assert_eq!(voir().await.statut, "actif", "l'ancien reste actif tant que rien n'est signé");
+    let signe = signer(&ent, etab, lea, &mut dev, id).await;
+    assert_eq!(signe.statut, "actif");
+    assert!(signe.preuve_disponible && !signe.a_resigner && !signe.avenant_en_attente);
+    // Signé en ligne : les écrans ne disent plus « preuve non conservée ».
+    assert_eq!(signe.origine, "electronique");
+    let (actifs, a_transmettre): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'actif'),
+                (SELECT count(*) FROM ent_fin_mandat_version WHERE etablissement_id = $1 AND mandat_id = $3 AND amendement_a_transmettre)",
+    )
+    .bind(etab)
+    .bind(c.foyer_lea_id)
+    .bind(id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!((actifs, a_transmettre), (1, 0));
 }

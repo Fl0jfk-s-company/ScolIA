@@ -226,7 +226,7 @@ private fun AppelDeNuit(modele: AppModele, v: VueAppelNuit, peutValider: Boolean
     message?.let { Text(it, Modifier.testTag("nuit-message")) }
     val ouvert = v.appel.etat == "ouvert"
     InternatAppel.ordonner(v.lignes).forEach { l ->
-        Ligne(InternatAppel.nom(l), InternatAppel.lieu(l), droite = InternatAppel.libelleMarque(l.marque))
+        Ligne(InternatAppel.nom(l), InternatAppel.lieu(l) + (l.permission?.let { " · Permission : $it" } ?: ""), droite = InternatAppel.libelleMarque(l.marque))
         if (l.conflit) Text("Deux pointages contradictoires : à vérifier.", color = MaterialTheme.colorScheme.error)
         if (l.renvoiInfirmerie) Text("Voir l'infirmerie.")
         if (ouvert) {

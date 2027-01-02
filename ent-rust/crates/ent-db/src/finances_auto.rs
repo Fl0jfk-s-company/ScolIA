@@ -165,8 +165,28 @@ async fn effacer_lignes_brouillon(
     Ok(pieces)
 }
 
+/// Retire les lignes d'avoirs d'**un lot** sur des pièces **en brouillon** et rend le montant de chacune.
+/// L'appelant a vérifié le droit et verrouillé les foyers ; la base refuse de toucher une pièce émise.
+pub(crate) async fn retirer_lignes_avoirs_brouillons(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    pieces: &[Uuid],
+    lot: Uuid,
+) -> Result<Vec<(Uuid, i64)>, EntDbError> {
+    sqlx::query_as(
+        "DELETE FROM ent_fac_ligne WHERE etablissement_id = $1 AND facture_id = ANY($2) AND source_cle LIKE $3
+         RETURNING facture_id, -(quantite::BIGINT * montant_unitaire_centimes)::BIGINT",
+    )
+    .bind(etab)
+    .bind(pieces)
+    .bind(format!("avoir:{lot}:%"))
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)
+}
+
 /// Recalcule le total de brouillons et supprime ceux qui n'ont plus de ligne.
-async fn solder_brouillons(
+pub(crate) async fn solder_brouillons(
     conn: &mut PgConnection,
     etab: Uuid,
     pieces: &[Uuid],
@@ -993,9 +1013,9 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::FacturationLire)
             .await?;
         let mut tx = self.fin_tx(etab).await?;
-        let r: Option<(bool, i32, i64, bool, bool, Option<i16>, bool)> = sqlx::query_as(
+        let r: Option<(bool, i32, i64, bool, bool, Option<i16>, bool, bool)> = sqlx::query_as(
             "SELECT relances_nocturnes, ecart_a_verifier_bps, exception_seuil_direction_centimes, aides_deduites,
-                    accord_payeur_credit, lot_prelevement_jour, arret_prelevements_depart_auto
+                    accord_payeur_credit, lot_prelevement_jour, arret_prelevements_depart_auto, info_avant_echeance
                FROM ent_fin_parametres WHERE etablissement_id = $1",
         )
         .bind(etab)
@@ -1011,7 +1031,8 @@ impl PgEnt {
             accord_payeur_credit,
             lot_prelevement_jour,
             arret_prelevements_depart_auto,
-        ) = r.unwrap_or((true, 2000, 15_000, true, false, None, false));
+            info_avant_echeance,
+        ) = r.unwrap_or((true, 2000, 15_000, true, false, None, false, true));
         Ok(ReglagesFacturationAutoDto {
             relances_nocturnes,
             ecart_a_verifier_bps,
@@ -1020,6 +1041,7 @@ impl PgEnt {
             accord_payeur_credit,
             lot_prelevement_jour,
             arret_prelevements_depart_auto,
+            info_avant_echeance,
         })
     }
 
@@ -1057,10 +1079,10 @@ impl PgEnt {
         }
         sqlx::query(
             "INSERT INTO ent_fin_parametres (etablissement_id, relances_nocturnes, ecart_a_verifier_bps,
-                    exception_seuil_direction_centimes, aides_deduites, updated_by, accord_payeur_credit, lot_prelevement_jour, arret_prelevements_depart_auto)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                    exception_seuil_direction_centimes, aides_deduites, updated_by, accord_payeur_credit, lot_prelevement_jour, arret_prelevements_depart_auto, info_avant_echeance)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
              ON CONFLICT (etablissement_id) DO UPDATE SET accord_payeur_credit = $7, relances_nocturnes = $2, ecart_a_verifier_bps = $3,
-                    exception_seuil_direction_centimes = $4, aides_deduites = $5, updated_by = $6, lot_prelevement_jour = $8, arret_prelevements_depart_auto = $9, updated_at = now()",
+                    exception_seuil_direction_centimes = $4, aides_deduites = $5, updated_by = $6, lot_prelevement_jour = $8, arret_prelevements_depart_auto = $9, info_avant_echeance = $10, updated_at = now()",
         )
         .bind(etab)
         .bind(r.relances_nocturnes)
@@ -1071,6 +1093,7 @@ impl PgEnt {
         .bind(r.accord_payeur_credit)
         .bind(r.lot_prelevement_jour)
         .bind(r.arret_prelevements_depart_auto)
+        .bind(r.info_avant_echeance)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -1109,8 +1132,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let jour = aujourd_hui();
-        let (deja, nocturnes): (bool, bool) = sqlx::query_as(
-            "SELECT COALESCE(bool_or(passe_facturation_le = $2), false), COALESCE(bool_and(relances_nocturnes), true)
+        let (deja, nocturnes, informer): (bool, bool, bool) = sqlx::query_as(
+            "SELECT COALESCE(bool_or(passe_facturation_le = $2), false), COALESCE(bool_and(relances_nocturnes), true),
+                    COALESCE(bool_and(info_avant_echeance), true)
                FROM ent_fin_parametres WHERE etablissement_id = $1",
         )
         .bind(etab)
@@ -1146,6 +1170,9 @@ impl PgEnt {
         actualiser_toutes_les_relances(&mut tx, etab).await?;
         if nocturnes {
             crate::finances_sepa::proposer_relances_tx(&mut tx, etab, None).await?;
+        }
+        if informer {
+            crate::finances_sepa::informer_echeances_proches_tx(&mut tx, etab, jour).await?;
         }
         sqlx::query(
             "INSERT INTO ent_fin_parametres (etablissement_id, passe_facturation_le) VALUES ($1, $2)

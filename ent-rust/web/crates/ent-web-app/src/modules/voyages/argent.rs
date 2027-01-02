@@ -11,6 +11,7 @@ use ent_web_ui::{Badge, Bouton, ChampTexte, Selection, Squelette, Taille, Varian
 use leptos::prelude::*;
 use uuid::Uuid;
 
+use super::argent_gestes;
 use super::argent_suite;
 use crate::noyau::cle_envoi::CleEnvoi;
 use crate::noyau::coquille::use_droits_moteur;
@@ -152,6 +153,7 @@ pub fn PanneauArgent(
                 <RetourEcriture ecriture=ecriture/>
                 // Hors des listes rechargées : une réponse perdue ne fait pas ressaisir tout le bordereau.
                 {collecte.then(|| view! { <argent_suite::SaisieBordereau id=id version=version ecriture=ecriture/> })}
+                {moteur.get().a_etablissement("voyages.autoriser").then(|| view! { <argent_gestes::PanneauNominatif id=id ecriture=ecriture/> })}
                 {if argent {
                     view! { <Detail id=id version=version ecriture=ecriture/> }.into_any()
                 } else {
@@ -186,6 +188,7 @@ fn Detail(id: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView
         version.get();
         async move { session::client().voyage_argent_demandes(id).await }
     });
+    let autorisations = RwSignal::new(Vec::new());
     view! {
         {move || match paiements.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement du détail…"/> }.into_any(),
@@ -201,7 +204,11 @@ fn Detail(id: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView
                     <ListeAides id=id noms=noms aides=aides ecriture=ecriture/>
                     <argent_suite::PanneauReports id=id lignes=l.clone() ecriture=ecriture/>
                     <argent_suite::PanneauAvoirs id=id noms=noms ecriture=ecriture/>
-                    <argent_suite::PanneauAcomptes id=id version=version ecriture=ecriture/>
+                    <argent_gestes::PanneauPlan id=id lignes=l.clone() ecriture=ecriture/>
+                    <argent_gestes::PanneauFrais id=id noms=noms version=version ecriture=ecriture/>
+                    <argent_suite::PanneauAcomptes id=id version=version autorisations=autorisations ecriture=ecriture/>
+                    <argent_gestes::PanneauContournements id=id version=version autorisations=autorisations ecriture=ecriture/>
+                    <argent_gestes::PanneauExport id=id/>
                     <argent_suite::PanneauBordereaux id=id lignes=l recevoir=true ecriture=ecriture/>
                 }.into_any()
             }
@@ -409,6 +416,7 @@ fn FormulaireAide(id: Uuid, lignes: Vec<LignePaiementVoyage>, ecriture: Ecriture
         <Selection id="voy-aide-part" libelle="Élève et payeur" valeur=part options=choix/>
         <Selection id="voy-aide-source" libelle="Source de l'aide" valeur=source options=sources/>
         <ChampTexte id="voy-aide-montant" libelle="Montant en euros (ex. 80,00)" valeur=montant requis=true inputmode="decimal"/>
+        <p class="voy-note">"N'écrivez aucun détail de situation sociale, de revenus ou de santé : un motif général suffit (« décision de la commission », « report entre frères »)."</p>
         <ChampTexte id="voy-aide-motif" libelle="Motif (neutre)" valeur=motif requis=true/>
         <Bouton
             variante=Variante::Secondaire

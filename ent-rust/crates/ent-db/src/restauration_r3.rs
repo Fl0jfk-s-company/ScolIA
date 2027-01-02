@@ -391,10 +391,11 @@ impl PgEnt {
         jour: NaiveDate,
         total: u32,
         part_option_pct: u32,
+        choix: &HashMap<Uuid, i64>,
     ) -> Result<Vec<PlatPrevu>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lignes = sqlx::query(
-            "SELECT o.code AS code_option, p.libelle, p.categorie
+            "SELECT o.code AS code_option, p.id, p.libelle, p.categorie
                FROM ent_repas_menu m
                JOIN ent_repas_menu_version v
                  ON v.etablissement_id = m.etablissement_id AND v.menu_id = m.id AND v.etat = 'publie'
@@ -402,7 +403,7 @@ impl PgEnt {
                JOIN ent_repas_plat p ON p.etablissement_id = l.etablissement_id AND p.id = l.plat_id
                LEFT JOIN ent_repas_menu_option o ON o.etablissement_id = l.etablissement_id AND o.id = l.option_id
               WHERE m.etablissement_id = $1 AND m.activite_id = $2 AND m.jour = $3
-              ORDER BY l.rang",
+              ORDER BY CASE o.code WHEN 'defaut' THEN 0 WHEN 'a' THEN 1 ELSE 2 END, l.rang",
         )
         .bind(etab)
         .bind(activite)
@@ -410,6 +411,17 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // S-4011 : dès qu'un élève a choisi, les plats suivent les choix et les autres prennent le
+        // premier plat ; sans aucun choix, la part réglée des options reste l'estimation.
+        let ids_plats: Vec<Uuid> = lignes
+            .iter()
+            .filter(|r| r.get::<String, _>("categorie") == "plat")
+            .map(|r| r.get("id"))
+            .collect();
+        let exprimes: i64 = ids_plats.iter().filter_map(|i| choix.get(i)).sum();
+        let par_choix = ids_plats.len() > 1 && exprimes > 0;
+        let autres: i64 = ids_plats.iter().skip(1).filter_map(|i| choix.get(i)).sum();
+        let premier = ids_plats.first().copied();
         let lus: Vec<(Option<String>, String, String)> = lignes
             .iter()
             .map(|r| (r.get("code_option"), r.get("libelle"), r.get("categorie")))
@@ -428,11 +440,22 @@ impl PgEnt {
         let nb = u32::try_from(alternatives.len()).unwrap_or(1).max(1);
         Ok(lus
             .iter()
-            .map(|(option, libelle, categorie)| {
-                let nombre = match option.as_deref() {
-                    Some("a") => principal,
-                    Some("b" | "vegetarien") => autre.div_ceil(nb),
-                    _ => total,
+            .zip(&lignes)
+            .map(|((option, libelle, categorie), r)| {
+                let id: Uuid = r.get("id");
+                let nombre = if par_choix && categorie == "plat" {
+                    let choisis = if Some(id) == premier {
+                        i64::from(total) - autres
+                    } else {
+                        choix.get(&id).copied().unwrap_or(0)
+                    };
+                    u32::try_from(choisis.max(0)).unwrap_or(0)
+                } else {
+                    match option.as_deref() {
+                        Some("a") => principal,
+                        Some("b" | "vegetarien") => autre.div_ceil(nb),
+                        _ => total,
+                    }
                 };
                 PlatPrevu {
                     option: option.clone(),
@@ -442,6 +465,28 @@ impl PgEnt {
                 }
             })
             .collect())
+    }
+
+    /// Premier jour après `apres` où ce service ouvre (jours de la semaine et calendrier) : la date proposée
+    /// d'emblée par l'écran de prévision. À défaut dans les quatre mois, le lendemain.
+    pub async fn repas_prochain_jour_de_service_for_actor(
+        &self,
+        etab: Uuid,
+        role: &str,
+        activite: Uuid,
+        apres: NaiveDate,
+    ) -> Result<NaiveDate, EntDbError> {
+        Self::exiger_self(role)?;
+        let (_, ouverture) = self.repas_service(etab, activite).await?;
+        let demain = apres + chrono::Duration::days(1);
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let fermetures = fermetures_restauration(&mut tx, etab, demain, apres + chrono::Duration::days(120)).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(demain
+            .iter_days()
+            .take(120)
+            .find(|j| service_ouvert_le(ouverture, *j, &fermetures))
+            .unwrap_or(demain))
     }
 
     /// Prévision d'un jour et d'un service (RES-180, 182, 183).
@@ -455,11 +500,18 @@ impl PgEnt {
     ) -> Result<EffectifJour, EntDbError> {
         Self::exiger_self(role)?;
         let (service, ouverture) = self.repas_service(etab, activite).await?;
-        let c = compter(
-            &self
-                .repas_eleves_du_jour(etab, activite, jour, ouverture)
-                .await?,
-        );
+        let eleves = self
+            .repas_eleves_du_jour(etab, activite, jour, ouverture)
+            .await?;
+        let c = compter(&eleves);
+        let mangent: Vec<Uuid> = eleves
+            .iter()
+            .filter(|e| e.statut == StatutDroit::Du)
+            .map(|e| e.eleve_id)
+            .collect();
+        let choix = self
+            .repas_choix_comptes(etab, activite, jour, &mangent)
+            .await?;
         let reglage = self.repas_reglage(etab).await?;
         let aujourdhui = domain_eleve::horloge::date_paris(maintenant);
         let taux = self
@@ -479,6 +531,7 @@ impl PgEnt {
                 jour,
                 c.total,
                 u32::try_from(reglage.part_option_pct).unwrap_or(0),
+                &choix,
             )
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;

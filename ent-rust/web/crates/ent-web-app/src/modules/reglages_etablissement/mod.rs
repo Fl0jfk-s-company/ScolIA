@@ -22,9 +22,9 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::{navigation, session};
 
 use modele::{
-    mention_defaut, options, options_cadre, options_contrat, options_secteur, par_rubrique,
-    preparer_discipline, preparer_dpo, preparer_fiche, texte_de, valeur_saisie, SaisieFiche,
-    DEGRES, JOURS,
+    correspond, mention_defaut, options, options_cadre, options_contrat, options_secteur,
+    par_rubrique, preparer_discipline, preparer_dpo, preparer_fiche, texte_de, valeur_saisie,
+    SaisieFiche, DEGRES, JOURS,
 };
 
 #[component]
@@ -260,20 +260,35 @@ fn SectionPrereglages() -> impl IntoView {
 fn SectionParametres() -> impl IntoView {
     let liste = LocalResource::new(|| async { session::client().parametres_etablissement().await });
     let recharger = Callback::new(move |_| liste.refetch());
+    let recherche = RwSignal::new(String::new());
     view! {
         <section class="reg-section" aria-labelledby="reg-parametres">
             <h2 id="reg-parametres">"Fonctionnement"</h2>
+            <ChampTexte id="reg-recherche" libelle="Chercher un réglage" valeur=recherche genre="search" aide="Exemple : cantine, retard, SMS.".to_string()/>
             {move || match liste.get() {
                 None => view! { <Squelette lignes=5 libelle="Chargement des réglages…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
                 Some(Ok(l)) => par_rubrique(&l)
                     .into_iter()
-                    .map(|(titre, params)| view! {
-                        <h3>{titre}</h3>
-                        {params
+                    .map(|(titre, params)| {
+                        // Masqués et non reconstruits : une saisie en cours et sa version sont gardées.
+                        let visible = |cle: String, libelle: String| {
+                            Memo::new(move |_| correspond(&recherche.get(), &cle, &libelle))
+                        };
+                        let lignes: Vec<_> = params
                             .into_iter()
-                            .map(|p| view! { <Parametre p=p/> })
-                            .collect_view()}
+                            .map(|p| (visible(p.cle.clone(), p.libelle.clone()), p))
+                            .collect();
+                        let montres: Vec<_> = lignes.iter().map(|(v, _)| *v).collect();
+                        view! {
+                            <div hidden=move || !montres.iter().any(|v| v.get())>
+                                <h3>{titre}</h3>
+                                {lignes
+                                    .into_iter()
+                                    .map(|(v, p)| view! { <div hidden=move || !v.get()><Parametre p=p/></div> })
+                                    .collect_view()}
+                            </div>
+                        }
                     })
                     .collect_view()
                     .into_any(),
@@ -534,7 +549,7 @@ fn SectionModules() -> impl IntoView {
             navigation::REFERENTIEL,
         ),
         (
-            "Heures calmes de la messagerie",
+            "Messages remis plus tard le soir et le week-end",
             navigation::MESSAGERIE_PLAGE_CALME,
         ),
         (

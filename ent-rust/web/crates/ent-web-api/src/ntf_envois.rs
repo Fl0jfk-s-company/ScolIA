@@ -143,6 +143,8 @@ pub struct APrevenir {
     pub id: Uuid,
     pub libelle: String,
     pub eleve: Option<String>,
+    #[serde(default)]
+    pub eleve_id: Option<Uuid>,
     pub destinataire: String,
     pub echeance: DateTime<Utc>,
     pub en_retard: bool,
@@ -187,6 +189,9 @@ pub struct Diffusion {
     pub bloquants: Vec<String>,
     pub avertissements: Vec<String>,
     pub remise_simulee: bool,
+    /// Envoi programmé revenu à confirmer : le nombre de destinataires vu auparavant.
+    #[serde(default)]
+    pub public_avant: Option<i32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -197,6 +202,25 @@ pub struct SuiviDiffusion {
     pub exclus: i64,
     pub non_joignables: i64,
     pub relancable: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RapportEnvoi {
+    pub titre: String,
+    pub texte: String,
+    pub lancee_le: Option<DateTime<Utc>>,
+    pub etabli_le: DateTime<Utc>,
+    pub lignes: Vec<LigneRapport>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LigneRapport {
+    pub destinataire: String,
+    pub role: String,
+    pub eleve: Option<String>,
+    pub canaux: String,
+    pub envoye_le: Option<DateTime<Utc>>,
+    pub ouvert_le: Option<DateTime<Utc>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -265,6 +289,10 @@ pub struct SuiviUrgence {
     pub sans_accuse: Vec<SansAccuse>,
     pub non_joignables: i64,
     pub exclus: i64,
+    #[serde(default)]
+    pub delai_median_s: Option<i64>,
+    #[serde(default)]
+    pub delai_dernier_s: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -417,15 +445,25 @@ impl ApiClient {
         &self,
         id: Uuid,
         empreinte: &str,
+        programmee_le: Option<DateTime<Utc>>,
     ) -> Result<Diffusion, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/notifications/diffusions/{id}/confirmer"),
-            Some(json!({ "empreinte": empreinte })),
+            Some(json!({ "empreinte": empreinte, "programmee_le": programmee_le })),
         )
         .await
     }
     /// `geste` : `valider`, `annuler`, `arreter` ou `relancer`.
+    /// Correctif d'un message parti, aux seules personnes qui l'ont reçu : revient « à confirmer ».
+    pub async fn corriger_diffusion(&self, id: Uuid, texte: &str) -> Result<Diffusion, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/notifications/diffusions/{id}/corriger"),
+            Some(json!({ "texte": texte })),
+        )
+        .await
+    }
     pub async fn geste_diffusion(&self, id: Uuid, geste: &str) -> Result<Diffusion, ApiError> {
         self.appel(
             Methode::Post,
@@ -438,6 +476,14 @@ impl ApiClient {
         self.appel(
             Methode::Get,
             &format!("/notifications/diffusions/{id}/suivi"),
+            None,
+        )
+        .await
+    }
+    pub async fn rapport_diffusion(&self, id: Uuid) -> Result<RapportEnvoi, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/notifications/diffusions/{id}/rapport"),
             None,
         )
         .await

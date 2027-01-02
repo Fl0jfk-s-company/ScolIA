@@ -8,6 +8,7 @@ pub mod accompagnants;
 pub mod accompagnes;
 pub mod accompagnes_modele;
 pub mod choix_agent;
+pub mod confiance;
 pub mod convocations;
 pub mod convocations_modele;
 pub mod dispositifs;
@@ -30,6 +31,7 @@ pub mod ppre;
 pub mod reprise;
 pub mod reunions;
 pub mod reunions_modele;
+pub mod signaler;
 pub mod suivi_mesures;
 pub mod suivi_modele;
 
@@ -49,6 +51,7 @@ pub use pilotage::PagePilotageInclusion;
 pub use ppre::{PageMesTutores, PagePpreTutorat};
 pub use reprise::PageRepriseInclusion;
 pub use reunions::{PageMesBilans, PageReunions};
+pub use signaler::PageSignalerBesoin;
 pub use suivi_mesures::PageSuiviMesures;
 
 use ent_web_ui::{EnTetePage, EtatVide, Squelette};

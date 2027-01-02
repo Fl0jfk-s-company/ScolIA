@@ -44,6 +44,7 @@ fn Contenu() -> impl IntoView {
     let liste = LocalResource::new(|| async { session::client().rh_mes_bulletins().await });
     let choisi = RwSignal::new(None::<Uuid>);
     view! {
+        <MesAmenagementsPoste/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement de vos bulletins…"/> }.into_any(),
             Some(Err(ApiError::Introuvable(_))) => view! {
@@ -254,5 +255,23 @@ fn vue_consultation(c: ConsultationDirectionDto) -> impl IntoView {
             <span>{format!("Consulté le {quand} par {}", c.consulte_par)}</span>
             <span class="texte-attenue">{format!("Motif : {}", c.motif)}</span>
         </li>
+    }
+}
+
+/// RHP-202 : le salarié lit les aménagements de son poste ; rien ne s'affiche s'il n'y en a pas.
+#[component]
+fn MesAmenagementsPoste() -> impl IntoView {
+    let miens =
+        LocalResource::new(|| async { session::client().rh_mes_amenagements_poste().await.ok() });
+    view! {
+        {move || miens.get().flatten().filter(|l| !l.is_empty()).map(|l| {
+            let lignes = l.iter().map(crate::modules::paie_sante_securite::phrase_amenagement).collect::<Vec<_>>();
+            view! {
+                <section aria-labelledby="mes-amenagements-poste">
+                    <h2 id="mes-amenagements-poste" class="vs-section-titre">"Aménagements de mon poste"</h2>
+                    <ul>{lignes.into_iter().map(|t| view! { <li>{t}</li> }).collect_view()}</ul>
+                </section>
+            }
+        })}
     }
 }

@@ -13,7 +13,7 @@ mod accords_psy;
 mod cercles;
 mod complements;
 mod social;
-pub use complements::{LienPreoccupation, SuiviSurFiche};
+pub use complements::{LienPreoccupation, StatistiquesSuivi, SuiviSurFiche};
 pub use social::PageSocial;
 mod conservation;
 mod demandes;

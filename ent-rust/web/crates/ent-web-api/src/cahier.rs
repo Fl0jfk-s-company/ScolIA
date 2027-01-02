@@ -8,8 +8,8 @@
 use chrono::NaiveDate;
 use ent_types::cahier::{
     AgendaItemDto, ChargeDto, ContenuSeanceBody, CreerTravailBody, FaitBody, FichierDepotBody,
-    LienCahierDto, RemiseBody, RemiseDto, RetourBody, SeanceCahierDto, SeanceContenuDto,
-    SuiviTravailDto, TravailCreeDto, TravailDto,
+    LienCahierDto, RemiseBody, RemiseDto, RepriseEtatDto, RetourBody, SeanceCahierDto,
+    SeanceContenuDto, SuiviTravailDto, TravailCreeDto, TravailDto,
 };
 use uuid::Uuid;
 
@@ -93,6 +93,17 @@ impl ApiClient {
     ) -> Result<TravailCreeDto, ApiError> {
         self.appel(Methode::Post, "/cahier/travaux", corps(b)?)
             .await
+    }
+
+    /// `POST /cahier/travaux/{id}/retrait` : la direction retire le travail d'un professeur de la diffusion (motif
+    /// obligatoire), quel que soit l'écran où il a été donné.
+    pub async fn cahier_retirer_travail(&self, id: Uuid, motif: &str) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cahier/travaux/{id}/retrait"),
+            Some(serde_json::json!({ "motif": motif })),
+        )
+        .await
     }
 
     /// `DELETE /cahier/travaux/{id}` : supprime un travail (historique conservé).
@@ -232,5 +243,21 @@ impl ApiClient {
         } else {
             lien.url.clone()
         }
+    }
+}
+
+impl ApiClient {
+    /// Reprise de l'ancien cahier : compteurs et quarantaine (direction).
+    pub async fn cdt_reprise(&self) -> Result<RepriseEtatDto, ApiError> {
+        self.appel(Methode::Get, "/cahier/reprise", None).await
+    }
+
+    pub async fn cdt_reprise_classer(&self, id: Uuid) -> Result<serde_json::Value, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cahier/reprise/{id}/classer"),
+            Some(serde_json::json!({})),
+        )
+        .await
     }
 }

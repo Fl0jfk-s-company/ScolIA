@@ -49,8 +49,10 @@ public struct InscriptionActivite: Decodable, Equatable, Identifiable, Sendable 
     /// `inscrit`, `attente`, `attente_autorisation`.
     public let etat: String
     public let eleveLibelle: String
-    public init(id: String, eleveId: String, etat: String, eleveLibelle: String = "") {
-        self.id = id; self.eleveId = eleveId; self.etat = etat; self.eleveLibelle = eleveLibelle
+    /// Absence ou départ annoncé par la famille (l'élève reste attendu).
+    public let annonce: String?
+    public init(id: String, eleveId: String, etat: String, eleveLibelle: String = "", annonce: String? = nil) {
+        self.id = id; self.eleveId = eleveId; self.etat = etat; self.eleveLibelle = eleveLibelle; self.annonce = annonce
     }
 }
 
@@ -281,11 +283,13 @@ public struct SeanceFamille: Decodable, Equatable, Identifiable, Sendable {
     public let etat: String
     public let seanceId: String?
     public let absentAnnonce: Bool?
+    /// Départ anticipé annoncé (`HH:MM:SS`).
+    public let departAnnonce: String?
     public var id: String { jour + ":" + eleveId + ":" + activiteLibelle }
-    public init(eleveId: String, eleveLibelle: String = "", activiteLibelle: String, jour: String, heureDebut: String, heureFin: String, etat: String = "prevue", seanceId: String? = nil, absentAnnonce: Bool? = nil) {
+    public init(eleveId: String, eleveLibelle: String = "", activiteLibelle: String, jour: String, heureDebut: String, heureFin: String, etat: String = "prevue", seanceId: String? = nil, absentAnnonce: Bool? = nil, departAnnonce: String? = nil) {
         self.eleveId = eleveId; self.eleveLibelle = eleveLibelle; self.activiteLibelle = activiteLibelle
         self.jour = jour; self.heureDebut = heureDebut; self.heureFin = heureFin; self.etat = etat
-        self.seanceId = seanceId; self.absentAnnonce = absentAnnonce
+        self.seanceId = seanceId; self.absentAnnonce = absentAnnonce; self.departAnnonce = departAnnonce
     }
 }
 
@@ -318,8 +322,18 @@ public extension ApiClient {
         _ = try await envoyer("POST", "/famille/periscolaire/seances/\(seg(seanceId))/absence", corps: try Self.encodeur.encode(Corps(eleveId: eleveId, absent: absent)), cle: cle)
     }
 
+    func annoncerDepartPeriscolaire(_ seanceId: String, eleveId: String, heure: String?, avec: String?, retirer: Bool, cle: String? = nil) async throws {
+        struct Corps: Encodable { let eleveId: String; let heure: String?; let avec: String?; let retirer: Bool }
+        _ = try await envoyer("POST", "/famille/periscolaire/seances/\(seg(seanceId))/depart", corps: try Self.encodeur.encode(Corps(eleveId: eleveId, heure: heure, avec: avec, retirer: retirer)), cle: cle)
+    }
+
     func demanderInscription(_ activiteId: String, eleveId: String, cle: String? = nil) async throws -> InscriptionActivite {
         try await post("/famille/periscolaire/activites/\(seg(activiteId))/inscription", ["eleve_id": eleveId], cle: cle)
+    }
+
+    /// La famille prend la place proposée (43 PS7) ; le serveur refuse si le délai est passé.
+    func accepterPlaceFamille(_ inscriptionId: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/famille/periscolaire/inscriptions/\(seg(inscriptionId))/accepter", corps: Data("{}".utf8), cle: cle)
     }
 
     func retirerInscriptionFamille(_ inscriptionId: String, cle: String? = nil) async throws -> InscriptionActivite {
@@ -329,13 +343,14 @@ public extension ApiClient {
 
 public enum PeriscolaireFamille {
     public static func inscrit(_ a: ActiviteFamille) -> Bool {
-        ["inscrit", "attente", "attente_autorisation"].contains(a.inscriptionEtat ?? "")
+        ["inscrit", "attente", "attente_autorisation", "proposee"].contains(a.inscriptionEtat ?? "")
     }
 
     public static func libelleEtat(_ etat: String?) -> String {
         switch etat {
         case "inscrit": return "Inscrit"
         case "attente": return "Liste d'attente"
+        case "proposee": return "Une place vous est proposée"
         case "attente_autorisation": return "En attente d'autorisation"
         default: return "Non inscrit"
         }

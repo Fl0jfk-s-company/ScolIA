@@ -1037,6 +1037,10 @@ async fn budget_versions_vote_et_suivi() {
     let det = ent.cg_budget_detail_a(c.etab, c.sec, SEC, v1.id).await.unwrap();
     assert_eq!(det.lignes.len(), 2);
     assert_eq!((det.budget.total_charges_centimes, det.budget.total_produits_centimes), (100_000, 16_000));
+    // Plusieurs lignes : toutes, ou aucune.
+    invalide(ent.cg_budget_lignes_lot_a(c.etab, c.sec, SEC, v1.id, &[ligne("606100", 1), ligne("999999", 1)], t(9, 16)).await);
+    assert_eq!(ent.cg_budget_detail_a(c.etab, c.sec, SEC, v1.id).await.unwrap().budget.total_charges_centimes, 100_000);
+    invalide(ent.cg_budget_proposition_a(c.etab, c.sec, SEC, v1.id, &PropositionBudgetBody::default(), t(9, 16)).await);
 
     // Proposé : lignes figées ; renvoyé en brouillon, elles se rouvrent.
     ent.cg_budget_proposer_a(c.etab, c.sec, SEC, v1.id, t(9, 17)).await.unwrap();
@@ -3417,3 +3421,41 @@ async fn reprise_des_immobilisations_et_colonne_n_moins_1() {
     assert!(etats.lignes.iter().any(|l| l.montant_n1_centimes == Some(90_000)));
 }
 
+
+/// CG2, pré-remplissage (migration 8769) : la proposition rend des lignes, n'écrit rien au budget et laisse son geste au journal.
+#[tokio::test]
+async fn budget_proposition_depuis_un_mois_de_paie() {
+    let Some((ent, cast)) = labo().await else { return };
+    let c = cadre_cg(&ent, &cast).await;
+    donner(&ent, c.etab, c.sec, &["budget.preparer"]).await;
+    let pc = crate::tests_paie_rh1::cadre(&ent, &cast).await;
+    crate::tests_paie_rh2::droits_contrat(&ent, &cast).await;
+    // La masse n'est diffusée qu'à partir de K personnes : six contrats signés et rémunérés.
+    let mut comptes: Vec<Uuid> = cast.profs.iter().chain(&cast.cpes).chain(&cast.directions).map(|p| p.user_id).collect();
+    comptes.sort_unstable();
+    comptes.dedup();
+    assert!(comptes.len() >= 6, "labo : moins de six comptes de personnels");
+    for user in comptes.into_iter().take(6) {
+        let agent = agent_de(&ent, c.etab, user).await;
+        let s = salarie(&ent, &pc, agent).await;
+        let k = ent.rh_preparer_contrat_a(c.etab, pc.gest, SEC, s.id, &crate::tests_paie_rh2::cdi(d(2026, 9, 1)), t(9, 9)).await.unwrap();
+        ent.rh_signer_contrat_a(c.etab, pc.valid, COMPTA, k.id, &crate::tests_paie_rh2::signature(), t(9, 10), d(2026, 9, 1)).await.unwrap();
+        let remuneration = ent_types::paie_rh::FixerRemunerationBody { du: d(2026, 9, 1), salaire_base_mensuel_centimes: 200_000, taux_horaire_centimes: None };
+        ent.rh_fixer_remuneration_a(c.etab, pc.valid, COMPTA, k.id, &remuneration, t(9, 11)).await.unwrap();
+    }
+    donner(&ent, c.etab, c.sec, &["paie.lire_agrege"]).await;
+    let corps = CreerBudgetBody { exercice_id: c.exercice, libelle: "Budget 2026-2027".into(), partir_du_realise_precedent: false };
+    let v1 = ent.cg_creer_budget_a(c.etab, c.sec, SEC, &corps, t(9, 15)).await.unwrap();
+
+    let demande = PropositionBudgetBody { masse_mois: Some(d(2026, 11, 1)), ..Default::default() };
+    let p = ent.cg_budget_proposition_a(c.etab, c.sec, SEC, v1.id, &demande, t(9, 16)).await.unwrap();
+    assert!(p.lignes.iter().any(|l| l.compte_numero == "641000" && l.propose_centimes > 0), "{:?}", p.avertissements);
+    assert!(ent.cg_budget_detail_a(c.etab, c.sec, SEC, v1.id).await.unwrap().lignes.is_empty(), "proposer n'écrit rien");
+    let gestes: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_cg_geste WHERE etablissement_id = $1 AND action = 'budget_proposition' AND objet_id = $2")
+        .bind(c.etab)
+        .bind(v1.id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(gestes, 1);
+}

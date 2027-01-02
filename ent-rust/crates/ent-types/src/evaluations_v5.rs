@@ -233,4 +233,32 @@ pub struct ParcoursPeriodeDto {
     pub enseignements: Vec<EnseignementSuiviDto>,
     pub evaluations: Vec<EvaluationParcoursDto>,
     pub resultats_externes: Vec<ResultatExterneDto>,
+    /// Moyennes mises « en attente » ou « non significatives » dans la période (EVA-170, EVA-171).
+    #[serde(default)]
+    pub statuts: Vec<MoyenneStatutDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoyenneStatutDto {
+    pub cours_id: Uuid,
+    /// `en_attente` ou `non_significative`.
+    pub statut: String,
+}
+
+/// Mettre la moyenne d'un cours « en attente » ou « non significative », ou revenir au calcul (`statut` absent).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PoserMoyenneStatutBody {
+    pub cours_id: Uuid,
+    pub periode_id: Uuid,
+    #[serde(default)]
+    pub statut: Option<String>,
+}
+
+/// Appréciation sans moyenne rendue par un autre organisme (V16), telle que la voit la famille : publiée seulement.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppreciationExterneFamilleDto {
+    pub matiere_libelle: String,
+    pub periode_libelle: String,
+    pub appreciation: String,
+    pub mention: String,
 }

@@ -303,3 +303,28 @@ pub struct DefusionDto {
     pub rendues: i64,
     pub changees: i64,
 }
+
+/// `POST /structure/matieres/importer` (STR-37) : un export STS-web, ou des lignes « code;libellé », en base64.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImporterMatieresDto {
+    pub contenu_base64: String,
+    /// Codes retenus à la validation ; absent : toutes les nouvelles.
+    #[serde(default)]
+    pub codes: Option<Vec<String>>,
+    #[serde(default)]
+    pub apercu: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneImportMatiereDto {
+    pub code: String,
+    pub libelle: String,
+    /// Pourquoi la ligne ne sera pas créée ; absent : nouvelle matière.
+    pub ecartee: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RapportImportMatieresDto {
+    pub lignes: Vec<LigneImportMatiereDto>,
+    pub creees: u32,
+}

@@ -237,6 +237,9 @@ fn libelle_conflit(nature: &str, detail: Option<&str>) -> String {
     match (nature, detail) {
         ("sortie", Some(d)) => format!("En sortie : {d}"),
         ("surveillant_en_sortie", Some(d)) => format!("Surveillant accompagnant la sortie : {d}"),
+        ("surveillant_en_conseil", Some(d)) => {
+            format!("Surveillant attendu en conseil de classe : {d}")
+        }
         ("stage", _) => "En stage".to_string(),
         ("exclusion", _) => "Exclu ce jour-là".to_string(),
         _ => "En sortie".to_string(),

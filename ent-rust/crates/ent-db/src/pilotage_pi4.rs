@@ -17,6 +17,7 @@ use chrono::{Datelike, Duration, NaiveDate};
 use domain_eleve::pilotage::Finesse;
 use domain_eleve::DomainError;
 use ent_auth::Action;
+use std::sync::atomic::{AtomicU64, Ordering};
 use uuid::Uuid;
 
 fn introuvable() -> EntDbError {
@@ -56,6 +57,10 @@ pub const INDICATEURS_PI4: &[(&str, &[&str])] = &[
     ("communication.lecture_informations", &["mois", "annee"]),
     ("personnels.effectifs", &["mois", "annee"]),
     ("democratie.participation", &["annee"]),
+    ("automatismes.effets", &["mois", "annee"]),
+    ("automatismes.non_pertinentes", &["mois", "annee"]),
+    ("services.repas_passages", &["mois", "annee"]),
+    ("services.repas_gaspillage", &["mois", "annee"]),
     ("resultats.reussite_examens", &["annee"]),
 ];
 
@@ -163,6 +168,15 @@ const INSCRIPTION_A_LA_DATE: &str = "i.etat IN ('confirmee','en_cours','terminee
 
 pub(crate) fn inscription_a(jour: &str) -> String {
     INSCRIPTION_A_LA_DATE.replace("{JOUR}", jour)
+}
+
+static CALCULS_OK: AtomicU64 = AtomicU64::new(0);
+static CALCULS_ECHEC: AtomicU64 = AtomicU64::new(0);
+static CALCULS_MICROS: AtomicU64 = AtomicU64::new(0);
+
+/// Cumuls depuis le démarrage : calculs réussis, calculs en échec, durée totale en microsecondes. Aucun identifiant.
+pub fn mesures_calcul_pilotage() -> (u64, u64, u64) {
+    (CALCULS_OK.load(Ordering::Relaxed), CALCULS_ECHEC.load(Ordering::Relaxed), CALCULS_MICROS.load(Ordering::Relaxed))
 }
 
 impl PgEnt {
@@ -584,8 +598,27 @@ impl PgEnt {
             .ok_or_else(|| conflit("aucune donnée à compter pour cette période"))
     }
 
-    /// `Ok(None)` : le port n'a rien à compter pour cette période (rien n'est écrit).
+    /// `Ok(None)` : le port n'a rien à compter pour cette période (rien n'est écrit). Chaque passage est compté et chronométré
+    /// pour la supervision (§ observabilité du socle 47), sans établissement ni valeur.
     async fn pilotage_calculer_interne(
+        &self,
+        etab: Uuid,
+        code: &str,
+        periode: Uuid,
+        declencheur: &str,
+    ) -> Result<Option<Uuid>, EntDbError> {
+        let debut = std::time::Instant::now();
+        let r = self.pilotage_calculer_mesure(etab, code, periode, declencheur).await;
+        let micros = u64::try_from(debut.elapsed().as_micros()).unwrap_or(u64::MAX);
+        CALCULS_MICROS.fetch_add(micros, Ordering::Relaxed);
+        match &r {
+            Ok(_) => CALCULS_OK.fetch_add(1, Ordering::Relaxed),
+            Err(_) => CALCULS_ECHEC.fetch_add(1, Ordering::Relaxed),
+        };
+        r
+    }
+
+    async fn pilotage_calculer_mesure(
         &self,
         etab: Uuid,
         code: &str,
@@ -706,9 +739,9 @@ impl PgEnt {
                         .map_err(db)?;
                     tx.commit().await.map_err(db)?;
                 }
-                Err(_) => {
+                Err(e) => {
                     echecs += 1;
-                    tracing::warn!(%etab, code = %code, "pilotage : recalcul de la file en échec");
+                    tracing::warn!(%etab, code = %code, erreur = %e, "pilotage : recalcul de la file en échec");
                 }
             }
         }

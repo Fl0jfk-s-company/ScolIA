@@ -12,6 +12,7 @@
     "signable": true,
     "destination_libelle": "Paris",
     "prix_centimes": 12000,
+    "inscriptions_closes": false,
     "paiement_modalites": "En trois fois"
   }
   ],

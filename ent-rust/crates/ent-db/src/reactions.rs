@@ -257,6 +257,56 @@ fn message_pour(evt: &EvenementDistribue, prenom: &str) -> Option<Message> {
     }
 }
 
+/// Comptes « parent » à aviser pour un élève ($1 établissement, $2 élève, $3 information de santé).
+const SQL_RESPONSABLES: &str = r#"
+        SELECT DISTINCT l.user_id
+        FROM ent_eleve_lien l
+        JOIN ent_membership m
+          ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
+        WHERE l.etablissement_id = $1 AND l.eleve_id = $2
+          AND m.role = 'parent'
+          AND CASE WHEN $3 THEN EXISTS (SELECT 1 FROM ent_eleve_lien_famille f
+                                         WHERE f.etablissement_id = l.etablissement_id AND f.id = l.id)
+                   ELSE EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique v
+                                 WHERE v.rubrique = 'vie_scolaire' AND v.etablissement_id = l.etablissement_id AND v.id = l.id) END
+          AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve n
+                           WHERE n.etablissement_id = l.etablissement_id AND n.personne_id = l.personne_id
+                             AND n.ne_pas_solliciter)
+          -- Socle 34 S0 (SD-08) : un avis de santé ne va qu'aux titulaires avec autorité, non visés par une
+          -- interdiction, d'un élève mineur (même règle que la lecture, migration 720).
+          AND (NOT $3 OR ent_san_famille_autorisee(l.etablissement_id, l.user_id, l.eleve_id))
+        "#;
+
+/// Compte de l'élève **majeur** (même règle que `EleveDest::SiMajeur` de la brique), sauf « ne pas solliciter ».
+async fn compte_eleve_majeur(tx: &mut PgConnection, etab: Uuid, eleve_id: Uuid) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT c.user_id FROM ent_eleve_compte c
+          WHERE c.etablissement_id = $1 AND c.eleve_id = $2
+            AND ent_internat_eleve_majeur($1, $2, ent_aujourdhui_etab($1, now()))
+            AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve n
+                             WHERE n.etablissement_id = $1 AND n.personne_id = $2 AND n.ne_pas_solliciter)",
+    )
+    .bind(etab)
+    .bind(eleve_id)
+    .fetch_optional(tx)
+    .await
+}
+
+/// Noms de ceux que l'avis d'infirmerie (sans détail médical) atteindra : les mêmes que le consommateur.
+pub(crate) async fn noms_avises_infirmerie(tx: &mut PgConnection, etab: Uuid, eleve_id: Uuid) -> Result<Vec<String>, sqlx::Error> {
+    let mut comptes: Vec<Uuid> = sqlx::query_scalar(SQL_RESPONSABLES)
+        .bind(etab)
+        .bind(eleve_id)
+        .bind(true)
+        .fetch_all(&mut *tx)
+        .await?;
+    comptes.extend(compte_eleve_majeur(&mut *tx, etab, eleve_id).await?);
+    sqlx::query_scalar("SELECT display_name FROM ent_user WHERE id = ANY($1) ORDER BY display_name")
+        .bind(&comptes)
+        .fetch_all(tx)
+        .await
+}
+
 /// Complète l'événement de discipline avec ce que sa charge minimale ne porte pas. `None` : rien à changer.
 /// Une punition « retenue » déjà datée perd son avis (l'avis daté de la planification suffit).
 async fn completer(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<Option<EvenementDistribue>, String> {
@@ -451,34 +501,21 @@ async fn notifier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(),
     // Droits relus maintenant : lien ACTIF (vue unique, S2-1 : ni suspendu ni
     // hors de ses dates) dans cet établissement, droit de voir
     // la vie scolaire, compte « parent » membre de l'établissement.
-    let destinataires: Vec<(Uuid,)> = sqlx::query_as(
-        r#"
-        SELECT DISTINCT l.user_id
-        FROM ent_eleve_lien l
-        JOIN ent_membership m
-          ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
-        WHERE l.etablissement_id = $1 AND l.eleve_id = $2
-          AND m.role = 'parent'
-          AND CASE WHEN $3 THEN EXISTS (SELECT 1 FROM ent_eleve_lien_famille f
-                                         WHERE f.etablissement_id = l.etablissement_id AND f.id = l.id)
-                   ELSE EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique v
-                                 WHERE v.rubrique = 'vie_scolaire' AND v.etablissement_id = l.etablissement_id AND v.id = l.id) END
-          AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve n
-                           WHERE n.etablissement_id = l.etablissement_id AND n.personne_id = l.personne_id
-                             AND n.ne_pas_solliciter)
-          -- Socle 34 S0 (SD-08) : un avis de santé ne va qu'aux titulaires avec autorité, non visés par une
-          -- interdiction, d'un élève mineur (même règle que la lecture, migration 720).
-          AND (NOT $3 OR ent_san_famille_autorisee(l.etablissement_id, l.user_id, l.eleve_id))
-        "#,
-    )
-    .bind(etab)
-    .bind(eleve_id)
-    // Information de santé : tous les responsables au lien actif, indépendamment
-    // du droit « vie scolaire » (la famille doit savoir, sans détail).
-    .bind(evt.event().type_name == "infirmerie.famille_informee")
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(|e| e.to_string())?;
+    // Information de santé : tous les responsables au lien actif, indépendamment du droit « vie scolaire » (la
+    // famille doit savoir, sans détail) ; un élève majeur est avisé lui-même.
+    let sante = evt.event().type_name == "infirmerie.famille_informee";
+    let destinataires: Vec<(Uuid,)> = sqlx::query_as(SQL_RESPONSABLES)
+        .bind(etab)
+        .bind(eleve_id)
+        .bind(sante)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+    let eleve_majeur = if sante {
+        compte_eleve_majeur(&mut *tx, etab, eleve_id).await.map_err(|e| e.to_string())?
+    } else {
+        None
+    };
     let mut destinataires: Vec<Uuid> = destinataires.into_iter().map(|r| r.0).collect();
     if m.kind == KIND_PROCEDURE {
         let jour = evt.event().created_at.date_naive();
@@ -491,6 +528,7 @@ async fn notifier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(),
         destinataires.sort_unstable();
         destinataires.dedup();
     }
+    destinataires.extend(eleve_majeur);
     for user_id in destinataires {
         // Dans l'ENT (idempotent) puis envois e-mail / SMS / push planifiés selon les
         // préférences de la personne (S2-8). Les envois sont expédiés plus tard, hors
@@ -510,7 +548,8 @@ async fn notifier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(),
                 cle_dedup: format!("evt:{}:{}", evt.event().id, m.kind),
                 // Avis d'infirmerie : destinataires choisis sans `peut_voir_vs` (« la famille doit savoir ») ;
                 // l'envoi ne doit donc pas non plus l'exiger (socle 8 N0b, E6).
-                droit_requis: if m.kind == KIND_PROCEDURE {
+                // L'élève avisé de ce qui le concerne n'a pas de « lien » avec lui-même.
+                droit_requis: if m.kind == KIND_PROCEDURE || eleve_majeur == Some(user_id) {
                     None
                 } else if evt.event().type_name == "infirmerie.famille_informee" {
                     Some("lien")
@@ -686,6 +725,8 @@ async fn notifier_relance(tx: &mut PgConnection, evt: &EvenementDistribue) -> Re
     else {
         return Ok(());
     };
+    // Rappel groupé de fin de journée : nombre d'autres appels manquants (texte seulement, jamais le destinataire).
+    let autres = evt.event().payload.get("nb").and_then(|v| v.as_u64()).unwrap_or(1).saturating_sub(1);
     let row: Option<(Uuid, chrono::NaiveDate, String, String, chrono::NaiveTime)> = sqlx::query_as(
         r#"
         SELECT r.destinataire_user_id, r.jour, c.classe, c.matiere_libelle, c.heure_debut
@@ -717,11 +758,12 @@ async fn notifier_relance(tx: &mut PgConnection, evt: &EvenementDistribue) -> Re
     .bind(Uuid::new_v4())
     .bind(etab)
     .bind(user_id)
-    .bind(format!("Appel à faire : {classe}"))
+    .bind(if autres > 0 { format!("Appels non faits : {}", autres + 1) } else { format!("Appel à faire : {classe}") })
     .bind(format!(
-        "L'appel de {matiere} ({classe}) du {} à {} n'est pas fait. Merci de le faire dès que possible.",
+        "L'appel de {matiere} ({classe}) du {} à {} n'est pas fait{}. Merci de le faire dès que possible.",
         jour_fr(Some(&jour.to_string())),
-        heure.format("%H:%M")
+        heure.format("%H:%M"),
+        if autres > 0 { format!(", et {autres} autre(s) de la journée non plus") } else { String::new() }
     ))
     .bind(evt.event().id)
     .execute(&mut *tx)

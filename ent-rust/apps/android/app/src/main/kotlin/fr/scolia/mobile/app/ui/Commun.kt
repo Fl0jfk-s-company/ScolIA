@@ -164,7 +164,7 @@ fun Ligne(titre: String, detail: String?, droite: String? = null, modifier: Modi
             Text(titre, style = MaterialTheme.typography.bodyLarge)
             if (!detail.isNullOrBlank()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (droite != null) Text(droite, style = MaterialTheme.typography.titleMedium)
+        if (droite != null) Text(droite, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 12.dp))
     }
 }
 

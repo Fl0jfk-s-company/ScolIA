@@ -47,6 +47,16 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /cahier/c9/progressions/{id}/archiver`.
+    pub async fn cdt_progression_archiver(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cahier/c9/progressions/{id}/archiver"),
+            None,
+        )
+        .await
+    }
+
     /// `POST /cahier/c9/progressions/{id}/partages`.
     pub async fn cdt_progression_partager(
         &self,

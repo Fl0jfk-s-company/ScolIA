@@ -280,6 +280,14 @@ jobs:
             fi
           done
           echo "OK : ent-api sans feature labo ne contient ni mot de passe public ni route de labo."
+      - name: "MS0 : l'outil de reprise ne lit que des fichiers (ni base ni réseau)"
+        run: |
+          set -eu
+          arbre=$(cargo tree --locked -p ent-reprise -e normal --prefix none)
+          if printf '%s\n' "$arbre" | grep -E '^(sqlx|tokio-postgres|postgres|reqwest|hyper|aws-sdk)[ -]'; then
+            echo "::error::ent-reprise ne doit ouvrir ni base ni connexion réseau"
+            exit 1
+          fi
       - uses: ./.github/actions/arret-rapide
         if: failure()
 
@@ -861,9 +869,11 @@ jobs:
     needs: portee
     if: needs.portee.outputs.frontend == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # 31-12 (paquet 24) : à -j2 rustc d'ent-api est tué faute de mémoire après ~47 min, et le nouvel essai à -j1 ne tient
+    # plus dans 90 min. Directement à -j1, avec la marge des autres compilations lourdes.
+    timeout-minutes: 180
     env:
-      CARGO_BUILD_JOBS: "2"
+      CARGO_BUILD_JOBS: "1"
       LEPTOS_OUTPUT_NAME: ent-web
       LEPTOS_SITE_PKG_DIR: pkg
     defaults:
@@ -894,10 +904,10 @@ jobs:
       - name: En-têtes de sécurité et parité des droits SANS la feature labo (configuration de production, sans base ni backend)
         # Même commande que l'ancien job unique : l'archive des tests est compilée AVEC labo, cette étape garde
         # la vérification de la CSP à nonce et de la parité des droits dans la configuration réelle.
-        # Un essai à -j2 ; tué faute de mémoire : un seul nouvel essai à -j1.
+        # Une compilation à la fois ; en cas d'échec, un seul nouvel essai.
         run: |
           essai() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo test --locked -p ent-web-server --test entetes_securite --test droits_parite; }
-          essai || { echo "::warning::échec ou tué, nouvel essai à -j1"; CARGO_BUILD_JOBS=1 essai; }
+          essai || { echo "::warning::échec ou tué, nouvel essai"; essai; }
 
   # Build de production du WebAssembly (profil wasm-release, wasm-opt, précompression) : seule vérification
   # du paquet envoyé au navigateur. Indépendant du serveur natif (compilé dans frontend-build-serveur).
@@ -906,12 +916,17 @@ jobs:
     needs: portee
     if: needs.portee.outputs.frontend == 'true' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/'))
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 150
     env:
       # 28-12 (paquet 17) : runner perdu après 50 min (mémoire) ; deux compilations à la fois et 20 Go d'échange.
       CARGO_BUILD_JOBS: "2"
       LEPTOS_OUTPUT_NAME: ent-web
       LEPTOS_SITE_PKG_DIR: pkg
+      # 01-01 : « runner perdu » vers 50 min (mémoire) dans 3 courses sur 12. Avant la fusion (PR, file, course à la
+      # main), pas d'optimisation globale (LTO) : le job vérifie que le WebAssembly compile et se précompresse, rien
+      # n'en est livré. La course d'ENT après fusion (push) garde le profil de production complet.
+      CARGO_PROFILE_WASM_RELEASE_LTO: ${{ github.event_name == 'push' && 'true' || 'off' }}
+      CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: ${{ github.event_name == 'push' && '1' || '16' }}
     defaults:
       run:
         working-directory: ent-rust/web
@@ -941,7 +956,14 @@ jobs:
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
+          # 02-01 : la compilation de ent-web-app demande environ 42 Go (27 Go d'échange mesurés) : un second
+          # fichier sur le disque système.
+          sudo fallocate -l 32G /ent-swapfile2
+          sudo chmod 600 /ent-swapfile2
+          sudo mkswap /ent-swapfile2
+          sudo swapon /ent-swapfile2
           free -h
+          df -h / /mnt
       - name: Outils Leptos (versions épinglées, D-010)
         uses: taiki-e/install-action@v2
         with:
@@ -953,7 +975,14 @@ jobs:
           tar xzf binaryen.tar.gz
           echo "${{ runner.temp }}/binaryen-version_123/bin" >> "$GITHUB_PATH"
       - name: Build Leptos du WebAssembly (release, fichiers précompressés)
-        run: cargo leptos build --release --precompress --frontend-only
+        # 02-01 : échange compressé en mémoire (zswap) et compilation plafonnée, pour que l'agent GitHub garde de quoi
+        # répondre (sinon « runner perdu », sans journal). Mêmes options de compilation.
+        run: |
+          echo 1 | sudo tee /sys/module/zswap/parameters/enabled
+          echo zstd | sudo tee /sys/module/zswap/parameters/compressor || true
+          echo 40 | sudo tee /sys/module/zswap/parameters/max_pool_percent
+          sudo -E systemd-run --scope -p MemoryHigh=13G -p CPUWeight=80 -p IOWeight=50 \
+            sudo -E -u "$USER" env "PATH=$PATH" "HOME=$HOME" cargo leptos build --release --precompress --frontend-only
       - name: Taille des fichiers envoyés au navigateur
         run: |
           ls -l target/site/pkg

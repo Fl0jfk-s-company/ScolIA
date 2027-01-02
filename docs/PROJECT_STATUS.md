@@ -4,6 +4,9 @@ Date : 2026-11-05 (mise à jour du 2026-11-04). Branche : `ENT` (D-001).
 Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS_CALL_PROTOTYPE.md`).
 
 ## Assistant : actions à la suite et restes des lots, sans modèle (2026-12-29, branche `claude/assistant-suite`)
+- **Implémenté et testé en local (paquet 29, réglages)** : recherche et groupes sur la page des réglages, libellés plus courts, part du plafond SMS gardée pour les urgences (EQ063, partiel). Suivi des 147 points d'équilibre tenu dans l'audit du 1er janvier 2027.
+- **Implémenté et testé en local (paquet 29, suite)** : séances de retenue créées seules hors vacances (EQ072) et départs planifiés appliqués le lendemain sauf blocage (EQ074), tous deux réglables ; boîtes de service fermées en vacances, réglable (EQ105) ; catégories de prêt CDI posées à la première carte (EQ146) ; les deux réglages d'heures calmes gardés (rôles différents) et renommés.
+- **Implémenté et testé en local (réglages des paquets 24 à 28)** : jour du rappel de réservation cantine, horizon de réservation au CDI, avis avant échéance, jour du résumé de pilotage, pièce comptable manquante et rappel des prêts avant départ réglables, chaque réglage du lot couvert par un essai ; le reste figé est listé dans l'audit des réglages du 1er janvier 2027.
 - **Implémenté et testé en local** : absence annoncée enchaînable avec les messages (web, Android, iOS) ; tri des nouveaux messages d'une boîte, dates d'une convocation recopiée, qui peut venir chercher un élève, mes absences.
 - **Pas encore** : familles dans l'assistant, extraction de PDF, traduction des pièces, compilation des applications Android et iOS, contre-revue, CI, versement. Détail : `docs/socles/IA_METIERS_1_LIVRAISON.md`.
 
@@ -13,6 +16,7 @@ Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS
 - **Limites** : réexamen demandé depuis le web seulement ; droits contrôlés par rôle (pas d'actions D-017 dédiées, pas de rôle DPO) ; le « pont des rôles réservés » permet encore à la direction de lire un fil ordinaire sans motif (la supervision devait être le seul accès hors participation) ; retrait par modération refusé sur un fil gelé ; export sans les fichiers joints.
 
 ## Restes messagerie, conseils et services (2026-12-28, branche `claude/project-thread-u86lve`)
+- **Implémenté et testé en local (heures calmes de l'établissement)** : début, fin, samedi, dimanche, SMS pour les avis importants et application à tous les envois (éteinte au départ), dans « Réglages de l'établissement ». Ils n'étaient modifiables nulle part.
 - **Implémenté et testé en local** (serveur, web, cœur Android) : fils de classe et de délégués, bilan des règles, bilan de fin de cycle, suivi des plans de l'assistant, dictée sur l'appareil, heures de l'année, référentiel de diplôme. Détail et limites : `docs/socles/RESTES_MESSAGERIE_CONSEILS_SERVICES_LIVRAISON.md`.
 - **Pas encore** : compilation des écrans Android et iOS, contre-revue, CI, versement sur `ENT`.
 

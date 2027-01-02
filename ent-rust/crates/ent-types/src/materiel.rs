@@ -70,10 +70,18 @@ pub struct InterventionDto {
     pub version: i32,
     pub cree_le: DateTime<Utc>,
     pub mienne: bool,
+    #[serde(default)]
+    pub salle_id: Option<Uuid>,
+    /// La salle est fermée à cause de cette demande.
+    #[serde(default)]
+    pub salle_fermee: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InterventionSaisieDto {
+    /// Code lu dans la salle : il la désigne et sert de lieu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub salle_code: Option<String>,
     pub bien_id: Option<Uuid>,
     pub lieu_libelle: Option<String>,
     pub nature: String,
@@ -281,4 +289,40 @@ pub struct MonPretDto {
     pub en_retard: bool,
     /// Prénom de l'enfant quand le prêt est le sien (espace famille).
     pub enfant: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SousCategorieDto {
+    pub id: Uuid,
+    /// Famille fournie par ENT (les barèmes et durées de prêt s'appliquent à elle).
+    pub categorie: String,
+    pub libelle: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SousCategorieSaisieDto {
+    pub categorie: String,
+    pub libelle: String,
+}
+
+/// Un bien classé ou un badge d'accès.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClassementDto {
+    pub bien_id: Uuid,
+    pub etiquette: String,
+    pub libelle: String,
+    pub sous_categorie: Option<String>,
+    pub badge: bool,
+    /// Désactivation à faire dans le système d'accès (demandée, ou badge perdu).
+    pub a_desactiver: bool,
+    pub desactive: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClassementSaisieDto {
+    pub etiquette: String,
+    #[serde(default)]
+    pub sous_categorie_id: Option<Uuid>,
+    #[serde(default)]
+    pub badge: bool,
 }

@@ -199,6 +199,47 @@ impl Champs {
     }
 }
 
+/// Inscrit l'intervention au cahier de textes, sur une séance de la classe ce jour-là.
+#[component]
+fn AuCahier(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    view! {
+        <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>
+            "Inscrire au cahier de textes"
+        </Bouton>
+        {move || ouvert.get().then(|| {
+            let seances = LocalResource::new(move || async move { session::client().programme_cahier_seances(id).await });
+            move || match seances.get() {
+                None => view! { <p>"Chargement des séances…"</p> }.into_any(),
+                Some(Err(e)) => view! { <p role="alert">{e.to_string()}</p> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p>"Vous n'avez pas de séance avec cette classe ce jour-là."</p> }.into_any(),
+                Some(Ok(l)) => l
+                    .into_iter()
+                    .map(|s| {
+                        let sid = s.seance_id;
+                        view! {
+                            <Bouton
+                                variante=Variante::Secondaire
+                                taille=Taille::Compacte
+                                en_cours=ecriture.en_cours
+                                on_click=Callback::new(move |_| {
+                                    ecriture.lancer(async move {
+                                        session::client().programme_cahier_inscrire(id, sid).await?;
+                                        Ok("Inscrit au cahier de textes.".to_string())
+                                    });
+                                })
+                            >
+                                {format!("{}–{} {}", s.heure_debut, s.heure_fin, s.matiere_libelle)}
+                            </Bouton>
+                        }
+                    })
+                    .collect_view()
+                    .into_any(),
+            }
+        })}
+    }
+}
+
 #[component]
 fn DetailProgramme(id: Uuid) -> impl IntoView {
     let detail =
@@ -448,6 +489,7 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                                                                         on_confirmer=Callback::new(move |_| decider("refuse"))
                                                                     />
                                                                 })}
+                                                                {(p.statut == "valide" && p.jour.is_some()).then(|| view! { <AuCahier id=pid ecriture=ecriture/> })}
                                                                 {p.je_peux_modifier.then(|| view! {
                                                                     <Bouton
                                                                         variante=Variante::Discret
@@ -554,7 +596,6 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                             <ChampTexte id="prg-lieu" libelle="Salle ou lieu" valeur=champs.lieu/>
                             <SallesLibres
                                 choix=champs.choix
-                                ecriture=ecriture
                                 id="prg-salle"
                                 creneau=Callback::new(move |_| salle_libre::creneau(&champs.jour.get_untracked(), &champs.debut.get_untracked(), &champs.fin.get_untracked()))
                             />

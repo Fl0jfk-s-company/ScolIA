@@ -5,12 +5,13 @@
 //! sont décidés par le serveur ; ce client ne fait que relayer.
 
 use chrono::NaiveDate;
+use ent_types::finances::{AlternanceConsoBody, AlternanceConsoDto};
 use ent_types::finances_comptes::{
     AccuseDemandeDto, CompteDto, CompteEnfantDto, CompteIncompletDto, ConsequenceDto,
-    DesignationAAccepterDto, DesignationMandatBody, GuichetCompteDto, GuichetPayeurDto,
-    JournalLigneDto, MonCompteDto, PayeursDto, PriseEnChargeDto, RapportAlertesDto,
-    RapportRepriseDto, RegleFratrieDto, ResultatConsequencesDto, ResultatDesignationDto, TacheDto,
-    TrancheImposeeBody,
+    DesignationAAccepterDto, DesignationEnAttenteDto, DesignationMandatBody, GuichetCompteDto,
+    GuichetPayeurDto, JournalLigneDto, MonCompteDto, PayeursDto, PriseEnChargeDto,
+    RapportAlertesDto, RapportRepriseDto, RegleFratrieDto, ResultatConsequencesDto,
+    ResultatDesignationDto, TacheDto, TrancheImposeeBody,
 };
 use serde::Serialize;
 use uuid::Uuid;
@@ -40,6 +41,14 @@ pub struct SaisieDesignation {
     pub parts: Vec<SaisiePart>,
     pub date_effet: NaiveDate,
     pub piece: Option<SaisiePiece>,
+    pub motif: Option<String>,
+}
+
+/// Corps de `POST /finances/eleves/{id}/payeur-majeur` : catégories vides = tout passe à l'élève.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SaisiePayeurMajeur {
+    pub date_effet: NaiveDate,
+    pub categories: Vec<String>,
     pub motif: Option<String>,
 }
 
@@ -126,13 +135,36 @@ impl ApiClient {
         &self,
         compte: Uuid,
         auth: &str,
+        motif: &str,
     ) -> Result<GuichetCompteDto, ApiError> {
-        self.appel(
-            Methode::Get,
-            &format!("/finances/guichet/comptes/{compte}?auth={auth}"),
-            None,
-        )
-        .await
+        let chemin = format!("/finances/guichet/comptes/{compte}");
+        match motif.trim() {
+            "" => {
+                self.appel(Methode::Get, &format!("{chemin}?auth={auth}"), None)
+                    .await
+            }
+            m => {
+                let corps = serde_json::json!({ "auth": auth, "motif": m });
+                self.appel(Methode::Post, &chemin, Some(corps)).await
+            }
+        }
+    }
+
+    /// `GET /finances/comptes-proteges` : comptes désignés et protection d'office des familles du personnel.
+    pub async fn finances_protections(
+        &self,
+    ) -> Result<ent_types::finances::ProtectionsDto, ApiError> {
+        self.appel(Methode::Get, "/finances/comptes-proteges", None)
+            .await
+    }
+
+    pub async fn finances_regler_protection(
+        &self,
+        b: &ent_types::finances::ProtectionCompteBody,
+    ) -> Result<ent_types::finances::ProtectionsDto, ApiError> {
+        let corps = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, "/finances/comptes-proteges", Some(corps))
+            .await
     }
 
     /// `GET /finances/comptes?pour_choix=true` : tous les comptes débiteurs, pour choisir un foyer (`facturation.lire`).
@@ -142,6 +174,30 @@ impl ApiClient {
     }
 
     /// `GET /finances/eleves/{id}/comptes-payeurs` : les comptes qui paient pour l'enfant et ce qui leur manque.
+    pub async fn finances_alternance(&self, eleve: Uuid) -> Result<AlternanceConsoDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/eleves/{eleve}/alternance"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn finances_regler_alternance(
+        &self,
+        eleve: Uuid,
+        actif: bool,
+    ) -> Result<AlternanceConsoDto, ApiError> {
+        let corps = serde_json::to_value(AlternanceConsoBody { actif })
+            .map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/finances/eleves/{eleve}/alternance"),
+            Some(corps),
+        )
+        .await
+    }
+
     pub async fn finances_comptes_de_l_eleve(
         &self,
         eleve: Uuid,
@@ -240,12 +296,12 @@ impl ApiClient {
     }
 
     /// `PUT /finances/regle-fratrie`.
-    pub async fn finances_regler_fratrie(&self, par_foyer_de_vie: bool) -> Result<(), ApiError> {
+    pub async fn finances_regler_fratrie(&self, regle: RegleFratrieDto) -> Result<(), ApiError> {
         let _: serde_json::Value = self
             .appel(
                 Methode::Put,
                 "/finances/regle-fratrie",
-                Some(serde_json::json!({ "par_foyer_de_vie": par_foyer_de_vie })),
+                Some(serde_json::json!(regle)),
             )
             .await?;
         Ok(())
@@ -276,6 +332,49 @@ impl ApiClient {
         self.appel(
             Methode::Post,
             &format!("/finances/eleves/{eleve}/designations"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `GET /finances/eleves/{id}/designations` : les répartitions qui ne sont pas encore en vigueur.
+    pub async fn finances_designations_en_attente(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<DesignationEnAttenteDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/eleves/{eleve}/designations"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /finances/designations/{groupe}/piece` : la pièce de répartition met la proposition en vigueur.
+    pub async fn finances_joindre_piece_designation(
+        &self,
+        groupe: Uuid,
+        piece: &SaisiePiece,
+    ) -> Result<ResultatDesignationDto, ApiError> {
+        let corps = serde_json::json!({ "piece": piece });
+        self.appel(
+            Methode::Post,
+            &format!("/finances/designations/{groupe}/piece"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `POST /finances/eleves/{id}/payeur-majeur` : le paiement passe à l'élève majeur, après son acceptation.
+    pub async fn finances_transferer_payeur_majeur(
+        &self,
+        eleve: Uuid,
+        saisie: &SaisiePayeurMajeur,
+    ) -> Result<ResultatDesignationDto, ApiError> {
+        let corps = serde_json::to_value(saisie).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/finances/eleves/{eleve}/payeur-majeur"),
             Some(corps),
         )
         .await
@@ -431,10 +530,14 @@ impl ApiClient {
 
     /// `GET /finances/journal?limite=` : le journal financier (ajout seul). `facturation.journal` voit tout ; un autre
     /// membre de la facturation ne voit que ses propres gestes. 500 lignes au plus.
-    pub async fn finances_journal(&self, limite: u32) -> Result<Vec<JournalLigneDto>, ApiError> {
+    pub async fn finances_journal(
+        &self,
+        limite: u32,
+        iban: bool,
+    ) -> Result<Vec<JournalLigneDto>, ApiError> {
         self.appel(
             Methode::Get,
-            &format!("/finances/journal?limite={limite}"),
+            &format!("/finances/journal?limite={limite}&iban={iban}"),
             None,
         )
         .await

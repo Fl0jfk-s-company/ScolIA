@@ -15,6 +15,26 @@ fn corps<T: serde::Serialize>(valeur: &T) -> Result<Option<serde_json::Value>, A
 }
 
 impl ApiClient {
+    /// `POST /eva/v3f/dupliquer` : copie, sans résultats, dans un de ses cours.
+    pub async fn eva3f_dupliquer(&self, b: &DupliquerBody) -> Result<DuplicationDto, ApiError> {
+        self.appel(Methode::Post, "/eva/v3f/dupliquer", corps(b)?)
+            .await
+    }
+
+    /// Détail par exercice d'une note publiée, si le professeur a choisi de le montrer.
+    pub async fn eva3f_detail_famille(
+        &self,
+        eleve: Uuid,
+        evaluation: Uuid,
+    ) -> Result<DetailFamilleDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eva/v3f/eleves/{eleve}/evaluations/{evaluation}/detail"),
+            None,
+        )
+        .await
+    }
+
     /// `GET /eva/v3f/evaluations/{id}/bareme`.
     pub async fn eva3f_bareme(&self, evaluation: Uuid) -> Result<BaremeDetailleDto, ApiError> {
         self.appel(

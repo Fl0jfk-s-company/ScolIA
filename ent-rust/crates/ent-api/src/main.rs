@@ -514,6 +514,11 @@ async fn run_api() {
         .expect("serve");
     })
     .await;
+    // Sondages anonymes : ce qui attendait encore d'être écrit survit au redémarrage, chiffré.
+    let sauvees = state.ent.frm_anonyme_sauver_file().await;
+    if sauvees > 0 {
+        tracing::info!(sauvees, "réponses anonymes en attente mises à l'abri");
+    }
     tracing::info!("ent-api arrêté proprement");
 }
 

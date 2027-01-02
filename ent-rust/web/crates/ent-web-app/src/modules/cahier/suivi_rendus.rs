@@ -6,7 +6,7 @@
 //! Charte : tableau dense pour la saisie, un seul accent bleu, rien de décoratif.
 
 use ent_web_api::cahier_c5_types::{
-    CritereDto, DelaiAttenteDto, RelanceBody, RetourC5Body, SuiviC5Dto,
+    CritereDto, DelaiAttenteDto, DepotAuNomBody, RelanceBody, RetourC5Body, SuiviC5Dto,
 };
 use ent_web_api::depot_fichier;
 use ent_web_ui::{
@@ -85,6 +85,7 @@ fn Tableau(suivi: SuiviC5Dto, on_change: Callback<()>) -> impl IntoView {
         .collect();
     let selection = StoredValue::new(selection);
     let corrige = RwSignal::new(None::<Uuid>);
+    let depot_pour = RwSignal::new(None::<(Uuid, String)>);
     let statut_constat = RwSignal::new("excuse".to_string());
     let jour = RwSignal::new(String::new());
     let heure = RwSignal::new("08:00".to_string());
@@ -320,6 +321,8 @@ fn Tableau(suivi: SuiviC5Dto, on_change: Callback<()>) -> impl IntoView {
                                 let statut = l.statut.clone().unwrap_or_else(|| "attendu".into());
                                 let nom = format!("{} {}", l.nom, l.prenom);
                                 let nom_case = nom.clone();
+                                let nom_depot = nom.clone();
+                                let nom_depot_cb = StoredValue::new(nom.clone());
                                 let dernier = l.dernier_depot_le.map(date_heure_paris).unwrap_or_else(|| "—".into());
                                 let retour = libelle_retour(&l.retour);
                                 let remise = l.remise_id;
@@ -341,6 +344,8 @@ fn Tableau(suivi: SuiviC5Dto, on_change: Callback<()>) -> impl IntoView {
                                         <td>{retour}</td>
                                         <td>{avis}</td>
                                         <td>
+                                            <Bouton variante=Variante::Secondaire taille=Taille::Compacte libelle_accessible=format!("Déposer à la place de {}", nom_depot)
+                                                on_click=Callback::new(move |_| depot_pour.set(Some((eleve, nom_depot_cb.get_value()))))>"Déposer à sa place"</Bouton>
                                             {remise.map(|r| view! {
                                                 <Bouton variante=Variante::Secondaire taille=Taille::Compacte libelle_accessible=aria
                                                     on_click=Callback::new(move |_| corrige.set(Some(r)))>"Corriger"</Bouton>
@@ -353,6 +358,7 @@ fn Tableau(suivi: SuiviC5Dto, on_change: Callback<()>) -> impl IntoView {
                     </tbody>
                 </table>
             </div>
+            {move || depot_pour.get().map(|(e, nom)| view! { <DepotAuNom travail=travail eleve=e nom=nom on_fermer=Callback::new(move |_| depot_pour.set(None)) on_change=on_change/> })}
             {move || corrige.get().map(|r| view! { <PanneauRetour remise=r on_fermer=Callback::new(move |_| corrige.set(None)) on_change=on_change/> })}
         })}
     }
@@ -362,6 +368,7 @@ fn Tableau(suivi: SuiviC5Dto, on_change: Callback<()>) -> impl IntoView {
 #[component]
 fn PanneauRetour(remise: Uuid, on_fermer: Callback<()>, on_change: Callback<()>) -> impl IntoView {
     let ecriture = Ecriture::nouveau(on_change);
+    let vers = RwSignal::new("cpe".to_string());
     let commentaire = RwSignal::new(String::new());
     let refaire_jour = RwSignal::new(String::new());
     let refaire_heure = RwSignal::new("23:59".to_string());
@@ -461,6 +468,17 @@ fn PanneauRetour(remise: Uuid, on_fermer: Callback<()>, on_change: Callback<()>)
                 <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| enregistrer(true))>"Rendre la copie"</Bouton>
                 <Bouton variante=Variante::Secondaire on_click=on_fermer>"Fermer"</Bouton>
             </div>
+            <div class="cdt-form">
+                <Selection id="cdt-signaler-vers" libelle="Signaler cette copie (contenu inquiétant)" valeur=vers
+                    options={vec![("cpe".into(), "À la CPE".into()), ("direction".into(), "À la direction".into()), ("protection".into(), "À la cellule de protection".into())]}/>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    let v = vers.get_untracked();
+                    ecriture.lancer(async move {
+                        session::client().cdt_copie_signaler(remise, &v).await?;
+                        Ok("Copie signalée. La personne choisie la lira depuis l'application.".to_string())
+                    });
+                })>"Signaler"</Bouton>
+            </div>
             <p class="cdt-travail__detail">
                 "La note se saisit dans le module Évaluations ; elle n'apparaît ici que si vous la liez et choisissez de la montrer."
             </p>
@@ -531,5 +549,79 @@ fn DemandeDelai(d: DelaiAttenteDto, ecriture: Ecriture) -> impl IntoView {
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| decider(false))>"Refuser"</Bouton>
             </div>
         </li>
+    }
+}
+
+/// Dépôt pour un élève qui ne peut pas le faire (panne, matériel) : marqué « déposé par » au nom du professeur.
+#[component]
+fn DepotAuNom(
+    travail: Uuid,
+    eleve: Uuid,
+    nom: String,
+    on_fermer: Callback<()>,
+    on_change: Callback<()>,
+) -> impl IntoView {
+    let ecriture = Ecriture::nouveau(on_change);
+    let texte = RwSignal::new(String::new());
+    let fichier = RwSignal::new(None::<FichierChoisi>);
+    let err_fichier = RwSignal::new(None::<String>);
+    let champ = NodeRef::<leptos::html::Input>::new();
+    let choisir = move |_| {
+        let Some(input) = champ.get() else { return };
+        spawn_local(async move {
+            match lire_fichier_choisi(&input).await {
+                Lecture::Aucun => fichier.set(None),
+                Lecture::Fichier(f) => {
+                    err_fichier.set(None);
+                    fichier.set(Some(f));
+                }
+                Lecture::Refuse(m) => {
+                    fichier.set(None);
+                    input.set_value("");
+                    err_fichier.set(Some(m));
+                }
+            }
+        });
+    };
+    let deposer = move |_| {
+        let t = Some(texte.get_untracked()).filter(|t| !t.trim().is_empty());
+        let f = fichier.get_untracked();
+        if t.is_none() && f.is_none() {
+            ecriture
+                .erreur
+                .set(Some("Ajoutez un texte ou un fichier.".into()));
+            return;
+        }
+        let b = DepotAuNomBody {
+            eleve_id: eleve,
+            texte: t,
+            fichiers: f
+                .iter()
+                .map(|f| depot_fichier(&f.nom, &f.mime, &f.octets))
+                .collect(),
+        };
+        ecriture.lancer(async move {
+            let r = session::client().cdt_deposer_au_nom(travail, &b).await?;
+            Ok(format!(
+                "Dépôt n° {} enregistré à la place de l'élève.",
+                r.numero
+            ))
+        });
+    };
+    view! {
+        <section class="cdt-seance" aria-label="Dépôt à la place d'un élève">
+            <h2 class="cdt-travail__titre">{format!("Déposer à la place de {nom}")}</h2>
+            <RetourEcriture ecriture=ecriture/>
+            <ZoneTexte id="cdt-aunom-texte" libelle="Texte" valeur=texte/>
+            <div class="ui-champ">
+                <label class="ui-champ__libelle" for="cdt-aunom-fichier">"Fichier"</label>
+                <input id="cdt-aunom-fichier" class="ui-champ__controle" type="file" node_ref=champ on:change=choisir/>
+                {move || err_fichier.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
+            </div>
+            <div class="cdt-actions">
+                <Bouton en_cours=ecriture.en_cours on_click=Callback::new(deposer)>"Déposer"</Bouton>
+                <Bouton variante=Variante::Secondaire on_click=on_fermer>"Fermer"</Bouton>
+            </div>
+        </section>
     }
 }

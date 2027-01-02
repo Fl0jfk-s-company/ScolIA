@@ -1131,7 +1131,7 @@ pub async fn charger_cloture_t1(v: &mut Vie<'_>) -> Result<(usize, usize), Erreu
                 &GenererBulletinsBody {
                     classe_id: classe,
                     periode_id: t1.id,
-                    motif: Some("Génération du jeu de démonstration".into()), sans_conseil: false },
+                    motif: Some("Génération du jeu de démonstration".into()), sans_conseil: true },
             )
             .await
             .map_err(etape("génération des bulletins"))?;
@@ -1253,6 +1253,68 @@ pub async fn charger_demandes(v: &mut Vie<'_>) -> Result<usize, ErreurDemo> {
         }
     }
     Ok(n)
+}
+
+/// Quelques conseils du 1er trimestre vont jusqu'au procès-verbal validé (ceux que le jeu donne « signé ») : sans eux,
+/// la démo ne montre ni le procès-verbal ni son versement au registre annuel. Chaque étape passe par le service métier,
+/// à la date du conseil, par sa présidence. Rejouable : un conseil déjà sorti de la planification est laissé tel quel.
+pub async fn charger_pv_conseils(v: &mut Vie<'_>) -> Result<usize, ErreurDemo> {
+    use ent_types::conseils::{ArretEnLotDto, PvSaisieDto};
+    let Some(s) = v.jeu.tables.get("18c_conseils_seances") else {
+        return Ok(0);
+    };
+    let (cl, per, pres, pv) = (
+        s.colonne("classe"),
+        s.colonne("periode"),
+        s.colonne("president_id"),
+        s.colonne("pv_etat"),
+    );
+    let el = v.jeu.tables.get("11_eleves").ok_or(ErreurDemo::Lecture("11_eleves".into()))?;
+    let (e_id, e_classe) = (el.colonne("id"), el.colonne("classe"));
+    let ctx = crate::charger_modules::contexte(v.ent, v.jeu, v.etab).await?;
+    let mut faits = 0;
+    for i in (0..cl.len()).filter(|&i| per[i] == "T1" && pv[i] == "signe").take(3) {
+        let Some(&classe) = ctx.classes.get(cl[i]) else {
+            continue;
+        };
+        let Some(conseil) = v
+            .ent
+            .lister_conseils_a(v.etab, v.admin, "admin", None, Some(classe))
+            .await
+            .map_err(etape("conseils de la classe"))?
+            .into_iter()
+            .find(|c| c.etat == "planifie" && c.debut < v.maintenant)
+        else {
+            continue;
+        };
+        let p = v.personnel(pres[i]).await?;
+        let (ent, etab, le) = (v.ent, v.etab, conseil.debut + chrono::Duration::minutes(30));
+        let eleves: Vec<Uuid> = (0..e_id.len())
+            .filter(|&k| e_classe[k] == cl[i])
+            .filter_map(|k| v.eleve(e_id[k]))
+            .collect();
+        let deroulement = async {
+            ent.convoquer_conseil_a(etab, p.user, &p.role, conseil.id).await?;
+            ent.ouvrir_preparation_a(etab, p.user, &p.role, conseil.id, le).await?;
+            ent.ouvrir_seance_a(etab, p.user, &p.role, conseil.id, le).await?;
+            ent.arreter_en_lot_a(etab, p.user, &p.role, conseil.id, &ArretEnLotDto { eleve_ids: eleves }, le).await?;
+            ent.cloturer_seance_a(etab, p.user, &p.role, conseil.id, le).await?;
+            let saisie = PvSaisieDto {
+                texte_synthese: Some(format!(
+                    "Conseil de classe de {} : trimestre d'installation satisfaisant, travail régulier attendu au suivant.",
+                    cl[i]
+                )),
+                interventions_delegues: Some("Les délégués demandent un meilleur étalement des évaluations.".into()),
+            };
+            let brouillon = ent.noter_pv_a(etab, p.user, &p.role, conseil.id, &saisie, le).await?;
+            ent.valider_pv_a(etab, p.user, &p.role, conseil.id, brouillon.version, le).await
+        };
+        match deroulement.await {
+            Ok(_) => faits += 1,
+            Err(e) => eprintln!("procès-verbal du conseil {} non établi : {e}", cl[i]),
+        }
+    }
+    Ok(faits)
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@
 //! serveur décide ; l'écran traite le refus.
 //! Réactivité fine : un jeu de signaux par ligne.
 
+use crate::noyau::coquille::use_droits_moteur;
 use chrono::NaiveDate;
 use ent_types::assiduite::{CorrigerLigneBody, HistoLigneDto, IncoherenceV2Dto, LotFeuilleBody};
 use ent_web_api::ApiError;
@@ -88,7 +89,7 @@ pub fn FeuilleAppel(creneau_id: Uuid, jour: NaiveDate) -> impl IntoView {
                     echec.set(None);
                     feuille.refetch();
                 });
-                view! { <EcranFeuille feuille=f echec=echec on_fait=fait recharger=recharger/> }.into_any()
+                view! { <EcranFeuille feuille=f jour=jour echec=echec on_fait=fait recharger=recharger/> }.into_any()
             }
         }}
     }
@@ -97,6 +98,7 @@ pub fn FeuilleAppel(creneau_id: Uuid, jour: NaiveDate) -> impl IntoView {
 #[component]
 fn EcranFeuille(
     feuille: FeuilleV2,
+    jour: NaiveDate,
     echec: RwSignal<Option<EchecEnvoi>>,
     on_fait: Callback<()>,
     recharger: Callback<()>,
@@ -104,6 +106,7 @@ fn EcranFeuille(
     let etat = feuille.etat;
     let en_cours_appel = etat == EtatAppel::EnCours;
     let appel_id = feuille.appel_id;
+    let jour_seance = feuille.jour;
     let total = feuille.eleves.len();
     let eleves = StoredValue::new(feuille.eleves.clone());
     let lignes: Vec<LigneVue> = feuille
@@ -119,13 +122,19 @@ fn EcranFeuille(
 
     // INC-162 : les mesures en vigueur, en libellés seulement, pour les élèves de cette feuille. Sans droit : rien.
     let ids: Vec<Uuid> = feuille.eleves.iter().map(|e| e.eleve_id).collect();
+    let moteur = use_droits_moteur();
+    // Le droit est lu avant de demander : sans lui (vie scolaire, par exemple), aucune requête n'est faite.
+    let peut = Memo::new(move |_| moteur.get().peut_lire_amenagements());
     let amenages = LocalResource::new(move || {
-        let ids = ids.clone();
+        let demande = a_demander(peut.get(), &ids);
         async move {
-            session::client()
-                .inclusion_amenages_parmi(&ids)
-                .await
-                .unwrap_or_default()
+            match demande {
+                Some(ids) => session::client()
+                    .inclusion_amenages_parmi(&ids)
+                    .await
+                    .unwrap_or_default(),
+                None => Vec::new(),
+            }
         }
     });
     provide_context(Amenages(Signal::derive(move || {
@@ -139,6 +148,25 @@ fn EcranFeuille(
             })
             .collect()
     })));
+
+    // VI3 : la mention « suit à distance » du jour de la feuille. Sans droit : rien.
+    let distances = LocalResource::new(move || async move {
+        session::client()
+            .visio_distances(jour, jour)
+            .await
+            .unwrap_or_default()
+    });
+    provide_context(ADistance(Signal::derive(move || {
+        distances
+            .get()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|d| d.eleve_id)
+            .collect()
+    })));
+    provide_context(APrevenirEleves(
+        crate::modules::notifications::vie_scolaire::eleves_a_prevenir(),
+    ));
 
     let recherche = RwSignal::new(String::new());
     let filtre = RwSignal::new(None::<Choix>);
@@ -538,6 +566,7 @@ fn EcranFeuille(
                 <Statistique libelle="Ailleurs" valeur=Signal::derive(move || compteurs.get().ailleurs.to_string())/>
             </Show>
         </div>
+        <super::sortie::SortieDeCours appel_id=appel_id eleves=eleves.with_value(|e| e.iter().map(|x| (x.eleve_id, x.nom.clone())).collect()) on_fait=recharger/>
         <super::urgence::UrgenceEnClasse eleves=eleves.with_value(|e| e.iter().map(|x| (x.eleve_id, x.nom.clone())).collect())/>
         <div class="accueil-veine" aria-hidden="true"></div>
         <Show when=move || en_cours_appel && compteurs.get().non_pointes != 0>
@@ -550,6 +579,15 @@ fn EcranFeuille(
         <Show when=move || en_cours_appel>
             <super::dictee::Dictee appel_id=appel_id on_proposition=dicter/>
         </Show>
+        {en_cours_appel.then(|| view! {
+            <super::dispense_seance::DispensePonctuelle
+                appel_id=appel_id
+                jour=jour_seance
+                eleves=eleves.with_value(|e| e.iter().map(|x| (x.eleve_id, x.nom.clone())).collect())
+                modifications=nb_modifications.into()
+                recharger=recharger
+            />
+        })}
 
         <section
             class="ui-tableau-cadre"
@@ -892,9 +930,16 @@ fn message_correction(e: &ApiError) -> String {
     }
 }
 
+/// Élèves de l'établissement qui suivent à distance ce jour-là.
+#[derive(Clone, Copy)]
+struct ADistance(Signal<std::collections::HashSet<Uuid>>);
+
 /// Libellés des aménagements par élève de la feuille.
 #[derive(Clone, Copy)]
 struct Amenages(Signal<std::collections::HashMap<Uuid, String>>);
+
+#[derive(Clone, Copy)]
+struct APrevenirEleves(Signal<std::collections::HashSet<Uuid>>);
 
 #[component]
 fn LigneEleve(
@@ -1024,6 +1069,14 @@ fn LigneEleve(
                     <Avatar nom=nom.clone()/>
                     <span class="appel-eleve__nom">{nom.clone()}</span>
                     {badge}
+                    {use_context::<ADistance>().map(|d| view! {
+                        {move || d.0.with(|s| s.contains(&id_eleve)).then(|| view! { <span class="texte-attenue">" · suit à distance"</span> })}
+                    })}
+                    {use_context::<APrevenirEleves>().map(|a| view! {
+                        <crate::modules::notifications::vie_scolaire::PastilleAPrevenir eleves=a.0 eleve_id=id_eleve/>
+                    })}
+                    {(eleve.libelle_court.as_deref() == Some(super::dispense_seance::DISPENSE_DE_PRATIQUE))
+                        .then(|| view! { <super::dispense_seance::RestrictionsEps eleve_id=id_eleve nom=nom.clone()/> })}
                     {use_context::<Amenages>().map(|a| view! {
                         {move || a.0.with(|m| m.get(&id_eleve).cloned()).map(|l| view! {
                             <details class="appel-eleve__amenagements">
@@ -1101,5 +1154,23 @@ fn LigneEleve(
                 }}
             </td>
         </tr>
+    }
+}
+
+/// Les élèves dont demander les mesures : seulement avec le droit `amenagements.lire`.
+fn a_demander(peut_lire: bool, ids: &[Uuid]) -> Option<Vec<Uuid>> {
+    (peut_lire && !ids.is_empty()).then(|| ids.to_vec())
+}
+
+#[cfg(test)]
+mod tests_amenagements {
+    use super::*;
+
+    #[test]
+    fn sans_le_droit_aucune_demande() {
+        let ids = [Uuid::from_u128(1)];
+        assert_eq!(a_demander(false, &ids), None);
+        assert_eq!(a_demander(true, &ids), Some(ids.to_vec()));
+        assert_eq!(a_demander(true, &[]), None);
     }
 }

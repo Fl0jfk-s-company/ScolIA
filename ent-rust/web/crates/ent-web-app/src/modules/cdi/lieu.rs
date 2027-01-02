@@ -4,7 +4,8 @@
 use chrono::Datelike;
 use ent_types::cdi_lieu::*;
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, Confirmation, EtatVide, Selection, Squelette, TonEtat, Variante,
+    Badge, Bouton, Case, ChampTexte, Confirmation, EtatVide, LienBouton, Selection, Squelette,
+    TonEtat, Variante,
 };
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -41,9 +42,21 @@ pub fn Presences(droits: DroitsCdi) -> impl IntoView {
             Some(Ok(None)) => ().into_any(),
             Some(Ok(Some(j))) => view! { <Journee j=j preter=droits.preter ecriture=ecriture/> }.into_any(),
         }}
+        <div class="dis-actions">
+            // CDI-201 : le fait part vers la vie scolaire par la déclaration d'incident (socle 13).
+            {droits.preter.then(|| view! {
+                <LienBouton href="/web/discipline/declarer?lieu=cdi" variante=Variante::Secondaire>"Signaler un incident au CDI"</LienBouton>
+            })}
+            // CDI-202 : un espace du CDI est une salle (socle 19) ; son responsable accepte ou refuse.
+            <LienBouton href="/web/salles" variante=Variante::Secondaire>"Réserver un espace pour une classe"</LienBouton>
+        </div>
         <Envoyer jour=Callback::new(move |_| jour_choisi()) ecriture=ecriture/>
         {droits.preter.then(|| view! { <Ouvrir jour=Callback::new(move |_| jour_choisi()) ecriture=ecriture/> })}
-        {droits.parametrer.then(|| view! { <Creneaux ecriture=ecriture version=version/> })}
+        {droits.parametrer.then(|| view! {
+            <Creneaux ecriture=ecriture version=version/>
+            <AlerteNonArrives/>
+            <Frequentation/>
+        })}
     }
 }
 
@@ -323,6 +336,7 @@ fn Creneaux(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
     let debut = RwSignal::new(String::new());
     let fin = RwSignal::new(String::new());
     let jauge = RwSignal::new("30".to_string());
+    let reservable = RwSignal::new(true);
     let ajouter = move |_| {
         let (Ok(js), Some(d), Some(f), Ok(places)) = (
             jour.get_untracked().parse::<i16>(),
@@ -340,6 +354,7 @@ fn Creneaux(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
             debut: d,
             fin: f,
             jauge: places,
+            reservable: reservable.get_untracked(),
         };
         ecriture.lancer(async move {
             session::client()
@@ -361,7 +376,7 @@ fn Creneaux(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
                             let nom = JOURS_SEMAINE.iter().find(|(n, _)| *n == c.jour_semaine.to_string()).map_or("", |(_, l)| *l);
                             view! {
                                 <li class="voy-ligne">
-                                    <span>{format!("{nom} {}–{} · {} places", c.debut.format("%H:%M"), c.fin.format("%H:%M"), c.jauge)}</span>
+                                    <span>{format!("{nom} {}–{} · {} places", c.debut.format("%H:%M"), c.fin.format("%H:%M"), c.jauge) + if c.reservable { " · réservable" } else { "" }}</span>
                                     <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
                                         ecriture.lancer(async move {
                                             session::client().cdi_retirer_creneau(id).await.map(|()| "Créneau retiré.".to_string())
@@ -380,7 +395,87 @@ fn Creneaux(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
                 <ChampTexte id="cdi-creneau-fin" libelle="Ferme à" valeur=fin genre="time"/>
                 <ChampTexte id="cdi-creneau-jauge" libelle="Places" valeur=jauge genre="number"/>
             </div>
+            <Case id="cdi-creneau-reservable" libelle="Les élèves peuvent réserver leur place" coche=reservable/>
             <Bouton variante=Variante::Primaire on_click=Callback::new(ajouter)>"Ajouter le créneau"</Bouton>
+        </section>
+    }
+}
+
+/// Alerte à la vie scolaire quand un élève attendu n'arrive pas.
+#[component]
+fn AlerteNonArrives() -> impl IntoView {
+    // Son propre retour, à côté du bouton : ce réglage est tout en bas de la page.
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let actif = RwSignal::new(true);
+    let minutes = RwSignal::new("10".to_string());
+    Effect::new(move |_| {
+        leptos::task::spawn_local(async move {
+            if let Ok(r) = session::client().cdi_reglage_non_arrives().await {
+                actif.set(r.actif);
+                minutes.set(r.minutes.to_string());
+            }
+        });
+    });
+    view! {
+        <section aria-labelledby="cdi-non-arrives">
+            <h2 id="cdi-non-arrives" class="vs-section-titre">"Élèves non arrivés"</h2>
+            <Case id="cdi-alerte" libelle="Prévenir la vie scolaire quand un élève attendu n'arrive pas" coche=actif/>
+            <ChampTexte id="cdi-alerte-minutes" libelle="Après combien de minutes (1 à 60)" valeur=minutes genre="number"/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let r = ReglageNonArrivesDto { actif: actif.get_untracked(), minutes: minutes.get_untracked().parse().unwrap_or(0) };
+                ecriture.lancer(async move {
+                    session::client().cdi_reglage_non_arrives_poser(&r).await?;
+                    Ok("Réglage enregistré.".to_string())
+                })
+            })>"Enregistrer"</Bouton>
+            <RetourEcriture ecriture=ecriture/>
+        </section>
+    }
+}
+
+/// Passages sur une période, sans aucun nom.
+#[component]
+fn Frequentation() -> impl IntoView {
+    let du = RwSignal::new(String::new());
+    let au = RwSignal::new(String::new());
+    Effect::new(move |_| {
+        au.set(aujourdhui().to_string());
+        du.set((aujourdhui() - chrono::Duration::days(30)).to_string());
+    });
+    let donnees = LocalResource::new(move || {
+        let periode = du
+            .get()
+            .parse::<chrono::NaiveDate>()
+            .ok()
+            .zip(au.get().parse::<chrono::NaiveDate>().ok());
+        async move {
+            match periode {
+                Some((d, a)) => session::client().cdi_frequentation(d, a).await.map(Some),
+                None => Ok(None),
+            }
+        }
+    });
+    view! {
+        <section aria-labelledby="cdi-frequentation">
+            <h2 id="cdi-frequentation" class="vs-section-titre">"Fréquentation"</h2>
+            <ChampTexte id="cdi-freq-du" libelle="Du" valeur=du genre="date"/>
+            <ChampTexte id="cdi-freq-au" libelle="Au" valeur=au genre="date"/>
+            {move || match donnees.get() {
+                None => view! { <Squelette lignes=3 libelle="Calcul de la fréquentation…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
+                Some(Ok(None)) => ().into_any(),
+                Some(Ok(Some(f))) => view! {
+                    <p>{format!("{} passage(s) sur {} jour(s), dont {} envoyé(s) par la vie scolaire. Élèves différents : {}.",
+                        f.passages, f.jours_ouverts, f.envoyes_par_la_vie_scolaire,
+                        f.eleves.map_or_else(|| "moins de cinq".to_string(), |n| n.to_string()))}</p>
+                    <ul class="voy-liste voy-liste--simple">
+                        {f.cases.into_iter().map(|c| view! {
+                            <li class="voy-ligne">{format!("{} à {} h : {}",
+                                JOURS_SEMAINE.get((c.jour_semaine - 1).max(0) as usize).map_or("?", |(_, l)| *l), c.heure, c.passages)}</li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
         </section>
     }
 }

@@ -28,11 +28,15 @@ pub(crate) fn routes(limite_photo: DefaultBodyLimit) -> Router<AppState> {
 }
 
 async fn classes_atsem(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<ClasseAtsemDto>>> {
-    s.ent
+    match s
+        .ent
         .ecole_atsem_classes_for_actor(session.etablissement_id, &session.role, session.user_id)
         .await
-        .map(Json)
-        .map_err(map_db)
+    {
+        // « Mes classes d'ATSEM » : pour un personnel qui n'en a pas, la liste est vide (le menu le demande à tous).
+        Err(ent_db::EntDbError::Forbidden) if !matches!(session.role.as_str(), "parent" | "eleve") => Ok(Json(Vec::new())),
+        r => r.map(Json).map_err(map_db),
+    }
 }
 
 async fn eleves_photo(

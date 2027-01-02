@@ -15,4 +15,5 @@ GET /transports/perturbations
 GET /famille/periscolaire/activites
 GET /famille/periscolaire/calendrier
 POST /famille/periscolaire/inscriptions/{id}/retrait
+POST /famille/periscolaire/inscriptions/{id}/accepter
 POST /famille/periscolaire/activites/{id}/inscription

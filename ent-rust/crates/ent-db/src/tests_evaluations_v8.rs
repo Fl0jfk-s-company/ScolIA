@@ -961,3 +961,39 @@ async fn un_cours_sans_matiere_a_sa_ligne_et_la_moyenne_se_recalcule() {
     assert_eq!(du_cours, 1);
     assert!(apercu.avertissements.iter().any(|a| a.contains("Potions") && a.contains("sans matière")), "{:?}", apercu.avertissements);
 }
+
+/// Après l'arrêt, une note corrigée depuis la grille reprend le relevé figé, comme une correction passée par V8.
+#[tokio::test]
+async fn correction_depuis_la_grille_apres_l_arret_reprend_l_instantane() {
+    let Some((ent, cast)) = labo().await else { return };
+    let w = monde_v1(&ent, &cast).await;
+    let a = w.eleves_a[0];
+    let ev = creer(&ent, &w, w.prof, w.cours_maths, "Contrôle 1", d(2031, 10, 10)).await;
+    saisir(&ent, &w, jour(), ev, a, "12").await;
+    arreter(&ent, &w, jour()).await;
+    let (v, _) = version_case(&ent, &w, ev, a).await;
+    let r = ent
+        .eva_v3_saisir_lot_for_actor(
+            w.etab,
+            w.direction,
+            DIR,
+            jour(),
+            &SaisieLotBody {
+                cours_id: w.cours_maths,
+                cellules: vec![CelluleSaisieDto {
+                    evaluation_id: ev,
+                    eleve_id: a,
+                    texte: "15".into(),
+                    version_attendue: Some(v),
+                    motif: Some("erreur de report de la copie".into()),
+                }],
+                origine: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.cellules[0].issue, "ecrit", "{:?}", r.cellules[0]);
+    let iv = ent.eva_v8_instantanes_for_actor(w.etab, w.direction, DIR, jour(), w.t1, w.classe_a).await.unwrap();
+    assert_eq!((iv.versions.len(), iv.a_jour), (2, true));
+    assert_eq!(iv.versions[1].motif.as_deref(), Some("correction : erreur de report de la copie"));
+}

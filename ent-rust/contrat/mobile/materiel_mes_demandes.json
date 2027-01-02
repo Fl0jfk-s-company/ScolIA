@@ -9,6 +9,8 @@
       "lieu_libelle": null,
       "mienne": true,
       "nature": "panne",
+      "salle_fermee": false,
+      "salle_id": null,
       "urgence": "haute",
       "version": 1
     }

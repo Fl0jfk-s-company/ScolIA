@@ -1,0 +1,15 @@
+{
+  "route": "GET /cdi/infos",
+  "statut": 200,
+  "corps": {
+    "reglement": "Le CDI est un lieu calme",
+    "ressources": [
+      {
+        "id": "00000000-0000-4000-8000-000000000050",
+        "titre": "Encyclopédie en ligne",
+        "adresse": "https://exemple.test/encyclopedie",
+        "rubrique": "Recherche"
+      }
+    ]
+  }
+}

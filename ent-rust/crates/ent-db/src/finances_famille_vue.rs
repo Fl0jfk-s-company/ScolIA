@@ -1,13 +1,15 @@
 //! Lectures de l'espace famille et des aides (socle 24, F7 et F8) : totaux par enfant, relevé informatif du parent
 //! qui ne paie pas (R-F8, fermé par défaut), aides affectées qui dépassent ce qu'elles peuvent couvrir.
 
+use std::collections::BTreeMap;
+
 use chrono::NaiveDate;
 use ent_auth::Action;
-use ent_types::finances::{ExcedentAideDto, TotalEnfantDto};
+use ent_types::finances::{ExcedentAideDto, ReleveSimplifieDto, TotalEnfantDto};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::finances::db;
+use crate::finances::{db, echeances_couvertes, FactureRow, SELECT_FACTURE};
 use crate::service::{EntDbError, PgEnt};
 
 /// Totaux facturés par enfant et par catégorie sur les comptes où la personne paie (FAC-229).
@@ -32,6 +34,97 @@ pub(crate) async fn totaux_par_enfant(
     .await
     .map_err(db)?;
     Ok(lus.into_iter().map(total).collect())
+}
+
+/// Phrase « comment payer » d'un compte.
+fn comment_payer(preleve: bool, ordre: Option<&str>, iban: Option<&str>, reference: Option<&str>) -> String {
+    if preleve {
+        return "Prélevé automatiquement sur votre compte : n'envoyez ni chèque ni virement.".to_string();
+    }
+    let mut moyens = Vec::new();
+    if let Some(o) = ordre.filter(|s| !s.trim().is_empty()) {
+        moyens.push(format!("par chèque à l'ordre de {}", o.trim()));
+    }
+    if let Some(i) = iban.filter(|s| !s.trim().is_empty()) {
+        moyens.push(format!("par virement sur l'IBAN {}", i.trim()));
+    }
+    if moyens.is_empty() {
+        return "Demandez à la comptabilité comment régler.".to_string();
+    }
+    let rappel = reference.map_or(String::new(), |r| format!(" Référence à rappeler : {r}."));
+    format!("Réglez {}.{rappel}", moyens.join(" ou "))
+}
+
+/// FAC-252 : relevé simplifié des comptes payés. Une dette gelée ou passée en perte n'y est pas réclamée.
+/// Le prochain lot de prélèvements reprendra-t-il les échéances de ce foyer ?
+pub(crate) async fn sera_preleve(conn: &mut PgConnection, etab: Uuid, foyer: Uuid) -> Result<bool, EntDbError> {
+    let suspendu: Option<String> = sqlx::query_scalar("SELECT public.ent_pay_prelevement_suspendu($1, $2)")
+        .bind(etab)
+        .bind(foyer)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+    Ok(suspendu.is_none()
+        && crate::finances::mode_paiement(conn, etab, foyer).await? != "manuel"
+        && crate::facturation_comptes_eleve::mandat_a_prelever(conn, etab, foyer).await?.is_ok())
+}
+
+pub(crate) async fn releves_simplifies(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    foyers: &[Uuid],
+    jour: NaiveDate,
+) -> Result<Vec<ReleveSimplifieDto>, EntDbError> {
+    let params = crate::finances::params_tx(conn, etab).await?;
+    let (coordonnees, _) = crate::documents_habillage::coordonnees_emetteur_tx(conn, etab).await?;
+    let contact = coordonnees.join(" — ");
+    let mut releves = Vec::new();
+    for &foyer in foyers {
+        let factures: Vec<FactureRow> = sqlx::query_as(&format!(
+            "{SELECT_FACTURE} WHERE f.etablissement_id = $1 AND f.foyer_id = $2 AND f.statut = 'emise'
+              AND f.type_piece = 'facture' ORDER BY f.emise_at"
+        ))
+        .bind(etab)
+        .bind(foyer)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        let mut r = ReleveSimplifieDto {
+            foyer_id: foyer,
+            contact: contact.clone(),
+            ..ReleveSimplifieDto::default()
+        };
+        let mut a_venir: BTreeMap<NaiveDate, i64> = BTreeMap::new();
+        let mut reference = None;
+        for f in factures {
+            for (e, couvert) in echeances_couvertes(conn, etab, &f).await? {
+                let du = e.montant_centimes - couvert;
+                if du <= 0 || e.perdue || e.gelee {
+                    continue;
+                }
+                reference.get_or_insert_with(|| f.numero.clone());
+                r.du_centimes += du;
+                if e.date_echeance < jour {
+                    r.en_retard_centimes += du;
+                } else {
+                    *a_venir.entry(e.date_echeance).or_default() += du;
+                }
+            }
+        }
+        if let Some((date, montant)) = a_venir.into_iter().next() {
+            r.prochaine_date = Some(date);
+            r.prochaine_centimes = montant;
+        }
+        let preleve = sera_preleve(conn, etab, foyer).await?;
+        r.comment_payer = comment_payer(
+            preleve,
+            params.crediteur_nom.as_deref(),
+            params.crediteur_iban.as_deref(),
+            reference.as_deref(),
+        );
+        releves.push(r);
+    }
+    Ok(releves)
 }
 
 fn total(l: (String, String, String, i64)) -> TotalEnfantDto {
@@ -154,5 +247,20 @@ impl PgEnt {
                 a_reverser_centimes: accorde - deduit,
             })
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests_releve {
+    use super::comment_payer;
+
+    #[test]
+    fn comment_payer_selon_le_compte() {
+        assert!(comment_payer(true, Some("OGEC"), None, Some("F-1")).starts_with("Prélevé"));
+        assert_eq!(
+            comment_payer(false, Some("OGEC"), Some("FR76 1234"), Some("F-1")),
+            "Réglez par chèque à l'ordre de OGEC ou par virement sur l'IBAN FR76 1234. Référence à rappeler : F-1."
+        );
+        assert!(comment_payer(false, Some(" "), None, None).starts_with("Demandez"));
     }
 }

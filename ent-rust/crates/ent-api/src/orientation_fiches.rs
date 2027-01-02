@@ -155,11 +155,23 @@ pub fn routes() -> Router<AppState> {
             "/orientation/dialogue/fiches/{id}/documents/{sorte}",
             get(document),
         )
+        .route(
+            "/orientation/dialogue/fiches/{id}/commission/{membre}/envoyer",
+            post(membre_envoyer),
+        )
+        .route(
+            "/orientation/dialogue/fiches/{id}/appel/pieces/{piece}/sous-pli",
+            post(piece_sous_pli),
+        )
         .layer(axum::middleware::map_response(sans_cache))
         // Responsable sans compte : le lien personnel tient lieu d'identité pour lire, rien d'autre.
         .route("/orientation/lien/{id}/consulter", post(lien_consulter))
         .route("/orientation/lien/{id}/code", post(lien_code))
         .route("/orientation/lien/{id}/fiche", post(lien_fiche))
+        // Membre de la commission d'appel sans compte : lien nominatif et code, jusqu'à la séance + 7 jours.
+        .route("/orientation/commission/{id}/consulter", post(commission_consulter))
+        .route("/orientation/commission/{id}/code", post(commission_code))
+        .route("/orientation/commission/{id}/dossier", post(commission_dossier))
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
@@ -1085,4 +1097,105 @@ async fn lien_fiche(
         .await
         .map_err(map_db)?;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(v)))
+}
+
+async fn membre_envoyer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path((id, membre)): Path<(Uuid, Uuid)>,
+) -> Res<StatusCode> {
+    let (e, a, r) = qui!(s);
+    vide(
+        st.ent
+            .orientation_commission_envoyer_for_actor(e, a, r, id, membre, Utc::now())
+            .await,
+    )
+}
+
+#[derive(Deserialize)]
+struct SousPli {
+    sous_pli: bool,
+}
+
+async fn piece_sous_pli(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path((id, piece)): Path<(Uuid, Uuid)>,
+    Json(b): Json<SousPli>,
+) -> Res<StatusCode> {
+    let (e, a, r) = qui!(s);
+    vide(
+        st.ent
+            .orientation_appel_piece_sous_pli_for_actor(e, a, r, id, piece, b.sous_pli)
+            .await,
+    )
+}
+
+/// Établissement du membre : celui de l'adresse ; à défaut (mode souple), celui de sa fiche de commission.
+async fn etab_commission(st: &AppState, tenant: &TenantHote, id: Uuid) -> Res<Uuid> {
+    if let Some(e) = tenant.etablissement_id {
+        return Ok(e);
+    }
+    if mode_tenant() == ModeTenant::Strict {
+        return Err(lien_invalide());
+    }
+    st.ent
+        .etablissement_du_membre_commission(id)
+        .await
+        .map_err(map_db)?
+        .ok_or_else(lien_invalide)
+}
+
+async fn commission_consulter(
+    State(st): State<AppState>,
+    tenant: TenantHote,
+    Path(id): Path<Uuid>,
+    Json(b): Json<JetonLienBody>,
+) -> Res<impl IntoResponse> {
+    let e = etab_commission(&st, &tenant, id).await?;
+    let v = st
+        .ent
+        .orientation_commission_consulter(e, id, &b.jeton, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(v)))
+}
+
+async fn commission_code(
+    State(st): State<AppState>,
+    tenant: TenantHote,
+    Path(id): Path<Uuid>,
+    Json(b): Json<JetonLienBody>,
+) -> Res<StatusCode> {
+    let e = etab_commission(&st, &tenant, id).await?;
+    st.ent
+        .orientation_commission_code(e, id, &b.jeton, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn commission_dossier(
+    State(st): State<AppState>,
+    tenant: TenantHote,
+    Path(id): Path<Uuid>,
+    Json(b): Json<CodeLienBody>,
+) -> Res<impl IntoResponse> {
+    let e = etab_commission(&st, &tenant, id).await?;
+    let (nom, octets) = st
+        .ent
+        .orientation_commission_dossier(e, id, &b.jeton, &b.code, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [
+            (header::CACHE_CONTROL, "no-store".to_string()),
+            (header::CONTENT_TYPE, "application/pdf".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{nom}\""),
+            ),
+        ],
+        octets,
+    ))
 }

@@ -24,7 +24,7 @@ fn conflit(m: &'static str) -> EntDbError {
 
 async fn creneaux_tx(c: &mut PgConnection, etab: Uuid) -> Result<Vec<CreneauCdiDto>, EntDbError> {
     let l = sqlx::query(
-        "SELECT id, jour_semaine, debut, fin, jauge FROM ent_cdi_creneau
+        "SELECT id, jour_semaine, debut, fin, jauge, reservable FROM ent_cdi_creneau
           WHERE etablissement_id = $1 AND retire_le IS NULL ORDER BY jour_semaine, debut",
     )
     .bind(etab)
@@ -32,7 +32,7 @@ async fn creneaux_tx(c: &mut PgConnection, etab: Uuid) -> Result<Vec<CreneauCdiD
     .await
     .map_err(db)?;
     Ok(l.iter()
-        .map(|r| CreneauCdiDto { id: r.get(0), jour_semaine: r.get(1), debut: r.get(2), fin: r.get(3), jauge: r.get(4) })
+        .map(|r| CreneauCdiDto { id: r.get(0), jour_semaine: r.get(1), debut: r.get(2), fin: r.get(3), jauge: r.get(4), reservable: r.get(5) })
         .collect())
 }
 
@@ -135,7 +135,7 @@ impl PgEnt {
             return Err(conflit("un créneau d'ouverture couvre déjà ces heures"));
         }
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO ent_cdi_creneau (id, etablissement_id, jour_semaine, debut, fin, jauge, cree_par) VALUES ($1,$2,$3,$4,$5,$6,$7)")
+        sqlx::query("INSERT INTO ent_cdi_creneau (id, etablissement_id, jour_semaine, debut, fin, jauge, cree_par, reservable) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)")
             .bind(id)
             .bind(etab)
             .bind(n.jour_semaine)
@@ -143,11 +143,12 @@ impl PgEnt {
             .bind(n.fin)
             .bind(n.jauge)
             .bind(acteur)
+            .bind(n.reservable)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(CreneauCdiDto { id, jour_semaine: n.jour_semaine, debut: n.debut, fin: n.fin, jauge: n.jauge })
+        Ok(CreneauCdiDto { id, jour_semaine: n.jour_semaine, debut: n.debut, fin: n.fin, jauge: n.jauge, reservable: n.reservable })
     }
 
     pub async fn cdi_creneau_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {

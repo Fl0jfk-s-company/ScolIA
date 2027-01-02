@@ -1,5 +1,9 @@
 package fr.scolia.mobile.app.ecrans
 
+import androidx.compose.material3.OutlinedTextField
+import fr.scolia.mobile.core.SeanceFamille
+import fr.scolia.mobile.core.annoncerDepartPeriscolaire
+import fr.scolia.mobile.core.DepartAnnonceBody
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -64,6 +68,7 @@ import fr.scolia.mobile.core.etatTransports
 import fr.scolia.mobile.core.libellePerturbation
 import fr.scolia.mobile.core.demanderInscription
 import fr.scolia.mobile.core.retirerInscriptionFamille
+import fr.scolia.mobile.core.accepterPlaceFamille
 import fr.scolia.mobile.core.activitesPeriscolaires
 import fr.scolia.mobile.core.appelActivite
 import fr.scolia.mobile.core.faireAppelActivite
@@ -148,6 +153,7 @@ private fun FeuilleAppel(modele: AppModele, seanceId: String, appel: AppelActivi
     appeles.forEach { e ->
         Column(Modifier.padding(vertical = 4.dp)) {
             Text(e.eleveLibelle.ifBlank { "Élève" }, style = MaterialTheme.typography.bodyLarge)
+            e.annonce?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             RemiseEnfant(modele, seanceId, e.eleveId)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Periscolaire.STATUTS.forEach { st ->
@@ -285,6 +291,31 @@ fun EcranActivitesEnfant(modele: AppModele) {
                         Text(Periscolaire.phraseHoraire(a.activite))
                         Text(PeriscolaireFamille.libelleEtat(a.inscriptionEtat), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         val actif = PeriscolaireFamille.inscrit(a)
+                        val propose = a.inscriptionEtat == "proposee"
+                        val inscription = a.inscriptionId
+                        if (propose && inscription != null) {
+                            Button(
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("accepter-$inscription"),
+                                onClick = {
+                                    portee.launch {
+                                        erreur = null
+                                        try {
+                                            modele.cles.executer("per-accepter:$inscription") { k -> client.accepterPlaceFamille(inscription, k) }
+                                            info = "La place est prise."
+                                            version++
+                                        } catch (e: ErreurApi.NonAuthentifie) {
+                                            modele.sessionPerdue()
+                                        } catch (e: ErreurApi.AppliTropAncienne) {
+                                            MiseAJour.exiger(e.message)
+                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            erreur = e.message
+                                        }
+                                    }
+                                },
+                            ) { Text("Prendre la place") }
+                        }
                         Button(
                             modifier = Modifier.heightIn(min = 48.dp).testTag("activite-${a.activite.id}-${a.eleveId}"),
                             onClick = {
@@ -313,14 +344,14 @@ fun EcranActivitesEnfant(modele: AppModele) {
                                     }
                                 }
                             },
-                        ) { Text(if (actif) "Retirer l'inscription" else "Inscrire mon enfant") }
+                        ) { Text(if (propose) "Refuser la place" else if (actif) "Retirer l'inscription" else "Inscrire mon enfant") }
                     }
                 }
             }
             Text("Prochaines séances", style = MaterialTheme.typography.titleMedium)
             if (seances.isEmpty()) Text("Aucune séance prévue dans les 30 prochains jours.")
             seances.forEach { s ->
-                Ligne(dateFr(s.jour), PeriscolaireFamille.libelleSeance(s), if (s.absentAnnonce) "Absence annoncée" else "")
+                Ligne(dateFr(s.jour), PeriscolaireFamille.libelleSeance(s), if (s.absentAnnonce) "Absence annoncée" else s.departAnnonce?.let { "Départ annoncé à ${it.take(5)}" } ?: "")
                 if (s.etat != "annulee" && s.seanceId.isNotBlank()) {
                     OutlinedButton(
                         modifier = Modifier.heightIn(min = 48.dp).testTag("absence-${s.seanceId}-${s.eleveId}"),
@@ -344,9 +375,61 @@ fun EcranActivitesEnfant(modele: AppModele) {
                             }
                         },
                     ) { Text(if (s.absentAnnonce) "Finalement, viendra" else "Ne viendra pas") }
+                    DepartAnticipe(modele, s) { message ->
+                        info = message
+                        version++
+                    }
                 }
                 HorizontalDivider()
             }
+        }
+    }
+}
+
+/** Départ anticipé annoncé : l'enfant reste attendu jusqu'à son départ, les encadrants voient l'annonce. */
+@Composable
+private fun DepartAnticipe(modele: AppModele, s: SeanceFamille, fait: (String) -> Unit) {
+    val client = modele.client!!
+    var ouvert by remember { mutableStateOf(false) }
+    var heure by remember { mutableStateOf("") }
+    var avec by remember { mutableStateOf("") }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    val portee = rememberCoroutineScope()
+    fun envoyer(corps: DepartAnnonceBody, message: String) {
+        portee.launch {
+            erreur = null
+            try {
+                modele.cles.executer("per-depart:${s.seanceId}:${s.eleveId}:${corps.heure}:${corps.retirer}") { k ->
+                    client.annoncerDepartPeriscolaire(s.seanceId, corps, k)
+                }
+                ouvert = false
+                fait(message)
+            } catch (e: ErreurApi.NonAuthentifie) {
+                modele.sessionPerdue()
+            } catch (e: ErreurApi.AppliTropAncienne) {
+                MiseAJour.exiger(e.message)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                erreur = e.message
+            }
+        }
+    }
+    TextButton(onClick = { ouvert = !ouvert }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Partira plus tôt") }
+    MessageErreur(erreur)
+    if (ouvert) {
+        OutlinedTextField(heure, { heure = it }, label = { Text("Heure du départ (16:30)") }, singleLine = true)
+        OutlinedTextField(avec, { avec = it }, label = { Text("Qui vient (facultatif)") }, singleLine = true)
+        Button(
+            modifier = Modifier.heightIn(min = 48.dp),
+            enabled = Regex("([01]?\\d|2[0-3]):[0-5]\\d").matches(heure.trim()),
+            onClick = {
+                val h = heure.trim().padStart(5, '0') + ":00"
+                envoyer(DepartAnnonceBody(s.eleveId, h, avec.trim().ifBlank { null }), "Départ annoncé. L'enfant reste attendu jusqu'à son départ.")
+            },
+        ) { Text("Annoncer le départ") }
+        if (s.departAnnonce != null) {
+            TextButton(onClick = { envoyer(DepartAnnonceBody(s.eleveId, retirer = true), "Annonce de départ retirée.") }) { Text("Retirer l'annonce") }
         }
     }
 }

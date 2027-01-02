@@ -5,6 +5,7 @@
 
 mod creation;
 mod generation;
+mod membres;
 pub mod modele;
 
 use ent_types::referentiel_admin::AnneeStatutDto;
@@ -122,6 +123,12 @@ fn CoursAnnee(annees: Vec<AnneeStatutDto>) -> impl IntoView {
         reprise.refetch();
     }));
     let cible = RwSignal::new(None::<CoursDto>);
+    let a_part = RwSignal::new(false);
+    let cours_a_part = Signal::derive(move || {
+        cible
+            .get()
+            .map(|c| (c.id, format!("{} — {}", c.cible_code, c.libelle)))
+    });
     let nouveau_ouvert = RwSignal::new(false);
     let (detail_ouvert, pourvoir_ouvert, fermer_ouvert) = (
         RwSignal::new(false),
@@ -165,7 +172,7 @@ fn CoursAnnee(annees: Vec<AnneeStatutDto>) -> impl IntoView {
                 let resume = resume_cours(vus.len(), total);
                 view! {
                     <p class="texte-attenue" role="status">{resume}</p>
-                    <TableauCours cours=vus cible=cible detail=detail_ouvert pourvoir=pourvoir_ouvert fermer=fermer_ouvert/>
+                    <TableauCours cours=vus cible=cible detail=detail_ouvert pourvoir=pourvoir_ouvert fermer=fermer_ouvert a_part=a_part/>
                 }.into_any()
             }
         }}
@@ -183,6 +190,7 @@ fn CoursAnnee(annees: Vec<AnneeStatutDto>) -> impl IntoView {
             <DialogueProfesseurs ouvert=detail_ouvert cible=cible noms=noms/>
             <DialoguePourvoir ouvert=pourvoir_ouvert cible=cible noms=noms ecriture=ecriture/>
             <DialogueFermer ouvert=fermer_ouvert cible=cible ecriture=ecriture/>
+            <membres::DialogueElevesAPart ouvert=a_part cours=cours_a_part/>
         })}
     }
 }
@@ -194,6 +202,7 @@ fn TableauCours(
     detail: RwSignal<bool>,
     pourvoir: RwSignal<bool>,
     fermer: RwSignal<bool>,
+    a_part: RwSignal<bool>,
 ) -> impl IntoView {
     let gerer = peut_gerer();
     if cours.is_empty() {
@@ -218,7 +227,8 @@ fn TableauCours(
                         let (etat, ton) = etat_cours(&c);
                         let ferme = cours_ferme(&c);
                         let nom = c.libelle.clone();
-                        let (c1, c2, c3) = (c.clone(), c.clone(), c.clone());
+                        let (c1, c2, c3, c4) = (c.clone(), c.clone(), c.clone(), c.clone());
+                        let e4 = format!("Ajouter ou retirer des élèves du cours {nom}");
                         let (e1, e2, e3) = (
                             format!("Voir les professeurs du cours {nom}"),
                             format!("Poser un professeur sur le cours {nom}"),
@@ -237,11 +247,14 @@ fn TableauCours(
                                 <td><Badge libelle=etat ton=ton/></td>
                                 <td>
                                     {move || gerer.get().then(|| {
-                                        let (c1, c2, c3) = (c1.clone(), c2.clone(), c3.clone());
+                                        let (c1, c2, c3, c4) = (c1.clone(), c2.clone(), c3.clone(), c4.clone());
+                                        let e4 = e4.clone();
                                         let (e1, e2, e3) = (e1.clone(), e2.clone(), e3.clone());
                                         view! {
                                             <Bouton variante=Variante::Discret libelle_accessible=e1
                                                 on_click=Callback::new(move |_| { cible.set(Some(c1.clone())); detail.set(true); })>"Professeurs"</Bouton>
+                                            <Bouton variante=Variante::Discret libelle_accessible=e4
+                                                on_click=Callback::new(move |_| { cible.set(Some(c4.clone())); a_part.set(true); })>"Élèves à part"</Bouton>
                                             {(!ferme).then(|| view! {
                                                 <Bouton variante=Variante::Secondaire libelle_accessible=e2
                                                     on_click=Callback::new(move |_| { cible.set(Some(c2.clone())); pourvoir.set(true); })>"Poser un professeur"</Bouton>
@@ -349,7 +362,8 @@ fn DialoguePourvoir(
             professeur_principal: principal.get_untracked(),
         };
         envoye.set(true);
-        let a_valider = corps.professeur_principal && !droits.get_untracked().a_etablissement("missions.gerer");
+        let a_valider =
+            corps.professeur_principal && !droits.get_untracked().a_etablissement("missions.gerer");
         ecriture.lancer(async move {
             session::client().pourvoir_cours(c.id, &corps).await?;
             let suite = if a_valider { " La nomination de professeur principal, qui ouvre les dossiers de la classe, reste à valider par une personne habilitée (Personnels, missions)." } else { "" };

@@ -200,7 +200,10 @@ fun EcranMesAmenagements(modele: AppModele, c: EtatConnexion.Connecte) {
         Titre("Mes aménagements")
         when (c.espace.profil) {
             Profil.ELEVE -> c.me.eleveId?.let { ListeAmenagements(modele, it, famille = false) } ?: Text("Compte élève non lié.")
-            Profil.FAMILLE -> AvecEnfants(modele) { e -> ListeAmenagements(modele, e.id, famille = true) }
+            Profil.FAMILLE -> AvecEnfants(modele) { e ->
+                ListeAmenagements(modele, e.id, famille = true)
+                PersonneDeConfiance(modele, e.id)
+            }
             else -> Text(INDISPONIBLE)
         }
     }

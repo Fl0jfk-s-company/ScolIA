@@ -4,8 +4,8 @@
 use ent_types::portail_perso::*;
 use ent_web_api::types_portail::PortailAujourdhui;
 use ent_web_ui::{
-    Alerte, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Taille,
-    Variante,
+    AccesRefuse, Alerte, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
+    Squelette, Taille, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -41,6 +41,7 @@ pub fn PageGestionAccueils() -> impl IntoView {
         {move || modeles.get().then(|| view! { <Modeles/> })}
         {move || liens.get().then(|| view! { <Liens/> })}
         {move || modeles.get().then(|| view! { <Postes/><ReglagesGeneraux/><AudienceVue/><Journal/> })}
+        {move || (moteur.get().charge() && !modeles.get() && !liens.get()).then(|| view! { <AccesRefuse/> })}
     }
 }
 

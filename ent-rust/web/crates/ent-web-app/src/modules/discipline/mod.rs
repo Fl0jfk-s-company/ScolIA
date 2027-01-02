@@ -52,6 +52,7 @@ use ent_web_ui::{
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
+use leptos_router::hooks::use_query_map;
 use uuid::Uuid;
 
 use crate::composants_metier::recherche_eleve::RechercheEleve;
@@ -242,8 +243,10 @@ fn Formulaire(
     let date = RwSignal::new(String::new());
     let heure = RwSignal::new(String::new());
     let precision = RwSignal::new("heure".to_string());
-    let lieu = RwSignal::new("salle".to_string());
-    let lieu_texte = RwSignal::new(String::new());
+    // Venu du CDI (CDI-201) : le lieu est déjà rempli, et reste modifiable.
+    let depuis_cdi = use_query_map().with_untracked(|q| q.get("lieu").as_deref() == Some("cdi"));
+    let lieu = RwSignal::new(if depuis_cdi { "autre" } else { "salle" }.to_string());
+    let lieu_texte = RwSignal::new(if depuis_cdi { "CDI" } else { "" }.to_string());
     let faits = RwSignal::new(String::new());
     let mesures = RwSignal::new(String::new());
     let gravite = RwSignal::new("ordinaire".to_string());
@@ -542,6 +545,28 @@ fn RapportARendre(r: RapportAttenduDto, version: RwSignal<u32>) -> impl IntoView
 
 // ═══════════════════════════════════ File de traitement ═══════════════════════════════════
 
+/// DIS-281 : la liste à ressaisir dans Charlemagne pendant l'année de doublon.
+#[component]
+fn Report() -> impl IntoView {
+    let auj = crate::noyau::temps::aujourdhui();
+    let du = RwSignal::new(
+        auj.checked_sub_days(chrono::Days::new(7))
+            .unwrap_or(auj)
+            .to_string(),
+    );
+    let au = RwSignal::new(auj.to_string());
+    view! {
+        <details>
+            <summary>"À reporter dans Charlemagne"</summary>
+            <p>"Punitions, sanctions et effacements de la période, sans les textes."</p>
+            <ent_web_ui::ChampTexte id="dis-report-du" libelle="Du" valeur=du genre="date"/>
+            <ent_web_ui::ChampTexte id="dis-report-au" libelle="Au" valeur=au genre="date"/>
+            <a class="ui-btn ui-btn--secondaire" download="a-reporter.csv"
+                href=move || format!("/web/api/discipline/report-saisie/csv?du={}&au={}", du.get(), au.get())>"Télécharger"</a>
+        </details>
+    }
+}
+
 #[component]
 pub fn PageFileDiscipline() -> impl IntoView {
     let moteur = use_droits_moteur();
@@ -557,6 +582,7 @@ pub fn PageFileDiscipline() -> impl IntoView {
             <LienBouton href="/web/discipline/declarer" variante=Variante::Secondaire>"Déclarer un incident"</LienBouton>
             {move || moteur.get().a_etablissement("discipline.parametrer").then(|| view! { <LienBouton href=navigation::CATALOGUE_DISCIPLINE variante=Variante::Secondaire>"Punitions et faits"</LienBouton> })}
         </EnTetePage>
+        {move || moteur.get().a_etablissement("sanctions.prononcer").then(|| view! { <Report/> })}
         {move || match file.get() {
             None => view! { <Squelette lignes=6 libelle="Chargement de la file…"/> }.into_any(),
             Some(Err(e)) => view! {

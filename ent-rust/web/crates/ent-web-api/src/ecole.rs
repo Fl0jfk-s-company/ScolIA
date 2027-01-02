@@ -313,6 +313,12 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /ecoles/onde/{site}/journal` : qui a exporté quoi.
+    pub async fn journal_onde_ecole(&self, site: Uuid) -> Result<Vec<serde_json::Value>, ApiError> {
+        self.appel(Methode::Get, &format!("/ecoles/onde/{site}/journal"), None)
+            .await
+    }
+
     /// `GET /ecoles/commune/{site}/liste?jour=…`.
     pub async fn liste_commune_ecole(
         &self,

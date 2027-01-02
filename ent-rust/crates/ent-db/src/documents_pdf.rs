@@ -266,6 +266,11 @@ pub struct RenduPdfDocuments;
 impl RenduDocument for RenduPdfDocuments {
     fn rendre(&self, d: &DemandeRendu<'_>) -> Result<DocumentRendu, ErreurRendu> {
         match d.nature.famille {
+            FamilleTrame::Liste if d.nature.code == crate::documents::CONSEIL_PV.code => {
+                let octets = crate::conseils_pv_document::rendre(d)?;
+                let nb_pages = compter_pages(&octets);
+                Ok(DocumentRendu { octets, nb_pages: nb_pages.max(1) })
+            }
             FamilleTrame::Attestation if d.nature.code == crate::documents::ATTESTATION_STAGE.code => {
                 let octets = crate::stages_attestation::rendre(d)?;
                 let nb_pages = compter_pages(&octets);

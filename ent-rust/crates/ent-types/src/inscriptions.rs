@@ -1394,3 +1394,38 @@ mod tests_contrat_mobile {
         assert_eq!(d.date_depart, None);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Effacement des candidats non admis et consultations (I16)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidatAEffacerDto {
+    pub dossier_id: Uuid,
+    pub eleve: String,
+    pub etat: String,
+    pub clos_le: DateTime<Utc>,
+    /// `None` : effaçable. Sinon la raison qui le retient (`gele`, `demande_ouverte`, `recours`).
+    pub retenu: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EffacementCandidatsDto {
+    /// Délai réglé par l'établissement, en jours après la clôture du dossier.
+    pub delai_jours: i64,
+    pub candidats: Vec<CandidatAEffacerDto>,
+    /// Dossiers effacés par cet appel (0 pour l'aperçu).
+    pub effaces: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConsultationDossierDto {
+    pub quand: DateTime<Utc>,
+    pub qui: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EffacementCandidatsBody {
+    /// Dossiers de l'aperçu que la direction confirme.
+    pub dossiers: Vec<Uuid>,
+}

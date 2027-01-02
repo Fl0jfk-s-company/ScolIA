@@ -12,6 +12,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_types::evaluations_v10::{
+    CommuneEvaluationDto,
     AxeStatistiques, ChargeClasseDto, ComparaisonCommuneDto, CommuneDto, ConsultationDto, CreerCommuneBody,
     EcartsExamenDto, EvaluationsBody, HarmonisationDto, NonPublieesDto, RepartitionNaturesDto,
     StatistiquesPeriodeDto,
@@ -29,6 +30,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/eva/v10/communes", get(communes).post(creer_commune))
         .route("/eva/v10/communes/{id}", get(commune))
+        .route("/eva/v10/communes/{id}/candidates", get(candidates))
         .route("/eva/v10/communes/{id}/rattacher", post(rattacher))
         .route("/eva/v10/communes/{id}/detacher", post(detacher))
         .route("/eva/v10/communes/{id}/comparaison", get(comparaison))
@@ -80,6 +82,18 @@ async fn commune(
     let j = jour(&s, &session).await?;
     s.ent
         .eva_v10_commune_for_actor(session.etablissement_id, session.user_id, &session.role, j, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn candidates(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<CommuneEvaluationDto>>> {
+    s.ent
+        .eva_v10_candidates_for_actor(session.etablissement_id, session.user_id, &session.role, id)
         .await
         .map(Json)
         .map_err(map_db)

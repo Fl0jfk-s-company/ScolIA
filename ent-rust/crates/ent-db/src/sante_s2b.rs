@@ -52,6 +52,9 @@ const REFUS_AVIS_MAJEUR: &str = "Élève majeur : aucun avis automatique n'attei
 const REFUS_PRESENT: &str = "L'élève doit être présent à l'infirmerie (arrivé, sans issue).";
 
 pub mod types {
+    /// SAN-121 et issue d'un mouvement (jamais publiés pour un passage confidentiel).
+    pub const ARRIVEE: &str = "sante.arrivee";
+    pub const ISSUE: &str = "sante.issue";
     pub const ELEVE_REMIS: &str = "sante.eleve_remis";
     pub const REMISE_REFUSEE: &str = "sante.remise_refusee";
     pub const FAMILLE_APPELEE: &str = "sante.famille_appelee";
@@ -303,7 +306,7 @@ async fn a_ne_pas_appeler(conn: &mut PgConnection, etab: Uuid, eleve_id: Uuid, j
     .map_err(db)
 }
 
-async fn evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, mouvement_id: Uuid, eleve_id: Uuid,
+pub(crate) async fn evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, mouvement_id: Uuid, eleve_id: Uuid,
                    acteur: Uuid) -> Result<(), EntDbError> {
     conn.publier(MetierEventDraft {
         etablissement_id: etab,
@@ -609,6 +612,10 @@ impl PgEnt {
         )
         .await
         .map_err(refus_avis)?;
+        // Jamais « famille informée » quand personne n'est avisé : la transaction est abandonnée.
+        if c.cree && c.retenus.is_empty() {
+            return Err(refus(RefusMetier::Conflit, "Personne n'a pu être avisé : contactez la famille directement."));
+        }
         tx.commit().await.map_err(db)?;
         Ok(c.cree)
     }
@@ -771,7 +778,11 @@ impl PgEnt {
         };
         evenement(&mut tx, etab, types::ELEVE_REMIS, mouvement_id, b.eleve_id, acteur).await?;
         let v = mouvement(&mut tx, etab, mouvement_id).await?;
+        if !v.confidentiel {
+            evenement(&mut tx, etab, types::ISSUE, mouvement_id, b.eleve_id, acteur).await?;
+        }
         tx.commit().await.map_err(db)?;
+        self.s2_informer_issue(etab, mouvement_id, regles_remise::issue_de(&r.mode)).await;
         // Contre-revue S2b (constat 8) : la remise est faite ; un échec du rafraîchissement de l'appel ne la fait pas
         // passer pour un échec (l'appel se recalcule à sa prochaine ouverture).
         if let Err(err) = self.s2_rafraichir(etab, b.eleve_id, fin.or(jour_publie)).await {

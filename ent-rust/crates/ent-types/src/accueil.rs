@@ -198,7 +198,7 @@ pub struct PointageSaisieDto {
 pub struct PresentsAlerteDto {
     pub produite_le: DateTime<Utc>,
     pub alerte: AlerteDto,
-    /// Élèves comptés présents ou en retard à l'appel du jour.
+    /// Élèves comptés présents ou en retard à l'appel du jour, ou présents au CDI (CDI-200).
     pub eleves_en_classe: i32,
     /// Internes présents ou à chercher (port de l'internat).
     pub internes: i32,
@@ -605,4 +605,99 @@ pub struct AppelantDto {
     /// Date de la dernière vérification du numéro, s'il a été prouvé.
     #[serde(default)]
     pub verifie_le: Option<DateTime<Utc>>,
+}
+
+/// Personne connue de l'établissement (personnel ou responsable), proposée pour rattacher un visiteur.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PersonneConnueDto {
+    pub user_id: Uuid,
+    pub nom: String,
+    pub qualite: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RattachementDto {
+    pub user_id: Uuid,
+}
+
+/// Visiteur qui porte le nom d'une personne refusée, pas encore vérifié.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RapprochementDto {
+    pub id: Uuid,
+    pub visiteur: String,
+    pub consigne: String,
+    pub cree_le: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DecisionRapprochementDto {
+    pub meme_personne: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LivraisonDto {
+    pub id: Uuid,
+    pub transporteur: String,
+    pub description: String,
+    pub destinataire: String,
+    pub recue_le: DateTime<Utc>,
+    #[serde(default)]
+    pub retiree_le: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub retrait_nom: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct LivraisonSaisieDto {
+    pub transporteur: String,
+    pub description: String,
+    #[serde(default)]
+    pub destinataire_user_id: Option<Uuid>,
+    #[serde(default)]
+    pub service: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct RetraitLivraisonDto {
+    #[serde(default)]
+    pub nom: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DesignerEleveDto {
+    pub eleve_id: Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PpmsFichierDto {
+    pub id: Uuid,
+    pub element_id: Uuid,
+    pub nom: String,
+    pub mime: String,
+    pub taille: i32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PpmsFichierSaisieDto {
+    pub nom: String,
+    pub mime_type: String,
+    pub contenu_base64: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PpmsVersionDto {
+    pub id: Uuid,
+    pub numero: i32,
+    pub note: String,
+    pub publiee_le: DateTime<Utc>,
+    pub lue: bool,
+    /// (personnels ayant lu, personnels de l'établissement), pour les gestionnaires.
+    #[serde(default)]
+    pub suivi: Option<(i64, i64)>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct PpmsPublicationDto {
+    #[serde(default)]
+    pub note: String,
 }

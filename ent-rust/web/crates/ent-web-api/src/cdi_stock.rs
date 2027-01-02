@@ -67,6 +67,22 @@ impl ApiClient {
         .await
     }
 
+    pub async fn cdi_lots_import(&self) -> Result<Vec<LotImportCdiDto>, ApiError> {
+        self.appel(Methode::Get, "/cdi/imports", None).await
+    }
+
+    pub async fn cdi_annuler_lot_import(
+        &self,
+        lot: Uuid,
+    ) -> Result<AnnulationImportCdiDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cdi/imports/{lot}/annulation"),
+            None,
+        )
+        .await
+    }
+
     pub async fn cdi_importer(
         &self,
         i: &ImportCatalogueCdi,

@@ -157,7 +157,7 @@ pub(crate) async fn parametres_tx(
     let row = sqlx::query(
         "SELECT heure_limite_annonce, heure_limite_appel, seuil_retard_minutes, \
                 heure_recuperation_vendredi, jour_bilan, voisins_visibles_familles, depot_telephones, \
-                garde_honorabilite, impression_presents, majeur_info_parents, informer_familles_absence_nuit, rythme_dimanche, \
+                garde_honorabilite, impression_presents, majeur_info_parents, informer_familles_absence_nuit, recap_hebdo_familles, rythme_dimanche, \
                 rythme_lundi, rythme_mardi, rythme_mercredi, rythme_jeudi, rythme_vendredi, rythme_samedi \
            FROM ent_internat_parametres WHERE etablissement_id = $1",
     )
@@ -180,6 +180,7 @@ pub(crate) async fn parametres_tx(
         impression_presents: r.get("impression_presents"),
         majeur_info_parents: r.get("majeur_info_parents"),
         informer_familles_absence_nuit: r.get("informer_familles_absence_nuit"),
+        recap_hebdo_familles: r.get("recap_hebdo_familles"),
         rythme_defaut: JoursRythmeDto {
             dimanche: r.get("rythme_dimanche"),
             lundi: r.get("rythme_lundi"),
@@ -207,6 +208,7 @@ pub fn parametres_defaut() -> ParametresInternatDto {
         impression_presents: true,
         majeur_info_parents: "si_a_charge".into(),
         informer_familles_absence_nuit: true,
+        recap_hebdo_familles: true,
         rythme_defaut: rythme_vers_dto(&Rythme::DEFAUT),
     }
 }
@@ -1682,6 +1684,9 @@ impl PgEnt {
             }
             p.majeur_info_parents = v.clone();
         }
+        if let Some(v) = m.recap_hebdo_familles {
+            p.recap_hebdo_familles = v;
+        }
         if let Some(v) = m.informer_familles_absence_nuit {
             p.informer_familles_absence_nuit = v;
         }
@@ -1697,8 +1702,8 @@ impl PgEnt {
                     seuil_retard_minutes, heure_recuperation_vendredi, jour_bilan, voisins_visibles_familles, \
                     depot_telephones, garde_honorabilite, impression_presents, majeur_info_parents, \
                     rythme_dimanche, rythme_lundi, rythme_mardi, rythme_mercredi, rythme_jeudi, \
-                    rythme_vendredi, rythme_samedi, modifie_par, informer_familles_absence_nuit) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) \
+                    rythme_vendredi, rythme_samedi, modifie_par, informer_familles_absence_nuit, recap_hebdo_familles) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) \
              ON CONFLICT (etablissement_id) DO UPDATE SET \
                     heure_limite_annonce = EXCLUDED.heure_limite_annonce, \
                     heure_limite_appel = EXCLUDED.heure_limite_appel, \
@@ -1711,6 +1716,7 @@ impl PgEnt {
                     impression_presents = EXCLUDED.impression_presents, \
                     majeur_info_parents = EXCLUDED.majeur_info_parents, \
                     informer_familles_absence_nuit = EXCLUDED.informer_familles_absence_nuit, \
+                    recap_hebdo_familles = EXCLUDED.recap_hebdo_familles, \
                     rythme_dimanche = EXCLUDED.rythme_dimanche, rythme_lundi = EXCLUDED.rythme_lundi, \
                     rythme_mardi = EXCLUDED.rythme_mardi, rythme_mercredi = EXCLUDED.rythme_mercredi, \
                     rythme_jeudi = EXCLUDED.rythme_jeudi, rythme_vendredi = EXCLUDED.rythme_vendredi, \
@@ -1737,6 +1743,7 @@ impl PgEnt {
         .bind(r.samedi)
         .bind(actor)
         .bind(p.informer_familles_absence_nuit)
+        .bind(p.recap_hebdo_familles)
         .execute(&mut *tx)
         .await
         .map_err(db)?;

@@ -223,6 +223,7 @@ fn reponses_du_serveur_lues_par_l_ecran() {
             eleve_id: Some(id()),
             eleve_nom: Some("Martin".into()),
             eleve_prenom: Some("Léa".into()),
+            hors_cours: false,
         }],
     });
 }

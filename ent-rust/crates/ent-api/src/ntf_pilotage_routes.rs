@@ -86,7 +86,7 @@ async fn page_desabonnement() -> Html<&'static str> {
     Html(
         "<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">\
          <title>Ne plus recevoir ces avis</title></head><body><main><h1>Ne plus recevoir ces avis par e-mail</h1>\
-         <p>Les avis importants (absence, sécurité) continueront de vous parvenir.</p>\
+         <p>Les alertes urgentes (santé, sécurité) continueront de vous parvenir.</p>\
          <form method=\"post\"><button type=\"submit\">Confirmer</button></form></main></body></html>",
     )
 }
@@ -101,7 +101,7 @@ async fn desabonner(
     }
     Ok(Html(
         "<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"utf-8\"><title>C'est noté</title></head>\
-         <body><main><h1>C'est noté</h1><p>Vous ne recevrez plus ce type d'avis par e-mail.</p></main></body></html>",
+         <body><main><h1>C'est noté</h1><p>Vous ne recevrez plus ces avis par e-mail. Avec un compte, vous pouvez revenir sur ce choix dans vos préférences.</p></main></body></html>",
     ))
 }
 
@@ -352,6 +352,7 @@ mod tests_contrat_mobile {
             avis_id: Uuid::from_u128(2),
             libelle: "Absence".into(),
             eleve: Some("Lina Durand".into()),
+            eleve_id: Some(Uuid::from_u128(4)),
             destinataire: "Camille Durand".into(),
             personne_id: Some(Uuid::from_u128(3)),
             echeance: le,

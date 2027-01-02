@@ -38,18 +38,36 @@ class SaisiesEnAttenteTest {
 
     @Test
     fun retirer_un_etablissement_garde_les_autres() {
-        val s = saisies(CacheMemoire())
+        val magasin = CacheMemoire()
+        val s = saisies(magasin)
         listOf("a|u1", "a|u2", "b|u3").forEach {
             s.ouvrir(it)
             s.appel.noter("a1", "e1", "absent", null)
             s.enregistrerAppel()
         }
-        assertEquals(2, s.nbDe("a"))
+        // Le comptoir du CDI partage le magasin : compté et retiré avec l'établissement, gardé chez l'autre.
+        listOf("a|u1", "b|u3").forEach { p ->
+            FileComptoir(magasin, { p }, { t }).ajouter(OperationComptoir("k-$p", "retour", "L1", null, t))
+        }
+        assertEquals(3, s.nbDe("a"))
         s.retirer("a")
         assertEquals(0, s.nbDe("a"))
-        assertEquals(1, s.nbDe("b"))
+        assertEquals(2, s.nbDe("b"))
         assertEquals("b|u3", s.proprietaire)
         assertEquals(1, s.appel.nbEnAttente())
+    }
+
+    @Test
+    fun se_connecter_n_ecrit_rien_et_le_comptoir_seul_est_compte() {
+        val magasin = CacheMemoire()
+        val s = saisies(magasin)
+        s.ouvrir("a|u1")
+        s.enregistrerAppel()
+        assertEquals(null, magasin.lire(ProprietairesSaisies.CLE), "aucune écriture tant que rien n'est saisi")
+        FileComptoir(magasin, { "a|u1" }, { t }).ajouter(OperationComptoir("k", "retour", "L1", null, t))
+        assertEquals(1, s.nbDe("a"))
+        s.retirer("a")
+        assertEquals(0, s.nbDe("a"))
     }
 
     @Test

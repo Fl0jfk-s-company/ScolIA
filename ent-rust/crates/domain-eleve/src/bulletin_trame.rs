@@ -208,6 +208,8 @@ pub struct Enseignement {
     pub regroupement: Option<String>,
     /// Écart avec la période précédente.
     pub evolution: Option<f64>,
+    /// Moyenne de l'année dans l'enseignement (dernier bulletin, case cochée).
+    pub moyenne_annuelle: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -276,6 +278,8 @@ pub struct BulletinTrame {
     pub attestations: Vec<String>,
     pub conseil: Option<ParoleConseil>,
     pub moyenne_generale: Option<f64>,
+    /// Moyenne générale de l'année (dernier bulletin, case cochée).
+    pub moyenne_generale_annuelle: Option<f64>,
     pub affichage: Affichage,
     pub moyenne_generale_classe: Option<f64>,
     pub evolution_generale: Option<f64>,
@@ -508,12 +512,14 @@ pub fn valider(b: &BulletinTrame) -> Vec<ErreurTrame> {
         }
     }
     fini("moyenne générale", b.moyenne_generale, &mut e);
+    fini("moyenne de l'année", b.moyenne_generale_annuelle, &mut e);
     fini("moyenne générale de la classe", b.moyenne_generale_classe, &mut e);
     for t in b.professeur_principal.iter().chain(&b.phrase_pied) {
         court("professeur principal ou phrase de bas de page", t, &mut e);
     }
     for x in &b.enseignements {
         fini("coefficient", x.coefficient, &mut e);
+        fini("moyenne de l'année", x.moyenne_annuelle, &mut e);
         if let Resultat::Moyenne(m) = x.resultat {
             fini("moyenne", Some(m), &mut e);
         }
@@ -612,16 +618,10 @@ pub fn rendre(
         e.nom.clone()
     };
     let meta = || pdf_commun::meta(&titre_doc, Some(b.date_edition));
-    let pied = format!("{} — {} — version {}", e.nom, b.periode, b.version);
+    let pied = pied_de(b);
     let mut d = match &e.habillage {
         // L'en-tête (nom, logo, coordonnées) est celui de l'habillage ; le pied garde la version du bulletin.
         Some(h) => {
-            let mentions = h.mentions_pied.trim();
-            let pied = if mentions.is_empty() {
-                pied
-            } else {
-                format!("{pied} — {mentions}")
-            };
             let mut d = Document::habille(meta(), h).avec_pied(&pied);
             if exemplaire == Exemplaire::Apercu {
                 d.sous_titre("APERÇU, non publié");
@@ -641,6 +641,61 @@ pub fn rendre(
         }
     };
 
+    composer(&mut d, b, exemplaire);
+    let (pdf, avertissements) = d.octets_avec_avertissements();
+    let empreinte = Sha256::digest(&pdf)
+        .iter()
+        .map(|o| format!("{o:02x}"))
+        .collect();
+    Ok(RenduBulletin {
+        pdf,
+        empreinte,
+        avertissements,
+    })
+}
+
+/// Plusieurs bulletins d'un même établissement dans un seul fichier à imprimer, chacun sur sa page, avec son pied et
+/// sa pagination (EVA-254). Même mise en page que le bulletin seul ; l'en-tête est celui du premier.
+pub fn rendre_groupe(
+    bulletins: &[BulletinTrame],
+    exemplaire: Exemplaire,
+) -> Result<Vec<u8>, Vec<ErreurTrame>> {
+    let Some(premier) = bulletins.first() else {
+        return Ok(Vec::new());
+    };
+    for b in bulletins {
+        let erreurs = valider(b);
+        if !erreurs.is_empty() {
+            return Err(erreurs);
+        }
+    }
+    let e = &premier.etablissement;
+    let meta = pdf_commun::meta("Bulletins à imprimer", Some(premier.date_edition));
+    let mut d = match &e.habillage {
+        Some(h) => Document::habille(meta, h),
+        None => Document::new(meta).avec_en_tete(&e.nom),
+    }
+    .avec_pied(&pied_de(premier));
+    for (i, b) in bulletins.iter().enumerate() {
+        if i > 0 {
+            d.nouvelle_section_avec_pied(&pied_de(b));
+        }
+        composer(&mut d, b, exemplaire);
+    }
+    Ok(d.octets())
+}
+
+fn pied_de(b: &BulletinTrame) -> String {
+    let e = &b.etablissement;
+    let pied = format!("{} — {} — version {}", e.nom, b.periode, b.version);
+    match e.habillage.as_ref().map(|h| h.mentions_pied.trim()) {
+        Some(m) if !m.is_empty() => format!("{pied} — {m}"),
+        _ => pied,
+    }
+}
+
+fn composer(d: &mut Document, b: &BulletinTrame, exemplaire: Exemplaire) {
+    let e = &b.etablissement;
     let mut g = Glossaire::default();
 
     d.titre(b.trame.titre());
@@ -677,8 +732,8 @@ pub fn rendre(
     }
 
     match b.trame {
-        Trame::SansNote => enseignements_sans_note(&mut d, b, &mut g),
-        _ => enseignements_notes(&mut d, b, &mut g),
+        Trame::SansNote => enseignements_sans_note(d, b, &mut g),
+        _ => enseignements_notes(d, b, &mut g),
     }
 
     if !b.projets.is_empty() {
@@ -759,7 +814,7 @@ pub fn rendre(
     }
     if b.conseil.is_some() {
         d.sous_titre("Appréciation générale et conseil de classe");
-    } else if b.moyenne_generale.is_some() || b.rang.is_some() {
+    } else if b.moyenne_generale.is_some() || b.moyenne_generale_annuelle.is_some() || b.rang.is_some() {
         d.sous_titre("Moyenne générale");
     }
     if let Some(m) = b.moyenne_generale {
@@ -768,6 +823,9 @@ pub fn rendre(
             valeur.push_str(&format!(" ({})", ecart(x)));
         }
         d.ligne_droite("Moyenne générale", &valeur, true);
+    }
+    if let Some(m) = b.moyenne_generale_annuelle {
+        d.ligne_droite("Moyenne de l'année", &fr(m), false);
     }
     if let Some(m) = b.moyenne_generale_classe {
         d.ligne_droite("Moyenne générale de la classe", &fr(m), false);
@@ -817,16 +875,6 @@ pub fn rendre(
         d.espace(8.0);
         d.paragraphe(p);
     }
-    let (pdf, avertissements) = d.octets_avec_avertissements();
-    let empreinte = Sha256::digest(&pdf)
-        .iter()
-        .map(|o| format!("{o:02x}"))
-        .collect();
-    Ok(RenduBulletin {
-        pdf,
-        empreinte,
-        avertissements,
-    })
 }
 
 fn ecart(x: f64) -> String {
@@ -869,6 +917,14 @@ fn libelle_avec_professeur(x: &Enseignement) -> String {
 fn enseignements_notes(d: &mut Document, b: &BulletinTrame, g: &mut Glossaire) {
     let a = b.affichage;
     let college = b.trame == Trame::College;
+    let annee = b.enseignements.iter().any(|x| x.moyenne_annuelle.is_some());
+    // Avec au moins quatre colonnes facultatives (coefficient, évolution, classe, minimum, maximum), la largeur manque :
+    // la moyenne de l'année s'écrit alors au début de la colonne d'appréciation au lieu d'avoir sa propre colonne.
+    let facultatives = usize::from(a.coefficient)
+        + usize::from(a.evolution)
+        + usize::from(a.moyenne_classe)
+        + 2 * usize::from(a.min_max);
+    let colonne_annee = annee && facultatives < 4;
     for (titre, liste) in par_groupe(b) {
         d.sous_titre(&titre);
         let mut colonnes = vec![Colonne::new("Enseignement", 3.0, Align::Gauche)];
@@ -882,6 +938,9 @@ fn enseignements_notes(d: &mut Document, b: &BulletinTrame, g: &mut Glossaire) {
         ));
         if a.evolution {
             colonnes.push(Colonne::new("Évol.", 1.1, Align::Droite));
+        }
+        if colonne_annee {
+            colonnes.push(Colonne::new("Année", 1.2, Align::Droite));
         }
         if a.moyenne_classe {
             colonnes.push(Colonne::new("Classe", 1.2, Align::Droite));
@@ -902,6 +961,9 @@ fn enseignements_notes(d: &mut Document, b: &BulletinTrame, g: &mut Glossaire) {
         let mut t = Tableau::new(colonnes);
         for x in liste {
             let mut corps = String::new();
+            if let Some(m) = x.moyenne_annuelle.filter(|_| !colonne_annee) {
+                corps.push_str(&format!("Année : {}. ", fr(m)));
+            }
             if !x.elements_programme.is_empty() {
                 corps.push_str(&format!("Travaillé : {}.", x.elements_programme.join(" ; ")));
             }
@@ -930,6 +992,9 @@ fn enseignements_notes(d: &mut Document, b: &BulletinTrame, g: &mut Glossaire) {
             ligne.push(texte_resultat(&x.resultat, g));
             if a.evolution {
                 ligne.push(x.evolution.map(ecart).unwrap_or_default());
+            }
+            if colonne_annee {
+                ligne.push(fr_opt(x.moyenne_annuelle));
             }
             let stats = x.groupe.as_ref().filter(|s| stats_visibles(s));
             if (a.moyenne_classe || a.min_max) && x.groupe.as_ref().is_some_and(|s| !stats_visibles(s)) {
@@ -1022,6 +1087,7 @@ mod tests {
                     professeur: None,
                     regroupement: None,
                     evolution: None,
+                    moyenne_annuelle: None,
                 },
                 Enseignement {
                     libelle: "Physique-chimie".into(),
@@ -1041,6 +1107,7 @@ mod tests {
                     professeur: None,
                     regroupement: None,
                     evolution: None,
+                    moyenne_annuelle: None,
                 },
             ],
             vie_scolaire: Some(VieScolaire {
@@ -1065,6 +1132,7 @@ mod tests {
             }),
             moyenne_generale: Some(13.25),
             affichage: Affichage::pour(trame),
+            moyenne_generale_annuelle: None,
             moyenne_generale_classe: None,
             evolution_generale: None,
             rang: None,
@@ -1303,6 +1371,24 @@ mod tests {
         let avec = texte(&b, Exemplaire::Famille);
         for attendu in ["Roux", "Lettres", "−1,5", "3 sur 24", "M. Petit", "11,2", "À conserver"] {
             assert!(avec.contains(attendu), "{attendu} absent : {avec}");
+        }
+    }
+
+    #[test]
+    fn la_moyenne_de_l_annee_a_sa_colonne_ou_passe_dans_le_texte() {
+        let mut b = base(Trame::College);
+        b.enseignements[0].moyenne_annuelle = Some(13.7);
+        b.moyenne_generale_annuelle = Some(12.8);
+        let t = texte(&b, Exemplaire::Famille);
+        for attendu in ["Année", "13,7", "Moyenne de l'année", "12,8"] {
+            assert!(t.contains(attendu), "{attendu} absent : {t}");
+        }
+        // Toutes les cases : plus de colonne, la valeur reste lisible dans le texte de la matière.
+        b.affichage = Affichage { coefficient: true, moyenne_classe: true, min_max: true, evolution: true };
+        b.rang = Some((3, 24));
+        let t = texte(&b, Exemplaire::Famille);
+        for attendu in ["Année : 13,7.", "12,8", "3 sur 24"] {
+            assert!(t.contains(attendu), "{attendu} absent : {t}");
         }
     }
 

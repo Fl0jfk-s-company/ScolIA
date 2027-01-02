@@ -4644,8 +4644,25 @@ async fn a8_un_rattrapage_du_est_solde_par_une_seance_ajoutee_assuree() {
     };
     let e = confirmer(x.prof, "prof", Some(ajoutee)).await.unwrap_err();
     assert!(matches!(e, EntDbError::Forbidden), "l'agent ne confirme pas : {e:?}");
+    // Sans séance désignée, celle de l'emploi du temps aux mêmes horaires est retrouvée ; s'il n'y en a pas, refus.
+    let prof_de_la_seance = |prof: Uuid| {
+        let ent = &x.ent;
+        let etab = x.etab;
+        async move {
+            let r = sqlx::query("UPDATE ent_edt_seance SET prof_user_id = $3 WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(ajoutee)
+                .bind(prof)
+                .execute(ent.pool_verif())
+                .await
+                .unwrap();
+            assert_eq!(r.rows_affected(), 1, "séance ajoutée confiée à {prof}");
+        }
+    };
+    prof_de_la_seance(x.prof2).await;
     let e = confirmer(x.dir, "direction", None).await.unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "un cours rendu exige la séance : {e:?}");
+    prof_de_la_seance(x.prof).await;
     let e = confirmer(x.dir, "direction", Some(cours)).await.unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "une séance du plan n'est pas une séance ajoutée : {e:?}");
     let c_autre = x.creneau(&x.classe, x.prof2, 5, (14, 0), (15, 0)).await;
@@ -4657,7 +4674,7 @@ async fn a8_un_rattrapage_du_est_solde_par_une_seance_ajoutee_assuree() {
     let e = confirmer(x.dir, "direction", Some(decalee)).await.unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "autres horaires : {e:?}");
     assert_eq!(x.rattrapage(x.dir, "direction", r).await.etat, "du", "aucune confirmation ratée n'a changé l'état");
-    let d = confirmer(x.dir, "direction", Some(ajoutee)).await.unwrap();
+    let d = confirmer(x.dir, "direction", None).await.unwrap();
     assert_eq!((d.etat.as_str(), d.creneaux[0].etat.as_str(), d.creneaux[0].seance_id), ("planifie", "confirme", Some(ajoutee)));
     // 5. Pas encore assuré : aucune déclaration ne solde, ni le service, ni la base.
     let e = x.ent.attester_creneau_a(x.etab, x.dir, "direction", r, creneau, avant).await.unwrap_err();
@@ -6022,4 +6039,50 @@ async fn a1_la_decision_previent_l_agent_sans_le_motif() {
     .unwrap();
     assert_eq!(avis.len(), 1, "{avis:?}");
     assert!(!format!("{avis:?}").to_lowercase().contains("convenance"), "{avis:?}");
+}
+
+#[tokio::test]
+async fn a7_plafond_annuel_par_nature_signale_le_depassement_sans_bloquer() {
+    let x = cadre!();
+    x.agent(x.prof).await;
+    let regle = |p: Option<f64>| DefinirCompteurBody {
+        plafond_jours: p,
+        periode: "annee_scolaire".into(),
+    };
+    assert!(matches!(
+        x.ent
+            .definir_compteur_for_actor(x.etab, x.prof, "prof", "enfant_malade", &regle(Some(2.0)))
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(x
+        .ent
+        .definir_compteur_for_actor(x.etab, x.dir, "direction", "enfant_malade", &regle(Some(0.0)))
+        .await
+        .is_err());
+    let premiere = x.declarer(x.prof, "prof", Some("enfant_malade"), 1, 2).await.absences[0].id;
+    let lire = |id| x.ent.compteur_absence_for_actor(x.etab, x.dir, "direction", id);
+    assert!(lire(premiere).await.unwrap().is_none(), "aucun plafond réglé");
+    x.ent
+        .definir_compteur_for_actor(x.etab, x.dir, "direction", "enfant_malade", &regle(Some(2.0)))
+        .await
+        .unwrap();
+    let c = lire(premiere).await.unwrap().unwrap();
+    assert_eq!((c.jours_decomptes, c.depasse), (2.0, false));
+    let seconde = x.declarer(x.prof, "prof", Some("enfant_malade"), 4, 4).await.absences[0].id;
+    let c = lire(seconde).await.unwrap().unwrap();
+    assert_eq!((c.jours_decomptes, c.depasse), (3.0, true));
+    assert_eq!(
+        x.ent
+            .compteurs_regles_for_actor(x.etab, x.dir, "direction")
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    x.ent
+        .definir_compteur_for_actor(x.etab, x.dir, "direction", "enfant_malade", &regle(None))
+        .await
+        .unwrap();
+    assert!(lire(seconde).await.unwrap().is_none());
 }

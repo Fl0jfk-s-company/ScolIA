@@ -250,8 +250,19 @@ public enum DisciplineFamille {
         return r
     }
 
+    /// Le serveur envoie un code : l'écran affiche les mots du site, et un code inconnu tel quel.
+    public static func libelleQualite(_ code: String) -> String {
+        switch code {
+        case "eleve": return "Élève"
+        case "representant_legal": return "Représentant légal"
+        case "responsable_informe": return "Responsable informé"
+        case "parent_information": return "Parent informé"
+        default: return code
+        }
+    }
+
     public static func detailProcedure(_ p: ProcedureFamille) -> String {
-        ["Procédure \(p.numero)".trimmingCharacters(in: .whitespaces), p.etat, p.qualite].filter { !$0.isEmpty }.joined(separator: " · ")
+        ["Procédure \(p.numero)".trimmingCharacters(in: .whitespaces), p.etat, libelleQualite(p.qualite)].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     public static func complementsProcedure(_ p: ProcedureFamille) -> [String] {

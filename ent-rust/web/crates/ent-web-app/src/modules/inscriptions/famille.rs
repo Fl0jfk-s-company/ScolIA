@@ -22,6 +22,7 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_query_map;
 use uuid::Uuid;
 
+use super::contrat::ContratFamille;
 use super::decision_famille::DecisionFamille;
 use super::modele::{
     code_saisi, corps_preinscription, email_plausible, erreurs_formulaire, filiere_retenue,
@@ -409,6 +410,7 @@ fn Formulaire(
                 <ChampTexte id="pi-resp-prenom" libelle="Prénom" valeur=resp_prenom autocomplete="given-name"/>
                 <ChampTexte id="pi-resp-tel" libelle="Téléphone" valeur=resp_tel genre="tel" autocomplete="tel"/>
                 <ChampTexte id="pi-resp-adresse" libelle="Adresse postale" valeur=resp_adresse autocomplete="street-address"/>
+                <crate::noyau::adresse::SuggestionAdresse voie=resp_adresse preinscription=client/>
                 <Selection id="pi-resp-lien" libelle="Lien avec l'élève" valeur=resp_lien options=options_liens.clone()/>
                 <Case id="pi-resp-protegee" libelle="Mon adresse doit rester confidentielle (protection)" coche=resp_adresse_protegee/>
                 <p class="aide">"Si vous cochez cette case, l'adresse n'est conservée nulle part en clair : seule la direction peut l'ouvrir, et elle n'est montrée à aucun autre parent ni au personnel."</p>
@@ -528,6 +530,7 @@ fn SuiviDossier(
                         <p><Badge libelle=libelle_statut(&d.statut) ton=ton_statut(&d.statut)/></p>
                         {d.decision_motif.clone().map(|m| view! { <p>{format!("Motif : {m}")}</p> })}
                         <DecisionFamille client=client dossier=id apres=Callback::new(move |_| charger())/>
+                        <ContratFamille client=client dossier=id apres=Callback::new(move |_| charger())/>
                         <h3>"Pièces"</h3>
                         <ul class="liste">
                             {d.pieces.iter().map(|p| view! {
@@ -612,6 +615,7 @@ pub fn PageInvitation() -> impl IntoView {
     });
     let etat = RwSignal::new(None::<Result<String, String>>);
     let en_cours = RwSignal::new(false);
+    let refusee = RwSignal::new(false);
     let accepter = Callback::new(move |_| {
         let Some(j) = jeton.get_untracked() else {
             return;
@@ -625,6 +629,25 @@ pub fn PageInvitation() -> impl IntoView {
             ));
         });
     });
+    // Le courriel d'invitation annonce qu'on peut refuser depuis cette page ; refus en deux temps.
+    let confirmer_refus = RwSignal::new(false);
+    let refuser = Callback::new(move |_| {
+        let Some(j) = jeton.get_untracked() else {
+            return;
+        };
+        en_cours.set(true);
+        spawn_local(async move {
+            let r = ClientPreinscription::new("").refuser_invitation(&j).await;
+            en_cours.set(false);
+            etat.set(Some(
+                r.map(|()| {
+                    "Invitation refusée. Aucun compte n'est ouvert à votre nom.".to_string()
+                })
+                .map_err(|e| e.message_utilisateur()),
+            ));
+            refusee.set(true);
+        });
+    });
     view! {
         <Title text="Invitation"/>
         <main id="contenu" class="page page--etroite">
@@ -633,12 +656,20 @@ pub fn PageInvitation() -> impl IntoView {
                 (None, _) => view! { <EtatVide titre="Lien incomplet" message="Ouvrez le lien reçu par e-mail en entier."/> }.into_any(),
                 (_, Some(Ok(m))) => view! {
                     <Alerte niveau=Niveau::Succes titre=m/>
-                    <p><a href="/web/connexion">"Se connecter"</a></p>
+                    {(!refusee.get()).then(|| view! { <p><a href="/web/connexion">"Se connecter"</a></p> })}
                 }.into_any(),
                 (_, Some(Err(m))) => view! { <Alerte niveau=Niveau::Erreur titre=m/> }.into_any(),
                 (Some(_), None) => view! {
                     <p>"En acceptant, vous confirmez votre adresse e-mail. Votre compte est créé, ou votre compte existant est rattaché à cet établissement."</p>
                     <Bouton variante=Variante::Primaire en_cours=en_cours on_click=accepter>"Accepter l'invitation"</Bouton>
+                    " "
+                    <Bouton variante=Variante::Discret on_click=Callback::new(move |_| confirmer_refus.set(true))>"Refuser"</Bouton>
+                    {move || confirmer_refus.get().then(|| view! {
+                        <div class="carte">
+                            <p>"Vous ne souhaitez pas cette invitation, ou ce n'est pas vous qu'elle concerne ? Après le refus, ce lien ne sert plus."</p>
+                            <Bouton variante=Variante::Secondaire en_cours=en_cours on_click=refuser>"Confirmer le refus"</Bouton>
+                        </div>
+                    })}
                 }.into_any(),
             }}
         </main>

@@ -389,8 +389,9 @@ impl PgEnt {
         message: &str,
     ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let adresses: Vec<String> = sqlx::query_scalar(
-            "SELECT DISTINCT lower(coalesce(u.email, pe.email))
+        let adresses: Vec<(Option<Uuid>, String)> = sqlx::query_as(
+            "SELECT DISTINCT (SELECT m.user_id FROM ent_membership m WHERE m.etablissement_id = $1 AND m.user_id = u.id LIMIT 1),
+                    lower(coalesce(u.email, pe.email))
                FROM ent_eleve_lien_famille_sollicitable l
                JOIN ent_personne pe ON pe.id = l.personne_id AND pe.etablissement_id = l.etablissement_id
                LEFT JOIN ent_user u ON u.id = l.user_id
@@ -407,19 +408,56 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        drop(tx);
-        for to in adresses {
-            let envoi = self
+        // N11 : un compte membre passe par la brique (préférences, heures calmes, avis dans l'ENT) ; une adresse sans
+        // compte n'a aucun réglage, le courriel part directement.
+        let membres: Vec<Uuid> = adresses.iter().filter_map(|a| a.0).collect();
+        if !membres.is_empty() {
+            let avis = crate::notif_modules::Avis {
+                etablissement_id: etab,
+                kind: "inscriptions.depart",
+                titre: "Réinscription de votre enfant",
+                corps: message,
+                eleve_id: Some(eleve),
+                objet_id: eleve,
+                // Chaque geste est un avis distinct : rien à dédoublonner entre deux appels.
+                cle: format!("depart:{eleve}:{}", Uuid::new_v4()),
+            };
+            crate::notif_modules::notifier_comptes(&mut tx, &avis, &membres).await?;
+        }
+        tx.commit().await.map_err(db)?;
+        for to in adresses.into_iter().filter(|a| a.0.is_none()).map(|a| a.1) {
+            let sujet = "Réinscription de votre enfant";
+            let corps = format!("Bonjour,\n\n{message}\n");
+            let recu = match self
                 .mailer()
-                .send(OutgoingMail {
-                    to,
-                    subject: "Réinscription de votre enfant".into(),
-                    body_text: format!("Bonjour,\n\n{message}\n"),
-                    attachments: vec![],
+                .send(OutgoingMail { to: to.clone(), subject: sujet.into(), body_text: corps.clone(), attachments: vec![] })
+                .await
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    tracing::warn!("départ : un responsable n'a pas pu être prévenu : {e}");
+                    continue;
+                }
+            };
+            // Trace gardée comme pour tout courriel à une famille.
+            let trace = self
+                .mail_outbox
+                .insert(crate::mail_repo::InsertMailOutbox {
+                    etablissement_id: etab,
+                    eleve_id: Some(eleve),
+                    kind: "inscriptions.depart".into(),
+                    to_email: to,
+                    subject: sujet.into(),
+                    body_text: corps,
+                    status: recu.status,
+                    error: recu.error,
+                    source_aggregate: Some("eleve".into()),
+                    source_id: Some(eleve),
+                    message_id: recu.message_id,
                 })
                 .await;
-            if let Err(e) = envoi {
-                tracing::warn!("départ : un responsable n'a pas pu être prévenu : {e}");
+            if let Err(e) = trace {
+                tracing::warn!("départ : courriel non journalisé : {e}");
             }
         }
         Ok(())

@@ -31,7 +31,7 @@ struct EcranRencontres: View {
                 }
             }
         }
-        .navigationTitle("Rencontres parents-professeurs")
+        .navigationTitle("Rencontres")
         .masqueSiCapture()
     }
 }

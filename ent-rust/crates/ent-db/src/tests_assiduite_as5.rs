@@ -1697,3 +1697,51 @@ async fn as5_evenements_sans_texte_libre() {
     let _ = ABSENCE_DEMENTI;
     let _ = t(0, 0);
 }
+
+// ───────────────────────── Absence excusée avant l'envoi de l'avis ─────────────────────────
+
+async fn excusee_avant_envoi(ent: &PgEnt, cast: &LaboCast) -> (Uuid, String) {
+    let (etab, lea) = (cast.etablissement_id, cast.eleve_lea_id);
+    basculer(ent, etab, ABSENCE_CONSTATEE.code).await;
+    let jour = aujourdhui(ent, cast).await;
+    appel(ent, cast, jour, (8, 0), (9, 0), &[lea]).await;
+    distribuer(ent, etab).await;
+    let ep = episodes(ent, cast, lea).await.remove(0);
+    ent.qualifier_episode_for_actor(etab, cast.cpe.user_id, "cpe", ep.id, qualifier("excuse_valable", ep.version))
+        .await
+        .expect("excuser");
+    distribuer(ent, etab).await;
+    (etab, avis_nature(ent, etab, lea, ABSENCE_CONSTATEE.code).await[0].1.clone())
+}
+
+#[tokio::test]
+async fn as5_excusee_avant_l_envoi_l_avis_est_annule() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, statut) = excusee_avant_envoi(&ent, &cast).await;
+    assert_eq!(statut, "annule");
+    assert_eq!(
+        ledger(&ent, etab, cast.eleve_lea_id).await,
+        vec![("matin".to_string(), "annule".to_string(), Some("excusee".to_string()))]
+    );
+    assert!(avis_nature(&ent, etab, cast.eleve_lea_id, ABSENCE_DEMENTI.code).await.is_empty());
+}
+
+#[tokio::test]
+async fn as5_excusee_avant_l_envoi_l_avis_part_si_l_etablissement_le_veut() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    sqlx::query(
+        "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_booleen, version, socle_proprietaire)
+         VALUES ($1, 'absences.avis_meme_excusee', 'booleen', true, 1, 12)
+         ON CONFLICT (etablissement_id, cle) DO UPDATE SET valeur_booleen = true",
+    )
+    .bind(cast.etablissement_id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let (_, statut) = excusee_avant_envoi(&ent, &cast).await;
+    assert_ne!(statut, "annule");
+}

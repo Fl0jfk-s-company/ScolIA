@@ -12,6 +12,7 @@ public struct ActionAFaire: Decodable, Equatable, Sendable {
 
 public struct TacheAFaire: Decodable, Equatable, Sendable, Identifiable {
     public let id: String
+    public let nature: String?
     public let titre: String?
     public let elevePrenom: String?
     public let priorite: String?
@@ -94,6 +95,7 @@ struct CorpsPriseAFaire: Encodable { let niveau: String }
 /// Logique d'écran pure (testée hors iOS). Le serveur juge ; l'appli affiche et envoie les deux gestes.
 public enum AFaire {
     public static let chemin = "/afaire"
+    public static let naturePiece = "doc.deposer"
     public static let mentionVide = "Rien à faire pour le moment."
 
     public static func libellePriorite(_ p: String?) -> String {

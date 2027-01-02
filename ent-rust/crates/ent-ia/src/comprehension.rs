@@ -69,6 +69,14 @@ pub const QUESTIONS_FREQUENTES: &[(&str, &[&[&str]])] = &[
         ],
     ),
     (
+        "notifications.bilan_du_matin",
+        &[
+            &["familles", "prevenues"],
+            &["familles", "non", "jointes"],
+            &["familles", "a", "prevenir"],
+        ],
+    ),
+    (
         "matin.resumer",
         &[
             &["resume", "matin"],

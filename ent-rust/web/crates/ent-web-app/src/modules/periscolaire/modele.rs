@@ -17,12 +17,13 @@ pub const NATURES: [(&str, &str); 7] = [
     ("autre", "Autre"),
 ];
 
-pub const MOTIFS_RETRAIT: [(&str, &str); 5] = [
+pub const MOTIFS_RETRAIT: [(&str, &str); 6] = [
     ("famille", "Demande de la famille"),
     ("eleve", "Demande de l'élève"),
     ("etablissement", "Décision de l'établissement"),
     ("fin_activite", "Fin de l'activité"),
     ("autre", "Autre"),
+    ("exclusion", "Exclusion (décision écrite)"),
 ];
 
 pub const MOTIFS_SEANCE: [(&str, &str); 5] = [
@@ -136,6 +137,7 @@ pub fn libelle_etat_inscription(etat: &str) -> &'static str {
         "inscrit" => "Inscrit",
         "attente" => "Liste d'attente",
         "attente_autorisation" => "En attente d'autorisation",
+        "proposee" => "Place proposée",
         "retire" => "Retiré",
         _ => "État inconnu",
     }
@@ -191,7 +193,7 @@ pub fn trier_inscriptions(mut l: Vec<InscriptionDto>) -> Vec<InscriptionDto> {
     let rang = |i: &InscriptionDto| match i.etat.as_str() {
         "inscrit" => 0,
         "attente_autorisation" => 1,
-        "attente" => 2,
+        "attente" | "proposee" => 2,
         _ => 3,
     };
     l.sort_by_key(|i| (rang(i), i.rang_attente.unwrap_or(0)));

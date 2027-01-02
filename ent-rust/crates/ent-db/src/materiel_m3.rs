@@ -13,7 +13,7 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use crate::ref_commun::{conflit, db, introuvable, invalide, Acteur};
-use crate::service::{EntDbError, PgEnt};
+use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::voyages_repo::{interdit, texte, tx};
 
 #[derive(Debug, Clone, Deserialize)]
@@ -220,7 +220,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if prete {
-            return Err(conflit());
+            return Err(EntDbError::Refus(RefusMetier::Conflit, "Ce matériel est sorti et pas encore rendu sur ce créneau."));
         }
         let id = Uuid::new_v4();
         let ins = sqlx::query("INSERT INTO ent_materiel_reservation (id, etablissement_id, bien_id, debut, fin, demandeur_user_id, intitule) VALUES ($1,$2,$3,$4,$5,$6,$7)")
@@ -239,7 +239,11 @@ impl PgEnt {
                 .as_database_error()
                 .and_then(|d| d.code())
                 .is_some_and(|c| c == "23P01");
-            return Err(if chevauche { conflit() } else { db(e) });
+            return Err(if chevauche {
+                EntDbError::Refus(RefusMetier::Conflit, "Ce matériel est déjà réservé sur ce créneau : choisissez une autre heure.")
+            } else {
+                db(e)
+            });
         }
         let v = reservation(&mut t, a, id).await?;
         t.commit().await.map_err(db)?;

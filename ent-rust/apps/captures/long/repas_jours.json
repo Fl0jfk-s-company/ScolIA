@@ -1,0 +1,29 @@
+{
+  "route": "GET /eleves/{id}/repas/jours",
+  "statut": 200,
+  "corps": [
+    {
+      "activite_id": "00000000-0000-4000-8000-000000000020",
+      "service": "dejeuner",
+      "ouverts": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        false,
+        false
+      ],
+      "jours": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        false,
+        false
+      ],
+      "demande": null
+    }
+  ]
+}

@@ -14,6 +14,7 @@ use ent_db::edt_publication::{
     ResultatIndividuelle, ResultatPublication, VersionHistorique,
 };
 use serde::Deserialize;
+use ent_types::edt_t5::{AnnonceEdtDto, SignalementEdtDto, SignalerBody, TraiterSignalementBody};
 use uuid::Uuid;
 
 use crate::auth::EntSession;
@@ -36,6 +37,9 @@ pub fn routes() -> Router<AppState> {
         .route("/edt/versions/{id}/retour-arriere", post(retour_arriere))
         .route("/edt/publications/diffuser-echues", post(diffuser_echues))
         .route("/edt/individuelles", post(individuelle))
+        .route("/edt/annonces/moi", get(mes_annonces))
+        .route("/edt/versions/{id}/signalements", get(signalements).post(signaler))
+        .route("/edt/signalements/{id}/traiter", post(traiter_signalement))
 }
 
 #[derive(Debug, Deserialize)]
@@ -225,4 +229,47 @@ async fn individuelle(
         StatusCode::CREATED
     };
     Ok((code, Json(r)))
+}
+
+async fn mes_annonces(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<AnnonceEdtDto>>> {
+    let r = s.ent.edt_annonces_pour_moi(&acteur(&session)).await;
+    Ok(Json(r.map_err(map_db)?))
+}
+
+async fn signalements(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<SignalementEdtDto>>> {
+    let r = s.ent.edt_signalements(&acteur(&session), id).await;
+    Ok(Json(r.map_err(map_db)?))
+}
+
+async fn signaler(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SignalerBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .edt_signaler(&acteur(&session), id, &b.texte)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn traiter_signalement(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<TraiterSignalementBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .edt_signalement_traiter(&acteur(&session), id, b.reponse.as_deref())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }

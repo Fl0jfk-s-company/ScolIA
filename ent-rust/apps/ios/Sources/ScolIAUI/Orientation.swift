@@ -15,20 +15,28 @@ struct EcranOrientation: View {
     let eleveId: String?
 
     var body: some View {
-        List {
-            if profil == .personnel {
-                EncadrementsOrientationVue(modele: modele)
+        Group {
+            if profil == .famille {
+                // La liste est à l'intérieur : dans l'autre sens, toutes les sections se tassaient en une seule rangée centrée.
+                AvecEnfants(modele: modele) { e in
+                    List {
+                        SectionFichesDialogue(modele: modele)
+                        SuiviOrientation(modele: modele, profil: profil, eleve: e.id)
+                    }
+                }
             } else {
-                SectionFichesDialogue(modele: modele)
-            }
-            if profil == .personnel {
-                EmptyView()
-            } else if profil == .famille {
-                AvecEnfants(modele: modele) { SuiviOrientation(modele: modele, profil: profil, eleve: $0.id) }
-            } else if let id = eleveId {
-                SuiviOrientation(modele: modele, profil: profil, eleve: id)
-            } else {
-                Text("Aucun suivi d'orientation pour ce compte.")
+                List {
+                    if profil == .personnel {
+                        EncadrementsOrientationVue(modele: modele)
+                    } else {
+                        SectionFichesDialogue(modele: modele)
+                        if let id = eleveId {
+                            SuiviOrientation(modele: modele, profil: profil, eleve: id)
+                        } else {
+                            Text("Aucun suivi d'orientation pour ce compte.")
+                        }
+                    }
+                }
             }
         }
         .navigationTitle("Orientation")

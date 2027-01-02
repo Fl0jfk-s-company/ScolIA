@@ -5,10 +5,10 @@
 
 pub mod modele;
 
-use ent_web_api::{DeclarationInfirmerie, EtatFermetures, LigneRegistre};
+use ent_web_api::{DeclarationInfirmerie, EtatFermetures, InfoFamille, LigneRegistre};
 use ent_web_ui::{
-    AccesRefuse, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, TonEtat,
-    Variante,
+    AccesRefuse, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Selection, Squelette,
+    TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -58,7 +58,7 @@ fn Registre() -> impl IntoView {
     view! {
         <RetourEcriture ecriture=ecriture/>
         {move || moteur.get().peut_fermer_infirmerie().then(|| view! { <Fermetures ecriture=ecriture version=version/> })}
-        {move || moteur.get().peut_fermer_infirmerie().then(|| view! { <DeclarationInfos ecriture=ecriture version=version/> })}
+        {move || moteur.get().peut_fermer_infirmerie().then(|| view! { <DeclarationInfos ecriture=ecriture version=version/> <AvisFamilles ecriture=ecriture version=version/> })}
         {move || moteur.get().peut_lire_registre_sante().then(|| view! { <Mouvements ecriture=ecriture version=version/> })}
     }
 }
@@ -381,6 +381,49 @@ fn DeclarationInfos(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| actuel.refetch())/> }.into_any(),
                 Some(Ok(d)) => view! { <SaisieDeclaration d=d ecriture=ecriture/> }.into_any(),
             }}
+        </section>
+    }
+}
+
+/// SAN-110 : quelles issues préviennent la famille (avis neutre, jamais de motif).
+#[component]
+fn AvisFamilles(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let actuel = LocalResource::new(move || {
+        let _ = version.get();
+        async { session::client().sante_info_famille().await }
+    });
+    view! {
+        {move || match actuel.get() {
+            Some(Ok(v)) => view! { <SaisieAvisFamilles v=v ecriture=ecriture/> }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+#[component]
+fn SaisieAvisFamilles(v: InfoFamille, ecriture: Ecriture) -> impl IntoView {
+    let rentre = RwSignal::new(v.rentre);
+    let secours = RwSignal::new(v.secours);
+    let retour = RwSignal::new(v.retour_classe);
+    let enregistrer = Callback::new(move |_| {
+        let n = InfoFamille {
+            rentre: rentre.get_untracked(),
+            secours: secours.get_untracked(),
+            retour_classe: retour.get_untracked(),
+        };
+        ecriture.lancer(async move {
+            session::client().sante_regler_info_famille(&n).await?;
+            Ok("Réglage enregistré.".to_string())
+        });
+    });
+    view! {
+        <section class="srg-section" aria-labelledby="srg-avis">
+            <h2 id="srg-avis" class="vs-section-titre">"Prévenir la famille après un passage"</h2>
+            <p>"Avis neutre, sans motif. Jamais pour un passage confidentiel."</p>
+            <Case id="srg-avis-rentre" libelle="Élève rentré (famille, transport, internat)" coche=rentre/>
+            <Case id="srg-avis-secours" libelle="Secours appelés" coche=secours/>
+            <Case id="srg-avis-retour" libelle="Retour en classe" coche=retour/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=enregistrer>"Enregistrer"</Bouton>
         </section>
     }
 }

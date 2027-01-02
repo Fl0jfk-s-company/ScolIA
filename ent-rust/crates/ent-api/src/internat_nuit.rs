@@ -36,6 +36,12 @@ pub fn routes() -> Router<AppState> {
         .route("/internat/listes", get(listes).post(creer_liste))
         .route("/internat/listes/{id}", axum::routing::put(modifier_liste))
         .route("/internat/appels", get(appels).post(ouvrir_appel))
+        .route("/internat/nuits/{nuit}/permissions", get(permissions))
+        .route("/internat/permissions", post(accorder_permission))
+        .route(
+            "/internat/permissions/{id}/annulation",
+            post(annuler_permission),
+        )
         .route("/internat/appels/{id}", get(vue_appel))
         .route("/internat/appels/{id}/historique", get(historique))
         .route("/internat/appels/{id}/pdf", get(pdf))
@@ -47,6 +53,7 @@ pub fn routes() -> Router<AppState> {
         .route("/internat/cas/{id}", get(cas_vue))
         .route("/internat/cas/{id}/etapes", post(cas_etape))
         .route("/internat/cas/{id}/issue", post(cas_issue))
+        .route("/internat/cas/{id}/compte-rendu", get(cas_compte_rendu).post(cas_compte_rendu_transmettre))
         .route("/internat/procedure", get(procedure).put(publier_procedure))
         .route("/internat/lectures-sensibles", get(lectures))
 }
@@ -321,6 +328,25 @@ async fn cas_vue(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>
     ))
 }
 
+async fn cas_compte_rendu(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<String> {
+    s.ent
+        .cas_compte_rendu_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+        .await
+        .map_err(map_db)
+}
+
+async fn cas_compte_rendu_transmettre(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .cas_compte_rendu_transmettre_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn cas_etape(
     State(s): State<AppState>,
     se: EntSession,
@@ -377,4 +403,40 @@ async fn lectures(State(s): State<AppState>, se: EntSession, Query(q): Query<Lim
             .await
             .map_err(map_db)?,
     ))
+}
+
+async fn permissions(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(nuit): Path<chrono::NaiveDate>,
+) -> Result<Json<Vec<PermissionDto>>, (StatusCode, String)> {
+    s.ent
+        .permissions_internat_for_actor(se.etablissement_id, se.user_id, &se.role, nuit)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn accorder_permission(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<PermissionSaisieDto>,
+) -> Result<Json<PermissionDto>, (StatusCode, String)> {
+    s.ent
+        .accorder_permission_internat_for_actor(se.etablissement_id, se.user_id, &se.role, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn annuler_permission(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    s.ent
+        .annuler_permission_internat_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
 }

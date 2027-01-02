@@ -20,7 +20,7 @@ final class DisciplineFamilleTests: XCTestCase {
         XCTAssertTrue(Capacites.espace(me: me("parent"), droits: []).contient(.disciplineFamille))
         XCTAssertFalse(Capacites.espace(me: me("eleve", eleve: "el1"), droits: []).contient(.disciplineFamille))
         XCTAssertFalse(Capacites.espace(me: me("prof"), droits: [Droit(action: "cahier.ecrire", portee: "mes_classes")]).contient(.disciplineFamille))
-        XCTAssertEqual(Array(Capacites.espace(me: me("parent"), droits: []).modules.suffix(4)), [.notifications, .consultationsDossier, .signalementHarcelement, .profil])
+        XCTAssertEqual(Array(Capacites.espace(me: me("parent"), droits: []).modules.suffix(5)), [.notifications, .consultationsDossier, .signalementHarcelement, .demarches, .profil])
     }
 
     func testRubriqueOuverteFermeeOuInconnue() {
@@ -54,6 +54,8 @@ final class DisciplineFamilleTests: XCTestCase {
         """)])
         let p = try await client(s).proceduresFamille("e1")[0]
         XCTAssertEqual(DisciplineFamille.detailProcedure(p), "Procédure D-7 · Décision rendue · Représentant légal")
+        XCTAssertEqual(DisciplineFamille.libelleQualite("representant_legal"), "Représentant légal")
+        XCTAssertEqual(DisciplineFamille.libelleQualite("autre"), "autre")
         XCTAssertEqual(DisciplineFamille.complementsProcedure(p), [
             "Faits reprochés : Violence verbale", "Observations possibles jusqu'au 05/12/2026",
             "Sanction : Exclusion temporaire (2 jours)", "Du 14/12/2026 au 15/12/2026", "Recours possible jusqu'au 24/12/2026",

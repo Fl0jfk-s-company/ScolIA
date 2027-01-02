@@ -1235,6 +1235,9 @@ pub enum Action {
     /// Socle 22, lot C3c (CMP-116) : déclarer les projets de l'année (EPI, AP, parcours). Direction et professeurs (dont les
     /// professeurs principaux). Le rattachement d'un élève reste gardé élève par élève (`competences.evaluer`).
     CompetencesProjetDeclarer,
+    /// Socle 22, lot C3 (CMP-141) : poser la synthèse de compétences d'une période. Le professeur sur ses classes (et,
+    /// quand un service est déclaré pour la matière, sur la sienne) ; la direction pour tout l'établissement.
+    CompetencesSynthesesValider,
     /// Socle 45 (CDI), lot BIB0 : consulter le catalogue, les notices et les exemplaires (aucune donnée d'emprunteur).
     CdiLire,
     /// Socle 45, lot BIB0 (CDI-100 à CDI-103) : activer le module, régler le mode, déclarer les localisations.
@@ -1399,6 +1402,7 @@ impl Action {
         CompetencesLire,
         CompetencesParametrer,
         CompetencesProjetDeclarer,
+        CompetencesSynthesesValider,
         CdiLire,
         CdiParametrer,
         CdiCataloguer,
@@ -1950,6 +1954,7 @@ impl Action {
             Self::CompetencesLire => "competences.lire",
             Self::CompetencesParametrer => "competences.parametrer",
             Self::CompetencesProjetDeclarer => "competences.projet_declare",
+            Self::CompetencesSynthesesValider => "competences.syntheses_valider",
             Self::CdiLire => "cdi.lire",
             Self::CdiParametrer => "cdi.parametrer",
             Self::CdiCataloguer => "cdi.cataloguer",
@@ -2532,6 +2537,7 @@ impl Action {
             Self::CompetencesLire => "Consulter le référentiel national et les référentiels de compétences de l'établissement",
             Self::CompetencesParametrer => "Régler le mode, l'échelle et la méthode de synthèse des compétences pour l'année",
             Self::CompetencesProjetDeclarer => "Déclarer les projets de l'année (EPI, AP, parcours)",
+            Self::CompetencesSynthesesValider => "Poser les synthèses de compétences de la période",
             Self::CdiLire => "Consulter le catalogue et les exemplaires du CDI",
             Self::CdiParametrer => "Paramétrer le CDI (activation, mode, localisations)",
             Self::CdiCataloguer => "Cataloguer : notices, auteurs, sujets et séries du CDI",
@@ -3125,7 +3131,11 @@ impl Action {
     pub fn est_saisie_enseignement(self) -> bool {
         matches!(
             self,
-            Self::NotesSaisir | Self::CompetencesEvaluer | Self::CahierEcrire | Self::AbsencesDeclarer
+            Self::NotesSaisir
+                | Self::CompetencesEvaluer
+                | Self::CompetencesSynthesesValider
+                | Self::CahierEcrire
+                | Self::AbsencesDeclarer
         )
     }
 
@@ -5337,6 +5347,12 @@ fn socle_22_competences(role: Role, d: &mut Vec<(Action, Portee)>) {
     // Déclarer un projet de l'année (CMP-116) : direction et professeurs.
     if matches!(role, Role::Admin | Role::Direction | Role::Prof) {
         d.push((Action::CompetencesProjetDeclarer, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push((Action::CompetencesSynthesesValider, Portee::Etablissement));
+    }
+    if role == Role::Prof {
+        d.push((Action::CompetencesSynthesesValider, Portee::MesClasses));
     }
     // Attestations (C5) : le secrétariat et la direction saisissent et corrigent pour tout l'établissement ; le professeur
     // saisit pour les élèves de ses classes (ASSN, PSC) et ne corrige pas.

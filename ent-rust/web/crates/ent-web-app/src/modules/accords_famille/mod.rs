@@ -33,6 +33,7 @@ pub fn PageAutorisationsFamille() -> impl IntoView {
         <EnTetePage titre="Autorisations à signer".to_string()
             sous_titre="Votre réponse reste la vôtre : l'autre responsable ne la voit pas.".to_string()/>
         <RetourEcriture ecriture=ecriture/>
+        <p><a href=format!("{}/renouvellement", crate::noyau::navigation::FORMULAIRES_FRM)>"Reprendre mes choix de l'an dernier"</a></p>
         <UsagesDeMesAccords/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des autorisations…"/> }.into_any(),
@@ -113,6 +114,20 @@ fn CarteAccord(
             manque.set(!ok);
             ouvert.set(ok);
         }
+    };
+    // FRM-119 et FRM-282 : prévenir l'établissement sans changer la réponse.
+    let code = accord.objet_code.clone();
+    let signaler = move |nature: &'static str, fait: &'static str| {
+        let code = code.clone();
+        Callback::new(move |_| {
+            let code = code.clone();
+            ecriture.lancer(async move {
+                session::client()
+                    .accords_signaler(&code, eleve_id, nature)
+                    .await?;
+                Ok(fait.to_string())
+            });
+        })
     };
     let signature = se_signe(&accord);
     // La préparation n'a pas de rechargement : la carte doit garder la demande à l'écran.
@@ -212,6 +227,8 @@ fn CarteAccord(
             {move || manque.get().then(|| view! { <p class="ui-champ__erreur" role="alert">"Répondez à chaque ligne."</p> })}
             <div class="abs-carte__actions">
                 <Bouton on_click=Callback::new(verifier)>"Signer ma réponse"</Bouton>
+                <Bouton variante=Variante::Secondaire on_click=signaler("erreur", "Erreur signalée à l'établissement.")>"Signaler une erreur"</Bouton>
+                <Bouton variante=Variante::Secondaire on_click=signaler("refus", "L'établissement est prévenu de votre refus.")>"Faire respecter mon refus"</Bouton>
             </div>
             <RetourEcriture ecriture=preparation/>
             {move || demande.get().map(|d| view! {

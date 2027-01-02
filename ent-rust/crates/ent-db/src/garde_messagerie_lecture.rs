@@ -70,6 +70,14 @@ const FICHIERS_SQL_MESSAGERIE: &[(&str, &str)] = &[
         "compléments M2/M6/M9 : chaque lecture par identifiant passe d'abord par `actor_can_access_fil` ; les envois différés sont bornés à leur auteur ; délais de boîte sans contenu",
     ),
     (
+        "pilotage_activite.rs",
+        "délais de réponse collectifs (PI9) : dates et nombre de réponses par boîte C2, jamais un contenu, un nom ni une boîte confidentielle",
+    ),
+    (
+        "msg_prof.rs",
+        "famille vers professeur : pose le professeur choisi comme participant du fil que le parent vient d'ouvrir ; aucune lecture de fil ni de contenu",
+    ),
+    (
         "msg_m9.rs",
         "départ M9a : réservé à la direction ; redistribue des participations, jamais de lecture de contenu",
     ),

@@ -6,8 +6,9 @@ use chrono::NaiveDate;
 use ent_types::accueil::{PersonnesAutoriseesDto, RemiseDto, RemiseSaisieDto};
 use ent_types::dossier::{InterdictionBody, LeverInterdictionBody};
 use ent_types::dossier_foyers::{
-    AjouterMembreBody, RetirerMembreBody, CreerFoyerBody, ExceptionResidenceBody, ExceptionResidenceDto, FermerResidenceBody, FoyerDto,
-    ResidenceBody, ResidenceDto, ResidenceEleveDto,
+    AjouterMembreBody, CreerFoyerBody, ExceptionResidenceBody, ExceptionResidenceDto,
+    FermerResidenceBody, FoyerDto, ResidenceBody, ResidenceDto, ResidenceEleveDto,
+    RetirerMembreBody,
 };
 use ent_types::dossier_liens_juridiques::{
     CloreLienBody, DecisionAutoriteBody, DecisionAutoriteDto, HistoriqueLienDto,

@@ -121,6 +121,7 @@ impl PgEnt {
                 annule: statut == "annule",
                 rdv_id: Some(rdv_id),
                 arrivee,
+                alerte: None,
             });
         }
 
@@ -179,9 +180,42 @@ impl PgEnt {
                 annule: statut == "annule",
                 rdv_id: None,
                 arrivee: None,
+                alerte: None,
             });
         }
+        // AG9 : la personne attendue est-elle visée par une interdiction en vigueur ce jour-là ? Seule la consigne (ou une
+        // invitation à prévenir la direction) sort, jamais le fondement ni le motif.
+        let ids: Vec<uuid::Uuid> = elements.iter().filter_map(|e| e.rdv_id).collect();
+        let alertes: Vec<(uuid::Uuid, Option<String>)> = sqlx::query_as(
+            "SELECT DISTINCT r.id, CASE WHEN i.personne_id IS NULL THEN NULL ELSE i.consigne END
+               FROM ent_agenda_rdv r
+               JOIN ent_eleve_interdiction i ON i.etablissement_id = r.etablissement_id AND i.eleve_id = r.eleve_id
+              WHERE r.etablissement_id = $1 AND r.id = ANY($2) AND i.levee_le IS NULL
+                AND i.du <= $3 AND (i.au IS NULL OR i.au >= $3)
+                AND i.objet && ARRAY['remise', 'visite', 'contact_eleve']::text[]
+                AND (i.personne_id IS NULL OR EXISTS (
+                    SELECT 1 FROM ent_agenda_rdv_participant p
+                      JOIN ent_personne pe ON pe.etablissement_id = p.etablissement_id AND pe.user_id = p.user_id
+                     WHERE p.etablissement_id = r.etablissement_id AND p.rdv_id = r.id AND p.retire_le IS NULL
+                       AND pe.id = i.personne_id))
+              ORDER BY r.id, 2 NULLS LAST",
+        )
+        .bind(etab)
+        .bind(&ids)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
+        for e in &mut elements {
+            let Some(id) = e.rdv_id else { continue };
+            if let Some((_, consigne)) = alertes.iter().find(|a| a.0 == id) {
+                e.alerte = Some(match consigne {
+                    Some(c) if !e.confidentiel => format!("Interdiction en vigueur : {c}"),
+                    _ => "Interdiction à vérifier : prévenez la direction avant de recevoir.".to_string(),
+                });
+            }
+        }
         elements.sort_by(|x, y| {
             x.heure_debut
                 .cmp(&y.heure_debut)

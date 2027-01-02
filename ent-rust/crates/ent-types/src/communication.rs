@@ -223,6 +223,9 @@ pub struct LignePlanningDto {
     pub eleve_nom: Option<String>,
     #[serde(default)]
     pub responsable_nom: Option<String>,
+    /// `honore` / `non_venu`, noté par l'enseignant après le rendez-vous.
+    #[serde(default)]
+    pub presence: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

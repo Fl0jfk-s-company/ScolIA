@@ -356,3 +356,48 @@ async fn fusion_de_matieres_deplace_les_cours_puis_se_defait() {
         "déjà défaite"
     );
 }
+
+#[tokio::test]
+async fn import_de_matieres_nationales_sans_doublon() {
+    use base64::Engine as _;
+    use ent_types::structure_offre::ImporterMatieresDto;
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let dir = acteur_de(&cast, cast.direction.user_id, Role::Direction);
+    let prof = acteur_de(&cast, cast.prof.user_id, Role::Prof);
+    // « code;libellé » : une nouvelle, un code illisible, un doublon dans le fichier.
+    let fichier = "code;libellé\n990100;Matière importée\n99 01;Autre\n990100;Encore";
+    let mut demande = ImporterMatieresDto {
+        contenu_base64: base64::engine::general_purpose::STANDARD.encode(fichier),
+        codes: None,
+        apercu: true,
+    };
+    assert!(ent.structure_matieres_importer(&prof, &demande).await.is_err());
+    let r = ent.structure_matieres_importer(&dir, &demande).await.unwrap();
+    assert_eq!((r.creees, r.lignes.iter().filter(|l| l.ecartee.is_none()).count()), (0, 1));
+    demande.apercu = false;
+    assert_eq!(ent.structure_matieres_importer(&dir, &demande).await.unwrap().creees, 1);
+    // Rejouer ne crée rien.
+    assert_eq!(ent.structure_matieres_importer(&dir, &demande).await.unwrap().creees, 0);
+}
+
+#[tokio::test]
+async fn scenario_presente_en_pdf_par_la_direction() {
+    use ent_types::structure_previsions::ScenarioSaisieDto;
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let e = cast.etablissement_id;
+    let dir = acteur_de(&cast, cast.direction.user_id, Role::Direction);
+    let prof = acteur_de(&cast, cast.prof.user_id, Role::Prof);
+    let annee = ent.referentiel_annee_courante_assuree(e).await.unwrap().id;
+    let saisie = ScenarioSaisieDto {
+        annee_id: annee,
+        libelle: "Une sixième de plus".into(),
+        contenu: Default::default(),
+    };
+    let id = ent.structure_scenario_enregistrer(&dir, None, &saisie).await.unwrap();
+    assert!(ent.structure_scenario_presentation(&prof, id).await.is_err());
+    assert!(ent.structure_scenario_presentation(&dir, id).await.unwrap().starts_with(b"%PDF"));
+}

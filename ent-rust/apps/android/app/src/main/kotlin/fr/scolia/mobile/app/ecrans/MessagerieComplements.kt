@@ -38,6 +38,9 @@ import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.MessagerieComplements
 import fr.scolia.mobile.core.accepterCharteMessagerie
 import fr.scolia.mobile.core.boitesDiscretes
+import fr.scolia.mobile.core.MaRestriction
+import fr.scolia.mobile.core.maRestriction
+import fr.scolia.mobile.core.demanderReexamen
 import fr.scolia.mobile.core.charteMessagerie
 import fr.scolia.mobile.core.ecrireDiscretement
 import fr.scolia.mobile.core.ecrireMotFamille
@@ -95,6 +98,50 @@ internal fun BandeauCharteMobile(modele: AppModele) {
                 },
                 modifier = Modifier.heightIn(min = 48.dp).testTag("charte-accepter"),
             ) { Text("J'accepte") }
+        }
+    }
+}
+
+/** Envoi limité par la direction : son message, et la demande de réexamen (une fois par 30 jours). */
+@Composable
+internal fun BandeauRestrictionMobile(modele: AppModele) {
+    val client = modele.client ?: return
+    val portee = rememberCoroutineScope()
+    var restriction by remember { mutableStateOf<MaRestriction?>(null) }
+    var demande by remember { mutableStateOf("") }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    var version by remember { mutableStateOf(0) }
+    LaunchedEffect(version) {
+        try {
+            restriction = client.maRestriction()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+    val r = restriction ?: return
+    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("restriction-messagerie")) {
+        Column(Modifier.padding(12.dp)) {
+            Text(r.information)
+            r.derniereReponse?.let { Text("Réponse à votre demande : $it") }
+            if (r.demandeEnAttente) Text("Votre demande de réexamen est en cours.")
+            if (r.peutDemander) {
+                OutlinedTextField(demande, { demande = it }, label = { Text("Votre demande de réexamen") }, modifier = Modifier.fillMaxWidth())
+                MessageErreur(erreur)
+                Button(
+                    enabled = demande.isNotBlank(),
+                    onClick = {
+                        portee.launch {
+                            tenterGeste(modele, { erreur = it }) {
+                                client.demanderReexamen(demande.trim())
+                                demande = ""
+                                version++
+                            }
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("Demander un réexamen") }
+            }
         }
     }
 }

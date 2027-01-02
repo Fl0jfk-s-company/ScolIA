@@ -92,6 +92,24 @@ impl ApiClient {
         .await
     }
 
+    /// Jours pendant lesquels les règles d'assiduité attendent, à la rentrée.
+    pub async fn regles_gel_rentree(&self) -> Result<i64, ApiError> {
+        let v: serde_json::Value = self
+            .appel(Methode::Get, "/regles/gel-rentree", None)
+            .await?;
+        Ok(v["jours"].as_i64().unwrap_or(7))
+    }
+
+    pub async fn regles_regler_gel_rentree(&self, jours: i64) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Put,
+            "/regles/gel-rentree",
+            Some(json!({ "jours": jours })),
+        )
+        .await
+        .map(|_| ())
+    }
+
     /// `Some((motif, jours))` suspend toutes les règles ; `None` les relance.
     pub async fn regles_geler(&self, gel: Option<(&str, u16, [bool; 3])>) -> Result<(), ApiError> {
         match gel {

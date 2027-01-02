@@ -71,7 +71,7 @@ pub struct Conflit {
 }
 
 fn refus(m: &'static str) -> EntDbError {
-    EntDbError::Refus(RefusMetier::Conflit, m.into())
+    EntDbError::Refus(RefusMetier::Conflit, m)
 }
 
 /// Lève les réservations de salles qui ne correspondent plus à l'épreuve (salle retirée, horaire changé).
@@ -222,7 +222,8 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query("SELECT 1 FROM ent_exa_session WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(session).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
-        let lignes: Vec<(Uuid, String, DateTime<Utc>, Option<Uuid>, String, String, Option<String>)> = sqlx::query_as(
+        // EXA-132 : un conseil de classe n'a pas de durée enregistrée, on compte une heure et demie.
+        let requete = format!(
             "WITH ep AS (
                 SELECT id, libelle, debut, debut + make_interval(mins => duree_minutes) AS fin,
                        ent_aujourdhui_etab($1, debut) AS jour
@@ -264,7 +265,23 @@ impl PgEnt {
                JOIN ent_personne pe ON pe.etablissement_id = $1 AND pe.user_id = v.user_id
                JOIN ent_sortie_encadrant en ON en.etablissement_id = $1 AND en.personne_id = pe.id
                JOIN sorties s ON s.id = en.sortie_id AND s.debut < ep.fin AND s.fin > ep.debut
-             ORDER BY 3, 5, 6 LIMIT 500")
+             UNION
+             SELECT ep.id, ep.libelle, ep.debut, NULL, coalesce(u.display_name, u.email), 'surveillant_en_conseil',
+                    k.classe || ' · ' || k.periode_libelle
+               FROM ep
+               JOIN ent_exa_salle sa ON sa.etablissement_id = $1 AND sa.epreuve_id = ep.id
+               JOIN ent_exa_surveillance v ON v.etablissement_id = $1 AND v.salle_epreuve_id = sa.id
+               JOIN ent_user u ON u.id = v.user_id
+               JOIN ent_conseil_classe k ON k.etablissement_id = $1 AND k.statut = 'planifie' AND k.jour = ep.jour
+                    AND ((k.jour + k.heure) AT TIME ZONE {tz}) < ep.fin
+                    AND ((k.jour + k.heure) AT TIME ZONE {tz}) + interval '90 minutes' > ep.debut
+                    AND (k.president_user_id = v.user_id OR EXISTS (
+                          SELECT 1 FROM ent_service_enseignement g WHERE g.etablissement_id = $1
+                             AND g.prof_user_id = v.user_id AND g.classe_id = k.classe_id))
+             ORDER BY 3, 5, 6 LIMIT 500",
+            tz = crate::agenda::tz_sql("$1")
+        );
+        let lignes: Vec<(Uuid, String, DateTime<Utc>, Option<Uuid>, String, String, Option<String>)> = sqlx::query_as(&requete)
             .bind(etab).bind(session).fetch_all(&mut *tx).await.map_err(db)?;
         let mut v = Vec::with_capacity(lignes.len());
         for (epreuve_id, epreuve, debut, eleve, personne, nature, detail) in lignes {

@@ -460,14 +460,14 @@ impl PgEnt {
                         JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'professeur_principal'
                         JOIN ent_mission_perimetre p ON p.etablissement_id = m.etablissement_id AND p.mission_id = m.id
                         JOIN ent_affectation a ON a.etablissement_id = m.etablissement_id AND a.classe_id = p.cible_id AND a.eleve_id = f.eleve_id
-                       WHERE m.etablissement_id = $1 AND m.agent_id = $3 AND m.annule_le IS NULL
+                       WHERE m.etablissement_id = $1 AND m.agent_id IN (SELECT ag.id FROM ent_agent ag JOIN ent_personne pe ON pe.etablissement_id = ag.etablissement_id AND pe.id = ag.personne_id WHERE ag.etablissement_id = $1 AND pe.user_id = $3) AND m.annule_le IS NULL
                          AND m.du <= ent_aujourdhui_etab($1) AND (m.au IS NULL OR m.au >= ent_aujourdhui_etab($1)) AND p.nature = 'classe'
                          AND a.date_debut <= ent_aujourdhui_etab($1) AND (a.date_fin IS NULL OR a.date_fin >= ent_aujourdhui_etab($1))))
               ORDER BY f.etat, e.nom, e.prenom, e.id LIMIT 1000")
             .bind(etab).bind(annee).bind(acteur).bind(gestion).fetch_all(&mut *tx).await.map_err(db)?;
         if !gestion {
             // Un professeur principal sans fiche dans son périmètre doit tout de même être professeur principal de quelqu'un.
-            let pp: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_mission m JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'professeur_principal' WHERE m.etablissement_id = $1 AND m.agent_id = $2 AND m.annule_le IS NULL)")
+            let pp: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_mission m JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'professeur_principal' WHERE m.etablissement_id = $1 AND m.agent_id IN (SELECT ag.id FROM ent_agent ag JOIN ent_personne pe ON pe.etablissement_id = ag.etablissement_id AND pe.id = ag.personne_id WHERE ag.etablissement_id = $1 AND pe.user_id = $2) AND m.annule_le IS NULL)")
                 .bind(etab).bind(acteur).fetch_one(&mut *tx).await.map_err(db)?;
             if !pp {
                 return Err(EntDbError::Forbidden);

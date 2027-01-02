@@ -59,6 +59,7 @@ async fn un_credit_manuel_attend_un_second_regard() {
     let (gu, gr) = compta(&c);
     let lea = c.parent_lea.user_id;
     let f = famille(&ent, &c, lea, &[(1, 5_000, d(annee_alea(), 3, 5))]).await;
+    crate::tests_paiements_securite_643::caution_recue(&ent, &c, f.foyer, 3_000).await;
     let credit = ent
         .creer_credit_for_actor(etab, gu, gr, &caution(f.foyer))
         .await

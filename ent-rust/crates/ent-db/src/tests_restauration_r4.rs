@@ -139,3 +139,88 @@ async fn la_famille_reserve_annule_et_la_cuisine_le_compte() {
         .await
         .is_err());
 }
+
+#[tokio::test]
+async fn choix_du_plat_la_veille_et_panne_qui_prolonge_l_heure_limite() {
+    use crate::restauration_r5::PlatSaisi;
+    use crate::restauration_r5_menus::LigneMenuSaisie;
+    use domain_eleve::{Allergene, CategoriePlat, PresenceAllergene};
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, lea) = (cast.etablissement_id, cast.eleve_lea_id);
+    let (parent, direction) = (cast.parent_lea.user_id, cast.direction.user_id);
+    let act = service_a_la_reservation(&ent, etab).await;
+    let jour = lundi_futur();
+    let avant = midi(jour - Duration::days(7));
+    ent.repas_reserver_for_actor(etab, parent, "parent", lea, act, &[jour], avant).await.unwrap();
+    let mut lignes = Vec::new();
+    for nom in ["Poulet R4c", "Omelette R4c"] {
+        let id = ent
+            .plat_creer_for_actor(
+                etab,
+                "direction",
+                PlatSaisi { libelle: nom.to_string(), categorie: CategoriePlat::Plat, vegetarien: false, origine_viande: None, de_saison: false },
+            )
+            .await
+            .unwrap();
+        let tout: Vec<_> = Allergene::TOUS.iter().map(|a| (*a, PresenceAllergene::Absent)).collect();
+        ent.plat_allergenes_poser_for_actor(etab, "direction", id, &tout).await.unwrap();
+        lignes.push(LigneMenuSaisie { option: None, plat_id: id });
+    }
+    let (poulet, omelette) = (lignes[0].plat_id, lignes[1].plat_id);
+    let (menu, _) = ent.menu_brouillon_poser_for_actor(etab, "direction", act, jour, &lignes).await.unwrap();
+    ent.menu_publier_for_actor(etab, "direction", direction, menu, None).await.unwrap();
+
+    let choix = |maintenant| {
+        let ent = &ent;
+        async move {
+            ent.repas_choix_for_actor(etab, parent, "parent", lea, jour, jour, maintenant)
+                .await
+                .unwrap()
+                .into_iter()
+                .find(|c| c.activite_id == act)
+        }
+    };
+    let c = choix(avant).await.expect("deux plats");
+    assert_eq!((c.defaut, c.choisi, c.modifiable), (poulet, None, true));
+    ent.repas_choisir_for_actor(etab, parent, "parent", lea, act, jour, omelette, avant).await.unwrap();
+    assert_eq!(choix(avant).await.unwrap().choisi, Some(omelette));
+    let p = ent.repas_choix_previsions_for_actor(etab, "direction", act, jour).await.unwrap();
+    assert_eq!(p.iter().map(|x| (x.plat_id, x.nb_choix)).collect::<Vec<_>>(), vec![(poulet, 0), (omelette, 1)]);
+    assert!(ent.repas_choix_previsions_for_actor(etab, "parent", act, jour).await.is_err());
+    // Le « Par plat » de la cuisine suit les choix : l'omelette choisie n'est plus une estimation.
+    let e = ent.repas_effectif_for_actor(etab, "direction", act, jour, avant).await.unwrap();
+    let nb = |n: &str| e.plats.iter().find(|x| x.libelle == n).unwrap().nombre;
+    assert_eq!((nb("Poulet R4c"), nb("Omelette R4c")), (e.total - 1, 1));
+    // Un repas retiré ne compte plus dans les choix.
+    let resa = ent.repas_calendrier_for_actor(etab, parent, "parent", lea, jour, jour, avant).await.unwrap()
+        .into_iter().find(|j| j.activite_id == act).and_then(|j| j.reservation_id).unwrap();
+    ent.repas_reservation_annuler_for_actor(etab, parent, "parent", lea, resa, avant).await.unwrap();
+    let p = ent.repas_choix_previsions_for_actor(etab, "direction", act, jour).await.unwrap();
+    assert!(p.iter().all(|x| x.nb_choix == 0));
+    ent.repas_reserver_for_actor(etab, parent, "parent", lea, act, &[jour], avant).await.unwrap();
+
+    // La veille à 18 h passée : plus de changement, sauf panne déclarée qui repousse la limite.
+    let veille = jour - Duration::days(1);
+    let tard = Utc.from_utc_datetime(&veille.and_hms_opt(19, 0, 0).unwrap());
+    assert!(ent.repas_choisir_for_actor(etab, parent, "parent", lea, act, jour, poulet, tard).await.is_err());
+    ent.repas_incident_declarer_for_actor(
+        etab,
+        direction,
+        "direction",
+        veille.and_hms_opt(12, 0, 0).unwrap(),
+        veille.and_hms_opt(16, 0, 0).unwrap(),
+        "Panne du portail",
+    )
+    .await
+    .unwrap();
+    ent.repas_choisir_for_actor(etab, parent, "parent", lea, act, jour, poulet, tard).await.unwrap();
+    assert_eq!(ent.repas_incidents_for_actor(etab, "direction").await.unwrap().first().map(|i| i.motif.as_str()), Some("Panne du portail"));
+    // La panne d'un service de l'établissement ne doit pas rester pour les autres essais.
+    sqlx::query("DELETE FROM ent_repas_incident WHERE etablissement_id = $1")
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+}

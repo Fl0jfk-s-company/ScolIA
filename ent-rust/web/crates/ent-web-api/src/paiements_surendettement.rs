@@ -58,8 +58,9 @@ impl ApiClient {
         decision: &str,
         motif: &str,
         perte_centimes: Option<i64>,
+        echeancier: Option<ent_types::paiements_surendettement::EcheancierCommissionBody>,
     ) -> Result<SurendettementDto, ApiError> {
-        let c = serde_json::json!({ "decision": decision, "motif": motif, "perte_centimes": perte_centimes });
+        let c = serde_json::json!({ "decision": decision, "motif": motif, "perte_centimes": perte_centimes, "echeancier": echeancier });
         self.appel(
             Methode::Post,
             &format!("/paiements/surendettement/{id}/decision"),

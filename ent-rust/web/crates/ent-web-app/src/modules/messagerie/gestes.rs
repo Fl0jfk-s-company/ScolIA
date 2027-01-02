@@ -10,6 +10,7 @@ use leptos::prelude::*;
 use uuid::Uuid;
 
 use super::modele::{annonce_signalement, valider_message, CARTES_ACTION, MOTIFS_SIGNALEMENT};
+use super::moderation_modele::{options, MOTIFS_LEVEE_GEL};
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::session;
@@ -333,7 +334,7 @@ pub fn GestesConversation(fil_id: Signal<Option<Uuid>>, recharger: Callback<()>)
     });
     let signaler = RwSignal::new(false);
     let lever = RwSignal::new(false);
-    let motif_levee = RwSignal::new(String::new());
+    let motif_levee = RwSignal::new(MOTIFS_LEVEE_GEL[1].0.to_string());
     let motif = RwSignal::new(MOTIFS_SIGNALEMENT[0].0.to_string());
     let rappel = RwSignal::new(None::<String>);
     let ecriture = Ecriture::nouveau(recharger);
@@ -376,7 +377,6 @@ pub fn GestesConversation(fil_id: Signal<Option<Uuid>>, recharger: Callback<()>)
         ecriture.lancer(async move {
             let leve = session::client().lever_gel_conversation(f, &m).await?;
             lever.set(false);
-            motif_levee.set(String::new());
             Ok(if leve {
                 "Gel levé.".to_string()
             } else {
@@ -431,7 +431,7 @@ pub fn GestesConversation(fil_id: Signal<Option<Uuid>>, recharger: Callback<()>)
         </Dialogue>
         <Dialogue ouvert=lever titre="Lever le gel de la conversation" id="msg-lever-gel">
             <form on:submit=lever_gel novalidate>
-                <ChampTexte id="msg-lever-motif" libelle="Motif" valeur=motif_levee desactive=occupe/>
+                <Selection id="msg-lever-motif" libelle="Motif" valeur=motif_levee options=options(&MOTIFS_LEVEE_GEL) desactive=occupe/>
                 <div class="ui-dialogue__actions">
                     <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| lever.set(false))>
                         "Annuler"

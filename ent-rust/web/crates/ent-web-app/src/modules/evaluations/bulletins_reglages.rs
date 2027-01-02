@@ -63,6 +63,7 @@ fn Formulaire(ecran: EcranReglagesBulletinDto, recharger: Callback<()>) -> impl 
     let moyenne_classe = coche(r.moyenne_classe);
     let min_max = coche(r.min_max);
     let moyenne_generale = coche(r.moyenne_generale);
+    let moyenne_annuelle = coche(r.moyenne_annuelle);
     let rang = coche(r.rang);
     let evolution = coche(r.evolution);
     let absences = coche(r.absences);
@@ -72,6 +73,7 @@ fn Formulaire(ecran: EcranReglagesBulletinDto, recharger: Callback<()>) -> impl 
     let mises_en_garde = coche(r.mises_en_garde);
     let competences = coche(r.competences);
     let projets = coche(r.projets);
+    let activites = coche(r.activites);
     let stages = coche(r.stages);
     let attestations = coche(r.attestations);
     let accompagnements = coche(r.accompagnements);
@@ -103,6 +105,7 @@ fn Formulaire(ecran: EcranReglagesBulletinDto, recharger: Callback<()>) -> impl 
             moyenne_classe: moyenne_classe.get(),
             min_max: min_max.get(),
             moyenne_generale: moyenne_generale.get(),
+            moyenne_annuelle: moyenne_annuelle.get(),
             rang: rang.get(),
             evolution: evolution.get(),
             absences: absences.get(),
@@ -112,6 +115,7 @@ fn Formulaire(ecran: EcranReglagesBulletinDto, recharger: Callback<()>) -> impl 
             mises_en_garde: mises_en_garde.get(),
             competences: competences.get(),
             projets: projets.get(),
+            activites: activites.get(),
             stages: stages.get(),
             attestations: attestations.get(),
             accompagnements: accompagnements.get(),
@@ -178,6 +182,7 @@ fn Formulaire(ecran: EcranReglagesBulletinDto, recharger: Callback<()>) -> impl 
                 {case("br-moy-classe", "Moyenne de la classe", moyenne_classe)}
                 {case("br-minmax", "Note la plus basse et la plus haute", min_max)}
                 {case("br-moy-gen", "Moyenne générale", moyenne_generale)}
+                {case("br-moy-annee", "Moyenne de l'année sur le dernier bulletin", moyenne_annuelle)}
                 {case("br-rang", "Rang", rang)}
                 {case("br-evolution", "Évolution depuis la période précédente", evolution)}
                 {case("br-absences", "Absences (demi-journées)", absences)}
@@ -187,6 +192,7 @@ fn Formulaire(ecran: EcranReglagesBulletinDto, recharger: Callback<()>) -> impl 
                 {case("br-mises", "Mises en garde", mises_en_garde)}
                 {case("br-competences", "Compétences (éléments travaillés, bilan de fin de cycle)", competences)}
                 {case("br-projets", "Projets (EPI, parcours…)", projets)}
+                {case("br-activites", "Activités périscolaires suivies (clubs, ateliers, AS)", activites)}
                 {case("br-stages", "Stages de la période", stages)}
                 {case("br-attestations", "Attestations obtenues", attestations)}
                 {case("br-accompagnements", "Accompagnements (PAP, PPS), pour la famille seulement", accompagnements)}

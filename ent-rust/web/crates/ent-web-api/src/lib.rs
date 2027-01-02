@@ -77,7 +77,7 @@ mod collegues;
 mod communication;
 mod communication_s28;
 mod communication_suivi;
-mod competences;
+pub mod competences;
 mod competences_c2b;
 pub mod competences_c3c;
 pub mod competences_c5;
@@ -196,6 +196,7 @@ mod echanges_suivi;
 pub use echanges_suivi::{lien_export_effectifs, lien_export_registre_eleves};
 mod referentiels_globaux;
 pub use referentiels_globaux::{AdresseRef, CommuneRef};
+pub mod inclusion_confiance;
 pub mod inclusion_dispositifs;
 pub mod inclusion_pilotage;
 pub mod inclusion_reprise;
@@ -462,11 +463,16 @@ mod specialites;
 mod structure_calendrier;
 mod structure_cours;
 pub use structure_cours::NouveauCours;
+mod structure_demandes;
 mod structure_enseignements;
+pub use structure_demandes::{
+    CorrectionGroupeResultat, CorrectionGroupeSaisie, MembreCoursDto, MembreCoursSaisie,
+};
 mod structure_groupes;
 mod structure_offre;
 mod structure_periodes;
 mod structure_previsions;
+pub use structure_previsions::FichierPdf as PresentationStructure;
 mod transversaux;
 mod vie_scolaire;
 mod voyages;
@@ -492,9 +498,10 @@ mod voyages_series;
 mod voyages_urgence;
 pub use voyages_achats::{ImageSignatureDto, ImagesSignatureDto, ReglageSortiesDto};
 pub use voyages_argent::{
-    AcompteVoyage, AideVoyage, AvoirVoyage, BordereauVoyage, DecisionAideVoyage,
-    DemandeArgentVoyage, EtatArgentVoyage, LigneBordereauVoyage, LignePaiementVoyage,
-    RemiseBordereauVoyage, ReportVoyage, VersementVoyage,
+    AcompteVoyage, AideVoyage, AvoirVoyage, AvoirsAjoutes, BordereauVoyage, ContournementVoyage,
+    DecisionAideVoyage, DemandeArgentVoyage, EtatArgentVoyage, ExportArgentVoyage, FraisReelVoyage,
+    LigneBordereauVoyage, LignePaiementVoyage, RemiseBordereauVoyage, ReportVoyage,
+    VersementVoyage,
 };
 pub use voyages_cuisine::{
     AnnulationDto, ApercuRepasDto, AvisRepasDto, CommandeRepasDto, ExterneRepasDto, LigneRepasDto,
@@ -522,7 +529,7 @@ pub use absences_personnels_hrcd::SuiteRemontee;
 pub use alertes_suivi::{
     adresse_export_signalement, AlerteSuivi, BilanRecalculAlertes, ISSUES_ALERTE_SUIVI,
 };
-pub use appel_hors_ligne::ConflitHorsLigne;
+pub use appel_hors_ligne::{ConflitHorsLigne, OperationRevoquee, RefusRepetes};
 pub use assiduite::FiltreEpisodesApi;
 pub use assiduite_gestes::{
     ArretDuMois, DemandeAbsence, RelanceEpisode, TraceExport, LIEUX_LOCALISATION, REFUS_DEMANDE,
@@ -713,7 +720,7 @@ pub use sante_pai::{
     SignaturePaiV2, SignatureSaisie, VersionPai, VersionSaisie,
 };
 pub use sante_registre::{
-    DeclarationInfirmerie, EtatFermetures, FermetureInfirmerie, LigneRegistre,
+    DeclarationInfirmerie, EtatFermetures, FermetureInfirmerie, InfoFamille, LigneRegistre,
 };
 pub use sante_remise::{
     AppelFamilleVu, FamilleRemise, Joignable, PersonneInterditeSante, RemiseEleveVue, RemiseSaisie,
@@ -764,8 +771,8 @@ pub use apprentissage_suivi::{
     ContactEmployeurApi, ContratASignerApi, ContratSuiviApi, DerogationTravaux, DesignationMaitre,
     EchangeCfa, EcheanceDerogation, EmployeurApprentissageApi, EssaiApprentissage, ExportCfa,
     GroupeOptionApi, IndicateurPublieApi, IndicateursCalcules, LienOuvert, MaitreApprentissageApi,
-    OptionsAlternanceApi, ReferentApprentissage, SignatureTitulaireApi, StatutEffectif,
-    TauxCentreApi,
+    NouveauContratApi, OptionsAlternanceApi, ReferentApprentissage, SignatureTitulaireApi,
+    StatutEffectif, TauxCentreApi,
 };
 pub use bourses::{
     lien_piece_bourse, AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse,
@@ -799,6 +806,9 @@ pub use ent_types::cahier_c7 as cahier_c7_types;
 pub use ent_types::cahier_c8 as cahier_c8_types;
 pub use ent_types::cahier_c9 as cahier_c9_types;
 pub use ent_types::conservation as conservation_types;
+pub use ent_types::departs_transmission::{
+    DocumentTransmissibleDto, TransmissionBody, TransmissionDto as TransmissionDepartDto,
+};
 pub use ent_types::discipline_d1 as discipline_types;
 pub use ent_types::dossier::{
     ActionFicheDto, AdresseParqueeDto, AdresseProtegeeDto, AjoutResponsableBody,
@@ -838,6 +848,17 @@ pub use ent_types::finances_comptes as finances_comptes_types;
 pub use ent_types::ia as ia_types;
 /// Types des inscriptions (S2-3), partagés avec `ent-api`.
 pub use ent_types::inscriptions as types_inscriptions;
+pub use ent_types::inscriptions_avis_externe::{
+    AvisExterneDto, AvisExternePublicDto, DemandeAvisExterneBody, JetonAvisExterneBody,
+    ReponseAvisExterneBody,
+};
+pub use ent_types::inscriptions_contacts::{
+    CampagnePubliqueDto, ContactInscriptionBody, ContactInscriptionDto, DemandeInformationBody,
+    ETAPES_CONTACT, ORIGINES_CONTACT,
+};
+pub use ent_types::inscriptions_contrat::{
+    ContratDto, PropositionContratBody, SignatureContratBody,
+};
 pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
 pub use ent_types::inscriptions_effectifs::{EffectifsDemande, EffectifsDto, LigneEffectifs};
 pub use ent_types::inscriptions_frais::{FraisInscriptionBody, FraisInscriptionDto};
@@ -847,6 +868,7 @@ pub use ent_types::inscriptions_import::{
 pub use ent_types::inscriptions_justification::{JustificationDto, SectionJustification};
 pub use ent_types::inscriptions_pieces as types_inscriptions_pieces;
 pub use ent_types::inscriptions_recours::{RecoursBody, RecoursDto, ReponseRecoursBody};
+pub use ent_types::inscriptions_tests::{CandidatTestDto, SessionTestBody, SessionTestDto};
 pub use ent_types::invitations as types_invitations;
 pub use ent_types::partenariats as types_partenariats;
 pub use ent_types::plan_classe as plan_classe_types;
@@ -876,8 +898,8 @@ pub use ent_types::vie_scolaire::{
 };
 pub use evenements_invitations::adresse_export_invites;
 pub use finances_comptes::{
-    SaisieDemandeRepartition, SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece,
-    SaisiePriseEnCharge,
+    SaisieDemandeRepartition, SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePayeurMajeur,
+    SaisiePiece, SaisiePriseEnCharge,
 };
 pub use inscriptions::ClientPreinscription;
 pub use instances::{
@@ -1181,6 +1203,25 @@ impl ApiClient {
         corps: Option<serde_json::Value>,
     ) -> Result<T, ApiError> {
         self.appel_adresse(methode, &self.url(chemin), corps).await
+    }
+
+    /// `GET` d'une liste paginée : la valeur et le curseur `x-curseur-suivant`.
+    pub(crate) async fn appel_page<T: serde::de::DeserializeOwned>(
+        &self,
+        chemin: &str,
+    ) -> Result<(T, Option<String>), ApiError> {
+        let (statut, texte, curseur) =
+            transport::envoyer_page(&self.url(chemin), self.auth()).await?;
+        if statut != 401 && statut < 500 {
+            noter_activite(chrono::Utc::now().timestamp());
+        }
+        if (200..300).contains(&statut) {
+            let valeur =
+                serde_json::from_str(&texte).map_err(|e| ApiError::Decodage(e.to_string()))?;
+            Ok((valeur, curseur))
+        } else {
+            Err(ApiError::depuis_statut(statut, texte))
+        }
     }
 
     /// Comme [`Self::appel`], avec l'adresse complète (routes `/web/session/…` du relais).

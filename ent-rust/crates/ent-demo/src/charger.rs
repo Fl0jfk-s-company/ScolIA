@@ -1040,7 +1040,7 @@ pub async fn charger_sante(
 
 /// Jour civil de l'établissement (Paris) : une date UTC est la veille entre minuit à Paris et minuit UTC, et le cercle
 /// de soins refuse alors la désignation comme rétroactive.
-fn ent_demo_jour() -> NaiveDate {
+pub(crate) fn ent_demo_jour() -> NaiveDate {
     domain_eleve::horloge::jour_paris()
 }
 
@@ -3588,6 +3588,12 @@ pub async fn charger_facturation_familles(
                 .map(|f| f.id)
                 .collect();
             for lot in ids.chunks(500) {
+                // Plus de 20 pièces : un échantillon se relit avant d'émettre (FAC-158).
+                if lot.len() > 20 {
+                    ent.echantillon_emission_for_actor(etab, admin, role, lot)
+                        .await
+                        .map_err(etape("échantillon"))?;
+                }
                 let r = ent
                     .emettre_for_actor(
                         etab,
@@ -3635,6 +3641,11 @@ pub async fn charger_facturation_familles(
                 }
             }
             for lot in avoirs.chunks(500) {
+                if lot.len() > 20 {
+                    ent.echantillon_emission_for_actor(etab, admin, role, lot)
+                        .await
+                        .map_err(etape("échantillon des avoirs"))?;
+                }
                 match ent
                     .emettre_for_actor(
                         etab,

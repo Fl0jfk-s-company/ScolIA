@@ -246,6 +246,12 @@ fn FormulaireRegles(
     let organisateur = RwSignal::new(g.organisateur_id.map(|o| o.to_string()).unwrap_or_default());
     let payeur = RwSignal::new(g.payeur.clone());
     let attribution = RwSignal::new(g.attribution.clone().unwrap_or_default());
+    let capacite = RwSignal::new(
+        g.eleves_par_encadrant
+            .map(|n| n.to_string())
+            .unwrap_or_default(),
+    );
+    let accueil = RwSignal::new(g.accueil_mineurs.clone().unwrap_or_default());
     let objet = RwSignal::new(g.accord_objet_code.clone().unwrap_or_default());
     let usage = RwSignal::new(g.accord_usage_code.clone().unwrap_or_default());
     let borne = |n: &str| {
@@ -319,6 +325,8 @@ fn FormulaireRegles(
             accord_usage_code: non_vide(usage.get_untracked()),
             attribution: non_vide(attribution.get_untracked()),
             criteres,
+            eleves_par_encadrant: capacite.get_untracked().trim().parse().ok(),
+            accueil_mineurs: non_vide(accueil.get_untracked()),
         };
         ecriture.lancer(async move {
             session::client()
@@ -342,6 +350,12 @@ fn FormulaireRegles(
         <Selection id="per-r-attribution" libelle="Attribution des places" valeur=attribution options=opts_attr/>
         <ChampTexte id="per-r-age-min" libelle="Âge minimal (vide : aucun)" valeur=age_min genre="number"/>
         <ChampTexte id="per-r-age-max" libelle="Âge maximal (vide : aucun)" valeur=age_max genre="number"/>
+        <ChampTexte id="per-r-capacite" libelle="Élèves par encadrant au maximum (vide : pas de limite)" valeur=capacite genre="number"/>
+        <Selection id="per-r-accueil" libelle="Taux légal d'un accueil de loisirs (CASF R227-16)" valeur=accueil options=vec![
+            (String::new(), "Ne s'applique pas".to_string()),
+            ("acm".to_string(), "Accueil collectif de mineurs déclaré".to_string()),
+            ("acm_pedt".to_string(), "Accueil déclaré avec projet éducatif territorial".to_string()),
+        ]/>
         <fieldset class="ui-champ">
             <legend class="ui-champ__libelle">"Régimes admis (aucun coché : tous)"</legend>
             {regimes.into_iter().map(|(c, l, coche)| view! { <Case id=format!("per-r-regime-{c}") libelle=l coche=coche/> }).collect_view()}

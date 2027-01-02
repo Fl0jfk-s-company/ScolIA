@@ -180,3 +180,37 @@ impl ApiClient {
         .await
     }
 }
+
+impl ApiClient {
+    pub async fn eva4b_partages_possibles(
+        &self,
+        sujet: Uuid,
+    ) -> Result<Vec<PartagePossibleDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eva/v4b/sujets/{sujet}/partages"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn eva4b_partager(&self, sujet: Uuid, b: &PartagerSujetBody) -> Result<(), ApiError> {
+        let corps = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/eva/v4b/sujets/{sujet}/partages"),
+            Some(corps),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn eva4b_retirer_partage(&self, partage: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/eva/v4b/partages/{partage}/retirer"),
+            None,
+        )
+        .await
+    }
+}

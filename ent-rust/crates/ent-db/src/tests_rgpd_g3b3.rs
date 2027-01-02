@@ -70,9 +70,17 @@ async fn extrait_pret(ent: &PgEnt, cast: &LaboCast, d: Uuid) -> Uuid {
     let id = e[0].id;
     for m in ent.droits_masquages(etab, dir, DIR, d, id).await.unwrap() {
         if m.decision == "a_decider" {
-            ent.droits_masquage_decider(etab, dir, DIR, d, m.id, "masque", None)
-                .await
-                .unwrap();
+            ent.droits_masquage_decider(
+                etab,
+                dir,
+                DIR,
+                d,
+                m.id,
+                "masque",
+                Some("donnée d'un tiers"),
+            )
+            .await
+            .unwrap();
         }
     }
     id
@@ -726,9 +734,17 @@ async fn g3c_m2711_messages_de_la_mere_avec_le_cpe_absents_de_l_extrait_du_pere(
         .unwrap()
     {
         if m.decision == "a_decider" {
-            ent.droits_masquage_decider(etab, dir, DIR, d.id, m.id, "masque", None)
-                .await
-                .unwrap();
+            ent.droits_masquage_decider(
+                etab,
+                dir,
+                DIR,
+                d.id,
+                m.id,
+                "masque",
+                Some("donnée d'un tiers"),
+            )
+            .await
+            .unwrap();
         }
     }
     let c = contenu_remis(&ent, &cast, d.id, id).await;
@@ -950,9 +966,17 @@ async fn g3c_e1_autre_parent_sans_compte_marque_meme_protege() {
                 .any(|m| m.raison == "adresse_protegee"));
         }
         for m in &brut.marquages {
-            ent.droits_masquage_decider(etab, dir, DIR, d.id, m.id, "masque", None)
-                .await
-                .unwrap();
+            ent.droits_masquage_decider(
+                etab,
+                dir,
+                DIR,
+                d.id,
+                m.id,
+                "masque",
+                Some("donnée d'un tiers"),
+            )
+            .await
+            .unwrap();
         }
         let c = contenu_remis(&ent, &cast, d.id, e[0].id).await;
         let t = tout_le_texte(&c, "2027-001");

@@ -1,6 +1,7 @@
 package fr.scolia.mobile.app.ecrans
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -46,10 +47,12 @@ fun MaSemaine(modele: AppModele, moi: String, eleveId: String?) {
     val lundi = EdtMobile.lundi(LocalDate.now(), decalage)
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (eleveId != null) ChangementsEdt(modele, eleveId)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ decalage-- }, Modifier.heightIn(min = 48.dp).testTag("semaine-avant")) { Text("Précédente") }
-            OutlinedButton({ decalage = 0 }, Modifier.heightIn(min = 48.dp), enabled = decalage != 0) { Text("Cette semaine") }
-            OutlinedButton({ decalage++ }, Modifier.heightIn(min = 48.dp).testTag("semaine-apres")) { Text("Suivante") }
+        // Marges resserrées : avec les marges par défaut, « Suivante » se coupait en « Suiva / nte » sur un petit écran.
+        val marges = PaddingValues(horizontal = 10.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedButton({ decalage-- }, Modifier.heightIn(min = 48.dp).testTag("semaine-avant"), contentPadding = marges) { Text("Précédente") }
+            OutlinedButton({ decalage = 0 }, Modifier.heightIn(min = 48.dp), enabled = decalage != 0, contentPadding = marges) { Text("Cette semaine") }
+            OutlinedButton({ decalage++ }, Modifier.heightIn(min = 48.dp).testTag("semaine-apres"), contentPadding = marges) { Text("Suivante") }
         }
         Chargeur("semaine-${eleveId ?: "moi"}-$lundi", modele::sessionPerdue, {
             val l = lecteur.lire(EdtMobile.cheminSemaine(lundi.toString(), eleveId), SemaineEdt.serializer())

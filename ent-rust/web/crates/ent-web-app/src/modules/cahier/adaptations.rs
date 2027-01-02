@@ -81,16 +81,41 @@ fn Amenagements(travail: Uuid, pastilles: PastillesCoursDto) -> impl IntoView {
     let apercu = move |confirmer: bool| {
         spawn_local_ecriture(ecriture, phrase, travail, confirmer);
     };
+    let leves = LocalResource::new(move || async move {
+        session::client().cdt_amenagements_leves(travail).await
+    });
+    let levee = Ecriture::nouveau(Callback::new(move |_| leves.refetch()));
     view! {
         <section class="cdt-seance" aria-label="Aménagements">
             <h2 class="cdt-travail__titre">"Aménagements des élèves du cours"</h2>
             <RetourEcriture ecriture=ecriture/>
+            <RetourEcriture ecriture=levee/>
             <table class="cdt-tableau">
                 <caption class="ui-sr">"Faits utiles par élève"</caption>
-                <thead><tr><th scope="col">"Élève"</th><th scope="col">"Faits utiles"</th></tr></thead>
+                <thead><tr><th scope="col">"Élève"</th><th scope="col">"Faits utiles"</th><th scope="col">"Pour ce travail"</th></tr></thead>
                 <tbody>
                     {pastilles.eleves.into_iter().map(|e| view! {
-                        <tr><th scope="row">{format!("{} {}", e.nom, e.prenom)}</th><td>{libelle_pastilles(&e.pastilles)}</td></tr>
+                        {
+                        let id = e.eleve_id;
+                        let amenage = !e.pastilles.is_empty();
+                        view! {
+                        <tr><th scope="row">{format!("{} {}", e.nom, e.prenom)}</th><td>{libelle_pastilles(&e.pastilles)}</td>
+                        <td>{move || amenage.then(|| {
+                            let leve = leves.get().and_then(Result::ok).is_some_and(|l| l.contains(&id));
+                            view! {
+                                <Bouton taille=Taille::Compacte variante=Variante::Secondaire en_cours=levee.en_cours
+                                    on_click=Callback::new(move |_| {
+                                        levee.lancer(async move {
+                                            session::client().cdt_amenagements_lever(travail, id, !leve).await?;
+                                            Ok(if leve { "Aménagements de nouveau appliqués." } else { "Aménagements levés pour cet élève sur ce travail." }.to_string())
+                                        });
+                                    })>
+                                    {if leve { "Appliquer de nouveau" } else { "Ne pas appliquer" }}
+                                </Bouton>
+                            }
+                        })}</td></tr>
+                        }
+                        }
                     }).collect_view()}
                 </tbody>
             </table>

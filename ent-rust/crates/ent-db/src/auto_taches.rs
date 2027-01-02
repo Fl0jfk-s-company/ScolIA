@@ -142,6 +142,14 @@ pub const TACHES: &[TacheDeclaree] = &[
         900,
         true,
     ),
+    t("cdi.non_arrives", 45, "Alerte à la vie scolaire des élèves attendus au CDI et non arrivés", 300, false),
+    t(
+        "comptabilite.faits",
+        48,
+        "Comptabilisation des factures et règlements, contrôle des pièces sans écriture",
+        3600,
+        false,
+    ),
     t(
         "comptes.relances_activation",
         28,
@@ -219,6 +227,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         "Rappels de retenue",
         3600,
         true,
+    ),
+    t(
+        "discipline.seances_retenue",
+        13,
+        "Création des séances de retenue à venir",
+        86400,
+        false,
     ),
     t(
         "discipline.vigilance",
@@ -326,6 +341,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t("formulaires.avis", 18, "Avis de publication et relances des formulaires", 3600, true),
+    t(
+        "inclusion.delegations",
+        35,
+        "Rappel aux responsables avant la fin d'un accès de personne de confiance",
+        21600,
+        false,
+    ),
     t(
         "inscriptions.accueil_envois",
         3,
@@ -435,6 +457,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "periscolaire.propositions",
+        43,
+        "Places périscolaires proposées et restées sans réponse : passage à la famille suivante",
+        21600,
+        false,
+    ),
+    t(
         "personnel.echeances",
         14,
         "Échéances du personnel et avenants échus",
@@ -444,7 +473,7 @@ pub const TACHES: &[TacheDeclaree] = &[
     t(
         "pilotage.resume_hebdo",
         47,
-        "Résumé hebdomadaire de pilotage aux personnes abonnées (le lundi)",
+        "Résumé hebdomadaire de pilotage aux personnes abonnées",
         3600,
         true,
     ),
@@ -520,6 +549,20 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "repas.rappels",
+        40,
+        "Rappel hebdomadaire aux familles qui n'ont rien réservé pour la semaine suivante",
+        3600,
+        true,
+    ),
+    t(
+        "repas.signal_cpe",
+        40,
+        "Information au CPE quand un demi-pensionnaire présent ne passe plus au self (désactivée par défaut)",
+        21600,
+        false,
+    ),
+    t(
         "rgpd.conformite",
         27,
         "Gels, sorties d'élèves et effacements validés",
@@ -580,6 +623,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         "suivi.alertes_dossier",
         36,
         "Avis à la cellule après un déménagement ou un nouveau responsable",
+        3600,
+        false,
+    ),
+    t(
+        "suivi.demandes_sans_lecteur",
+        36,
+        "Avis à la direction quand une demande d'élève à un adulte de confiance n'a pas de lecteur",
         3600,
         false,
     ),

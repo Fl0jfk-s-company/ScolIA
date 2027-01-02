@@ -231,6 +231,29 @@ async fn gel_en_cours(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> R
     Ok(l.map(|(motif, jusqu_au, relances, rappels, resumes)| GelReglesDto { motif, jusqu_au, relances, rappels, resumes }))
 }
 
+/// Jours de gel à la rentrée : le réglage de l'établissement, sinon 7.
+async fn jours_de_rentree(conn: &mut PgConnection, etab: Uuid) -> Result<i16, EntDbError> {
+    let j: Option<i16> = sqlx::query_scalar("SELECT jours FROM ent_auto_gel_rentree WHERE etablissement_id = $1")
+        .bind(etab)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+    Ok(j.unwrap_or(7))
+}
+
+async fn semaine_de_rentree(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<bool, EntDbError> {
+    let jours = jours_de_rentree(conn, etab).await?;
+    let debut: Option<NaiveDate> = sqlx::query_scalar(
+        "SELECT max(date_debut) FROM ent_annee_scolaire WHERE etablissement_id = $1 AND date_debut <= $2",
+    )
+    .bind(etab)
+    .bind(jour)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(debut.is_some_and(|d| (jour - d).num_days() < i64::from(jours)))
+}
+
 /// Famille d'un envoi automatique, pour la suspension générale : `relances`, `rappels`, `resumes`, ou aucune (tout le
 /// reste part toujours).
 const FAMILLE_ENVOI: &str = "CASE WHEN e.kind LIKE '%relance%' OR e.kind = 'cdi.pret_en_retard' THEN 'relances'
@@ -624,6 +647,31 @@ impl PgEnt {
         Ok(())
     }
 
+    /// AU5 (S-3105) : lire ou régler le gel des règles d'assiduité à la rentrée (0 à 31 jours).
+    pub async fn regles_gel_rentree(&self, etab: Uuid, actor: Uuid, role: &str, nouveau: Option<i16>) -> Result<i16, EntDbError> {
+        let action = if nouveau.is_some() { Action::AutomatismesValider } else { Action::AutomatismesLire };
+        self.exiger_personnels(etab, actor, role, action).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if let Some(j) = nouveau {
+            if !(0..=31).contains(&j) {
+                return Err(invalide("Entre 0 et 31 jours."));
+            }
+            sqlx::query(
+                "INSERT INTO ent_auto_gel_rentree (etablissement_id, jours, maj_par) VALUES ($1, $2, $3)
+                 ON CONFLICT (etablissement_id) DO UPDATE SET jours = $2, maj_par = $3, maj_le = now()",
+            )
+            .bind(etab)
+            .bind(j)
+            .bind(actor)
+            .execute(&mut *tx)
+            .await
+            .map_err(ecriture)?;
+        }
+        let j = jours_de_rentree(&mut tx, etab).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(j)
+    }
+
     /// Suspend toutes les règles pour `jours` jours (14 au plus), ou lève la suspension (`None`).
     pub async fn regles_geler(&self, etab: Uuid, actor: Uuid, role: &str, gel: Option<&GelReglesBody>) -> Result<(), EntDbError> {
         self.exiger_personnels(etab, actor, role, Action::AutomatismesValider).await?;
@@ -713,8 +761,13 @@ impl PgEnt {
         }
         let ouvre = crate::discipline_d2::est_ouvre(jour) && crate::assiduite_as6::jour_de_cours(&mut tx, etab, jour).await?;
         let mut a_executer = Vec::new();
+        let rentree = semaine_de_rentree(&mut tx, etab, jour).await?;
         for v in versions {
             let (regle, _, regle_id) = charger_regle(&mut tx, etab, v).await?;
+            // AU5 : les règles d'assiduité (socle 12) attendent la fin de la semaine de rentrée.
+            if rentree && crate::regles_auto::DECLENCHEURS.iter().any(|d| d.socle == 12 && d.code == regle.declencheur) {
+                continue;
+            }
             if regle.jours_ouvres_seulement && !ouvre {
                 continue;
             }

@@ -537,13 +537,26 @@ async fn depart_et_relances_respectent_autorite_et_interdictions() {
     .execute(ent.pool_verif())
     .await
     .unwrap();
-    let recus = || {
-        ent.mailer()
+    // N11 : un compte membre est prévenu par la brique (envoi planifié), une adresse sans compte par courriel direct.
+    let recus = || async {
+        let directs = ent
+            .mailer()
             .dry_run_corps()
             .iter()
             .filter(|m| m.0.eq_ignore_ascii_case(&mail_lea) && m.1 == "Réinscription de votre enfant")
-            .count()
+            .count() as i64;
+        let planifies: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ent_notification_envoi WHERE etablissement_id = $1 AND destinataire_user_id = $2
+                AND canal = 'email' AND titre = 'Réinscription de votre enfant'",
+        )
+        .bind(etab)
+        .bind(c.parent_lea.user_id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+        directs + planifies
     };
+    let base = recus().await;
     let draco = ent
         .reinscriptions_famille(etab, tom.0, tom.1)
         .await
@@ -553,7 +566,7 @@ async fn depart_et_relances_respectent_autorite_et_interdictions() {
         .unwrap();
     let annonce = DepartBody { motif: "déménagement".into(), date_depart: None };
     ent.annoncer_depart_famille(etab, tom.0, tom.1, draco.id, &annonce).await.unwrap();
-    assert_eq!(recus(), 0, "payeur sans autorité");
+    assert_eq!(recus().await, base, "payeur sans autorité");
     ent.annuler_depart_famille(etab, tom.0, tom.1, draco.id).await.unwrap();
 
     // Titulaire : prévenue.
@@ -563,9 +576,9 @@ async fn depart_et_relances_respectent_autorite_et_interdictions() {
         .await
         .unwrap();
     ent.annoncer_depart_famille(etab, tom.0, tom.1, draco.id, &annonce).await.unwrap();
-    assert_eq!(recus(), 1);
+    assert_eq!(recus().await, base + 1);
     ent.annuler_depart_famille(etab, tom.0, tom.1, draco.id).await.unwrap();
-    let avant = recus();
+    let avant = recus().await;
 
     // Visée par une interdiction : plus rien, et la confirmation ne demande pas son accord.
     sqlx::query(
@@ -582,7 +595,7 @@ async fn depart_et_relances_respectent_autorite_et_interdictions() {
     .await
     .unwrap();
     ent.annoncer_depart_famille(etab, tom.0, tom.1, draco.id, &annonce).await.unwrap();
-    assert_eq!(recus(), avant, "parent interdit");
+    assert_eq!(recus().await, avant, "parent interdit");
     let fiche = ent.departs_for_actor(etab, d, dr).await.unwrap().remove(0);
     assert!(fiche.responsable_ecarte && !fiche.autorite_partagee, "{fiche:?}");
     ent.confirmer_depart_for_actor(

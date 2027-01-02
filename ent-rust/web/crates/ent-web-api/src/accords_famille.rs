@@ -64,6 +64,20 @@ pub struct AccordsDuSujet {
 }
 
 impl ApiClient {
+    /// `POST /accords/mes/signaler` : `nature` vaut `erreur` ou `refus`.
+    pub async fn accords_signaler(
+        &self,
+        objet_code: &str,
+        eleve_id: Option<Uuid>,
+        nature: &str,
+    ) -> Result<(), ApiError> {
+        let corps =
+            serde_json::json!({ "objet_code": objet_code, "eleve_id": eleve_id, "nature": nature });
+        self.appel::<serde_json::Value>(Methode::Post, "/accords/mes/signaler", Some(corps))
+            .await
+            .map(|_| ())
+    }
+
     pub async fn mes_accords(&self) -> Result<Vec<AccordsDuSujet>, ApiError> {
         self.appel(Methode::Get, "/accords/mes", None).await
     }

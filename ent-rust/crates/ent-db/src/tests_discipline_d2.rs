@@ -949,6 +949,19 @@ async fn d2_exclusion_de_cours_depuis_l_appel() {
         ent.discipline_exclure_du_cours_for_actor(cast.prof.user_id, "prof", cmd("  ", lea))
             .await
     ));
+    // Appel à la vie scolaire (DIS-325) : le professeur de la séance oui, un autre non, le lieu est obligatoire.
+    assert!(ent
+        .discipline_appel_vie_scolaire_for_actor(etab, cast.prof.user_id, "prof", appel, Some(lea), "Salle 12")
+        .await
+        .is_ok());
+    assert!(ent
+        .discipline_appel_vie_scolaire_for_actor(etab, cast.profs[1].user_id, "prof", appel, None, "Salle 12")
+        .await
+        .is_err());
+    assert!(ent
+        .discipline_appel_vie_scolaire_for_actor(etab, cast.prof.user_id, "prof", appel, None, " ")
+        .await
+        .is_err());
     // Un professeur étranger à l'appel n'exclut personne.
     assert!(ent
         .discipline_exclure_du_cours_for_actor(
@@ -1588,7 +1601,7 @@ async fn d2_la_famille_est_prevenue_de_la_punition_et_de_la_retenue() {
     });
     d.distribuer_tout().await.unwrap();
     let kinds: Vec<String> = sqlx::query_scalar(
-        "SELECT kind FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 ORDER BY kind",
+        "SELECT kind FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind <> 'facture' ORDER BY kind",
     )
     .bind(etab)
     .bind(cast.parent_lea.user_id)

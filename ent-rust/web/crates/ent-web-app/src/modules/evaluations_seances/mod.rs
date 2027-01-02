@@ -10,8 +10,9 @@ pub mod modele;
 
 use chrono::{Duration, NaiveDate};
 use ent_types::evaluations_v4b::{
-    ConflitAccompagnementDto, InscriptionDto, InscriptionProfesseurDto, PreparationDto,
-    RappelSujetAdapteDto, SeanceDetailDto, SeanceRattrapageDto, SujetDto, SujetPartageAeshDto,
+    ConflitAccompagnementDto, InscriptionDto, InscriptionProfesseurDto, PartagerSujetBody,
+    PreparationDto, RappelSujetAdapteDto, SeanceDetailDto, SeanceRattrapageDto, SujetDto,
+    SujetPartageAeshDto,
 };
 use ent_web_api::depot_fichier;
 use ent_web_ui::{
@@ -390,9 +391,16 @@ fn ListeConflits(l: Vec<ConflitAccompagnementDto>) -> impl IntoView {
 }
 
 #[component]
-fn SujetsAesh() -> impl IntoView {
+pub(crate) fn SujetsAesh(
+    /// Sur la page de l'accompagnant, la section ne s'affiche que s'il y a un sujet à lire.
+    #[prop(optional)]
+    seulement_si_rempli: bool,
+) -> impl IntoView {
     let donnees = LocalResource::new(|| async { session::client().eva4b_sujets_aesh().await });
-    view! {
+    let cachee =
+        move || seulement_si_rempli && !matches!(donnees.get(), Some(Ok(ref l)) if !l.is_empty());
+    move || {
+        (!cachee()).then(|| view! {
         <section class="ra-section" aria-labelledby="sea-aesh">
             <h2 id="sea-aesh" class="vs-section-titre">"Sujets partagés avec moi (AESH)"</h2>
             {move || match donnees.get() {
@@ -402,6 +410,7 @@ fn SujetsAesh() -> impl IntoView {
                 Some(Ok(l)) => view! { <ListeSujetsAesh l=l/> }.into_any(),
             }}
         </section>
+    })
     }
 }
 
@@ -585,10 +594,56 @@ fn LigneSujet(s: SujetDto, ecriture: Ecriture) -> impl IntoView {
                 <p class="texte-attenue">"Destiné à : "{s.eleves.iter().map(|e| view! { <NomEleve eleve=*e/>", " }).collect_view()}</p>
             })}
             <LienSujet sujet=id/>
+            <Partages sujet=id ecriture=ecriture/>
             <div class="dis-actions">
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(retirer)>"Retirer le sujet"</Bouton>
             </div>
         </li>
+    }
+}
+
+/// EVA-267 : partager le sujet avec l'AESH qui accompagne l'élève, ou retirer le partage.
+#[component]
+fn Partages(sujet: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let liste = LocalResource::new(move || {
+        let montrer = ouvert.get();
+        async move {
+            if !montrer {
+                return Ok(Vec::new());
+            }
+            session::client().eva4b_partages_possibles(sujet).await
+        }
+    });
+    view! {
+        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Partager avec l'AESH"</Bouton>
+        {move || ouvert.get().then(|| match liste.get() {
+            None => ().into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucun élève concerné n'a d'accompagnant à cette date."</p> }.into_any(),
+            Some(Ok(l)) => view! {
+                <ul class="dis-personnes">
+                    {l.into_iter().map(|p| {
+                        let (eleve_id, aesh_user_id, partage) = (p.eleve_id, p.aesh_user_id, p.partage_id);
+                        let libelle = if partage.is_some() { "Retirer le partage" } else { "Partager" };
+                        view! {
+                            <li class="dis-personne">
+                                {format!("{} : {}", p.eleve, p.aesh)}" "
+                                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                                    ecriture.lancer(async move {
+                                        let c = session::client();
+                                        match partage {
+                                            Some(id) => c.eva4b_retirer_partage(id).await.map(|()| "Partage retiré.".to_string()),
+                                            None => c.eva4b_partager(sujet, &PartagerSujetBody { eleve_id, aesh_user_id }).await.map(|()| "Sujet partagé.".to_string()),
+                                        }
+                                    });
+                                })>{libelle}</Bouton>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            }.into_any(),
+        })}
     }
 }
 

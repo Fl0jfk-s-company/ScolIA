@@ -4,7 +4,7 @@
 
 pub mod modele;
 
-use ent_types::paiements_banque::{ExceptionDto, ReleveDto};
+use ent_types::paiements_banque::{ExceptionDto, LigneReleveDto, ReleveDto};
 use ent_web_api::ApiError;
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
@@ -20,8 +20,8 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
 use modele::{
-    composer_profil, compte_a_confirmer, euros, format_depuis_nom, libelle_format, libelle_raison,
-    libelle_regle, resume_resultat, SaisieProfil,
+    composer_profil, compte_a_confirmer, effet_de_defaire, euros, format_depuis_nom, libelle_cible,
+    libelle_format, libelle_raison, libelle_regle, resume_resultat, SaisieProfil,
 };
 
 pub const ADRESSE_RAPPROCHEMENT: &str = "/web/rapprochement";
@@ -225,6 +225,9 @@ pub fn PageRapprochement() -> impl IntoView {
                 Some(Ok(l)) => view! { <TableauReleves releves=l/> }.into_any(),
             }}
         </section>
+        {move || releves.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
+            <Rapprochees releves=l version=version ecriture=ecriture/>
+        })}
         <section class="pile carte" aria-labelledby="rel-exceptions">
             <h2 id="rel-exceptions" class="vs-section-titre">"À traiter"</h2>
             {move || match exceptions.get() {
@@ -267,6 +270,97 @@ fn TableauReleves(releves: Vec<ReleveDto>) -> impl IntoView {
         </table>
         </div>
     }
+}
+
+/// Rapprochements déjà faits d'un relevé, avec le moyen de défaire celui qui est faux.
+#[component]
+fn Rapprochees(
+    releves: Vec<ReleveDto>,
+    version: RwSignal<u32>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let options: Vec<(String, String)> =
+        std::iter::once((String::new(), "Choisir un relevé".to_string()))
+            .chain(releves.iter().map(|r| {
+                (
+                    r.id.to_string(),
+                    format!(
+                        "{} → {}{}",
+                        r.du.format("%d/%m/%Y"),
+                        r.au.format("%d/%m/%Y"),
+                        r.numero
+                            .clone()
+                            .map(|n| format!(" (n° {n})"))
+                            .unwrap_or_default()
+                    ),
+                )
+            }))
+            .collect();
+    let choisi = RwSignal::new(String::new());
+    let lignes = LocalResource::new(move || {
+        version.get();
+        let id = Uuid::parse_str(&choisi.get()).ok();
+        async move {
+            match id {
+                Some(id) => session::client()
+                    .releve_lignes_rapprochees(id)
+                    .await
+                    .map(Some),
+                None => Ok(None),
+            }
+        }
+    });
+    view! {
+        <section class="pile carte" aria-labelledby="rel-faits">
+            <h2 id="rel-faits" class="vs-section-titre">"Rapprochements faits"</h2>
+            <p>"Un rapprochement faux se défait avec un motif. Rien n'est effacé, et la ligne revient dans « À traiter »."</p>
+            <Selection id="rel-faits-releve" libelle="Relevé" valeur=choisi options=options/>
+            {move || match lignes.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des rapprochements…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| lignes.refetch())/> }.into_any(),
+                Some(Ok(None)) => ().into_any(),
+                Some(Ok(Some(l))) if l.is_empty() => view! { <EtatVide titre="Rien de rapproché" message="Aucune ligne de ce relevé n'est rapprochée."/> }.into_any(),
+                Some(Ok(Some(l))) => l.into_iter().map(|l| view! { <LigneRapprochee ligne=l ecriture=ecriture/> }).collect_view().into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn LigneRapprochee(ligne: LigneReleveDto, ecriture: Ecriture) -> impl IntoView {
+    let Some(r) = ligne.rapprochement.clone() else {
+        return ().into_any();
+    };
+    let id = r.id;
+    let motif = RwSignal::new(String::new());
+    let effet = effet_de_defaire(&r.objet_type, &r.regle, r.ecriture_id.is_some());
+    view! {
+        <article class="pile carte" aria-label=format!("Rapprochement du {}", ligne.date_operation.format("%d/%m/%Y"))>
+            <h3 class="vs-section-titre">{format!("{} — {}", ligne.date_operation.format("%d/%m/%Y"), euros(ligne.montant_centimes))}</h3>
+            <p>{ligne.libelle.clone()}</p>
+            <p class="texte-attenue">{format!("Rapproché à : {} ({})", libelle_cible(&r.objet_type), libelle_regle(&r.regle))}</p>
+            {match effet {
+                None => view! { <p class="texte-attenue">"Un prélèvement se traite dans les incidents de prélèvement."</p> }.into_any(),
+                Some(effet) => view! {
+                    <details>
+                        <summary>"Défaire ce rapprochement"</summary>
+                        <p>{effet}</p>
+                        <ChampTexte id=format!("rel-def-{id}") libelle="Motif (5 caractères au moins)".to_string() valeur=motif/>
+                        <Bouton variante=Variante::Secondaire
+                            desactive=Signal::derive(move || ecriture.en_cours.get() || motif.get().trim().chars().count() < 5)
+                            on_click=Callback::new(move |_| {
+                                let m = motif.get_untracked().trim().to_string();
+                                ecriture.lancer(async move {
+                                    session::client().rapprochement_annuler(id, &m).await?;
+                                    Ok("Rapprochement défait : la ligne est revenue dans « À traiter ».".to_string())
+                                });
+                            })>"Défaire"</Bouton>
+                    </details>
+                }.into_any(),
+            }}
+        </article>
+    }
+    .into_any()
 }
 
 #[component]

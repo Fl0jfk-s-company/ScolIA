@@ -238,6 +238,8 @@ pub struct ContactUrgence {
     pub relation: String,
     pub ordre: i16,
     pub peut_recuperer: bool,
+    /// Jours (1 = lundi … 7 = dimanche) ; vide : tous les jours.
+    pub jours_recuperation: Vec<i16>,
     pub statut: String,
     pub commentaire: Option<String>,
     /// Titulaire qui l'a déclaré (`None` : saisi par l'établissement ou repris de l'existant).
@@ -252,6 +254,7 @@ pub struct ContactSaisie {
     pub relation: String,
     pub ordre: i16,
     pub peut_recuperer: bool,
+    pub jours_recuperation: Vec<i16>,
     pub commentaire: Option<String>,
 }
 
@@ -567,6 +570,7 @@ struct ContactRow {
     relation: String,
     ordre: i16,
     peut_recuperer: bool,
+    jours_recuperation: Vec<i16>,
     statut: String,
     commentaire: Option<String>,
     declare_par_personne_id: Option<Uuid>,
@@ -756,6 +760,17 @@ pub(crate) async fn modifier_personne_tx(
     Ok(())
 }
 
+/// Jours autorisés : 1 à 7, triés, sans doublon.
+fn jours_valides(j: &[i16]) -> Result<Vec<i16>, EntDbError> {
+    let mut v = j.to_vec();
+    v.sort_unstable();
+    v.dedup();
+    if v.iter().any(|x| !(1..=7).contains(x)) {
+        return Err(invalide("jour de la semaine : 1 (lundi) à 7 (dimanche)"));
+    }
+    Ok(v)
+}
+
 async fn commit(tx: impl crate::tenant_tx::Validable) -> Result<(), EntDbError> {
     tx.valider().await.map_err(db)
 }
@@ -881,7 +896,7 @@ impl PgEnt {
         eleve_id: Uuid,
     ) -> Result<Vec<ContactUrgence>, EntDbError> {
         let sql = format!(
-            "SELECT c.id AS contact_id, c.relation, c.ordre, c.peut_recuperer, c.statut,
+            "SELECT c.id AS contact_id, c.relation, c.ordre, c.peut_recuperer, c.jours_recuperation, c.statut,
                     c.commentaire, c.declare_par_personne_id, {COLS_PERSONNE}
                FROM ent_eleve_contact_urgence c
                JOIN ent_personne p ON p.id = c.personne_id AND p.etablissement_id = c.etablissement_id
@@ -902,6 +917,7 @@ impl PgEnt {
                 relation: r.relation,
                 ordre: r.ordre,
                 peut_recuperer: r.peut_recuperer,
+                jours_recuperation: r.jours_recuperation,
                 statut: r.statut,
                 commentaire: r.commentaire,
                 declare_par_personne_id: r.declare_par_personne_id,
@@ -1865,8 +1881,8 @@ impl PgEnt {
         let id = Uuid::new_v4();
         let r = sqlx::query(
             "INSERT INTO ent_eleve_contact_urgence (id, etablissement_id, eleve_id, personne_id,
-                    relation, ordre, peut_recuperer, statut, commentaire, declare_par_personne_id)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+                    relation, ordre, peut_recuperer, statut, commentaire, declare_par_personne_id, jours_recuperation)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
         )
         .bind(id)
         .bind(etab)
@@ -1878,6 +1894,7 @@ impl PgEnt {
         .bind(if proposition { "propose" } else { "valide" })
         .bind(&commentaire)
         .bind(declarant)
+        .bind(jours_valides(&saisie.jours_recuperation)?)
         .execute(&mut *tx)
         .await;
         if let Err(e) = r {
@@ -2278,10 +2295,10 @@ impl PgEnt {
                   RETURNING c.*)
              INSERT INTO ent_personne_fusion_contact_supprime
                  (fusion_id, etablissement_id, id, eleve_id, personne_id, relation, ordre, peut_recuperer,
-                  statut, commentaire, created_at, updated_at, declare_par_personne_id)
+                  statut, commentaire, created_at, updated_at, declare_par_personne_id, jours_recuperation)
              SELECT $4, s.etablissement_id, s.id, s.eleve_id, s.personne_id, s.relation, s.ordre,
                     s.peut_recuperer, s.statut, s.commentaire, s.created_at, s.updated_at,
-                    s.declare_par_personne_id
+                    s.declare_par_personne_id, s.jours_recuperation
                FROM sup s
              RETURNING id",
         )
@@ -2593,9 +2610,10 @@ impl PgEnt {
         sqlx::query(
             "INSERT INTO ent_eleve_contact_urgence
                  (id, etablissement_id, eleve_id, personne_id, relation, ordre, peut_recuperer, statut,
-                  commentaire, created_at, updated_at, declare_par_personne_id)
+                  commentaire, created_at, updated_at, declare_par_personne_id, jours_recuperation)
              SELECT s.id, s.etablissement_id, s.eleve_id, s.personne_id, s.relation, s.ordre, s.peut_recuperer,
-                    s.statut, s.commentaire, s.created_at, s.updated_at, s.declare_par_personne_id
+                    s.statut, s.commentaire, s.created_at, s.updated_at, s.declare_par_personne_id,
+                    s.jours_recuperation
                FROM ent_personne_fusion_contact_supprime s
               WHERE s.etablissement_id = $1 AND s.fusion_id = $2",
         )
@@ -2681,6 +2699,90 @@ async fn fusion_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Fusi
     .fetch_one(conn)
     .await
     .map_err(db)
+}
+
+/// Relais de communication d'une famille (ADM-85) : une information, jamais un droit.
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
+pub struct RelaisCommunication {
+    pub id: Uuid,
+    pub nom: String,
+    pub telephone: Option<String>,
+    pub langue: Option<String>,
+    pub mineur: bool,
+}
+
+impl PgEnt {
+    /// Lecture : qui lit les contacts de l'élève côté administration (les familles ne le voient pas).
+    pub async fn relais_eleve_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, eleve_id: Uuid) -> Result<Vec<RelaisCommunication>, EntDbError> {
+        self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer).await?;
+        self.exiger_eleve_visible(etab, actor, role, eleve_id).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let v = sqlx::query_as(
+            "SELECT id, nom, telephone, langue, mineur FROM ent_eleve_relais
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND retire_le IS NULL ORDER BY cree_le",
+        )
+        .bind(etab)
+        .bind(eleve_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(v)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn relais_declarer_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, eleve_id: Uuid, nom: &str,
+        telephone: Option<&str>, langue: Option<&str>, mineur: bool) -> Result<Uuid, EntDbError> {
+        self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer).await?;
+        self.exiger_eleve_visible(etab, actor, role, eleve_id).await?;
+        let propre = |v: Option<&str>, max: usize| v.map(str::trim).filter(|v| !v.is_empty()).map(|v| v.chars().take(max).collect::<String>());
+        let nom = nom.trim();
+        if !(2..=120).contains(&nom.chars().count()) {
+            return Err(invalide("Le nom du relais est requis."));
+        }
+        let id = Uuid::new_v4();
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query(
+            "INSERT INTO ent_eleve_relais (id, etablissement_id, eleve_id, nom, telephone, langue, mineur, cree_par)
+             SELECT $1, $2, e.id, $4, $5, $6, $7, $8 FROM ent_eleve e WHERE e.etablissement_id = $2 AND e.id = $3",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(eleve_id)
+        .bind(nom)
+        .bind(propre(telephone, 30))
+        .bind(propre(langue, 60))
+        .bind(mineur)
+        .bind(actor)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if n == 0 {
+            return Err(EntDbError::Domain(DomainError::NotFound));
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(id)
+    }
+
+    pub async fn relais_retirer_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, eleve_id: Uuid, id: Uuid) -> Result<(), EntDbError> {
+        self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer).await?;
+        self.exiger_eleve_visible(etab, actor, role, eleve_id).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query("UPDATE ent_eleve_relais SET retire_le = now() WHERE etablissement_id = $1 AND eleve_id = $2 AND id = $3 AND retire_le IS NULL")
+            .bind(etab)
+            .bind(eleve_id)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?
+            .rows_affected();
+        if n == 0 {
+            return Err(EntDbError::Domain(DomainError::NotFound));
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

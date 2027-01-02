@@ -71,6 +71,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/ia/retours", post(retour_poser))
         .route("/ia/retours/synthese", get(retours_synthese))
+        .route("/ia/observations", get(observations).put(observation_regler))
         .route("/ia/consommation", get(consommation))
         .route("/ia/consommation/etablissement", get(couts_du_mois))
         .route("/ia/fils/{id}/resume", post(resumer_fil))
@@ -137,6 +138,8 @@ fn dto(r: ent_ia::Reglage) -> ReglagesIaDto {
         quota_personnel_jour: r.quota_personnel_jour,
         quota_famille_jour: r.quota_famille_jour,
         quota_eleve_jour: r.quota_eleve_jour,
+        budget_jetons_personne_jour: r.budget_jetons_personne_jour,
+        observation_automatique: r.observation_automatique,
     }
 }
 
@@ -201,6 +204,8 @@ async fn modifier_reglages(
         quota_personnel_jour: b.quota_personnel_jour,
         quota_famille_jour: b.quota_famille_jour,
         quota_eleve_jour: b.quota_eleve_jour,
+        budget_jetons_personne_jour: b.budget_jetons_personne_jour,
+        observation_automatique: b.observation_automatique,
     };
     s.ent
         .ia_parametrer(se.etablissement_id, se.user_id, &se.role, &m)
@@ -342,15 +347,19 @@ async fn regler_fournisseur(
         ));
     }
     let modele = modele_exploitation();
-    s.ent
-        .ia_fournisseur_regler(se.etablissement_id, se.user_id, &se.role, b.actif, &modele)
-        .await
-        .map_err(map_db)?;
-    if let (true, Some(reference)) = (b.actif, b.reference_contrat.as_deref()) {
-        s.ent
-            .ia_fournisseur_reference(se.etablissement_id, se.user_id, &se.role, reference)
+    match b.reference_contrat.as_deref() {
+        // Référence vidée : le contrat est effacé, plus rien ne part ; on ne rebranche pas.
+        Some(r) if b.actif && r.trim().is_empty() => s
+            .ent
+            .ia_fournisseur_reference(se.etablissement_id, se.user_id, &se.role, r)
             .await
-            .map_err(map_db)?;
+            .map_err(map_db)?,
+        reference => {
+            s.ent
+                .ia_fournisseur_regler(se.etablissement_id, se.user_id, &se.role, b.actif, &modele, reference)
+                .await
+                .map_err(map_db)?;
+        }
     }
     Ok(Json(FournisseurIaDto {
         code: modele_branche().map_or("mistral", |m| m.code()).to_string(),
@@ -423,6 +432,20 @@ async fn comprendre_demande(se: EntSession, Json(b): Json<DemandeComprisBody>) -
     })
 }
 
+/// Tâches qui répondent sans modèle par `ia_tache_executer`. Une lecture absente d'ici répond « pas encore disponible ».
+const LECTURES_DU_SERVICE: &[&str] = &[
+    "assistant.etat",
+    "assistant.journal",
+    "classes.lister",
+    "a_faire.expliquer",
+    "notifications.bilan_du_matin",
+    "matin.resumer",
+    "notifications.bilan_du_matin",
+    "paiements.expliquer_rejet",
+    "paiements.suggerer_identification",
+    "paiements.resume_file",
+];
+
 async fn lancer_tache(
     State(s): State<AppState>,
     se: EntSession,
@@ -441,14 +464,7 @@ async fn lancer_tache(
         })
     };
     // Tâches déterministes du cœur : décision, lectures et journal (refus compris) sont faits par le service.
-    if matches!(
-        t.code,
-        "assistant.etat"
-            | "assistant.journal"
-            | "classes.lister"
-            | "a_faire.expliquer"
-            | "matin.resumer"
-    ) {
+    if LECTURES_DU_SERVICE.contains(&t.code) {
         let r = s
             .ent
             .ia_tache_executer(se.etablissement_id, se.user_id, &se.role, t.code)
@@ -1109,6 +1125,24 @@ async fn retour_poser(
             b.utile,
             b.motif.as_deref(),
         )
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Fonctions en observation (`ia.parametrer`).
+async fn observations(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<ObservationIaDto>>> {
+    let l = s.ent.ia_observations(se.etablissement_id, se.user_id, &se.role).await.map_err(map_db)?;
+    Ok(Json(l.into_iter().map(|o| ObservationIaDto { tache_code: o.tache_code, origine: o.origine, depuis: o.depuis }).collect()))
+}
+
+async fn observation_regler(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<ReglerObservationIaBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .ia_observation_regler(se.etablissement_id, se.user_id, &se.role, &b.tache, b.observer)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -2317,5 +2351,19 @@ mod tests_fil {
         // Un seul message trop long : coupé, et dit.
         let tres_long = "a".repeat(TEXTE_MAX + 1);
         assert!(extraits_du_fil(moi, [(moi, tres_long.as_str())].into_iter()).1);
+    }
+}
+
+#[cfg(test)]
+mod tests_lectures_du_service {
+    use super::LECTURES_DU_SERVICE;
+
+    #[test]
+    fn les_lectures_de_paiement_passent_par_la_route() {
+        for code in ["paiements.expliquer_rejet", "paiements.suggerer_identification", "paiements.resume_file"] {
+            assert!(!ent_ia::TACHES_A_VENIR.contains(&code), "{code}");
+            assert!(LECTURES_DU_SERVICE.contains(&code), "{code}");
+        }
+        assert!(LECTURES_DU_SERVICE.iter().all(|c| ent_ia::tache(c).is_some()));
     }
 }

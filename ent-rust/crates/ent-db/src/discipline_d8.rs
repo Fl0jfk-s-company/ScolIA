@@ -27,7 +27,7 @@ use crate::discipline_d5::{aujourdhui, refus};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 use crate::vie_scolaire::{db, introuvable};
-use chrono::{DateTime, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use ent_auth::{Action, Role};
 use ent_discipline::educatif::{self as re, bornes, GesteCas, GesteMesure, Lecteur};
 use ent_discipline::evenements as ev;
@@ -901,6 +901,67 @@ impl PgEnt {
         Ok(v)
     }
 
+    /// Planifie un entretien de suivi à l'agenda (DIS-234) : un événement « réunion » restreint, chez celui qui
+    /// planifie, avec l'équipe conviée. Le titre ne porte que le numéro du suivi, jamais le nom de l'élève.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn discipline_suivi_planifier_entretien_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        suivi_id: Uuid,
+        jour: NaiveDate,
+        debut: NaiveTime,
+        fin: NaiveTime,
+        lieu: Option<&str>,
+    ) -> Result<Uuid, EntDbError> {
+        if fin <= debut {
+            return Err(EntDbError::SaisieInvalide("l'heure de fin doit suivre l'heure de début"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let s = lire_suivi(&mut tx, etab, suivi_id, false).await?;
+        self.d8_suivi_acces(etab, acteur, role, &mut tx, &s).await?;
+        if s.etat != "ouvert" {
+            return Err(refus8(Refus::SuiviClos));
+        }
+        if jour < aujourdhui(&mut tx, etab).await? {
+            return Err(EntDbError::SaisieInvalide("un entretien se planifie à partir d'aujourd'hui"));
+        }
+        let invites: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT user_id FROM ent_dis_suivi_membre WHERE etablissement_id = $1 AND suivi_id = $2 AND fin IS NULL
+               AND user_id <> $3",
+        )
+        .bind(etab)
+        .bind(suivi_id)
+        .bind(acteur)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let n = ent_types::agenda::NouvelEvenement {
+            type_code: "reunion".into(),
+            titre: format!("Entretien de suivi {}", s.numero),
+            description: None,
+            jour,
+            jour_fin: None,
+            heure_debut: Some(debut),
+            heure_fin: Some(fin),
+            salle_id: None,
+            lieu_texte: lieu.map(str::to_string),
+            confidentialite: Some("restreint".into()),
+            invites,
+            coupon: None,
+        };
+        let cree = self.agenda_creer_evenement(etab, acteur, role, n).await?;
+        // Publié aussitôt, sans audience : seuls les membres conviés sont avertis.
+        let publication = ent_types::agenda::DemandePublication::default();
+        let _detail = self.agenda_publier_evenement(etab, acteur, role, cree.id, publication).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        journaliser(&mut tx, etab, "suivi", suivi_id, "entretien_planifie", Some(acteur), Origine::Ecran, None).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(cree.id)
+    }
+
     /// Retire une entrée (motif) : son auteur, ou qui gère les suivis. Elle reste, illisible pour tous.
     pub async fn discipline_suivi_retirer_entree_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, entree_id: Uuid,
                                                            motif: &str) -> Result<(), EntDbError> {
@@ -1144,11 +1205,29 @@ impl PgEnt {
     /// et les engagements ; ni les objectifs internes, ni l'équipe, ni les entrées « CPE » ou « équipe ».
     pub async fn discipline_suivis_famille_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid)
         -> Result<Vec<SuiviFamille>, EntDbError> {
-        if Role::parse(role) != Some(Role::Parent) {
-            return Err(interdit());
-        }
-        if !self.dossier_sections_for_actor(etab, acteur, role, eleve_id).await?.vs {
-            return Err(interdit());
+        match Role::parse(role) {
+            Some(Role::Parent) => {
+                if !self.dossier_sections_for_actor(etab, acteur, role, eleve_id).await?.vs {
+                    return Err(interdit());
+                }
+            }
+            // L'élève lit son propre suivi si l'établissement a coché `discipline.eleve_voit_suivi`.
+            Some(Role::Eleve) => {
+                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                let sien: Option<Uuid> =
+                    sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
+                        .bind(etab)
+                        .bind(acteur)
+                        .fetch_optional(&mut *tx)
+                        .await
+                        .map_err(db)?;
+                let actif = crate::structure_etab::structure::booleen(&mut tx, etab, "discipline.eleve_voit_suivi").await?;
+                tx.commit().await.map_err(db)?;
+                if sien != Some(eleve_id) || !actif {
+                    return Err(interdit());
+                }
+            }
+            _ => return Err(interdit()),
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let suivis: Vec<SuiviVue> = sqlx::query_as(&format!(

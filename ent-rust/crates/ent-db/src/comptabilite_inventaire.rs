@@ -23,15 +23,15 @@ pub(crate) const JOURNAL: &str = "INV";
 const EXTOURNEES: [&str; 6] = ["fnp", "avoir_a_recevoir", "cca", "pca", "charge_a_payer", "produit_a_recevoir"];
 
 pub(crate) async fn reglages_cloture(conn: &mut PgConnection, etab: Uuid) -> Result<ReglagesCloture, EntDbError> {
-    let r: Option<(bool, bool, bool)> = sqlx::query_as(
-        "SELECT inventaire_double_validation, extourne_automatique, cloture_exige_inventaire FROM ent_cg_entite WHERE etablissement_id = $1",
+    let r: Option<(bool, bool, bool, bool)> = sqlx::query_as(
+        "SELECT inventaire_double_validation, extourne_automatique, cloture_exige_inventaire, comptabilisation_auto FROM ent_cg_entite WHERE etablissement_id = $1",
     )
     .bind(etab)
     .fetch_optional(conn)
     .await
     .map_err(db)?;
-    let (d, e, c) = r.ok_or_else(|| refus("entité comptable absente"))?;
-    Ok(ReglagesCloture { inventaire_double_validation: d, extourne_automatique: e, cloture_exige_inventaire: c })
+    let (d, e, c, a) = r.ok_or_else(|| refus("entité comptable absente"))?;
+    Ok(ReglagesCloture { inventaire_double_validation: d, extourne_automatique: e, cloture_exige_inventaire: c, comptabilisation_auto: a })
 }
 
 /// Livraisons conformes reçues jusqu'au `au` moins les quantités facturées à cette date, par commande et compte, sans les
@@ -252,39 +252,84 @@ impl PgEnt {
             return Err(refus("le compte de rattachement est un compte de tiers ou de provision (classe 1 ou 4)"));
         }
         // (compte de gestion, montant) : la proposition calculée, ou la saisie.
-        let (parts, libelle, piece): (Vec<(String, i64)>, String, String) = if let Some(commande) = b.commande_id {
-            if b.nature != "fnp" {
-                return Err(refus("une commande se rattache en facture non parvenue"));
-            }
-            let p: Vec<PropositionFnpDto> = propositions_fnp(&mut tx, etab, exercice, au).await?.into_iter().filter(|p| p.commande_id == commande).collect();
-            let premier = p.first().ok_or_else(|| conflit("rien à rattacher sur cette commande"))?;
-            let libelle = format!("Facture non parvenue {} — {}", premier.commande_numero, premier.fournisseur);
-            let piece = b.piece_ref.clone().unwrap_or_else(|| premier.commande_numero.clone());
-            (p.iter().map(|p| (p.compte_numero.clone(), p.montant_centimes)).collect(), libelle, piece)
-        } else {
-            let compte = b.compte_numero.as_deref().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| refus("compte de charge ou de produit à indiquer"))?;
-            let montant = b.montant_centimes.filter(|m| *m > 0 && *m <= 100_000_000_000).ok_or_else(|| refus("montant positif à indiquer"))?;
-            let montant = match (b.service_du, b.service_au) {
-                (Some(d), Some(f)) => {
-                    if !matches!(b.nature.as_str(), "cca" | "pca") {
-                        return Err(refus("la période de service ne vaut que pour les constatés d'avance"));
-                    }
-                    if f < d || d < du - chrono::Days::new(366) {
-                        return Err(refus("période de service invalide"));
-                    }
-                    let part = part_apres(montant, d, f, au);
-                    if part == 0 {
-                        return Err(refus("la période de service ne dépasse pas l'exercice : rien à constater"));
-                    }
-                    part
+        let (parts, libelle, piece): (Vec<(String, i64)>, String, String) =
+            if let Some(commande) = b.commande_id {
+                if b.nature != "fnp" {
+                    return Err(refus("une commande se rattache en facture non parvenue"));
                 }
-                (None, None) => montant,
-                _ => return Err(refus("période de service incomplète")),
+                let p: Vec<PropositionFnpDto> = propositions_fnp(&mut tx, etab, exercice, au)
+                    .await?
+                    .into_iter()
+                    .filter(|p| p.commande_id == commande)
+                    .collect();
+                let premier = p
+                    .first()
+                    .ok_or_else(|| conflit("rien à rattacher sur cette commande"))?;
+                let libelle = format!(
+                    "Facture non parvenue {} — {}",
+                    premier.commande_numero, premier.fournisseur
+                );
+                let piece = b
+                    .piece_ref
+                    .clone()
+                    .unwrap_or_else(|| premier.commande_numero.clone());
+                (
+                    p.iter()
+                        .map(|p| (p.compte_numero.clone(), p.montant_centimes))
+                        .collect(),
+                    libelle,
+                    piece,
+                )
+            } else {
+                let compte = b
+                    .compte_numero
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| refus("compte de charge ou de produit à indiquer"))?;
+                let montant = b
+                    .montant_centimes
+                    .filter(|m| *m > 0 && *m <= 100_000_000_000)
+                    .ok_or_else(|| refus("montant positif à indiquer"))?;
+                let montant = match (b.service_du, b.service_au) {
+                    (Some(d), Some(f)) => {
+                        if !matches!(b.nature.as_str(), "cca" | "pca") {
+                            return Err(refus(
+                                "la période de service ne vaut que pour les constatés d'avance",
+                            ));
+                        }
+                        if f < d || d < du - chrono::Days::new(366) {
+                            return Err(refus("période de service invalide"));
+                        }
+                        let part = part_apres(montant, d, f, au);
+                        if part == 0 {
+                            return Err(refus(
+                            "la période de service ne dépasse pas l'exercice : rien à constater",
+                        ));
+                        }
+                        part
+                    }
+                    (None, None) => montant,
+                    _ => return Err(refus("période de service incomplète")),
+                };
+                let libelle = b
+                    .libelle
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| refus("libellé à indiquer"))?;
+                let piece = b
+                    .piece_ref
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| refus("pièce justificative obligatoire (R-CG13)"))?;
+                (
+                    vec![(compte.to_string(), montant)],
+                    libelle.to_string(),
+                    piece.to_string(),
+                )
             };
-            let libelle = b.libelle.as_deref().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| refus("libellé à indiquer"))?;
-            let piece = b.piece_ref.as_deref().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| refus("pièce justificative obligatoire (R-CG13)"))?;
-            (vec![(compte.to_string(), montant)], libelle.to_string(), piece.to_string())
-        };
         let libelle: String = libelle.chars().take(160).collect();
         let total: i64 = parts.iter().map(|p| p.1).sum();
         for (compte, _) in &parts {
@@ -350,11 +395,14 @@ impl PgEnt {
     pub async fn cg_regler_cloture_a(&self, etab: Uuid, actor: Uuid, role: &str, r: &ReglagesCloture, maintenant: DateTime<Utc>) -> Result<ReglagesCloture, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query("UPDATE ent_cg_entite SET inventaire_double_validation = $2, extourne_automatique = $3, cloture_exige_inventaire = $4 WHERE etablissement_id = $1")
+        sqlx::query("UPDATE ent_cg_entite SET inventaire_double_validation = $2, extourne_automatique = $3, cloture_exige_inventaire = $4, \
+                     comptabilisation_auto_depuis = CASE WHEN $5 AND NOT comptabilisation_auto THEN ent_aujourdhui_etab($1) ELSE comptabilisation_auto_depuis END, \
+                     comptabilisation_auto = $5 WHERE etablissement_id = $1")
             .bind(etab)
             .bind(r.inventaire_double_validation)
             .bind(r.extourne_automatique)
             .bind(r.cloture_exige_inventaire)
+            .bind(r.comptabilisation_auto)
             .execute(&mut *tx)
             .await
             .map_err(db)?;

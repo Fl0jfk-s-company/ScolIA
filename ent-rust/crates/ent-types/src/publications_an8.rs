@@ -44,7 +44,8 @@ pub struct PublicationRepresentantDto {
     pub auteur_est_moi: bool,
     pub publiee_le: Option<DateTime<Utc>>,
     pub nb_destinataires: i64,
-    pub nb_lues: i64,
+    /// `None` : moins de 5 lectures, le nombre exact n'est pas montré (R-PB64).
+    pub nb_lues: Option<i64>,
     pub suspendue: bool,
     pub suspension_limite: Option<String>,
     pub suspension_motif: Option<String>,
@@ -87,6 +88,9 @@ pub struct EcranDto {
     pub heure_debut: String,
     pub heure_fin: String,
     pub revoque: bool,
+    /// Horaires d'ouverture de l'établissement montrés sur l'écran (vide : rien).
+    #[serde(default)]
+    pub horaires: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +100,11 @@ pub struct EcranBody {
     /// `HH:MM`.
     pub heure_debut: String,
     pub heure_fin: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HorairesEcranBody {
+    pub horaires: String,
 }
 
 /// Le jeton n'est rendu qu'à la déclaration.
@@ -137,6 +146,8 @@ pub struct FluxEcranDto {
     pub alerte: Option<String>,
     #[serde(default)]
     pub menus: Vec<String>,
+    #[serde(default)]
+    pub horaires: String,
     #[serde(default)]
     pub cours_annules: Vec<String>,
 }

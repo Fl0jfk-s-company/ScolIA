@@ -45,11 +45,12 @@ pub use plans::{PageEnchainementIa, PageEnchainementsIa};
 
 use ent_web_api::ia_types::{
     DemandeTacheIaBody, EtatIaDto, FournisseurIaDto, ModifReglagesIaBody, OuvrirTacheIaBody,
-    ReglagesIaDto, ReglerFournisseurIaBody, ReponseTacheIaDto, INTENTIONS_TEXTE, TEXTE_IA_MAX,
+    ReglagesIaDto, ReglerFournisseurIaBody, ReglerObservationIaBody, ReponseTacheIaDto,
+    INTENTIONS_TEXTE, TEXTE_IA_MAX,
 };
 use ent_web_ui::{
-    Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Selection, Squelette, TonEtat, Variante,
-    ZoneTexte,
+    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
+    TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -212,10 +213,123 @@ pub fn PageReglagesIa() -> impl IntoView {
                 <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| charge.refetch())/>
             }.into_any(),
             Some(Ok((r, f, e))) => view! {
-                <CorpsReglages reglages=r fournisseur=f etat=e version=version/>
+                <CorpsReglages reglages=r.clone() fournisseur=f etat=e.clone() version=version/>
+                <Observations
+                    taches=e.taches.iter().map(|t| t.code.clone()).collect()
+                    automatique=r.observation_automatique
+                />
                 <exclusions::ElevesHorsIa/>
             }.into_any(),
         }}
+    }
+}
+
+/// Les deux limites par personne : nombre de demandes et budget de jetons (0 : pas de limite de jetons).
+#[component]
+fn Limites(quota: u16, budget: u32, ecriture: Ecriture) -> impl IntoView {
+    let quota_saisi = RwSignal::new(quota.to_string());
+    let budget_saisi = RwSignal::new(budget.to_string());
+    let erreur = RwSignal::new(None::<String>);
+    let enregistrer = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let (Ok(q), Ok(b)) = (
+            quota_saisi.get_untracked().trim().parse::<u16>(),
+            budget_saisi.get_untracked().trim().parse::<u32>(),
+        ) else {
+            erreur.set(Some("Saisissez deux nombres entiers.".into()));
+            return;
+        };
+        erreur.set(None);
+        ecriture.lancer(async move {
+            session::client()
+                .ia_modifier_reglages(&ModifReglagesIaBody {
+                    quota_personnel_jour: Some(q),
+                    budget_jetons_personne_jour: Some(b),
+                    ..Default::default()
+                })
+                .await
+                .map(|_| "Limites enregistrées.".to_string())
+        });
+    };
+    view! {
+        <form on:submit=enregistrer class="ia-limites">
+            <ChampTexte id="ia-quota" libelle="Demandes par jour et par personne (personnel)" valeur=quota_saisi genre="number"/>
+            <ChampTexte id="ia-budget" libelle="Budget de jetons par jour et par personne (0 : pas de limite)" valeur=budget_saisi genre="number"/>
+            {move || erreur.get().map(|m| view! { <p class="ui-erreur" role="alert">{m}</p> })}
+            <Bouton variante=Variante::Secondaire soumettre=true>"Enregistrer les limites"</Bouton>
+        </form>
+    }
+}
+
+/// Fonctions en observation (AST-244) : fermées à tous sauf aux personnes qui règlent l'assistant.
+#[component]
+fn Observations(taches: Vec<String>, automatique: bool) -> impl IntoView {
+    let liste = LocalResource::new(|| async { session::client().ia_observations().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    let choix = RwSignal::new(String::new());
+    let auto = RwSignal::new(automatique);
+    let mut options = vec![(String::new(), "Choisir une fonction".to_string())];
+    options.extend(taches.iter().map(|c| (c.clone(), libelle_tache(c))));
+    let regler = move |tache: String, observer: bool| {
+        ecriture.lancer(async move {
+            session::client()
+                .ia_regler_observation(&ReglerObservationIaBody { tache, observer })
+                .await
+                .map(|_| {
+                    if observer {
+                        "Fonction mise en observation.".to_string()
+                    } else {
+                        "Fonction rouverte.".to_string()
+                    }
+                })
+        });
+    };
+    let enregistrer_auto = Callback::new(move |_| {
+        let voulu = auto.get_untracked();
+        ecriture.lancer(async move {
+            session::client()
+                .ia_modifier_reglages(&ModifReglagesIaBody {
+                    observation_automatique: Some(voulu),
+                    ..Default::default()
+                })
+                .await
+                .map(|_| "Réglage enregistré.".to_string())
+        });
+    });
+    view! {
+        <section class="classe-section ia-section" aria-labelledby="ia-observations">
+            <h2 id="ia-observations">"Fonctions en observation"</h2>
+            <p>"Une fonction en observation est fermée à tout le monde, sauf à vous, le temps d'examiner ce qui s'est passé."</p>
+            <RetourEcriture ecriture=ecriture/>
+            <Case id="ia-observation-auto" libelle="Mettre en observation dès qu'un contenu sensible est signalé" coche=auto/>
+            <Bouton variante=Variante::Secondaire on_click=enregistrer_auto>"Enregistrer"</Bouton>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=1 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p>"Aucune fonction en observation."</p> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul>
+                        {l.into_iter().map(|o| {
+                            let tache = o.tache_code.clone();
+                            let origine = if o.origine == "signalement" { "après un signalement" } else { "à la main" };
+                            view! {
+                                <li>
+                                    {format!("{} ({origine}, depuis le {}) ", libelle_tache(&o.tache_code), o.depuis.format("%d/%m/%Y"))}
+                                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| regler(tache.clone(), false))>"Rouvrir"</Bouton>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+            <Selection id="ia-observation-choix" libelle="Mettre une fonction en observation" valeur=choix options=options/>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                let t = choix.get_untracked();
+                if !t.is_empty() {
+                    regler(t, true);
+                }
+            })>"Mettre en observation"</Bouton>
+        </section>
     }
 }
 
@@ -292,8 +406,8 @@ fn CorpsReglages(
             <dl class="ia-reglages">
                 <dt>"Conservation des conversations"</dt><dd>{format!("{} jour(s)", reglages.conservation_jours)}</dd>
                 <dt>"Plafond mensuel"</dt><dd>{modele::euros(reglages.plafond_mensuel_centimes)}</dd>
-                <dt>"Demandes par jour et par personne (personnel)"</dt><dd>{reglages.quota_personnel_jour}</dd>
             </dl>
+            <Limites quota=reglages.quota_personnel_jour budget=reglages.budget_jetons_personne_jour ecriture=ecriture/>
         </section>
         <section class="classe-section ia-section" aria-labelledby="ia-fournisseur">
             <h2 id="ia-fournisseur">"Fournisseur de modèle "

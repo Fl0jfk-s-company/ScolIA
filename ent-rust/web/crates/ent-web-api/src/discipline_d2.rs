@@ -225,6 +225,45 @@ impl ApiClient {
 }
 
 impl ApiClient {
+    /// `POST /appels/{id}/discipline/exclusion` : exclure un élève du cours depuis l'appel.
+    pub async fn discipline_exclure_du_cours(
+        &self,
+        appel_id: Uuid,
+        eleve_id: Uuid,
+        motif_famille: &str,
+        travail: &str,
+        accompagne_par: &str,
+    ) -> Result<PunitionDonneeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/appels/{appel_id}/discipline/exclusion"),
+            Some(json!({
+                "eleve_id": eleve_id,
+                "motif_famille": motif_famille,
+                "travail": travail,
+                "accompagne_par": accompagne_par,
+            })),
+        )
+        .await
+    }
+
+    /// `POST /appels/{id}/discipline/appel-vie-scolaire` : renvoie le nombre de personnes prévenues (DIS-325).
+    pub async fn discipline_appeler_vie_scolaire(
+        &self,
+        appel_id: Uuid,
+        eleve_id: Option<Uuid>,
+        lieu: &str,
+    ) -> Result<usize, ApiError> {
+        let r: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                &format!("/appels/{appel_id}/discipline/appel-vie-scolaire"),
+                Some(json!({ "eleve_id": eleve_id, "lieu": lieu })),
+            )
+            .await?;
+        Ok(r["prevenus"].as_u64().unwrap_or(0) as usize)
+    }
+
     /// `GET /discipline/exclusions?jour=` : les élèves exclus de cours ce jour-là.
     pub async fn discipline_exclusions(
         &self,

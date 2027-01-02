@@ -548,6 +548,8 @@ pub struct LigneSuiviEngagementDto {
 /// Ce qu'un titulaire voit d'une sortie à signer pour son enfant.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EngagementFamilleDto {
+    #[serde(default)]
+    pub inscriptions_closes: bool,
     pub sortie_id: Uuid,
     pub participant_id: Uuid,
     pub titre: String,
@@ -814,6 +816,57 @@ pub struct BilanDto {
     pub pret_a_clore: bool,
 }
 
+/// Facture fournisseur d'une sortie (`GET /voyages/{id}/factures`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FactureSortieDto {
+    pub id: Uuid,
+    pub numero: String,
+    pub fournisseur: String,
+    pub reference_fournisseur: String,
+    pub date_facture: String,
+    /// Toutes taxes comprises ; négatif pour un avoir.
+    pub ttc_centimes: i64,
+    pub etat: String,
+    pub imputee: bool,
+    /// L'écriture de reclassement au séjour est créée.
+    #[serde(default)]
+    pub reclassee: bool,
+    /// Écriture validée sans section « séjour » : un reclassement peut être proposé.
+    #[serde(default)]
+    pub reclassable: bool,
+}
+
+/// Reclassement proposé (ou créé, quand `ecriture_id` est renseigné).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReclassementDto {
+    pub facture_numero: String,
+    pub lignes: Vec<LigneReclassementDto>,
+    #[serde(default)]
+    pub ecriture_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneReclassementDto {
+    pub compte_numero: String,
+    pub montant_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NatureDemandeDto {
+    #[serde(default)]
+    pub nature: Option<String>,
+    pub choix: Vec<String>,
+    pub peut_choisir: bool,
+    pub peut_regler: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FacturesSortieDto {
+    pub rattachees: Vec<FactureSortieDto>,
+    pub disponibles: Vec<FactureSortieDto>,
+    pub total_centimes: i64,
+}
+
 // ───────────────────────── Lot V7a : répercussions du cœur sur la sortie ─────────────────────────
 
 /// `GET /voyages/{id}/repercussions` : ni nom ni motif ; `participant_id` se résout dans la liste des participants.
@@ -994,4 +1047,60 @@ pub struct ReglagesArgentSortieDto {
     pub collecte_organisateur: bool,
     pub cheques_vacances: bool,
     pub alerte_acompte_jours: i32,
+}
+
+/// `GET /voyages/{id}/impact-cours` (VOY-285, VOY-206).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SeanceVideeDto {
+    pub jour: chrono::NaiveDate,
+    pub heure_debut: chrono::NaiveTime,
+    pub heure_fin: chrono::NaiveTime,
+    pub classe: String,
+    pub matiere: String,
+    pub partants: i64,
+    pub effectif: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ImpactCoursDto {
+    pub seances: Vec<SeanceVideeDto>,
+    pub professeurs: usize,
+    pub conflits: Vec<String>,
+    /// VOY-282 : élèves des classes concernées qui ne partent pas et restent à accueillir (« Nom Prénom (classe) »).
+    #[serde(default)]
+    pub non_partants: Vec<String>,
+}
+
+/// VOY-272 : une chambre du séjour et ses occupants (élèves participants et adultes encadrants).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ChambreDto {
+    pub libelle: String,
+    #[serde(default)]
+    pub accessible: bool,
+    pub capacite: i32,
+    #[serde(default)]
+    pub participants: Vec<uuid::Uuid>,
+    #[serde(default)]
+    pub encadrants: Vec<uuid::Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChambresBody {
+    pub chambres: Vec<ChambreDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PersonneChambreDto {
+    pub participant_id: Option<uuid::Uuid>,
+    pub encadrant_id: Option<uuid::Uuid>,
+    pub nom: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlanChambresDto {
+    pub chambres: Vec<ChambreDto>,
+    /// Toutes les personnes à loger, réparties ou non.
+    pub personnes: Vec<PersonneChambreDto>,
+    pub avertissements: Vec<String>,
+    pub modifiable: bool,
 }

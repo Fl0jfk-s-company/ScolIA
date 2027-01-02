@@ -152,6 +152,17 @@ async fn recap_tx(
              WHERE p.etablissement_id = $1 AND p.emprunteur_personne_id = a.personne_id AND p.rendu_le IS NULL)",
     )
     .bind(etab).bind(agent).bind(date).bind(user).fetch_one(&mut *conn).await.map_err(db)?;
+    // Le dernier prêt du badge désigne son détenteur ; rendu depuis plus d'un mois avant le départ, il n'est plus
+    // rattaché à l'agent.
+    let (badges_a_desactiver,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM ent_materiel_bien b
+           CROSS JOIN LATERAL (SELECT m.user_id, m.retour_le FROM ent_materiel_pret m
+                                WHERE m.etablissement_id = b.etablissement_id AND m.bien_id = b.id
+                                ORDER BY m.retour_le IS NULL DESC, m.debut DESC, m.cree_le DESC LIMIT 1) d
+          WHERE b.etablissement_id = $1 AND b.badge AND b.desactivation_faite_le IS NULL
+            AND d.user_id = $2 AND (d.retour_le IS NULL OR d.retour_le >= $3 - 30)",
+    )
+    .bind(etab).bind(user).bind(date).fetch_one(&mut *conn).await.map_err(db)?;
     let conversations: i64 = match user {
         None => 0,
         Some(u) => sqlx::query_scalar(&format!("SELECT count(*) FROM ({}) f", crate::msg_m9::SQL_FILS))
@@ -189,6 +200,7 @@ async fn recap_tx(
         commencent_apres_depart: r.commencent_apres,
         contrats_paie,
         prets_a_rendre,
+        badges_a_desactiver,
         conversations,
         conversations_familles,
         reengage,
@@ -346,6 +358,43 @@ impl PgEnt {
         let dto = dto_tx(&mut tx, etab, l, jour).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
+    }
+
+    /// EQ074 : les départs planifiés dont la date est passée s'appliquent seuls (réglable), au nom de la personne qui les
+    /// a planifiés si elle en a toujours le droit. Un départ bloqué reste planifié et sera repris au passage suivant.
+    pub async fn appliquer_departs_echus(&self, etab: Uuid) -> Result<usize, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if !crate::structure_etab::structure::booleen(&mut tx, etab, "personnels.depart_auto").await? {
+            return Ok(0);
+        }
+        let jour = aujourdhui_tx(&mut tx, etab).await?;
+        let echus: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
+            "SELECT d.id, d.planifie_par, m.role FROM ent_agent_depart d
+               JOIN ent_membership m ON m.etablissement_id = d.etablissement_id AND m.user_id = d.planifie_par
+              WHERE d.etablissement_id = $1 AND d.statut = 'planifie' AND d.date_depart < $2
+              ORDER BY d.date_depart, d.id, m.role",
+        )
+        .bind(etab)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let mut faits = std::collections::BTreeSet::new();
+        for (id, auteur, role) in echus {
+            if faits.contains(&id)
+                || !self.a_action_etablissement(etab, auteur, &role, Action::PersonnelsGerer).await?
+            {
+                continue;
+            }
+            match self.executer_depart_for_actor(etab, auteur, &role, id).await {
+                Ok(_) => {
+                    faits.insert(id);
+                }
+                Err(e) => tracing::warn!(%etab, depart = %id, "départ à appliquer à la main : {e}"),
+            }
+        }
+        Ok(faits.len())
     }
 
     /// PRS-31 / PRS-32 — exécute le départ. Reprenable : voir l'en-tête du module.

@@ -442,6 +442,20 @@ async fn plafonds_sms_par_personne_et_par_etablissement() {
     // Les plafonds sont lus par la direction.
     let p = ent.plafonds_notification_for_actor(etab, adm, role).await.unwrap();
     assert_eq!(p.sms_par_jour, 1);
+    // Une part du plafond reste aux urgences : à 40 %, un avis de retard n'en prend que 3 sur 5.
+    reset(&ent, etab).await;
+    ent.definir_preferences_notification(etab, lea, pref(|p| { p.sms = true; p.email = false; p.push = false }))
+        .await
+        .unwrap();
+    ent.definir_plafonds_notification(etab, adm, role, Plafonds { sms_par_jour: 5, sms_par_personne_jour: 10, ..Plafonds::default() })
+        .await
+        .unwrap();
+    crate::tests_reglages_p28::regler(&ent, etab, adm, "notifications.sms_reserve_urgences_pct", serde_json::json!(40)).await;
+    for _ in 0..5 {
+        retard(&ent, etab, cast.eleve_lea_id).await;
+    }
+    let b = expediteur(&ent, etab).expedier(Utc::now()).await.unwrap();
+    assert_eq!((b.simules, b.plafonnes), (3, 2), "{b:?}");
 }
 
 // ─── 4. Droits relus à l'envoi, isolation ────────────────────────────────────
@@ -827,6 +841,15 @@ async fn rencontres_parents_professeurs_de_bout_en_bout() {
     // Annulation : seul le titulaire (ou l'organisateur).
     assert!(ent.annuler_reservation(etab, tom, "parent", pris.creneau_id, None).await.is_err());
     let libre = ent.annuler_reservation(etab, lea, "parent", pris.creneau_id, None).await.unwrap();
+    assert_eq!(libre.statut, "libre");
+    // L'enseignant du créneau annule son rendez-vous, avec un motif ; un collègue ne le peut pas.
+    let pris = ent.reserver_creneau(etab, lea, mes_creneaux[1].id, eleve).await.unwrap();
+    assert!(ent.annuler_reservation(etab, cast.cpe.user_id, "professeur", pris.creneau_id, Some("Absent")).await.is_err());
+    assert!(ent.annuler_reservation(etab, cast.prof.user_id, "professeur", pris.creneau_id, None).await.is_err());
+    let libre = ent
+        .annuler_reservation(etab, cast.prof.user_id, "professeur", pris.creneau_id, Some("Réunion imprévue"))
+        .await
+        .unwrap();
     assert_eq!(libre.statut, "libre");
     // Rappels : idempotents.
     ent.reserver_creneau(etab, lea, mes_creneaux[2].id, eleve).await.unwrap();

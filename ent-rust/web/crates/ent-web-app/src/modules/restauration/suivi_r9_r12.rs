@@ -108,7 +108,7 @@ pub fn PageGaspillage() -> impl IntoView {
             view! {
                 <AvecServices rendu=rendu_pesee/>
                 <Pesees version=version/>
-                {gerer.then(|| view! { <Indicateurs/> <Dons/> <Egalim/> })}
+                {gerer.then(|| view! { <Indicateurs/> <Commission/> <Dons/> <Egalim/> <SignalCpe/> })}
             }.into_any()
         }}
     }
@@ -257,6 +257,90 @@ fn Indicateurs() -> impl IntoView {
                 }
             }}
         </section>
+    }
+}
+
+/// RES-241 : plaintes et propositions des six derniers mois, avec la suite décidée en commission.
+#[component]
+fn Commission() -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let nature = RwSignal::new("plainte".to_string());
+    let texte = RwSignal::new(String::new());
+    let remarques = LocalResource::new(move || {
+        version.get();
+        async {
+            session::client()
+                .repas_remarques(aujourdhui() - Duration::days(183), aujourdhui())
+                .await
+        }
+    });
+    let noter = Callback::new(move |_| {
+        let (n, t) = (nature.get_untracked(), texte.get_untracked());
+        ecriture.lancer(async move {
+            session::client().repas_remarque_noter(&n, &t).await?;
+            texte.set(String::new());
+            Ok("Remarque notée.".to_string())
+        });
+    });
+    view! {
+        <section class="per-carte">
+            <h2>"Commission des menus"</h2>
+            {move || remarques.get().and_then(Result::ok).map(|l| l.into_iter().map(|r| {
+                let champ = |c: &str| r[c].as_str().unwrap_or_default().to_string();
+                let id = champ("id");
+                let titre = format!("{} : {}", if champ("nature") == "plainte" { "Plainte" } else { "Proposition" }, champ("texte"));
+                let suite = RwSignal::new(champ("suite"));
+                let ident = format!("suite-{id}");
+                let enregistrer = Callback::new(move |_| {
+                    let (id, s) = (id.clone(), suite.get_untracked());
+                    ecriture.lancer(async move {
+                        session::client().repas_remarque_suite(&id, &s).await?;
+                        Ok("Suite enregistrée.".to_string())
+                    });
+                });
+                view! {
+                    <p>{titre}</p>
+                    <ChampTexte id=ident libelle="Suite donnée" valeur=suite/>
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=enregistrer>"Enregistrer la suite"</Bouton>
+                }
+            }).collect_view())}
+            <Selection id="remarque-nature" libelle="Nature" valeur=nature options=vec![
+                ("plainte".to_string(), "Plainte".to_string()), ("proposition".to_string(), "Proposition".to_string())]/>
+            <ChampTexte id="remarque-texte" libelle="Remarque entendue" valeur=texte/>
+            <Bouton en_cours=ecriture.en_cours on_click=noter>"Noter"</Bouton>
+            <RetourEcriture ecriture=ecriture/>
+        </section>
+    }
+}
+
+/// RES-225 : signal facultatif au CPE, désactivé au départ.
+#[component]
+fn SignalCpe() -> impl IntoView {
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let actuel = LocalResource::new(|| async { session::client().repas_signal_cpe().await });
+    view! {
+        {move || actuel.get().and_then(Result::ok).map(|j| {
+            let jours = RwSignal::new(j.to_string());
+            let enregistrer = Callback::new(move |_| {
+                let Some(n) = jours.get_untracked().trim().parse::<i64>().ok().filter(|n| (0..=15).contains(n)) else {
+                    ecriture.erreur.set(Some("Indiquez un nombre de jours entre 0 et 15.".into()));
+                    return;
+                };
+                ecriture.lancer(async move {
+                    session::client().repas_signal_cpe_regler(n).await?;
+                    Ok("Réglage enregistré.".to_string())
+                });
+            });
+            view! {
+                <details class="per-carte">
+                    <summary>"Signal au CPE quand un élève ne passe plus au self"</summary>
+                    <ChampTexte id="signal-cpe-jours" libelle="Jours de repas manqués en étant présent en cours (0 : pas de signal)" valeur=jours genre="number"/>
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=enregistrer>"Enregistrer"</Bouton>
+                    <RetourEcriture ecriture=ecriture/>
+                </details>
+            }
+        })}
     }
 }
 

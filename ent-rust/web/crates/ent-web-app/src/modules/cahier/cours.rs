@@ -212,6 +212,7 @@ fn CarteSeanceCours(
             {entree.as_ref().map(|e| e.contributions.iter().map(|c| view! {
                 <p class="cdt-seance__detail">{format!("{} : {}", c.auteur, c.contenu)}</p>
             }).collect_view())}
+            {(!annulee).then(|| entree.as_ref().map(|e| view! { <Contribution entree=e.id ecriture=ecriture/> }))}
             <ListeTravaux titre="Travail donné" travaux=donnes ecriture=ecriture/>
             <ListeTravaux titre="Travail attendu" travaux=attendus ecriture=ecriture/>
             {(!annulee).then(|| view! {
@@ -225,6 +226,29 @@ fn CarteSeanceCours(
             })}
             {entree.map(|e| view! { <ActionsEntree entree=e autres=autres_ici ecriture=ecriture/> })}
         </article>
+    }
+}
+
+/// CDT-125 : un co-intervenant ajoute sa part, signée, à l'entrée d'un collègue.
+#[component]
+fn Contribution(entree: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let texte = RwSignal::new(String::new());
+    view! {
+        <details class="cdt-seance__saisie">
+            <summary>"Ajouter ma contribution"</summary>
+            <ZoneTexte id=format!("cdt-contrib-{entree}") libelle="Ma contribution, signée de mon nom" valeur=texte/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let t = texte.get_untracked();
+                if t.trim().is_empty() {
+                    ecriture.erreur.set(Some("Écrivez votre contribution.".into()));
+                    return;
+                }
+                ecriture.lancer(async move {
+                    session::client().cdt_contribuer(entree, t.trim()).await?;
+                    Ok("Contribution ajoutée.".to_string())
+                });
+            })>"Ajouter"</Bouton>
+        </details>
     }
 }
 

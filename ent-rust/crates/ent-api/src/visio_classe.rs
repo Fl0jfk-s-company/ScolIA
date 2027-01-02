@@ -654,6 +654,7 @@ mod tests_contrat_mobile {
                 eleve_prenom: Some("Lina".into()),
                 eleve_nom: Some("Durand".into()),
                 responsable_nom: Some("Paul Durand".into()),
+                presence: None,
             }]),
         );
     }

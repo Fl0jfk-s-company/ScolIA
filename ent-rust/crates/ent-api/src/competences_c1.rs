@@ -13,6 +13,7 @@ use ent_db::competences_c1::{
 };
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
+use ent_db::competences_c1b::{CorrespondanceVue, PoserCorrespondance};
 use uuid::Uuid;
 
 use crate::auth::EntSession;
@@ -30,6 +31,7 @@ pub fn routes() -> Router<AppState> {
         .route("/competences/versions/{id}", get(version))
         .route("/competences/versions/{id}/elements", post(ajouter_element))
         .route("/competences/versions/{id}/publication", post(publier))
+        .route("/competences/versions/{id}/correspondance", get(correspondance).post(poser_correspondance))
         .route("/competences/elements/{id}", put(modifier_element).delete(supprimer_element))
         .route("/competences/elements/{id}/retrait", post(retirer_element))
         .route("/competences/parametres", get(parametres).put(regler))
@@ -77,6 +79,14 @@ async fn ajouter_element(State(st): State<AppState>, s: EntSession, Path(id): Pa
     st.ent.competences_element_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
+}
+
+async fn correspondance(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<CorrespondanceVue>> {
+    st.ent.competences_correspondance_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(Json).map_err(map_db)
+}
+
+async fn poser_correspondance(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<PoserCorrespondance>) -> Res<Json<u32>> {
+    st.ent.competences_correspondance_poser_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await.map(Json).map_err(map_db)
 }
 
 async fn publier(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<VersionDetail>> {

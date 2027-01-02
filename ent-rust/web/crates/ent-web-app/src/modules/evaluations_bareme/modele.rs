@@ -367,6 +367,14 @@ pub fn detaillable(etat: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// La grille des notes désigne une période de l'année ; un identifiant de période de notes répond 404.
+    #[test]
+    fn la_page_lit_les_periodes_de_l_annee() {
+        let source = include_str!("mod.rs");
+        assert!(source.contains("periodes_notes_annee()"));
+        assert!(!source.contains("periodes_notes()"));
+    }
+
     fn id(n: u128) -> Uuid {
         Uuid::from_u128(n)
     }

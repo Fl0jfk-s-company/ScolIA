@@ -30,7 +30,7 @@ final class SaisiesEnAttenteTests: XCTestCase {
         XCTAssertEqual(compter(apres), 0, "la déconnexion voulue supprime")
     }
 
-    func testRetirerUnEtablissementGardeLesAutres() {
+    @MainActor func testRetirerUnEtablissementGardeLesAutres() {
         let magasin = CacheMemoire()
         var s = SaisiesEnAttente(magasin: magasin)
         for qui in ["a|u1", "a|u2", "b|u3"] {
@@ -38,12 +38,28 @@ final class SaisiesEnAttenteTests: XCTestCase {
             _ = s.appel.noter(appelId: "a1", eleveId: "e1", etat: "absent", versionBase: nil)
             s.enregistrerAppel()
         }
-        XCTAssertEqual(s.nbDe("a"), 2)
+        // Le comptoir du CDI partage le magasin : compté et retiré avec l'établissement, gardé chez l'autre.
+        for p in ["a|u1", "b|u3"] {
+            _ = FileComptoir(magasin: magasin, proprietaire: { p }).ajouter(OperationComptoir(cle: "k", genre: "retour", code: "L1", jeton: nil))
+        }
+        XCTAssertEqual(s.nbDe("a"), 3)
         s.retirer("a")
         XCTAssertEqual(s.nbDe("a"), 0)
-        XCTAssertEqual(s.nbDe("b"), 1)
+        XCTAssertEqual(s.nbDe("b"), 2)
         XCTAssertEqual(s.proprietaire, "b|u3")
         XCTAssertEqual(s.appel.nbEnAttente(), 1)
+    }
+
+    @MainActor func testSeConnecterNEcritRienEtLeComptoirSeulEstCompte() {
+        let magasin = CacheMemoire()
+        var s = SaisiesEnAttente(magasin: magasin)
+        s.ouvrir("a|u1")
+        s.enregistrerAppel()
+        XCTAssertNil(magasin.lire(ProprietairesSaisies.cle), "aucune écriture tant que rien n'est saisi")
+        _ = FileComptoir(magasin: magasin, proprietaire: { "a|u1" }).ajouter(OperationComptoir(cle: "k", genre: "retour", code: "L1", jeton: nil))
+        XCTAssertEqual(s.nbDe("a"), 1)
+        s.retirer("a")
+        XCTAssertEqual(s.nbDe("a"), 0)
     }
 
     func testAppelDeClasse() {

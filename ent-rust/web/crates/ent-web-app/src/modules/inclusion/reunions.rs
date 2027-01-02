@@ -154,10 +154,15 @@ fn UneReunion(r: Reunion, ecriture: Ecriture, avertissement: RwSignal<bool>) -> 
                     let nom = c.libelle.clone().unwrap_or_default();
                     let perdu = c.droit_perdu;
                     let presence = c.present.map(|p| if p { " (présent)" } else { " (absent)" }).unwrap_or_default();
+                    let accuse = match (c.accuse_convocation, c.accuse_releve) {
+                        (_, true) => " · relevé reçu",
+                        (true, false) => " · convocation reçue",
+                        _ => "",
+                    };
                     view! {
                         <li class="ui-liste__element">
                             <span class="ui-liste__principal">
-                                {format!("{} {nom}{presence} ", libelle_qualite(&c.qualite))}
+                                {format!("{} {nom}{presence}{accuse} ", libelle_qualite(&c.qualite))}
                                 {perdu.then(|| view! { <Badge libelle="N'a plus le droit : à retirer" ton=TonEtat::Avertissement/> })}
                             </span>
                             {planifiee.then(|| view! {

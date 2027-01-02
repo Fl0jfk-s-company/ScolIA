@@ -54,17 +54,21 @@ async fn l6c2_etablissement_quatre_yeux_execution_lecture_et_relance() {
     c0.canal_sms = true;
     let mauvais = ent.ntf_diffusion_apercu_for_actor(etab, cpe, cpe_role, c0).await.unwrap();
     assert!(mauvais.bloquants.contains(&"numero_de_telephone"));
-    assert!(ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, mauvais.id, &mauvais.empreinte).await.is_err());
+    assert!(ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, mauvais.id, &mauvais.empreinte, None).await.is_err());
+
+    // Le même aperçu demandé deux fois : confirmer l'un retire l'autre, qui ne peut plus partir.
+    let doublon = ent.ntf_diffusion_apercu_for_actor(etab, cpe, cpe_role, d.clone()).await.unwrap();
 
     // Confirmation : mauvaise empreinte, autre personne → refus ; l'auteur avec la bonne empreinte → attente de validation.
-    assert!(ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &"0".repeat(64)).await.is_err());
-    assert!(ent.ntf_diffusion_confirmer_for_actor(etab, dir, dir_role, a.id, &a.empreinte).await.is_err());
-    let c = ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &a.empreinte).await.unwrap();
+    assert!(ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &"0".repeat(64), None).await.is_err());
+    assert!(ent.ntf_diffusion_confirmer_for_actor(etab, dir, dir_role, a.id, &a.empreinte, None).await.is_err());
+    let c = ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &a.empreinte, None).await.unwrap();
     assert_eq!(c.statut, "en_attente_validation");
     // Confirmer abandonne l'autre aperçu du même message : il ne peut plus partir en double.
     let autres = ent.ntf_diffusion_liste_for_actor(etab, cpe, cpe_role).await.unwrap();
     assert!(autres.iter().any(|v| v.id == mauvais.id && v.statut == "annulee"));
-    assert!(ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &a.empreinte).await.is_err());
+    assert!(ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, doublon.id, &doublon.empreinte, None).await.is_err());
+    assert!(ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &a.empreinte, None).await.is_err());
 
     // Le bouton « Valider » n'est proposé qu'au second responsable, jamais à l'auteur.
     for (qui, role, attendu) in [(cpe, cpe_role, false), (dir, dir_role, true)] {
@@ -113,7 +117,7 @@ async fn l6c2_etablissement_quatre_yeux_execution_lecture_et_relance() {
     assert_eq!(i64::from(rel.nb_personnes), t2.non_lus);
     assert!(ent.ntf_diffusion_relancer_for_actor(etab, cpe, cpe_role, a.id).await.is_err());
     // Une relance est annulable avant le départ, par son auteur ; plus après.
-    let c = ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, rel.id, &rel.empreinte).await.unwrap();
+    let c = ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, rel.id, &rel.empreinte, None).await.unwrap();
     assert_eq!(c.statut, "en_delai");
     assert!(ent.ntf_diffusion_annuler_for_actor(etab, prof, prof_role, rel.id).await.is_err());
     assert_eq!(ent.ntf_diffusion_annuler_for_actor(etab, cpe, cpe_role, rel.id).await.unwrap().statut, "annulee");
@@ -131,7 +135,7 @@ async fn l6c2_etablissement_quatre_yeux_execution_lecture_et_relance() {
     let rel = ent.ntf_diffusion_relancer_for_actor(etab, cpe, cpe_role, a.id).await.unwrap();
     // La direction lit entre l'aperçu et la confirmation : la relance se réduit, elle reste confirmable et part aux autres.
     assert_eq!(ent.ntf_diffusion_lire(etab, dir, a.id).await.unwrap(), Some(true));
-    let c = ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, rel.id, &rel.empreinte).await.unwrap();
+    let c = ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, rel.id, &rel.empreinte, None).await.unwrap();
     assert_eq!(c.nb_personnes, rel.nb_personnes - 1);
     let b = executer_dues(ent.pool(), etab, Utc::now() + Duration::minutes(11)).await.unwrap();
     assert_eq!((b.executees, b.a_reconfirmer), (1, 0));
@@ -174,7 +178,7 @@ async fn l6c2_classe_sans_quatre_yeux_annulee_sans_trace_et_audience_a_la_famill
     assert!(!a.quatre_yeux && a.nb_personnes >= 1);
 
     // Confirmée puis annulée pendant le délai : aucune ligne côté destinataires, rien ne part.
-    let c = ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &a.empreinte).await.unwrap();
+    let c = ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &a.empreinte, None).await.unwrap();
     assert_eq!(c.statut, "en_delai");
     ent.ntf_diffusion_annuler_for_actor(etab, cpe, cpe_role, a.id).await.unwrap();
     executer_dues(ent.pool(), etab, Utc::now() + Duration::minutes(30)).await.unwrap();
@@ -187,7 +191,7 @@ async fn l6c2_classe_sans_quatre_yeux_annulee_sans_trace_et_audience_a_la_famill
 
     // Planificateur en retard : le délai est passé mais rien n'est parti, on annule encore.
     let a = ent.ntf_diffusion_apercu_for_actor(etab, cpe, cpe_role, demande("classe", Some(classe), "familles", "Sortie au musée jeudi")).await.unwrap();
-    ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &a.empreinte).await.unwrap();
+    ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &a.empreinte, None).await.unwrap();
     sqlx::query("UPDATE ent_ntf_diffusion SET annulable_jusqua = now() - interval '5 minutes' WHERE id = $1")
         .bind(a.id)
         .execute(ent.pool_verif())
@@ -197,11 +201,135 @@ async fn l6c2_classe_sans_quatre_yeux_annulee_sans_trace_et_audience_a_la_famill
 
     // Autre aperçu, parti : la famille de l'élève de la classe le reçoit dans l'ENT.
     let a = ent.ntf_diffusion_apercu_for_actor(etab, cpe, cpe_role, demande("classe", Some(classe), "familles", "Sortie au musée jeudi")).await.unwrap();
-    ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &a.empreinte).await.unwrap();
+    ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &a.empreinte, None).await.unwrap();
     executer_dues(ent.pool(), etab, Utc::now() + Duration::minutes(11)).await.unwrap();
     let t = ent.ntf_diffusion_suivi_for_actor(etab, cpe, cpe_role, a.id).await.unwrap().unwrap();
     assert!(t.transmis >= 1);
     // Une diffusion terminée ne s'arrête plus ni ne s'annule.
     assert!(ent.ntf_diffusion_arreter_for_actor(etab, cpe, cpe_role, a.id).await.is_err());
     assert!(ent.ntf_diffusion_annuler_for_actor(etab, cpe, cpe_role, a.id).await.is_err());
+}
+
+/// N9 : niveau et groupe se joignent par leurs familles, l'envoi se programme, le correctif vise ceux qui ont reçu.
+#[tokio::test]
+async fn l6c2_niveau_groupe_programmation_et_correctif() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (cpe, cpe_role) = (cast.cpe.user_id, cast.cpe.role.as_str());
+    let (classe, annee): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT classe_id, annee_id FROM ent_affectation
+          WHERE etablissement_id = $1 AND eleve_id = $2 AND classe_id IS NOT NULL
+            AND date_debut <= ent_aujourdhui_etab($1, now())
+            AND (date_fin IS NULL OR date_fin >= ent_aujourdhui_etab($1, now())) LIMIT 1",
+    )
+    .bind(etab)
+    .bind(cast.eleve_lea_id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let (niveau, groupe) = (Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query("INSERT INTO ent_niveau (id, etablissement_id, code, libelle) VALUES ($1, $2, 'N9T', 'Niveau de test')")
+        .bind(niveau)
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_classe SET niveau_id = $3 WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(classe)
+        .bind(niveau)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_groupe (id, etablissement_id, annee_id, code, libelle) VALUES ($1, $2, $3, 'N9G', 'Groupe de test')")
+        .bind(groupe)
+        .bind(etab)
+        .bind(annee)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_affectation (id, etablissement_id, annee_id, eleve_id, groupe_id, date_debut)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, ent_aujourdhui_etab($1, now()))",
+    )
+    .bind(etab)
+    .bind(annee)
+    .bind(cast.eleve_lea_id)
+    .bind(groupe)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+
+    let apercu = |type_, id| {
+        ent.ntf_diffusion_apercu_for_actor(etab, cpe, cpe_role, demande(type_, Some(id), "familles", "Réunion jeudi"))
+    };
+    assert!(apercu("niveau", Uuid::new_v4()).await.is_err());
+    assert!(apercu("niveau", niveau).await.unwrap().nb_personnes >= 1);
+    let a = apercu("groupe", groupe).await.unwrap();
+    assert!(a.nb_personnes >= 1);
+
+    // Programmation : jamais avant le délai d'annulation ordinaire ; rien ne part avant la date choisie.
+    let confirmer = |quand| ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &a.empreinte, Some(quand));
+    assert!(confirmer(Utc::now() + Duration::minutes(2)).await.is_err());
+    assert!(confirmer(Utc::now() + Duration::days(400)).await.is_err());
+    let c = confirmer(Utc::now() + Duration::days(2)).await.unwrap();
+    assert_eq!(c.statut, "en_delai");
+    let b = executer_dues(ent.pool(), etab, Utc::now() + Duration::days(1)).await.unwrap();
+    assert_eq!(b.executees, 0);
+    // Le public a changé avant le départ : rien ne part, l'auteur est prévenu et peut encore confirmer.
+    sqlx::query("UPDATE ent_ntf_diffusion SET nb_personnes = 999 WHERE id = $1").bind(a.id).execute(ent.pool_verif()).await.unwrap();
+    let b = executer_dues(ent.pool(), etab, Utc::now() + Duration::days(3)).await.unwrap();
+    assert_eq!((b.executees, b.a_reconfirmer), (0, 1));
+    let prevenu: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'diffusion_non_partie'",
+    )
+    .bind(etab)
+    .bind(cpe)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(prevenu, 1);
+    let corps: String = sqlx::query_scalar("SELECT corps FROM ent_notification WHERE etablissement_id = $1 AND kind = 'diffusion_non_partie'")
+        .bind(etab)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(corps.contains("au lieu de 999") && corps.contains("/web/messages-a-tous"), "{corps}");
+    let liste = ent.ntf_diffusion_liste_for_actor(etab, cpe, cpe_role).await.unwrap();
+    let revenue = liste.iter().find(|d| d.id == a.id).unwrap();
+    assert_eq!((revenue.statut.as_str(), revenue.public_avant), ("apercu", Some(999)));
+    let empreinte: String = sqlx::query_scalar("SELECT empreinte FROM ent_ntf_diffusion WHERE id = $1")
+        .bind(a.id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &empreinte, None).await.unwrap();
+    let b = executer_dues(ent.pool(), etab, Utc::now() + Duration::days(3)).await.unwrap();
+    assert_eq!((b.executees, b.a_reconfirmer), (1, 0));
+
+    // Correctif : aux seules personnes qui ont reçu, avec son propre texte.
+    let k = ent
+        .ntf_diffusion_corriger_for_actor(etab, cpe, cpe_role, a.id, "La réunion est déplacée à vendredi.")
+        .await
+        .unwrap();
+    assert_eq!(k.audience_type, AudienceType::Correctif.code());
+    assert_eq!((k.relance_de, k.nb_personnes), (Some(a.id), c.nb_personnes));
+    assert!(k.titre.starts_with("Correctif : ") && k.texte.contains("vendredi"));
+    let k2 = ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, k.id, &k.empreinte, None).await.unwrap();
+    assert_eq!(k2.statut, "en_delai");
+
+    // Envoi à tort : la direction voit qui a reçu ; un compte sans le droit de pilotage ne le voit pas.
+    let r = ent
+        .ntf_diffusion_rapport_for_actor(etab, cast.direction.user_id, cast.direction.role.as_str(), a.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(r.lignes.len() as i32, c.nb_personnes);
+    assert!(r.lancee_le.is_some() && r.lignes.iter().all(|l| l.ouvert_le.is_none()));
+    assert!(ent
+        .ntf_diffusion_rapport_for_actor(etab, cast.prof.user_id, cast.prof.role.as_str(), a.id)
+        .await
+        .is_err());
 }

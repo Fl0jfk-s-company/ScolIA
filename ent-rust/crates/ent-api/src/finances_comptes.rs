@@ -11,6 +11,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::NaiveDate;
+use ent_types::finances::{AlternanceConsoBody, AlternanceConsoDto, ProtectionCompteBody, ProtectionsDto};
 use ent_types::finances_comptes::*;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -25,16 +26,18 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         // F1 : journal et guichet.
         .route("/finances/journal", get(journal))
+        .route("/finances/comptes-proteges", get(protections).post(regler_protection))
         .route("/finances/guichet/recherche", get(guichet_recherche))
-        .route("/finances/guichet/comptes/{id}", get(guichet_compte))
+        .route("/finances/guichet/comptes/{id}", get(guichet_compte).post(guichet_compte_motive))
         .route("/finances/guichet/quota", post(quota_guichet))
         // F2 : comptes.
         .route("/finances/comptes", get(comptes).post(creer_compte_organisme))
         .route("/finances/comptes/reprise", post(reprendre_comptes))
-        .route("/finances/comptes/{id}", get(compte))
+        .route("/finances/comptes/{id}", get(compte).post(compte_motive))
         .route("/finances/mes-comptes", get(mes_comptes))
         // F2 : payeurs.
         .route("/finances/eleves/{id}/payeurs", get(payeurs))
+        .route("/finances/eleves/{id}/alternance", get(alternance).post(regler_alternance))
         .route("/finances/eleves/{id}/comptes-payeurs", get(comptes_de_l_eleve))
         .route("/finances/comptes-incomplets", get(comptes_incomplets))
         .route(
@@ -43,7 +46,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/finances/comptes-debiteurs/{id}/mandat", put(designer_mandat))
         .route("/finances/regle-fratrie", get(regle_fratrie).put(regler_fratrie))
-        .route("/finances/eleves/{id}/designations", post(designer_payeurs))
+        .route("/finances/eleves/{id}/designations", get(designations_en_attente).post(designer_payeurs))
         .route("/finances/eleves/{id}/payeur-majeur", post(payeur_majeur))
         .route("/finances/famille/designations-a-accepter", get(designations_a_accepter))
         .route("/finances/designations/{groupe}/accepter", post(accepter_designation))
@@ -67,6 +70,7 @@ pub fn routes() -> Router<AppState> {
 #[derive(Debug, Deserialize)]
 struct LimiteQuery {
     limite: Option<i64>,
+    iban: Option<bool>,
 }
 
 async fn journal(
@@ -76,7 +80,13 @@ async fn journal(
 ) -> Res<Json<Vec<JournalLigneDto>>> {
     let r = st
         .ent
-        .journal_financier_for_actor(s.etablissement_id, s.user_id, &s.role, q.limite.unwrap_or(100))
+        .journal_financier_filtre_for_actor(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            q.limite.unwrap_or(100),
+            q.iban.unwrap_or(false),
+        )
         .await
         .map_err(map_db)?;
     tracer_acces(&st, &s, "facturation", "lecture", "Journal financier").await?;
@@ -149,6 +159,72 @@ async fn comptes(
     ))
 }
 
+/// Le motif d'un compte protégé est un texte libre sur une famille : il voyage dans le corps, jamais dans l'adresse.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GuichetMotive {
+    auth: AuthentificationGuichet,
+    motif: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Motive {
+    motif: String,
+}
+
+async fn guichet_compte_motive(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<GuichetMotive>,
+) -> Res<Json<GuichetCompteDto>> {
+    let r = st
+        .ent
+        .guichet_compte_motive_for_actor(s.etablissement_id, s.user_id, &s.role, id, b.auth, Some(&b.motif))
+        .await
+        .map_err(map_db)?;
+    tracer_acces(&st, &s, "facturation", "lecture", "Vue guichet d'un compte").await?;
+    Ok(Json(r))
+}
+
+async fn compte_motive(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Motive>,
+) -> Res<Json<CompteDto>> {
+    let r = st
+        .ent
+        .compte_motive_for_actor(s.etablissement_id, s.user_id, &s.role, id, Some(&b.motif))
+        .await
+        .map_err(map_db)?;
+    tracer_acces(&st, &s, "facturation", "lecture", "Compte débiteur").await?;
+    Ok(Json(r))
+}
+
+async fn protections(State(st): State<AppState>, s: EntSession) -> Res<Json<ProtectionsDto>> {
+    Ok(Json(
+        st.ent
+            .protections_comptes_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn regler_protection(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<ProtectionCompteBody>,
+) -> Res<Json<ProtectionsDto>> {
+    Ok(Json(
+        st.ent
+            .regler_protection_compte_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
 async fn compte(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<CompteDto>> {
     let r = st
         .ent
@@ -212,6 +288,29 @@ struct PayeursQuery {
     date: Option<NaiveDate>,
 }
 
+async fn alternance(State(st): State<AppState>, s: EntSession, Path(eleve): Path<Uuid>) -> Res<Json<AlternanceConsoDto>> {
+    Ok(Json(
+        st.ent
+            .alternance_conso_for_actor(s.etablissement_id, s.user_id, &s.role, eleve)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn regler_alternance(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(eleve): Path<Uuid>,
+    Json(b): Json<AlternanceConsoBody>,
+) -> Res<Json<AlternanceConsoDto>> {
+    Ok(Json(
+        st.ent
+            .regler_alternance_conso_for_actor(s.etablissement_id, s.user_id, &s.role, eleve, &b)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
 async fn payeurs(
     State(st): State<AppState>,
     s: EntSession,
@@ -247,6 +346,19 @@ async fn designer_payeurs(
                 .await
                 .map_err(map_db)?,
         ),
+    ))
+}
+
+async fn designations_en_attente(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(eleve): Path<Uuid>,
+) -> Res<Json<Vec<ent_types::finances_comptes::DesignationEnAttenteDto>>> {
+    Ok(Json(
+        st.ent
+            .designations_en_attente_for_actor(s.etablissement_id, s.user_id, &s.role, eleve)
+            .await
+            .map_err(map_db)?,
     ))
 }
 
@@ -521,7 +633,12 @@ async fn regle_fratrie(State(st): State<AppState>, s: EntSession) -> Res<Json<Re
         .regle_fratrie_for_actor(s.etablissement_id, s.user_id, &s.role)
         .await
         .map_err(map_db)?;
-    Ok(Json(RegleFratrieDto { par_foyer_de_vie }))
+    let ordre = st
+        .ent
+        .ordre_fratrie_for_actor(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(RegleFratrieDto { par_foyer_de_vie, ordre: Some(ordre) }))
 }
 
 async fn regler_fratrie(
@@ -533,5 +650,11 @@ async fn regler_fratrie(
         .regler_fratrie_for_actor(s.etablissement_id, s.user_id, &s.role, b.par_foyer_de_vie)
         .await
         .map_err(map_db)?;
+    if let Some(ordre) = b.ordre {
+        st.ent
+            .regler_ordre_fratrie_for_actor(s.etablissement_id, s.user_id, &s.role, ordre)
+            .await
+            .map_err(map_db)?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }

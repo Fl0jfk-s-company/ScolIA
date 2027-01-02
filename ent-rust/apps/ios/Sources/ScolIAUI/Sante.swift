@@ -56,10 +56,17 @@ struct EcranInfirmerie: View {
             Picker("Infirmerie", selection: $onglet) {
                 Text("À l'infirmerie").tag(0)
                 Text("PAI").tag(1)
+                Text("Passages").tag(2)
             }
             .pickerStyle(.segmented)
             .padding(.horizontal)
-            if onglet == 0 { FileDeLInfirmerie(modele: modele) } else { RegistreDesPai(modele: modele) }
+            if onglet == 0 {
+                FileDeLInfirmerie(modele: modele)
+            } else if onglet == 1 {
+                RegistreDesPai(modele: modele)
+            } else {
+                PassagesDuJour(modele: modele)
+            }
         }
         .navigationTitle("Infirmerie")
         .masqueSiCapture()
@@ -276,7 +283,7 @@ struct EcranMonPai: View {
                 Text(indisponible)
             }
         }
-        .navigationTitle("Projet d'accueil individualisé")
+        .navigationTitle("PAI")
         .task { infirmerie = await lignesInfirmerie(modele) }
         .masqueSiCapture()
     }

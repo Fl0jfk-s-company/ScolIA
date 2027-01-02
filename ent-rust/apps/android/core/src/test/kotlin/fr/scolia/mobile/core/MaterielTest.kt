@@ -49,6 +49,16 @@ class MaterielTest {
     }
 
     @Test
+    fun code_de_salle() {
+        assertEquals("B12", Materiel.salleDuCode(" SALLE:B12 "))
+        assertEquals(null, Materiel.salleDuCode("MAT:INF-014"))
+        assertEquals(null, Materiel.salleDuCode("SALLE:"))
+        val c = Materiel.corpsLieu("", "panne", "haute", "Vidéoprojecteur", "B12")
+        assertEquals("B12", c.salleCode)
+        assertEquals(null, c.lieuLibelle)
+    }
+
+    @Test
     fun corps_intention_et_libelles() {
         val c = Materiel.corpsBien("b1", "panne", "haute", " Écran\tnoir ")
         assertEquals(SignalementMaterielBody(bienId = "b1", nature = "panne", urgence = "haute", description = "Écran noir"), c)

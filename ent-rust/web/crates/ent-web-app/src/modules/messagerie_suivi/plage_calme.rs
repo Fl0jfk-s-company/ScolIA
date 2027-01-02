@@ -20,11 +20,11 @@ use crate::noyau::session;
 pub fn PagePlageCalme() -> impl IntoView {
     let reglage = LocalResource::new(|| async { session::client().reglage_plage_calme().await });
     view! {
-        <Title text="Plage calme de la messagerie"/>
+        <Title text="Messages remis plus tard le soir et le week-end"/>
         <EnTetePage
             surtitre="Paramètres".to_string()
-            titre="Plage calme de la messagerie".to_string()
-            sous_titre="Les heures pendant lesquelles les messages sont retenus plutôt que remis.".to_string()
+            titre="Messages remis plus tard le soir et le week-end".to_string()
+            sous_titre="Les heures pendant lesquelles un message du personnel attend avant d'être visible par la famille ou l'élève. Les heures calmes des alertes (e-mail, SMS, mobile) se règlent dans « Réglages de l'établissement ».".to_string()
         />
         {move || match reglage.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement du réglage…"/> }.into_any(),

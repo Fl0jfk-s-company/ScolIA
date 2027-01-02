@@ -5,7 +5,7 @@
 use chrono::NaiveDate;
 use ent_types::personnels::{
     AccesAgentDto, AgentFonctionBody, EngagementBody, EngagementDto, FicheAgentDto,
-    IdentiteAgentDto, ModifierIdentiteBody,
+    IdentifiantAgentDto, IdentiteAgentDto, ModifierIdentiteBody,
 };
 use ent_types::personnels_temporaires::{OuvrirSecoursBody, SecoursEtatDto};
 use ent_web_api::ApiError;
@@ -15,10 +15,11 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::modele::{
-    ecrire_date, gestes_possibles, libelle_acces, libelle_profil, lire_date, message_geste_acces,
-    options_civilite, options_gestes, options_motifs_acces, options_motifs_restreinte,
-    options_motifs_suspension, options_qualifications, options_secours, phrase_renouvellement,
-    phrase_retrait, ton_acces, GesteAcces,
+    ecrire_date, gestes_possibles, libelle_acces, libelle_profil, libelle_systeme, lire_date,
+    message_geste_acces, options_civilite, options_gestes, options_motifs_acces,
+    options_motifs_restreinte, options_motifs_suspension, options_qualifications, options_secours,
+    periode, phrase_renouvellement, phrase_retrait, saisie_identifiant, ton_acces, GesteAcces,
+    SYSTEMES_IDENTIFIANT,
 };
 use crate::composants_metier::confirmation_detaillee::ConfirmationDetaillee;
 use crate::modules::personnels_arrivee::modele::{options_employeurs, options_natures};
@@ -589,5 +590,70 @@ pub fn TerminerLigne(
         >
             "Terminer"
         </Bouton>
+    }
+}
+
+/// Identifiants externes de l'agent : l'identifiant STS est celui qu'attend l'import pour rattacher ses services.
+#[component]
+pub fn Identifiants(
+    agent: Uuid,
+    identifiants: Vec<IdentifiantAgentDto>,
+    gere: Memo<bool>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let systeme = RwSignal::new("sts".to_string());
+    let valeur = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let ajouter = Callback::new(move |_| {
+        erreur.set(None);
+        let b = match saisie_identifiant(&systeme.get_untracked(), &valeur.get_untracked()) {
+            Ok(b) => b,
+            Err(m) => return erreur.set(Some(m)),
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .ajouter_identifiant_agent(agent, &b)
+                .await?;
+            valeur.set(String::new());
+            Ok("Identifiant ajouté.".to_string())
+        });
+    });
+    view! {
+        <section class="anp-section" aria-labelledby="anp-identifiants">
+            <h2 id="anp-identifiants" class="vs-section-titre">"Identifiants"</h2>
+            <ul class="anp-liste">
+                {identifiants.iter().map(|i| {
+                    let (id, ouvert) = (i.id, i.au.is_none());
+                    let nom = libelle_systeme(&i.systeme);
+                    let lu = format!("Clore l'identifiant {nom} {}", i.valeur);
+                    view! {
+                        <li class="anp-ligne">
+                            <strong>{nom}</strong>
+                            <span>{i.valeur.clone()}</span>
+                            <span class="texte-attenue">{periode(i.du, i.au)}</span>
+                            {move || (gere.get() && ouvert).then(|| view! {
+                                <Bouton variante=Variante::Discret libelle_accessible=lu.clone() en_cours=ecriture.en_cours
+                                    on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                        session::client().clore_identifiant_agent(id).await?;
+                                        Ok("Identifiant clos.".to_string())
+                                    }))>"Clore"</Bouton>
+                            })}
+                        </li>
+                    }
+                }).collect_view()}
+            </ul>
+            {move || gere.get().then(|| view! {
+                <details class="anp-geste">
+                    <summary>"Ajouter un identifiant"</summary>
+                    {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                    <div class="anp-formulaire">
+                        <Selection id="anp-id-systeme" libelle="Système" valeur=systeme
+                            options={SYSTEMES_IDENTIFIANT.iter().map(|c| (c.to_string(), libelle_systeme(c).to_string())).collect::<Vec<_>>()}/>
+                        <ChampTexte id="anp-id-valeur" libelle="Identifiant" valeur=valeur autocomplete="off"/>
+                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=ajouter>"Ajouter l'identifiant"</Bouton>
+                    </div>
+                </details>
+            })}
+        </section>
     }
 }

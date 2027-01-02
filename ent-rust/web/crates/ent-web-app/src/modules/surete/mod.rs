@@ -2,7 +2,9 @@
 
 mod acces;
 mod alerte;
+mod courrier;
 mod eleve;
+mod exercices;
 mod main_courante;
 pub mod modele;
 mod portail;
@@ -11,6 +13,7 @@ mod registre;
 mod visiteurs;
 
 pub use alerte::{PageSignalerDanger, PageSurete};
+pub use exercices::PageExercicesSurete;
 pub use ppms::PagePpms;
 mod ppms;
 pub use main_courante::PageMainCourante;

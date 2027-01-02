@@ -89,6 +89,46 @@ pub struct CreerCreditBody {
     pub motif: String,
 }
 
+/// `GET /paiements/cautions/{foyer}` : ce que le foyer a versé au titre d'une caution, et ce qui reste à lui rendre.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct CautionFoyerDto {
+    /// Part caution des factures réellement réglées.
+    pub encaissee_centimes: i64,
+    /// Cautions reçues hors de l'ENT, déclarées à la main.
+    pub declaree_centimes: i64,
+    /// Restitutions déjà enregistrées au registre des crédits.
+    pub rendue_centimes: i64,
+    pub disponible_centimes: i64,
+    /// Les déclarations faites à la main, la plus récente d'abord, annulées comprises.
+    #[serde(default)]
+    pub declarations: Vec<DeclarationCautionDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct DeclarationCautionDto {
+    pub id: Uuid,
+    pub montant_centimes: i64,
+    pub motif: String,
+    pub declaree_le: DateTime<Utc>,
+    /// Motif de l'annulation ; absent : la déclaration compte.
+    #[serde(default)]
+    pub annulation_motif: Option<String>,
+}
+
+/// `POST /paiements/cautions/declarations/{id}/annulation` : la déclaration était fausse.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct AnnulerCautionBody {
+    pub motif: String,
+}
+
+/// `POST /paiements/cautions/declarations` : caution reçue hors de l'ENT.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct DeclarerCautionBody {
+    pub foyer_id: Uuid,
+    pub montant_centimes: i64,
+    pub motif: String,
+}
+
 /// `POST /paiements/credits/{id}/imputation` : le payeur accepte d'imputer son crédit sur une pièce à venir de son foyer.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ImputerCreditBody {

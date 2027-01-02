@@ -9,6 +9,7 @@
 //!   (même origine) avec le jeton remis après vérification, **gardé en mémoire seulement**.
 
 use ent_types::inscriptions::*;
+use ent_types::inscriptions_contrat::{ContratDto, PropositionContratBody, SignatureContratBody};
 use ent_types::inscriptions_pieces::{
     AccordPublicDto, CodeEnvoyeDto, JetonAccordBody, ReponseAccordBody, ReponseEnregistreeDto,
 };
@@ -130,6 +131,46 @@ impl ApiClient {
             Some(corps(b)?),
         )
         .await
+    }
+
+    /// INS-57 : la direction protège un responsable du dossier (motif scellé).
+    pub async fn ne_pas_solliciter_responsable(
+        &self,
+        id: Uuid,
+        b: &NePasSolliciterBody,
+    ) -> Result<NePasSolliciterDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/dossiers/{id}/ne-pas-solliciter"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn consultations_dossier(
+        &self,
+        id: Uuid,
+    ) -> Result<Vec<ConsultationDossierDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/inscriptions/dossiers/{id}/consultations"),
+            None,
+        )
+        .await
+    }
+
+    /// I16 : aperçu des candidats non admis dont les données peuvent être effacées.
+    pub async fn apercu_effacement_candidats(&self) -> Result<EffacementCandidatsDto, ApiError> {
+        self.appel(Methode::Get, "/inscriptions/effacement", None)
+            .await
+    }
+
+    pub async fn effacer_candidats(
+        &self,
+        b: &EffacementCandidatsBody,
+    ) -> Result<EffacementCandidatsDto, ApiError> {
+        self.appel(Methode::Post, "/inscriptions/effacement", Some(corps(b)?))
+            .await
     }
 
     pub async fn decider_piece(
@@ -376,6 +417,30 @@ impl std::fmt::Debug for ClientPreinscription {
     }
 }
 
+impl ApiClient {
+    pub async fn contrat_dossier(&self, id: Uuid) -> Result<Option<ContratDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/inscriptions/dossiers/{id}/contrat"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn proposer_contrat(
+        &self,
+        id: Uuid,
+        b: &PropositionContratBody,
+    ) -> Result<ContratDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/dossiers/{id}/contrat"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+}
+
 impl ClientPreinscription {
     /// `base` vide = même origine (navigateur).
     pub fn new(base: impl Into<String>) -> Self {
@@ -516,6 +581,29 @@ impl ClientPreinscription {
         .await
     }
 
+    /// Le contrat de scolarisation proposé, s'il y en a un.
+    pub async fn contrat_famille(&self, id: Uuid) -> Result<Option<ContratDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/preinscription/dossiers/{id}/contrat"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn signer_contrat(
+        &self,
+        id: Uuid,
+        b: &SignatureContratBody,
+    ) -> Result<ContratDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/preinscription/dossiers/{id}/contrat/signer"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
     /// `GET /preinscription/dossiers/{id}/decision` : ce que la famille a le droit de voir de la décision
     /// (jamais le motif interne, ni un autre candidat).
     pub async fn decision_famille(
@@ -600,6 +688,19 @@ impl ClientPreinscription {
         self.appel(
             Methode::Post,
             "/inscriptions/invitations/accepter",
+            Some(corps(&b)?),
+        )
+        .await
+    }
+
+    /// « Ce n'est pas moi » : refuser l'invitation reçue (publique, réponse vide).
+    pub async fn refuser_invitation(&self, jeton: &str) -> Result<(), ApiError> {
+        let b = InvitationBody {
+            jeton: jeton.into(),
+        };
+        self.appel(
+            Methode::Post,
+            "/inscriptions/invitations/refuser",
             Some(corps(&b)?),
         )
         .await

@@ -15,8 +15,10 @@
 //! Aucun test ne dépend de l'heure réelle (règle 33) : chaque commande reçoit son instant.
 
 use crate::finances::publier;
+use crate::internat_sorties::avis::comptes_famille_tx;
+use crate::notifications::{notifier_personne, EnvoiAPlanifier};
 use crate::internat_repo::map_sqlx;
-use crate::internat_sorties::{eleve_majeur_tx, QuiTitulaire};
+use crate::internat_sorties::{eleve_majeur_tx, titulaire_libre_tx, QuiTitulaire};
 use crate::outbox::Causalite;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
@@ -673,6 +675,53 @@ impl PgEnt {
                 json!({ "semaine_du": lundi.to_string(), "lignes": n }),
                 Some(actor),
                 Causalite::default(),
+            )
+            .await?;
+        }
+        // La famille (ou l'élève majeur) est avertie qu'un bilan l'attend : sans cet avis, la publication ne se voit pas.
+        // Même règle que la lecture (R-IT22) : les titulaires, pas seulement ceux qui autorisent les sorties.
+        let majeur = eleve_majeur_tx(&mut tx, etab, eleve, aujourdhui).await?;
+        // `comptes_famille_tx` rend le compte de l'élève quand il est majeur.
+        let mut destinataires = if majeur { comptes_famille_tx(&mut tx, etab, eleve, aujourdhui).await? } else { Vec::new() };
+        if informer {
+            let liens: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT DISTINCT user_id FROM ent_eleve_lien_communicant \
+                  WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id IS NOT NULL ORDER BY user_id",
+            )
+            .bind(etab)
+            .bind(eleve)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            for u in liens {
+                if !destinataires.contains(&u)
+                    && titulaire_libre_tx(&mut tx, etab, QuiTitulaire::Compte(u), eleve, aujourdhui).await?.is_some()
+                {
+                    destinataires.push(u);
+                }
+            }
+        }
+        let corps = format!("Le bilan d'internat de la semaine du {} est disponible.", lundi.format("%d/%m"));
+        for user_id in destinataires {
+            notifier_personne(
+                &mut tx,
+                EnvoiAPlanifier {
+                    etablissement_id: etab,
+                    user_id,
+                    kind: "internat_bilan",
+                    titre: "Bilan d'internat",
+                    corps: &corps,
+                    eleve_id: Some(eleve),
+                    notification_id: None,
+                    source_type: "evenement",
+                    source_id: bilan,
+                    cle_dedup: format!("internat_bilan:{bilan}"),
+                    droit_requis: None,
+                    regroupable: true,
+                    canaux_voulus: &["email", "push"],
+                },
+                bilan,
+                maintenant,
             )
             .await?;
         }

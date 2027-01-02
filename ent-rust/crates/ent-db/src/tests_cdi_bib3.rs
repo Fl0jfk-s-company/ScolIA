@@ -538,12 +538,40 @@ async fn demande_de_titres_depart_et_tuiles() {
         .bind(etab).bind(lea).bind(domain_eleve::horloge::jour_paris() + Duration::days(10)).execute(ent.pool_verif()).await.unwrap();
     let d = departs().await.unwrap().into_iter().find(|d| d.eleve_id == lea).expect("départ listé");
     assert_eq!(d.en_cours, 1);
+    // Le délai est réglable : à sept jours, un départ dans dix jours n'est pas encore signalé.
+    let regler = |n: i64| crate::tests_reglages_p28::regler(&ent, etab, cast.direction.user_id, "cdi.rappel_depart_jours", serde_json::json!(n));
+    regler(7).await;
+    assert!(departs().await.unwrap().iter().all(|d| d.eleve_id != lea));
+    regler(30).await;
 
     // Tuiles : le documentaliste voit des nombres ; la famille n'a pas cette tuile.
     let t = ent.tuile_cdi_documentaliste(etab, adm, "admin").await.unwrap().expect("tuile documentaliste");
     assert!(t.lignes.iter().any(|l| l.libelle.contains("départ")));
     assert!(!serde_json::to_string(&t).unwrap().contains("Prêtable"));
     assert!(ent.tuile_cdi_documentaliste(etab, parent, "parent").await.unwrap().is_none());
+
+    // Élève protégé : l'avis envoyé aux personnes qui tiennent le comptoir ne le nomme pas.
+    ent.poser_confidentialite(
+        "direction",
+        crate::eleve_confidentialite::PoserConfidentialite {
+            etablissement_id: etab, eleve_id: lea, motif: "Protection".into(), mesures: vec![], du: None, au: None, acteur: dir,
+        },
+    )
+    .await
+    .unwrap();
+    // L'avis du jour est déjà parti : on le met de côté pour lire celui qu'un élève protégé provoque.
+    sqlx::query("UPDATE ent_notification_envoi SET cle_dedup = cle_dedup || ':avant', source_id = gen_random_uuid() \
+                  WHERE etablissement_id = $1 AND kind = 'cdi_titres_demande'")
+        .bind(etab).execute(ent.pool_verif()).await.unwrap();
+    ent.cdi_titres_demander_for_user(etab, parent, lea).await.unwrap();
+    let nom: String = sqlx::query_scalar("SELECT prenom || ' ' || nom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab).bind(lea).fetch_one(ent.pool_verif()).await.unwrap();
+    let corps: Vec<String> = sqlx::query_scalar("SELECT corps FROM ent_notification_envoi \
+          WHERE etablissement_id = $1 AND kind = 'cdi_titres_demande' AND source_id = $2")
+        .bind(etab).bind(lea).fetch_all(ent.pool_verif()).await.unwrap();
+    assert!(!corps.is_empty() && corps.iter().all(|c| !c.contains(&nom)), "nom d'un élève protégé dans un avis : {corps:?}");
+    ent.lever_confidentialite("direction", etab, dir, lea, "fin_de_mesure").await.unwrap();
+
     sqlx::query("UPDATE ent_eleve SET date_sortie = NULL WHERE etablissement_id = $1 AND id = $2")
         .bind(etab).bind(lea).execute(ent.pool_verif()).await.unwrap();
 }

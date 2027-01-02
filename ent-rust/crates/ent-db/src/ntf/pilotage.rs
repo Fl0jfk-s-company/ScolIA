@@ -188,6 +188,8 @@ pub struct APrevenir {
     pub avis_id: Uuid,
     pub libelle: String,
     pub eleve: Option<String>,
+    /// L'élève concerné, pour la pastille « à prévenir » de l'appel et de sa fiche ; vide si son dossier est protégé.
+    pub eleve_id: Option<Uuid>,
     pub destinataire: String,
     pub personne_id: Option<Uuid>,
     pub echeance: DateTime<Utc>,
@@ -513,7 +515,36 @@ impl PgEnt {
 
     /// Désabonnement en un clic d'une personne sans compte : le jeton reçu par e-mail fait foi.
     pub async fn ntf_desabonner(&self, etab: Uuid, jeton: &str) -> Result<bool, EntDbError> {
-        super::desabonnement::appliquer(self.pool(), etab, jeton, Utc::now()).await
+        let maintenant = Utc::now();
+        if super::desabonnement::appliquer(self.pool(), etab, jeton, maintenant).await? {
+            return Ok(true);
+        }
+        let Some((compte, ligne)) =
+            super::desabonnement::compte_du_jeton(self.pool(), etab, jeton, maintenant).await?
+        else {
+            return Ok(false);
+        };
+        // Les mêmes écritures que l'écran des préférences : la personne y retrouve son choix et peut le défaire.
+        match ligne {
+            None => {
+                let mut pref = self.mes_preferences_notification(etab, compte).await?;
+                pref.email = false;
+                self.definir_preferences_notification(etab, compte, pref).await?;
+            }
+            Some(l) => {
+                let mut r = self.mes_reglages_fins_notification(etab, compte).await?;
+                for x in &mut r.lignes {
+                    // Les autres lignes restent telles quelles.
+                    if x.ligne == l {
+                        x.personnalise = true;
+                        x.email = false;
+                        x.push |= !x.sms;
+                    }
+                }
+                self.definir_reglages_fins_notification(etab, compte, r).await?;
+            }
+        }
+        Ok(true)
     }
 
     /// NTF-78 : registre des traitements des envois (pour le DPO, socle 27).
@@ -1019,6 +1050,7 @@ impl PgEnt {
                         avis_id,
                         libelle: libelle(&nature, &s),
                         eleve: eleve.filter(|_| !cache),
+                        eleve_id: eleve_id.filter(|_| !cache),
                         destinataire: if cache {
                             DOSSIER_PROTEGE.into()
                         } else {

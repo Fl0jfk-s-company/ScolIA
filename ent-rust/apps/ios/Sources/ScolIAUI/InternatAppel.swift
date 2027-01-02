@@ -140,7 +140,7 @@ private struct AppelDeNuit: View {
         Text(InternatAppel.resume(v))
         ForEach(InternatAppel.ordonner(v.lignes)) { l in
             VStack(alignment: .leading) {
-                Ligne(titre: InternatAppel.nom(l), detail: InternatAppel.lieu(l), droite: InternatAppel.libelleMarque(l.marque))
+                Ligne(titre: InternatAppel.nom(l), detail: InternatAppel.lieu(l) + (l.permission.map { " · Permission : \($0)" } ?? ""), droite: InternatAppel.libelleMarque(l.marque))
                 if l.conflit == true { Text("Deux pointages contradictoires : à vérifier.").foregroundStyle(.red) }
                 if l.renvoiInfirmerie == true { Text("Voir l'infirmerie.") }
                 if clore {

@@ -368,6 +368,38 @@ impl ApiClient {
         .await
     }
 
+    /// ADM-85 : relais de communication de la famille.
+    pub async fn relais_eleve(&self, eleve_id: Uuid) -> Result<Vec<serde_json::Value>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/dossier/eleves/{eleve_id}/relais"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn relais_declarer(
+        &self,
+        eleve_id: Uuid,
+        relais: serde_json::Value,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/dossier/eleves/{eleve_id}/relais"),
+            Some(relais),
+        )
+        .await
+    }
+
+    pub async fn relais_retirer(&self, eleve_id: Uuid, id: &str) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/dossier/eleves/{eleve_id}/relais/{id}"),
+            None,
+        )
+        .await
+    }
+
     /// `POST /dossier/eleves/{id}/contacts` : contact d'urgence (proposition si famille).
     pub async fn ajouter_contact(
         &self,

@@ -33,6 +33,7 @@ async fn gestionnaire_validant(ent: &PgEnt, c: &LaboCast) -> (Uuid, &'static str
 }
 
 async fn credit_manuel(ent: &PgEnt, c: &LaboCast, f: &Famille, p: (Uuid, &'static str)) -> Uuid {
+    crate::tests_paiements_securite_643::caution_recue(ent, c, f.foyer, 5_000).await;
     let id = ent.creer_credit_for_actor(
         c.etablissement_id,
         p.0,
@@ -260,4 +261,85 @@ async fn bourse_reattribuee_deduit_seulement_ce_qui_n_est_pas_deja_emis() {
         .await
         .unwrap();
     assert!(deja.is_empty());
+}
+
+/// On ne rend pas plus de caution qu'on n'en a reçu : ni sans encaissement, ni au-delà de la part caution réglée.
+#[tokio::test]
+async fn caution_rendue_seulement_a_hauteur_de_ce_qui_est_encaisse() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let f = famille(&ent, &c, c.parent_lea.user_id, &[(1, 5_000, chrono::NaiveDate::from_ymd_opt(2031, 3, 5).unwrap())]).await;
+    let demande = |montant| CreerCreditBody { foyer_id: f.foyer, origine: "caution".into(), montant_centimes: montant, motif: "Caution rendue".into() };
+    let refus = ent.creer_credit_for_actor(etab, u, r, &demande(1_000)).await;
+    assert!(format!("{refus:?}").contains("dépasse la caution reçue"), "{refus:?}");
+    // La pièce de la famille porte une ligne de caution de 30 € sur 50 € : tant que rien n'est payé, rien à rendre.
+    let article = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_fin_article (id, etablissement_id, code, libelle, categorie, compte_produit) VALUES ($1, $2, 'CAUT-' || $1::text, 'Caution', 'frais', '275000')")
+        .bind(article)
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let (facture,): (Uuid,) = sqlx::query_as("SELECT id FROM ent_fac_facture WHERE etablissement_id = $1 AND foyer_id = $2 LIMIT 1")
+        .bind(etab)
+        .bind(f.foyer)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let mut conn = ent.pool_verif().acquire().await.unwrap();
+    sqlx::query("SET session_replication_role = replica").execute(&mut *conn).await.unwrap();
+    sqlx::query("INSERT INTO ent_fac_ligne (id, etablissement_id, facture_id, libelle, quantite, montant_unitaire_centimes, article_id) VALUES ($1, $2, $3, 'Caution', 1, 3000, $4)")
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(facture)
+        .bind(article)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    sqlx::query("SET session_replication_role = DEFAULT").execute(&mut *conn).await.unwrap();
+    drop(conn);
+    assert_eq!(ent.caution_foyer_for_actor(etab, u, r, f.foyer).await.unwrap().disponible_centimes, 0);
+    // 35 € réglés : les 20 € d'autres lignes d'abord, 15 € de caution.
+    ent.enregistrer_reglement_for_actor(etab, u, r, &ent_types::finances::ReglementBody { foyer_id: f.foyer, montant_centimes: 3_500, moyen: "cheque".into(), reference: Some("CHQ C".into()), recu_le: None })
+        .await
+        .unwrap();
+    assert_eq!(ent.caution_foyer_for_actor(etab, u, r, f.foyer).await.unwrap().encaissee_centimes, 1_500);
+    assert!(ent.creer_credit_for_actor(etab, u, r, &demande(1_501)).await.is_err());
+    ent.creer_credit_for_actor(etab, u, r, &demande(1_500)).await.expect("la part encaissée se rend");
+    assert!(ent.creer_credit_for_actor(etab, u, r, &demande(1)).await.is_err(), "jamais deux fois la même somme");
+    // Caution reçue hors ENT : déclarée avec son motif, puis rendue.
+    assert!(ent.declarer_caution_for_actor(etab, u, r, &DeclarerCautionBody { foyer_id: f.foyer, montant_centimes: 500, motif: " ".into() }).await.is_err());
+    crate::tests_paiements_securite_643::caution_recue(&ent, &c, f.foyer, 500).await;
+    ent.creer_credit_for_actor(etab, u, r, &demande(500)).await.expect("caution déclarée");
+    assert!(sqlx::query("DELETE FROM ent_pay_caution_declaree WHERE foyer_id = $1").bind(f.foyer).execute(ent.pool_verif()).await.is_err());
+}
+
+/// Une déclaration mal saisie s'annule avec motif, une fois ; plus du tout quand la somme a été rendue.
+#[tokio::test]
+async fn une_declaration_de_caution_saisie_a_tort_s_annule() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let f = famille(&ent, &c, c.parent_lea.user_id, &[(1, 5_000, chrono::NaiveDate::from_ymd_opt(2031, 3, 5).unwrap())]).await;
+    let declarer = |montant| DeclarerCautionBody { foyer_id: f.foyer, montant_centimes: montant, motif: "Reprise de l'ancien logiciel".into() };
+    let motif = |m: &str| AnnulerCautionBody { motif: m.into() };
+    let faux = ent.declarer_caution_for_actor(etab, u, r, &declarer(500_000)).await.unwrap().declarations[0].id;
+    assert!(ent.annuler_declaration_caution_for_actor(etab, u, r, faux, &motif(" ")).await.is_err(), "sans motif");
+    let (erreur, correct) = (motif("montant mal saisi"), motif("montant mal saisi"));
+    let (a, b) = tokio::join!(
+        ent.annuler_declaration_caution_for_actor(etab, u, r, faux, &erreur),
+        ent.annuler_declaration_caution_for_actor(etab, u, r, faux, &correct),
+    );
+    assert_eq!([a.is_ok(), b.is_ok()].iter().filter(|x| **x).count(), 1, "double clic : une seule annulation");
+    let s = ent.caution_foyer_for_actor(etab, u, r, f.foyer).await.unwrap();
+    assert_eq!((s.declaree_centimes, s.disponible_centimes), (0, 0));
+    assert_eq!(s.declarations[0].annulation_motif.as_deref(), Some("montant mal saisi"));
+    let juste = ent.declarer_caution_for_actor(etab, u, r, &declarer(50_000)).await.unwrap().declarations[0].id;
+    ent.creer_credit_for_actor(etab, u, r, &CreerCreditBody { foyer_id: f.foyer, origine: "caution".into(), montant_centimes: 1_000, motif: "Caution rendue".into() })
+        .await
+        .unwrap();
+    let refus = ent.annuler_declaration_caution_for_actor(etab, u, r, juste, &motif("trop tard")).await;
+    assert!(format!("{refus:?}").contains("déjà été rendue"), "{refus:?}");
+    assert!(sqlx::query("DELETE FROM ent_pay_caution_annulation WHERE declaration_id = $1").bind(faux).execute(ent.pool_verif()).await.is_err());
 }

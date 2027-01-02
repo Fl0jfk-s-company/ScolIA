@@ -1,6 +1,7 @@
 //! Écran des achats récurrents (CG3b) : mes modèles et leurs brouillons, mes demandes en attente (relance), demandes à décider,
 //! regroupements proposés.
 
+use ent_types::comptabilite_achats::LigneDemandeBody;
 use ent_types::comptabilite_recurrences::{
     DemandeEnAttenteDto, RecurrenceDetailDto, RecurrenceDto,
 };
@@ -84,7 +85,7 @@ pub fn PageRecurrences() -> impl IntoView {
                 Some(Ok(None)) => ().into_any(),
                 Some(Ok(Some(d))) => view! { <DetailRecurrence detail=d ecriture=ecriture/> }.into_any(),
             }}
-            <NouvelleRecurrence ecriture=ecriture/>
+            <NouvelleRecurrence ecriture=ecriture modele=None/>
             <section aria-labelledby="rec-attente">
                 <h2 id="rec-attente" class="vs-section-titre">"Mes demandes en attente de décision"</h2>
                 <ListeAttente ressource=en_attente ecriture=ecriture relancer=true vide="Aucune de vos demandes n'attend de décision."/>
@@ -165,6 +166,8 @@ struct LigneSaisie {
     quantite: RwSignal<String>,
     pu: RwSignal<String>,
     compte: RwSignal<String>,
+    /// Ligne reprise d'un modèle : ce que le formulaire ne montre pas (unité, TVA, catégorie) est conservé.
+    origine: StoredValue<LigneDemandeBody>,
 }
 
 impl LigneSaisie {
@@ -176,48 +179,93 @@ impl LigneSaisie {
             quantite: RwSignal::new("1".to_string()),
             pu: RwSignal::new(String::new()),
             compte: RwSignal::new(String::new()),
+            origine: StoredValue::new(LigneDemandeBody::default()),
         }
+    }
+
+    fn reprise(cle: u32, l: &LigneDemandeBody) -> Self {
+        let mut s = Self::nouvelle(cle);
+        s.article.set(l.article_code.clone().unwrap_or_default());
+        s.designation.set(l.designation.clone().unwrap_or_default());
+        s.quantite.set(l.quantite.to_string());
+        s.pu.set(
+            l.pu_ht_centimes
+                .map(|c| format!("{},{:02}", c / 100, c % 100))
+                .unwrap_or_default(),
+        );
+        s.compte.set(l.compte_numero.clone().unwrap_or_default());
+        s.origine = StoredValue::new(l.clone());
+        s
     }
 }
 
 #[component]
-fn NouvelleRecurrence(ecriture: Ecriture) -> impl IntoView {
-    let objet = RwSignal::new(String::new());
-    let periodicite = RwSignal::new("hebdomadaire".to_string());
-    let jour = RwSignal::new("1".to_string());
-    let debut = RwSignal::new(String::new());
-    let fin = RwSignal::new(String::new());
-    let lignes = RwSignal::new(vec![LigneSaisie::nouvelle(0)]);
-    let prochaine = RwSignal::new(1u32);
+fn NouvelleRecurrence(
+    ecriture: Ecriture,
+    /// Le modèle à modifier ; sans lui, le formulaire en crée un.
+    #[prop(optional_no_strip)]
+    modele: Option<RecurrenceDetailDto>,
+) -> impl IntoView {
+    let r = modele.as_ref().map(|m| m.recurrence.clone());
+    let existante = r.as_ref().map(|r| r.id);
+    let prefixe = existante.map_or_else(|| "rec".to_string(), |i| format!("rec-mod-{i}"));
+    let date = |d: Option<chrono::NaiveDate>| {
+        d.map(|d| d.format("%Y-%m-%d").to_string())
+            .unwrap_or_default()
+    };
+    let reprises: Vec<LigneSaisie> = match &modele {
+        Some(m) => m
+            .lignes
+            .iter()
+            .zip(0u32..)
+            .map(|(l, i)| LigneSaisie::reprise(i, l))
+            .collect(),
+        None => vec![LigneSaisie::nouvelle(0)],
+    };
+    let objet = RwSignal::new(r.as_ref().map(|r| r.objet.clone()).unwrap_or_default());
+    let periodicite = RwSignal::new(
+        r.as_ref()
+            .map_or_else(|| "hebdomadaire".to_string(), |r| r.periodicite.clone()),
+    );
+    let jour = RwSignal::new(
+        r.as_ref()
+            .and_then(|r| r.jour_semaine.or(r.jour_du_mois))
+            .map_or_else(|| "1".to_string(), |j| j.to_string()),
+    );
+    let debut = RwSignal::new(date(r.as_ref().map(|r| r.date_debut)));
+    let fin = RwSignal::new(date(r.as_ref().and_then(|r| r.date_fin)));
+    let prochaine = RwSignal::new(u32::try_from(reprises.len()).unwrap_or(1));
+    let lignes = RwSignal::new(reprises);
     let erreur = RwSignal::new(None::<String>);
     let jours: Vec<(String, String)> = JOURS
         .iter()
         .map(|(c, l)| (c.to_string(), l.to_string()))
         .collect();
+    let origine = StoredValue::new(r);
     view! {
-        <section aria-labelledby="rec-nouvelle">
-            <h2 id="rec-nouvelle" class="vs-section-titre">"Nouvel achat récurrent"</h2>
+        <section aria-label=if existante.is_some() { "Modifier l'achat récurrent" } else { "Nouvel achat récurrent" }>
+            {existante.is_none().then(|| view! { <h2 class="vs-section-titre">"Nouvel achat récurrent"</h2> })}
             <p class="texte-attenue">"À chaque échéance un brouillon est préparé avec les prix du catalogue du jour ; il n'est jamais soumis sans vous."</p>
-            <ChampTexte id="rec-objet" libelle="Objet" valeur=objet requis=true/>
-            <Selection id="rec-per" libelle="Périodicité" valeur=periodicite
+            <ChampTexte id=format!("{prefixe}-objet") libelle="Objet" valeur=objet requis=true/>
+            <Selection id=format!("{prefixe}-per") libelle="Périodicité" valeur=periodicite
                 options=vec![("hebdomadaire".to_string(), "Chaque semaine".to_string()), ("mensuelle".to_string(), "Chaque mois".to_string())]/>
-            {move || if periodicite.get() == "hebdomadaire" {
-                view! { <Selection id="rec-jour-sem" libelle="Jour de la semaine" valeur=jour options=jours.clone()/> }.into_any()
+            {let p = prefixe.clone(); move || if periodicite.get() == "hebdomadaire" {
+                view! { <Selection id=format!("{p}-jour-sem") libelle="Jour de la semaine" valeur=jour options=jours.clone()/> }.into_any()
             } else {
-                view! { <ChampTexte id="rec-jour-mois" libelle="Jour du mois (1 à 28)" valeur=jour inputmode="numeric"/> }.into_any()
+                view! { <ChampTexte id=format!("{p}-jour-mois") libelle="Jour du mois (1 à 28)" valeur=jour inputmode="numeric"/> }.into_any()
             }}
-            <ChampTexte id="rec-debut" libelle="Première échéance à partir du" valeur=debut genre="date"/>
-            <ChampTexte id="rec-fin" libelle="Jusqu'au (facultatif)" valeur=fin genre="date"/>
-            <For each=move || lignes.get() key=|l| l.cle let:l>
+            <ChampTexte id=format!("{prefixe}-debut") libelle="Première échéance à partir du" valeur=debut genre="date"/>
+            <ChampTexte id=format!("{prefixe}-fin") libelle="Jusqu'au (facultatif)" valeur=fin genre="date"/>
+            <For each=move || lignes.get() key=|l| l.cle children={let pl = prefixe.clone(); move |l: LigneSaisie| view! {
                 <fieldset class="ui-champ">
                     <legend class="ui-champ__libelle">{format!("Ligne {}", l.cle + 1)}</legend>
-                    <ChampTexte id=format!("rec-l-art-{}", l.cle) libelle="Article du catalogue (code, facultatif)" valeur=l.article/>
-                    <ChampTexte id=format!("rec-l-des-{}", l.cle) libelle="Désignation (sans article)" valeur=l.designation/>
-                    <ChampTexte id=format!("rec-l-q-{}", l.cle) libelle="Quantité" valeur=l.quantite inputmode="numeric"/>
-                    <ChampTexte id=format!("rec-l-pu-{}", l.cle) libelle="Prix unitaire HT (€, vide pour le prix du catalogue)" valeur=l.pu inputmode="decimal"/>
-                    <ChampTexte id=format!("rec-l-cpt-{}", l.cle) libelle="Compte d'imputation (facultatif avec un article)" valeur=l.compte/>
+                    <ChampTexte id=format!("{pl}-l-art-{}", l.cle) libelle="Article du catalogue (code, facultatif)" valeur=l.article/>
+                    <ChampTexte id=format!("{pl}-l-des-{}", l.cle) libelle="Désignation (sans article)" valeur=l.designation/>
+                    <ChampTexte id=format!("{pl}-l-q-{}", l.cle) libelle="Quantité" valeur=l.quantite inputmode="numeric"/>
+                    <ChampTexte id=format!("{pl}-l-pu-{}", l.cle) libelle="Prix unitaire HT (€, vide pour le prix du catalogue)" valeur=l.pu inputmode="decimal"/>
+                    <ChampTexte id=format!("{pl}-l-cpt-{}", l.cle) libelle="Compte d'imputation (facultatif avec un article)" valeur=l.compte/>
                 </fieldset>
-            </For>
+            }}/>
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
                 let k = prochaine.get_untracked();
                 prochaine.set(k + 1);
@@ -228,17 +276,32 @@ fn NouvelleRecurrence(ecriture: Ecriture) -> impl IntoView {
                 let mut composees = Vec::new();
                 for l in lignes.get_untracked() {
                     match composer_ligne(&l.article.get_untracked(), &l.designation.get_untracked(), &l.quantite.get_untracked(), &l.pu.get_untracked(), &l.compte.get_untracked()) {
-                        Ok(c) => composees.push(c),
+                        Ok(mut c) => {
+                            let o = l.origine.get_value();
+                            (c.unite, c.tva_bp, c.categorie_code) = (o.unite, o.tva_bp, o.categorie_code);
+                            composees.push(c);
+                        }
                         Err(m) => { erreur.set(Some(format!("Ligne {} : {m}", l.cle + 1))); return; }
                     }
                 }
                 match composer_recurrence(&objet.get_untracked(), &periodicite.get_untracked(), &jour.get_untracked(), &debut.get_untracked(), &fin.get_untracked(), composees) {
                     Err(m) => erreur.set(Some(m)),
-                    Ok(b) => {
+                    Ok(mut b) => {
                         erreur.set(None);
+                        if let Some(r) = origine.get_value() {
+                            b.fournisseur_id = r.fournisseur_id;
+                            b.fournisseur_suggere = r.fournisseur_suggere;
+                            b.lieu_livraison = r.lieu_livraison;
+                            b.justification = r.justification;
+                        }
                         ecriture.lancer(async move {
-                            let d = session::client().cg_creer_recurrence(&b).await?;
-                            objet.set(String::new());
+                            let d = match existante {
+                                Some(id) => session::client().cg_modifier_recurrence(id, &b).await?,
+                                None => session::client().cg_creer_recurrence(&b).await?,
+                            };
+                            if existante.is_none() {
+                                objet.set(String::new());
+                            }
                             Ok(format!("Achat récurrent enregistré : {}.", phrase_recurrence(&d.recurrence)))
                         })
                     }
@@ -262,6 +325,12 @@ fn DetailRecurrence(detail: RecurrenceDetailDto, ecriture: Ecriture) -> impl Int
                     <li class="voy-ligne">{format!("{} × {}", l.quantite, l.designation.clone().or_else(|| l.article_code.clone()).unwrap_or_default())}</li>
                 }).collect_view()}
             </ul>
+            {(r.etat != "terminee").then(|| view! {
+                <details>
+                    <summary>"Modifier le modèle"</summary>
+                    <NouvelleRecurrence ecriture=ecriture modele=Some(detail.clone())/>
+                </details>
+            })}
             <h3>"Dernières échéances"</h3>
             {if detail.occurrences.is_empty() {
                 view! { <p class="texte-attenue">"Aucune échéance traitée pour le moment."</p> }.into_any()

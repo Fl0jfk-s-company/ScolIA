@@ -1,8 +1,9 @@
 //! Parcours et résultats venus d'ailleurs (socle 21, lot V5) : routes `/eva/v5/*` d'`ent-api`. Le serveur décide de tout.
 
 use ent_types::evaluations_v5::{
-    CompterExterneBody, DeclarerEnseignementExterneBody, DeclarerResultatExterneBody,
-    EnseignementExterneDto, ParcoursPeriodeDto, PublierMoyenneExterneBody, ResultatExterneDto,
+    AppreciationExterneFamilleDto, CompterExterneBody, DeclarerEnseignementExterneBody,
+    DeclarerResultatExterneBody, EnseignementExterneDto, ParcoursPeriodeDto,
+    PoserMoyenneStatutBody, PublierMoyenneExterneBody, ResultatExterneDto,
     ResultatExterneFamilleDto, RetirerExterneBody, RetirerMoyenneExterneBody,
     SaisirMoyenneExterneBody,
 };
@@ -150,6 +151,34 @@ impl ApiClient {
             Methode::Post,
             &format!("/eva/v5/moyennes-externes/{moyenne}/retirer-publication"),
             corps(b)?,
+        )
+        .await
+    }
+}
+
+impl ApiClient {
+    pub async fn eva5_moyenne_statut(
+        &self,
+        eleve: Uuid,
+        b: &PoserMoyenneStatutBody,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/eva/v5/eleves/{eleve}/moyennes-statut"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn eva5_appreciations_externes_famille(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<AppreciationExterneFamilleDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eva/v5/eleves/{eleve}/appreciations-externes-famille"),
+            None,
         )
         .await
     }

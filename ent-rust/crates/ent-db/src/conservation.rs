@@ -86,7 +86,7 @@ pub const SANS_SOURCE: &str = "aucune source, choix de minimisation";
 
 /// Version du catalogue : une nouvelle version est proposée à l'établissement comme
 /// changement, jamais appliquée seule (§8.2 point 4).
-pub const VERSION_CATALOGUE: &str = "2026-11-18-v2b";
+pub const VERSION_CATALOGUE: &str = "2026-12-31-v3";
 
 #[allow(clippy::too_many_arguments)]
 const fn c(
@@ -140,7 +140,10 @@ pub const CATALOGUE: &[Categorie] = &[
     c("fin.piece", "factures, quittances, pièces comptables", "clôture de l'exercice", Some(12), Some(120), S::Destruction, "code de commerce L123-22 (privé) ; instruction de 2005 (public)", V, false, "24"),
     c("fin.tache", "tâches de travail financières (payeur manquant, prise en charge à renouveler, demande de répartition)", "résolution de la tâche", None, Some(24), S::Destruction, SANS_SOURCE, R, false, "24"),
     c("fin.bourse", "dossiers individuels de bourse", "fin d'année", None, Some(24), S::Destruction, INSTR_2005, V, false, "24"),
-    c("fin.iban", "coordonnées bancaires, mandats, prélèvements", "fin du mandat", None, Some(13), S::Destruction, "règles SEPA (13 mois après le dernier prélèvement)", NV, false, "25"),
+    c("fin.iban_mandat_actif", "coordonnées bancaires et prélèvements d'un mandat actif", "fin du mandat", None, Some(13), S::Destruction, "règles SEPA (13 mois après le dernier prélèvement)", NV, false, "25"),
+    c("fin.iban_mandat_revoque", "coordonnées bancaires d'un mandat révoqué ou remplacé", "révocation du mandat", None, Some(13), S::Destruction, "délai de contestation SEPA, à confirmer avec l'expert-comptable", NV, false, "25"),
+    c("fin.iban_sans_mandat", "coordonnées bancaires sans mandat (remboursement, salaire, justificatif)", "fin de l'usage", None, Some(1), S::Destruction, SANS_SOURCE, NV, false, "25"),
+    c("doublon.copie", "copie des données pendant l'essai en parallèle de l'ancien logiciel", "décision de bascule", None, Some(3), S::Destruction, SANS_SOURCE, R, false, "28"),
     c("msg.conversation", "messagerie", "dernier message", Some(12), Some(12), S::Destruction, SANS_SOURCE, NV, false, "16"),
     c("msg.piece_refusee", "originaux des pièces jointes refusées de la messagerie (infectées : 7 jours ; rejetées : 30 jours, réglables)", "analyse", None, Some(1), S::Destruction, SANS_SOURCE, NV, false, "16"),
     c("cdt.contenu", "cahier de textes", "fin d'année", Some(24), Some(60), S::Destruction, "SDET 2024, annexe opérationnelle", V, false, "14"),
@@ -333,8 +336,12 @@ pub fn categorie_de_table(t: &ClasseTable) -> &'static str {
         "cahier_textes" => "cdt.contenu",
         "demandes" => "dem.demande",
         "finances" => {
-            if has("sepa") || has("iban") || has("prenotification") {
-                "fin.iban"
+            if has("iban_histo") {
+                "fin.iban_mandat_revoque"
+            } else if has("iban_saisi") || has("iban_attestation") {
+                "fin.iban_sans_mandat"
+            } else if has("sepa") || has("iban") || has("prenotification") {
+                "fin.iban_mandat_actif"
             } else if has("bourse") {
                 "fin.bourse"
             } else if has("tache") {

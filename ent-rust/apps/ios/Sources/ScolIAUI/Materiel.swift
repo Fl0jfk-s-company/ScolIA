@@ -13,6 +13,7 @@ struct EcranMateriel: View {
     @State private var bien: BienScanne?
     @State private var autreLieu = false
     @State private var lieu = ""
+    @State private var salle: String?
     @State private var nature = "panne"
     @State private var urgence = "normale"
     @State private var descriptionSaisie = ""
@@ -27,7 +28,7 @@ struct EcranMateriel: View {
 
     private var cible: Bool { bien != nil || autreLieu }
     private var erreurDescription: String? { Materiel.erreurDescription(descriptionSaisie) }
-    private var erreurLieu: String? { autreLieu ? Materiel.erreurLieu(lieu) : nil }
+    private var erreurLieu: String? { autreLieu && salle == nil ? Materiel.erreurLieu(lieu) : nil }
 
     private func chercher(_ etiquette: String) {
         recherche = true
@@ -51,18 +52,26 @@ struct EcranMateriel: View {
     }
 
     private func lire(_ code: String) {
-        if let e = Materiel.etiquetteDuCode(code) { chercher(e) } else { erreur = "Ce code n'est pas une étiquette de matériel ScolIA." }
+        if let s = Materiel.salleDuCode(code) {
+            salle = s
+            autreLieu = true
+            bien = nil
+            recue = nil
+            erreur = nil
+            return
+        }
+        if let e = Materiel.etiquetteDuCode(code) { chercher(e) } else { erreur = "Ce code n'est ni une étiquette de matériel ni une salle ScolIA." }
     }
 
     private func corps() -> SignalementMaterielBody {
         if let b = bien { return Materiel.corpsBien(bienId: b.id, nature: nature, urgence: urgence, description: descriptionSaisie) }
-        return Materiel.corpsLieu(lieu: lieu, nature: nature, urgence: urgence, description: descriptionSaisie)
+        return Materiel.corpsLieu(lieu: lieu, nature: nature, urgence: urgence, description: descriptionSaisie, salle: salle)
     }
 
     var body: some View {
         Form {
             Section {
-                Text("Scannez l'étiquette de l'objet en panne : la demande est transmise à la personne qui s'en occupe.")
+                Text("Scannez le code de la salle ou l'étiquette de l'objet en panne : la demande est transmise à la personne qui s'en occupe.")
                     .font(Academie.police(.subheadline))
             }
             if let r = recue {
@@ -76,7 +85,7 @@ struct EcranMateriel: View {
             }
             if !cible {
                 Section("L'objet") {
-                    Button("Scanner une étiquette") { scanner = true }
+                    Button("Scanner un code") { scanner = true }
                     TextField("Ou saisissez l'étiquette (ex. INF-014)", text: $saisie)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
@@ -100,8 +109,9 @@ struct EcranMateriel: View {
                     }
                 }
                 Section("Le problème") {
+                    if let s = salle { Text("Salle \(s)").font(Academie.police(.headline)) }
                     if autreLieu {
-                        TextField("Où ? (salle, bâtiment…)", text: $lieu)
+                        TextField(salle == nil ? "Où ? (salle, bâtiment…)" : "Précision sur le lieu (facultatif)", text: $lieu)
                         if tente, let e = erreurLieu { Text(e).font(Academie.police(.footnote)).foregroundStyle(.red) }
                     }
                     Picker("Nature", selection: $nature) {
@@ -118,7 +128,33 @@ struct EcranMateriel: View {
                         if erreurDescription == nil && erreurLieu == nil { confirmer = true }
                     }
                     .disabled(envoi)
-                    Button("Changer d'objet") { bien = nil; autreLieu = false; erreur = nil; tente = false }
+                    Button("Changer d'objet") { bien = nil; autreLieu = false; salle = nil; erreur = nil; tente = false }
+                }
+            }
+            // Inventaire ouvert : on pointe en scannant ; rien sinon, ou sans droit de gestion.
+            Chargeur(modele: modele, cle: "materiel-inventaire#\(rechargement)", charger: {
+                do {
+                    return direct(try await modele.client!.inventairesMateriel().filter { $0.statut == "ouvert" })
+                } catch ErreurApi.interdit {
+                    return direct([InventaireMateriel]())
+                }
+            }) { ouverts, _ in
+                if let inventaire = ouverts.first {
+                    SectionInventaire(modele: modele, inventaire: inventaire) { rechargement += 1 }
+                }
+            }
+            // RSM-171, 172 : la liste de qui répare ; rien si aucune demande ne m'est confiée ou sans accès.
+            Chargeur(modele: modele, cle: "materiel-a-traiter#\(rechargement)", charger: {
+                do {
+                    return direct(try await modele.client!.traitementsMateriel())
+                } catch ErreurApi.interdit {
+                    return direct([TraitementMateriel]())
+                }
+            }) { liste, _ in
+                if !liste.isEmpty {
+                    Section("À traiter") {
+                        ForEach(liste) { t in LigneTraitement(modele: modele, t: t) { rechargement += 1 } }
+                    }
                 }
             }
             Section("Mes demandes") {
@@ -151,7 +187,7 @@ struct EcranMateriel: View {
             }
         }
         .sheet(isPresented: $scanner) {
-            ScannerQR(consigne: "Caméra : visez l'étiquette de l'objet") { code in
+            ScannerQR(consigne: "Caméra : visez l'étiquette ou le code de la salle") { code in
                 scanner = false
                 lire(code)
             }
@@ -168,6 +204,7 @@ struct EcranMateriel: View {
                         recue = try await modele.cles.executer(Materiel.intention(c)) { k in try await modele.client!.signalerMateriel(c, cle: k) }
                         bien = nil
                         autreLieu = false
+                        salle = nil
                         saisie = ""
                         lieu = ""
                         descriptionSaisie = ""
@@ -186,9 +223,98 @@ struct EcranMateriel: View {
             }
         } message: {
             let c = corps()
-            Text("\(Materiel.libelleNature(c.nature)) (\(Materiel.libelleUrgence(c.urgence).lowercased())) sur \(bien?.libelle ?? c.lieuLibelle ?? "") : « \(c.description) »")
+            Text("\(Materiel.libelleNature(c.nature)) (\(Materiel.libelleUrgence(c.urgence).lowercased())) sur \(bien?.libelle ?? c.lieuLibelle ?? "la salle \(c.salleCode ?? "")") : « \(c.description) »")
         }
         .navigationTitle("Matériel")
+    }
+}
+
+private struct SectionInventaire: View {
+    let modele: AppModele
+    let inventaire: InventaireMateriel
+    let fait: () -> Void
+    @State private var saisie = ""
+    @State private var message: String?
+    @State private var scanner = false
+
+    var body: some View {
+        Section("Inventaire : \(inventaire.libelle)") {
+            Text("\(inventaire.pointes) pointés sur \(inventaire.attendus)")
+            if let message { Text(message) }
+            Button("Scanner et pointer") { scanner = true }
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("materiel-inventaire-scanner")
+                .sheet(isPresented: $scanner) {
+                    ScannerQR(consigne: "Caméra : visez l'étiquette de l'objet") { code in
+                        scanner = false
+                        pointer(code)
+                    }
+                    .ignoresSafeArea()
+                }
+            TextField("Ou saisissez l'étiquette", text: $saisie).autocorrectionDisabled().frame(minHeight: 44)
+            if !saisie.isEmpty { Button("Pointer") { pointer(saisie) }.frame(minHeight: 44) }
+        }
+    }
+
+    private func pointer(_ brut: String) {
+        guard let etiquette = Materiel.etiquetteDuCode(brut) ?? Materiel.etiquetteSaisie(brut) else { return }
+        Task { @MainActor in
+            do {
+                message = try await modele.client!.pointerMateriel(inventaire.id, etiquette).message
+                saisie = ""
+                fait()
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch ErreurApi.appliTropAncienne(let m) {
+                modele.miseAJourRequise = m
+            } catch {
+                message = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct LigneTraitement: View {
+    let modele: AppModele
+    let t: TraitementMateriel
+    let fait: () -> Void
+    @State private var attente: String
+    @State private var temps: String
+    @State private var erreur: String?
+
+    init(modele: AppModele, t: TraitementMateriel, fait: @escaping () -> Void) {
+        self.modele = modele
+        self.t = t
+        self.fait = fait
+        _attente = State(initialValue: t.attenteMotif ?? "")
+        _temps = State(initialValue: t.tempsMinutes.map(String.init) ?? "")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Ligne(titre: "\(t.ou) · \(String(t.description.prefix(80)))",
+                  detail: ["urgence \(t.urgence)", t.enRetard ? "en retard" : nil, t.affecteNom.map { "confiée à \($0)" }].compactMap { $0 }.joined(separator: " · "))
+            TextField("En attente de (pièce, devis…)", text: $attente).frame(minHeight: 44)
+            TextField("Temps passé en minutes", text: $temps).keyboardType(.numberPad).frame(minHeight: 44)
+            if let erreur { MessageErreur(texte: erreur) }
+            Button("Enregistrer") {
+                erreur = nil
+                Task { @MainActor in
+                    do {
+                        try await modele.client!.traiterDemandeMateriel(t.id, t.corps(attente: attente, temps: Int(temps)))
+                        fait()
+                    } catch ErreurApi.nonAuthentifie {
+                        modele.sessionPerdue()
+                    } catch ErreurApi.appliTropAncienne(let m) {
+                        modele.miseAJourRequise = m
+                    } catch {
+                        erreur = error.localizedDescription
+                    }
+                }
+            }
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("materiel-traiter-\(t.id)")
+        }
     }
 }
 #endif

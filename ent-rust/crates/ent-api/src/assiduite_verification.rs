@@ -31,6 +31,7 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/alertes/{id}/prendre", post(prendre))
         .route("/assiduite/alertes/{id}/traiter", post(traiter))
         .route("/assiduite/vigilances", get(vigilances))
+        .route("/assiduite/incoherences/traiter", post(incoherence_traiter))
         .route("/assiduite/eleves/{eleve_id}/vigilance", post(poser_vigilance))
         .route("/assiduite/eleves/{eleve_id}/vigilance/lever", post(lever_vigilance))
         .route("/assiduite/retards", get(retards_du_jour).post(billet_entree))
@@ -49,6 +50,8 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/export/bourses.csv", get(export_bourses_csv))
         .route("/assiduite/appels/{appel_id}/lot-hors-ligne", post(appel_lot_hors_ligne))
         .route("/assiduite/conflits-hors-ligne", get(conflits_hors_ligne))
+        .route("/assiduite/refus-acces", get(refus_acces))
+        .route("/assiduite/appareils-revoques/operations", get(operations_revoquees))
         .route("/assiduite/conflits-hors-ligne/{operation_id}/decision", post(conflit_trancher))
         .route("/assiduite/registre", get(registre_appel))
         .route("/assiduite/registre.csv", get(registre_appel_csv))
@@ -104,6 +107,35 @@ async fn file_du_matin(
         .file_du_matin_for_actor(session.etablissement_id, session.user_id, &session.role, f.jour, Utc::now())
         .await
         .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct Incoherence {
+    eleve_id: Uuid,
+    kind: String,
+    code: String,
+    jour: Option<NaiveDate>,
+}
+
+async fn incoherence_traiter(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(i): Json<Incoherence>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .incoherence_traiter_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            i.eleve_id,
+            &i.kind,
+            &i.code,
+            i.jour,
+        )
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 
@@ -377,7 +409,10 @@ async fn export_bourses_csv(State(st): State<AppState>, s: EntSession, Query(q):
 
 // ── Lot AS10 : appel hors ligne (lot d'opérations, conflits) ─────────────────────────────────────────
 async fn appel_lot_hors_ligne(State(st): State<AppState>, s: EntSession, Path(appel_id): Path<Uuid>, Json(lot): Json<ent_db::assiduite_as10::LotHorsLigne>) -> Res<Json<ent_db::assiduite_as10::ReponseLot>> {
-    st.ent.appel_lot_hors_ligne_for_actor(s.etablissement_id, appel_id, s.user_id, &s.role, lot).await.map(Json).map_err(map_db)
+    let ids: Vec<Uuid> = lot.operations.iter().map(|o| o.operation_id).collect();
+    let reponse = st.ent.appel_lot_hors_ligne_for_actor(s.etablissement_id, appel_id, s.user_id, &s.role, lot).await.map_err(map_db)?;
+    st.ent.appel_operations_rattacher_session(s.etablissement_id, s.user_id, s.session_id, &ids).await.map_err(map_db)?;
+    Ok(Json(reponse))
 }
 
 async fn conflits_hors_ligne(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::assiduite_as10::ConflitVue>>> {
@@ -432,6 +467,14 @@ async fn dispense_habitude(State(st): State<AppState>, s: EntSession) -> Res<Jso
 async fn dispense_cibles(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreDispenses>) -> Res<Json<Vec<ent_db::assiduite_as8::CibleDispense>>> {
     let Some(eleve) = f.eleve_id else { return Err(map_db(ent_db::EntDbError::SaisieInvalide("eleve_id obligatoire"))) };
     st.ent.dispense_cibles_for_actor(s.etablissement_id, s.user_id, &s.role, eleve).await.map(Json).map_err(map_db)
+}
+
+async fn operations_revoquees(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::assiduite_as10::OperationRevoquee>>> {
+    st.ent.appel_operations_revoquees_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(Json).map_err(map_db)
+}
+
+async fn refus_acces(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::assiduite_as10::RefusRepetes>>> {
+    st.ent.appel_refus_repetes_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(Json).map_err(map_db)
 }
 
 // ── Socle 12, lot AS11b : registre d'appel, absences d'une période, employeur, statistiques ─────────────

@@ -127,6 +127,9 @@ pub struct ConvoqueVue {
     /// Nom du convoqué (agent, intervenant extérieur, responsable ou élève), pour distinguer deux responsables.
     pub libelle: Option<String>,
     pub present: Option<bool>,
+    /// Le convoqué a accusé réception de la convocation, du relevé.
+    pub accuse_convocation: bool,
+    pub accuse_releve: bool,
     /// Responsable ou élève qui n'a plus le droit d'être convoqué (autorité retirée, majorité) ; jugé à la lecture.
     pub droit_perdu: bool,
     #[serde(skip)]
@@ -183,6 +186,8 @@ pub struct MaConvocation {
     pub statut: String,
     pub qualite: String,
     pub releve: Option<Vec<DecisionVue>>,
+    pub accuse_convocation: bool,
+    pub accuse_releve: bool,
     /// Texte générique validé de la convocation dans la langue demandée (INC-237), pour la famille et l'élève seulement ;
     /// absent sans modèle validé : l'appli garde alors la langue de l'établissement. Jamais de donnée d'élève dedans.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -243,9 +248,18 @@ async fn charger(conn: &mut PgConnection, etab: Uuid, eleve: Option<Uuid>, id: O
            LEFT JOIN ent_personne pe ON pe.etablissement_id = g.etablissement_id AND pe.id = g.personne_id
           WHERE p.etablissement_id = $1 AND p.reunion_id = ANY($2) AND p.retire_le IS NULL ORDER BY p.convoque_le, p.id")
         .bind(etab).bind(&ids).fetch_all(&mut *conn).await.map_err(db)?;
+    let accuses: std::collections::HashSet<(Uuid, String)> = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT a.participant_id, a.objet FROM ent_inc_reunion_accuse a
+           JOIN ent_inc_reunion_participant p ON p.etablissement_id = a.etablissement_id AND p.id = a.participant_id
+          WHERE a.etablissement_id = $1 AND p.reunion_id = ANY($2)")
+        .bind(etab).bind(&ids).fetch_all(&mut *conn).await.map_err(db)?.into_iter().collect();
     let mut convoques: std::collections::HashMap<Uuid, Vec<ConvoqueVue>> = std::collections::HashMap::new();
     for (r, id, qualite, libelle, present, user_id) in conv {
-        convoques.entry(r).or_default().push(ConvoqueVue { id, qualite, libelle, present, droit_perdu: false, user_id });
+        convoques.entry(r).or_default().push(ConvoqueVue {
+            id, qualite, libelle, present,
+            accuse_convocation: accuses.contains(&(id, "convocation".to_string())), accuse_releve: accuses.contains(&(id, "releve".to_string())),
+            droit_perdu: false, user_id,
+        });
     }
     let mut decisions = decisions_de(conn, etab, &ids).await?;
     Ok(lignes.into_iter().map(|l| ReunionVue {
@@ -665,6 +679,31 @@ impl PgEnt {
         self.inclusion_mes_convocations_langue_for_actor(etab, acteur, role, None).await
     }
 
+    /// Accusé de réception par un convoqué : de la convocation, ou du relevé une fois diffusé. Une seule fois chacun.
+    pub async fn inclusion_convocation_accuser_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, reunion: Uuid, objet: &str) -> Result<(), EntDbError> {
+        if !matches!(objet, "convocation" | "releve") {
+            return Err(refus(RefusMetier::Invalide, "Objet inconnu."));
+        }
+        // La liste relit l'autorité : on n'accuse que ce qu'on a le droit de lire.
+        let mienne = self.inclusion_mes_convocations_for_actor(etab, acteur, role).await?;
+        let Some(c) = mienne.iter().find(|c| c.reunion_id == reunion) else {
+            return Err(introuvable());
+        };
+        if objet == "releve" && c.releve.is_none() {
+            return Err(refus(RefusMetier::Conflit, "Le relevé n'est pas encore diffusé."));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query(
+            "INSERT INTO ent_inc_reunion_accuse (etablissement_id, participant_id, objet)
+             SELECT p.etablissement_id, p.id, $4 FROM ent_inc_reunion_participant p
+               LEFT JOIN ent_agent g ON g.etablissement_id = p.etablissement_id AND g.id = p.agent_id
+               LEFT JOIN ent_personne pe ON pe.etablissement_id = g.etablissement_id AND pe.id = g.personne_id
+              WHERE p.etablissement_id = $1 AND p.reunion_id = $2 AND p.retire_le IS NULL AND (p.user_id = $3 OR pe.user_id = $3)
+             ON CONFLICT DO NOTHING")
+            .bind(etab).bind(reunion).bind(acteur).bind(objet).execute(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)
+    }
+
     /// Comme `inclusion_mes_convocations_for_actor`, avec en plus le modèle validé de la convocation dans `langue`
     /// (code ISO 639 en minuscules) pour la famille et l'élève ; une langue mal formée est ignorée, sans erreur.
     pub async fn inclusion_mes_convocations_langue_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, langue: Option<&str>) -> Result<Vec<MaConvocation>, EntDbError> {
@@ -710,7 +749,15 @@ impl PgEnt {
             }
             let releve = diffuse_le.map(|_| decisions.remove(&reunion_id).unwrap_or_default());
             let modele_traduit = if matches!(qualite.as_str(), "famille" | "eleve") { modele.clone() } else { None };
-            v.push(MaConvocation { reunion_id, eleve_id, nom, prenom, nature, jour, heure, lieu, statut, qualite, releve, modele_traduit });
+            let accuses: Vec<String> = sqlx::query_scalar(
+                "SELECT a.objet FROM ent_inc_reunion_accuse a
+                   JOIN ent_inc_reunion_participant p ON p.etablissement_id = a.etablissement_id AND p.id = a.participant_id
+                   LEFT JOIN ent_agent g ON g.etablissement_id = p.etablissement_id AND g.id = p.agent_id
+                   LEFT JOIN ent_personne pe ON pe.etablissement_id = g.etablissement_id AND pe.id = g.personne_id
+                  WHERE a.etablissement_id = $1 AND p.reunion_id = $2 AND p.retire_le IS NULL AND (p.user_id = $3 OR pe.user_id = $3)")
+                .bind(etab).bind(reunion_id).bind(acteur).fetch_all(&mut *tr).await.map_err(db)?;
+            let (accuse_convocation, accuse_releve) = (accuses.iter().any(|o| o == "convocation"), accuses.iter().any(|o| o == "releve"));
+            v.push(MaConvocation { reunion_id, eleve_id, nom, prenom, nature, jour, heure, lieu, statut, qualite, releve, accuse_convocation, accuse_releve, modele_traduit });
         }
         tr.commit().await.map_err(db)?;
         Ok(v)

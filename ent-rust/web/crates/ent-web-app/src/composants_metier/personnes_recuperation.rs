@@ -16,6 +16,20 @@ pub fn est_recuperateur(c: &ContactUrgenceDto) -> bool {
     c.peut_recuperer && c.statut == "valide"
 }
 
+pub const JOURS_SEMAINE: [&str; 7] = [
+    "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
+];
+
+/// « le lundi, le jeudi » ; vide quand la personne peut venir tous les jours.
+pub fn jours_en_clair(jours: &[i16]) -> String {
+    jours
+        .iter()
+        .filter_map(|j| JOURS_SEMAINE.get(usize::try_from(*j - 1).ok()?))
+        .map(|j| format!("le {j}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// Options `(identifiant de la personne, « Prénom Nom (relation) »)`, triées, sans doublon de personne.
 pub fn options_personnes(contacts: &[ContactUrgenceDto]) -> Vec<(String, String)> {
     let mut v: Vec<(String, String)> = Vec::new();
@@ -32,11 +46,17 @@ pub fn options_personnes(contacts: &[ContactUrgenceDto]) -> Vec<(String, String)
         .trim()
         .to_string();
         let relation = c.relation.trim();
-        let libelle = if relation.is_empty() {
+        let mut libelle = if relation.is_empty() {
             nom
         } else {
             format!("{nom} ({relation})")
         };
+        if !c.jours_recuperation.is_empty() {
+            libelle = format!(
+                "{libelle} : seulement {}",
+                jours_en_clair(&c.jours_recuperation)
+            );
+        }
         v.push((id, libelle));
     }
     v.sort_by(|a, b| a.1.cmp(&b.1));
@@ -151,6 +171,7 @@ mod tests {
             relation: relation.into(),
             ordre: 1,
             peut_recuperer: recup,
+            jours_recuperation: Vec::new(),
             statut: statut.into(),
             commentaire: None,
         }

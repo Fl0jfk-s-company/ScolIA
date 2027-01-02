@@ -1,6 +1,8 @@
 //! Bilan de fin de cycle (socle 22, C4) : routes `/evaluations/bilans-cycle*` d'`ent-api`.
 
-use ent_types::evaluations::{BilanClasseDto, BilanCycleBody, BilanCycleDto, BilanDossierDto};
+use ent_types::evaluations::{
+    BilanClasseDto, BilanCycleBody, BilanCycleDto, BilanDossierDto, DemandeAppuiBody, VisaLotDto,
+};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -26,6 +28,27 @@ impl ApiClient {
             Methode::Post,
             &format!("/evaluations/bilans-cycle/classes/{classe}/relance"),
             None,
+        )
+        .await
+    }
+
+    /// CMP-254 : visa en lot, avec les exclus.
+    pub async fn bilans_viser_classe(&self, classe: Uuid) -> Result<VisaLotDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/evaluations/bilans-cycle/classes/{classe}/viser"),
+            None,
+        )
+        .await
+    }
+
+    /// CMP-248 : demander un appui à un collègue.
+    pub async fn bilan_demander(&self, eleve: Uuid, b: &DemandeAppuiBody) -> Result<(), ApiError> {
+        let corps = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/evaluations/eleves/{eleve}/bilans-cycle/demandes"),
+            Some(corps),
         )
         .await
     }

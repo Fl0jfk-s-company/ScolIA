@@ -28,13 +28,15 @@ public struct SignalementMaterielBody: Codable, Equatable, Sendable {
     public let nature: String
     public let urgence: String
     public let description: String
+    public let salleCode: String?
 
-    public init(bienId: String? = nil, lieuLibelle: String? = nil, nature: String, urgence: String, description: String) {
+    public init(bienId: String? = nil, lieuLibelle: String? = nil, nature: String, urgence: String, description: String, salleCode: String? = nil) {
         self.bienId = bienId
         self.lieuLibelle = lieuLibelle
         self.nature = nature
         self.urgence = urgence
         self.description = description
+        self.salleCode = salleCode
     }
 }
 
@@ -51,6 +53,8 @@ public struct DemandeMateriel: Codable, Identifiable, Sendable {
     public let version: Int?
     public let creeLe: String
     public let mienne: Bool?
+    public let salleId: String?
+    public let salleFermee: Bool?
 }
 
 /// Logique d'écran pure (testée hors iOS). Aucune règle métier : le serveur valide.
@@ -59,6 +63,16 @@ public enum Materiel {
     public static let etiquetteMax = 60
     public static let lieuMax = 120
     public static let prefixeCode = "MAT:"
+
+    /// Code affiché dans une salle (RM4) : `SALLE:<code>`.
+    public static let prefixeSalle = "SALLE:"
+
+    public static func salleDuCode(_ code: String) -> String? {
+        let t = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.hasPrefix(prefixeSalle) else { return nil }
+        let c = String(t.dropFirst(prefixeSalle.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return (1...60).contains(c.unicodeScalars.count) ? c : nil
+    }
 
     /// Après une erreur de transport l'issue est incertaine : renvoyer sans rien changer rejoue la même clé.
     public static let messageCoupure = "La connexion a échoué : la demande n'est peut-être pas partie. Renvoyez-la sans modifier le texte (elle ne sera pas enregistrée deux fois) ou ouvrez « Mes demandes » pour vérifier."
@@ -112,13 +126,14 @@ public enum Materiel {
     }
 
     /// Demande sur un lieu (objet absent de l'inventaire : fuite, prise arrachée…).
-    public static func corpsLieu(lieu: String, nature: String, urgence: String, description: String) -> SignalementMaterielBody {
-        SignalementMaterielBody(lieuLibelle: net(lieu), nature: nature, urgence: urgence, description: net(description))
+    public static func corpsLieu(lieu: String, nature: String, urgence: String, description: String, salle: String? = nil) -> SignalementMaterielBody {
+        let l = net(lieu)
+        return SignalementMaterielBody(lieuLibelle: l.isEmpty ? nil : l, nature: nature, urgence: urgence, description: net(description), salleCode: salle)
     }
 
     /// Intention d'écriture : le même contenu, la même intention (clé d'idempotence gardée après un échec incertain).
     public static func intention(_ c: SignalementMaterielBody) -> String {
-        "materiel:\(c.bienId ?? "")\u{1F}\(c.lieuLibelle ?? "")\u{1F}\(c.nature)\u{1F}\(c.urgence)\u{1F}\(c.description)"
+        "materiel:\(c.bienId ?? "")\u{1F}\(c.lieuLibelle ?? "")\u{1F}\(c.nature)\u{1F}\(c.urgence)\u{1F}\(c.description)\u{1F}\(c.salleCode ?? "")"
     }
 
     public static func libelleNature(_ n: String) -> String {
@@ -176,7 +191,69 @@ public enum Materiel {
 
 // MARK: Appels
 
+/// `GET /materiel/traitements` : une demande ouverte vue par qui la traite (l'agent : celles qu'on lui confie).
+public struct TraitementMateriel: Decodable, Identifiable, Sendable {
+    public let id: String
+    public let ou: String
+    public let description: String
+    public let urgence: String
+    public let enRetard: Bool
+    public let affecteUserId: String?
+    public let affecteNom: String?
+    public let attenteMotif: String?
+    public let tempsMinutes: Int?
+    public let coutCentimes: Int64?
+    public let transmiseA: String?
+
+    /// La ligne entière est renvoyée : ce que le téléphone ne modifie pas est repris tel quel.
+    public func corps(attente: String, temps: Int?) -> TraitementMaterielBody {
+        TraitementMaterielBody(affecteUserId: affecteUserId, attenteMotif: attente.trimmingCharacters(in: .whitespacesAndNewlines), tempsMinutes: temps, coutCentimes: coutCentimes, transmiseA: transmiseA ?? "")
+    }
+}
+
+public struct TraitementMaterielBody: Encodable, Sendable {
+    public let affecteUserId: String?
+    public let attenteMotif: String
+    public let tempsMinutes: Int?
+    public let coutCentimes: Int64?
+    public let transmiseA: String
+}
+
+/// `GET /materiel/inventaires` (gestionnaire) : le premier peut être ouvert.
+public struct InventaireMateriel: Decodable, Identifiable, Sendable {
+    public let id: String
+    public let libelle: String
+    public let statut: String
+    public let attendus: Int64
+    public let pointes: Int64
+}
+
+struct PointageMaterielBody: Encodable { let etiquette: String }
+
+public struct PointageMateriel: Decodable, Sendable {
+    public let etiquette: String
+    public let libelle: String
+    public let deja: Bool
+    public let aExaminer: Bool
+
+    public var message: String {
+        "\(etiquette) · \(libelle) : " + (aExaminer ? "pointé, mais noté perdu ou sorti : à examiner" : deja ? "déjà pointé" : "pointé")
+    }
+}
+
 public extension ApiClient {
+    func inventairesMateriel() async throws -> [InventaireMateriel] { try await get("/materiel/inventaires") }
+
+    func pointerMateriel(_ inventaireId: String, _ etiquette: String, cle: String? = nil) async throws -> PointageMateriel {
+        try decoder(try await envoyer("POST", "/materiel/inventaires/\(seg(inventaireId))/pointer", corps: try Self.encodeur.encode(PointageMaterielBody(etiquette: etiquette)), cle: cle))
+    }
+
+    func traitementsMateriel() async throws -> [TraitementMateriel] { try await get("/materiel/traitements") }
+
+    func traiterDemandeMateriel(_ id: String, _ corps: TraitementMaterielBody, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/materiel/interventions/\(seg(id))/traitement", corps: try Self.encodeur.encode(corps), cle: cle)
+    }
+
     /// Un bien inconnu de l'établissement répond 404 (le serveur ne distingue pas un autre établissement).
     func bienParEtiquette(_ etiquette: String) async throws -> BienScanne {
         try await get("/materiel/biens/scan?etiquette=\(q(etiquette))")

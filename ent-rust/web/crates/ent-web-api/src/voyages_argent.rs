@@ -121,6 +121,8 @@ pub struct ReportVoyage {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct AcompteVoyage {
     pub id: Uuid,
+    #[serde(default)]
+    pub prestataire_id: Option<Uuid>,
     pub raison_sociale: String,
     pub libelle: String,
     pub montant_centimes: i64,
@@ -325,6 +327,7 @@ impl ApiClient {
         libelle: &str,
         montant: &str,
         echeance: chrono::NaiveDate,
+        contournement: Option<Uuid>,
     ) -> Result<AcompteVoyage, ApiError> {
         self.appel(
             Methode::Post,
@@ -334,6 +337,7 @@ impl ApiClient {
                 "libelle": libelle,
                 "montant": montant,
                 "echeance": echeance,
+                "contournement_id": contournement,
             })),
         )
         .await
@@ -345,11 +349,12 @@ impl ApiClient {
         id: Uuid,
         acompte: Uuid,
         reference: Option<String>,
+        contournement: Option<Uuid>,
     ) -> Result<AcompteVoyage, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/voyages/{id}/argent/acomptes/{acompte}/paiement"),
-            Some(json!({ "reference": reference })),
+            Some(json!({ "reference": reference, "contournement_id": contournement })),
         )
         .await
     }
@@ -360,11 +365,12 @@ impl ApiClient {
         id: Uuid,
         acompte: Uuid,
         motif: &str,
+        contournement: Option<Uuid>,
     ) -> Result<(), ApiError> {
         self.appel::<()>(
             Methode::Post,
             &format!("/voyages/{id}/argent/acomptes/{acompte}/annulation"),
-            Some(json!({ "motif": motif })),
+            Some(json!({ "motif": motif, "contournement_id": contournement })),
         )
         .await
     }
@@ -554,4 +560,210 @@ impl ApiClient {
         )
         .await
     }
+
+    /// `POST /voyages/{id}/argent/plans` : échéancier accordé à un payeur (au-delà de trois fois, motif obligatoire).
+    pub async fn voyage_argent_accorder_plan(
+        &self,
+        id: Uuid,
+        participant_id: Uuid,
+        compte_id: Uuid,
+        nb_echeances: i32,
+        motif: Option<String>,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/voyages/{id}/argent/plans"),
+            Some(json!({ "participant_id": participant_id, "compte_id": compte_id, "nb_echeances": nb_echeances, "motif": motif })),
+        )
+        .await
+    }
+
+    /// `GET /voyages/{id}/argent/frais-reels`.
+    pub async fn voyage_argent_frais(&self, id: Uuid) -> Result<Vec<FraisReelVoyage>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/voyages/{id}/argent/frais-reels"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/argent/frais-reels` (201). `montant` : texte français.
+    pub async fn voyage_argent_saisir_frais(
+        &self,
+        id: Uuid,
+        participant_id: Uuid,
+        nature: &str,
+        libelle: &str,
+        montant: &str,
+    ) -> Result<FraisReelVoyage, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/argent/frais-reels"),
+            Some(json!({ "participant_id": participant_id, "nature": nature, "libelle": libelle, "montant": montant })),
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/argent/frais-reels/{fid}/annulation` (204).
+    pub async fn voyage_argent_annuler_frais(
+        &self,
+        id: Uuid,
+        frais: Uuid,
+        motif: &str,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/voyages/{id}/argent/frais-reels/{frais}/annulation"),
+            Some(json!({ "motif": motif })),
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/argent/avoirs/annulation-collective` : avoirs de tous les versements d'une sortie annulée.
+    pub async fn voyage_argent_avoirs_collectifs(
+        &self,
+        id: Uuid,
+        contournement: Option<Uuid>,
+    ) -> Result<AvoirsAjoutes, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/argent/avoirs/annulation-collective"),
+            Some(json!({ "contournement_id": contournement })),
+        )
+        .await
+    }
+
+    /// `GET /voyages/{id}/argent/contournements`.
+    pub async fn voyage_argent_contournements(
+        &self,
+        id: Uuid,
+    ) -> Result<Vec<ContournementVoyage>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/voyages/{id}/argent/contournements"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/argent/contournements` : demande à une seconde personne.
+    pub async fn voyage_argent_demander_contournement(
+        &self,
+        id: Uuid,
+        action: &str,
+        motif: &str,
+        cible_id: Option<Uuid>,
+        montant_max: Option<String>,
+        prestataire_id: Option<Uuid>,
+    ) -> Result<ContournementVoyage, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/argent/contournements"),
+            Some(
+                json!({ "action": action, "motif": motif, "cible_id": cible_id,
+                "montant_max": montant_max, "prestataire_id": prestataire_id }),
+            ),
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/argent/contournements/{cid}/decision` : par une **autre** personne que la demandeuse.
+    pub async fn voyage_argent_decider_contournement(
+        &self,
+        id: Uuid,
+        contournement: Uuid,
+        autoriser: bool,
+        motif: Option<String>,
+    ) -> Result<ContournementVoyage, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/argent/contournements/{contournement}/decision"),
+            Some(json!({ "autoriser": autoriser, "motif": motif })),
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/argent/contournements/{cid}/revocation`.
+    pub async fn voyage_argent_revoquer_contournement(
+        &self,
+        id: Uuid,
+        contournement: Uuid,
+    ) -> Result<ContournementVoyage, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/argent/contournements/{contournement}/revocation"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/argent/export` : fichier CSV du suivi, lien de téléchargement à durée courte.
+    pub async fn voyage_argent_exporter(&self, id: Uuid) -> Result<ExportArgentVoyage, ApiError> {
+        self.appel(Methode::Post, &format!("/voyages/{id}/argent/export"), None)
+            .await
+    }
+
+    /// `POST /voyages/{id}/argent/nominatif` : l'organisateur voit les noms (motif journalisé).
+    pub async fn voyage_argent_ouvrir_nominatif(
+        &self,
+        id: Uuid,
+        motif: &str,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/voyages/{id}/argent/nominatif"),
+            Some(json!({ "motif": motif })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// `DELETE /voyages/{id}/argent/nominatif` (204).
+    pub async fn voyage_argent_fermer_nominatif(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Delete,
+            &format!("/voyages/{id}/argent/nominatif"),
+            None,
+        )
+        .await
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct FraisReelVoyage {
+    pub id: Uuid,
+    pub participant_id: Uuid,
+    pub nature: String,
+    pub libelle: String,
+    pub montant_centimes: i64,
+    #[serde(default)]
+    pub annule_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AvoirsAjoutes {
+    pub ajoutes: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ContournementVoyage {
+    pub id: Uuid,
+    pub action: String,
+    pub motif: String,
+    pub statut: String,
+    #[serde(default)]
+    pub cible_id: Option<Uuid>,
+    #[serde(default)]
+    pub prestataire_id: Option<Uuid>,
+    #[serde(default)]
+    pub montant_max_centimes: Option<i64>,
+    #[serde(default)]
+    pub demande_par_moi: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ExportArgentVoyage {
+    pub lien: String,
+    pub nb_lignes: usize,
 }

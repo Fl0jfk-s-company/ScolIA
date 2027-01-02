@@ -581,6 +581,7 @@ fn Justificatifs(
 ) -> impl IntoView {
     view! {
         <h3>"Justificatifs"</h3>
+        <JournalLectures episode=id/>
         {move || match justifs.get() {
             None => view! { <Squelette lignes=1 libelle="Chargement des justificatifs…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_) | ApiError::Introuvable(_))) => view! { <p class="texte-attenue">"Les justificatifs ne sont pas accessibles avec votre profil."</p> }.into_any(),
@@ -588,7 +589,7 @@ fn Justificatifs(
             Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucun justificatif déposé."</p> }.into_any(),
             Some(Ok(l)) => view! {
                 <ul class="asd-justifs">
-                    {l.into_iter().map(|j| view! { <LigneJustificatif episode=id j=j/> }).collect_view()}
+                    {l.into_iter().map(|j| view! { <LigneJustificatif episode=id j=j justifs=justifs/> }).collect_view()}
                 </ul>
             }
                 .into_any(),
@@ -597,7 +598,13 @@ fn Justificatifs(
 }
 
 #[component]
-fn LigneJustificatif(episode: Uuid, j: JustificatifDto) -> impl IntoView {
+fn LigneJustificatif(
+    episode: Uuid,
+    j: JustificatifDto,
+    justifs: LocalResource<Result<Vec<JustificatifDto>, ApiError>>,
+) -> impl IntoView {
+    let confirmer = RwSignal::new(false);
+    let retirable = j.presente != "retire";
     let lien = RwSignal::new(None::<String>);
     let erreur = RwSignal::new(None::<String>);
     let jid = j.id;
@@ -617,6 +624,18 @@ fn LigneJustificatif(episode: Uuid, j: JustificatifDto) -> impl IntoView {
         libelle_depose_par(&j.depose_qualite),
         date_heure_paris(j.cree_le)
     );
+    let retirer = move || {
+        erreur.set(None);
+        spawn_local(async move {
+            match session::client()
+                .retirer_piece_justificative(episode, jid)
+                .await
+            {
+                Ok(_) => justifs.refetch(),
+                Err(e) => erreur.set(Some(message_echec(e))),
+            }
+        });
+    };
     view! {
         <li>
             <strong>{titre}</strong>
@@ -634,8 +653,59 @@ fn LigneJustificatif(episode: Uuid, j: JustificatifDto) -> impl IntoView {
                     "Télécharger la pièce (lien valable quelques minutes)"
                 </a>
             })}
+            {retirable.then(|| view! {
+                <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| confirmer.set(true))>
+                    "Retirer (déposé par erreur)"
+                </Bouton>
+            })}
+            {move || confirmer.get().then(|| view! {
+                <div class="carte">
+                    <p>"La pièce ne sera plus présentée à personne. Le dépôt et le retrait restent tracés."</p>
+                    <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| retirer())>"Confirmer le retrait"</Bouton>
+                </div>
+            })}
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
         </li>
+    }
+}
+
+/// Journal des lectures des pièces (le serveur le réserve à qui peut lire le médical).
+#[component]
+fn JournalLectures(episode: Uuid) -> impl IntoView {
+    let lignes = RwSignal::new(None::<Result<Vec<String>, String>>);
+    let voir = move || {
+        spawn_local(async move {
+            lignes.set(Some(
+                session::client()
+                    .lectures_justificatifs(episode)
+                    .await
+                    .map(|l| {
+                        l.into_iter()
+                            .map(|x| {
+                                format!(
+                                    "{} · {}{}",
+                                    date_heure_paris(x.quand),
+                                    x.lecteur,
+                                    if x.medical {
+                                        " · pièce médicale"
+                                    } else {
+                                        ""
+                                    }
+                                )
+                            })
+                            .collect()
+                    })
+                    .map_err(message_echec),
+            ));
+        });
+    };
+    view! {
+        <p><Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| voir())>"Qui a lu les pièces"</Bouton></p>
+        {move || lignes.get().map(|r| match r {
+            Err(m) => view! { <Alerte niveau=Niveau::Erreur titre=m/> }.into_any(),
+            Ok(l) if l.is_empty() => view! { <p class="texte-attenue">"Aucune lecture enregistrée."</p> }.into_any(),
+            Ok(l) => view! { <ul>{l.into_iter().map(|t| view! { <li>{t}</li> }).collect_view()}</ul> }.into_any(),
+        })}
     }
 }
 
@@ -738,19 +808,10 @@ fn FormulaireQualification(
 #[component]
 fn SansReponse() -> impl IntoView {
     let liste = LocalResource::new(|| async {
-        let sr = session::client().sans_reponse().await?;
-        // Les noms viennent de la file des épisodes (le registre de relance ne porte que les identifiants).
-        let eps = session::client()
-            .episodes(&FiltreEpisodesApi {
-                etat: Some("tous"),
-                limite: Some(200),
-                // Un référent garde ses classes dans la file ; ici, il faut le nom de tous les élèves.
-                tous_niveaux: Some(true),
-                ..Default::default()
-            })
+        session::client()
+            .sans_reponse()
             .await
-            .unwrap_or_default();
-        Ok::<_, ApiError>((trier_sans_reponse(sr), eps))
+            .map(trier_sans_reponse)
     });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
     view! {
@@ -758,37 +819,28 @@ fn SansReponse() -> impl IntoView {
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement de la file…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
-            Some(Ok((l, _))) if l.is_empty() => view! {
+            Some(Ok(l)) if l.is_empty() => view! {
                 <EtatVide
                     titre="Aucune absence sans réponse"
                     message="Les familles ont répondu, ou la relance n'est pas encore arrivée au 5e jour scolaire."
                 />
             }
                 .into_any(),
-            Some(Ok((l, eps))) => view! { <ListeSansReponse l=l eps=eps ecriture=ecriture/> }.into_any(),
+            Some(Ok(l)) => view! { <ListeSansReponse l=l ecriture=ecriture/> }.into_any(),
         }}
     }
 }
 
 #[component]
-fn ListeSansReponse(
-    l: Vec<EpisodeSansReponseDto>,
-    eps: Vec<EpisodeDto>,
-    ecriture: Ecriture,
-) -> impl IntoView {
+fn ListeSansReponse(l: Vec<EpisodeSansReponseDto>, ecriture: Ecriture) -> impl IntoView {
     view! {
         <ul class="ui-liste">
             {l.into_iter()
                 .map(|r| {
-                    let nom = eps
-                        .iter()
-                        .find(|e| e.id == r.absence_id)
-                        .map(nom_eleve)
-                        .unwrap_or_else(|| "Élève".to_string());
                     view! {
                         <li class="ui-liste__element">
                             <div class="ui-liste__principal">
-                                <span class="ui-liste__titre">{format!("{nom} — {}", libelle_periode(r.jour_debut, r.jour_fin))}</span>
+                                <span class="ui-liste__titre">{format!("{} — {}", r.eleve_nom, libelle_periode(r.jour_debut, r.jour_fin))}</span>
                                 <span class="ui-liste__detail">{libelle_etape(&r.derniere_etape)}</span>
                             </div>
                             {r.courrier_en_cours.then(|| view! { <Badge libelle="Courrier en cours" ton=TonEtat::Info/> })}

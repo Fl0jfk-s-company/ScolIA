@@ -34,6 +34,7 @@ data class SignalementMaterielBody(
     val nature: String,
     val urgence: String,
     val description: String,
+    @SerialName("salle_code") val salleCode: String? = null,
 )
 
 /** Une demande d'intervention (`POST` et `GET /materiel/interventions`) ; `mienne` distingue celles du compte. */
@@ -50,7 +51,67 @@ data class DemandeMateriel(
     val version: Int = 0,
     @SerialName("cree_le") val creeLe: String,
     val mienne: Boolean = false,
+    @SerialName("salle_id") val salleId: String? = null,
+    @SerialName("salle_fermee") val salleFermee: Boolean = false,
 )
+
+/** `GET /materiel/traitements` : une demande ouverte vue par qui la traite (l'agent : celles qu'on lui confie). */
+@Serializable
+data class TraitementMateriel(
+    val id: String,
+    val ou: String = "",
+    val description: String = "",
+    val urgence: String = "normale",
+    @SerialName("en_retard") val enRetard: Boolean = false,
+    @SerialName("affecte_user_id") val affecteUserId: String? = null,
+    @SerialName("affecte_nom") val affecteNom: String? = null,
+    @SerialName("attente_motif") val attenteMotif: String? = null,
+    @SerialName("temps_minutes") val tempsMinutes: Int? = null,
+    @SerialName("cout_centimes") val coutCentimes: Long? = null,
+    @SerialName("transmise_a") val transmiseA: String? = null,
+)
+
+/** La ligne entière est renvoyée : ce que le téléphone ne modifie pas est repris tel quel. */
+@Serializable
+data class TraitementMaterielBody(
+    @SerialName("affecte_user_id") val affecteUserId: String?,
+    @SerialName("attente_motif") val attenteMotif: String,
+    @SerialName("temps_minutes") val tempsMinutes: Int?,
+    @SerialName("cout_centimes") val coutCentimes: Long?,
+    @SerialName("transmise_a") val transmiseA: String,
+)
+
+fun TraitementMateriel.corps(attente: String, temps: Int?): TraitementMaterielBody =
+    TraitementMaterielBody(affecteUserId, attente.trim(), temps, coutCentimes, transmiseA.orEmpty())
+
+suspend fun ApiClient.traitementsMateriel(): List<TraitementMateriel> =
+    get("/materiel/traitements", ListSerializer(TraitementMateriel.serializer()))
+
+suspend fun ApiClient.traiterDemandeMateriel(id: String, corps: TraitementMaterielBody, cle: String? = null) {
+    envoyerSansReponse("POST", "/materiel/interventions/${ApiClient.seg(id)}/traitement", json.encodeToString(TraitementMaterielBody.serializer(), corps), cle)
+}
+
+/** `GET /materiel/inventaires` (gestionnaire) : le premier peut être ouvert. */
+@Serializable
+data class InventaireMateriel(val id: String, val libelle: String, val statut: String, val attendus: Long = 0, val pointes: Long = 0)
+
+@Serializable
+data class PointageMaterielBody(val etiquette: String)
+
+@Serializable
+data class PointageMateriel(val etiquette: String, val libelle: String, val deja: Boolean = false, @SerialName("a_examiner") val aExaminer: Boolean = false) {
+    val message: String
+        get() = "$etiquette · $libelle : " + when {
+            aExaminer -> "pointé, mais noté perdu ou sorti : à examiner"
+            deja -> "déjà pointé"
+            else -> "pointé"
+        }
+}
+
+suspend fun ApiClient.inventairesMateriel(): List<InventaireMateriel> = get("/materiel/inventaires", ListSerializer(InventaireMateriel.serializer()))
+
+suspend fun ApiClient.pointerMateriel(inventaireId: String, etiquette: String, cle: String? = null): PointageMateriel =
+    post("/materiel/inventaires/${ApiClient.seg(inventaireId)}/pointer", json.encodeToString(PointageMaterielBody.serializer(), PointageMaterielBody(etiquette)), PointageMateriel.serializer(), cle = cle)
 
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur valide. */
 object Materiel {
@@ -58,6 +119,16 @@ object Materiel {
     const val ETIQUETTE_MAX = 60
     const val LIEU_MAX = 120
     const val PREFIXE_CODE = "MAT:"
+
+    /** Code affiché dans une salle (RM4) : `SALLE:<code>`. */
+    const val PREFIXE_SALLE = "SALLE:"
+
+    fun salleDuCode(code: String): String? {
+        val t = code.trim()
+        if (!t.startsWith(PREFIXE_SALLE)) return null
+        val c = t.removePrefix(PREFIXE_SALLE).trim()
+        return c.takeIf { it.length in 1..60 && it.none { x -> x.isISOControl() } }
+    }
 
     /** Après une erreur de transport l'issue est incertaine : renvoyer sans rien changer rejoue la même clé. */
     const val MESSAGE_COUPURE = "La connexion a échoué : la demande n'est peut-être pas partie. Renvoyez-la sans modifier le texte (elle ne sera pas enregistrée deux fois) ou ouvrez « Mes demandes » pour vérifier."
@@ -111,12 +182,18 @@ object Materiel {
         SignalementMaterielBody(bienId = bienId, nature = nature, urgence = urgence, description = net(description))
 
     /** Demande sur un lieu (objet absent de l'inventaire : fuite, prise arrachée…). */
-    fun corpsLieu(lieu: String, nature: String, urgence: String, description: String) =
-        SignalementMaterielBody(lieuLibelle = net(lieu), nature = nature, urgence = urgence, description = net(description))
+    fun corpsLieu(lieu: String, nature: String, urgence: String, description: String, salle: String? = null) =
+        SignalementMaterielBody(
+            lieuLibelle = net(lieu).takeIf { it.isNotEmpty() },
+            nature = nature,
+            urgence = urgence,
+            description = net(description),
+            salleCode = salle,
+        )
 
     /** Intention d'écriture : le même contenu, la même intention (clé d'idempotence gardée après un échec incertain). */
     fun intention(c: SignalementMaterielBody): String =
-        "materiel:${c.bienId.orEmpty()}\u001F${c.lieuLibelle.orEmpty()}\u001F${c.nature}\u001F${c.urgence}\u001F${c.description}"
+        "materiel:${c.bienId.orEmpty()}\u001F${c.lieuLibelle.orEmpty()}\u001F${c.nature}\u001F${c.urgence}\u001F${c.description}\u001F${c.salleCode.orEmpty()}"
 
     fun libelleNature(n: String) = when (n) {
         "panne" -> "Panne"

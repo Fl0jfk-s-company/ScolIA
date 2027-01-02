@@ -70,6 +70,9 @@ pub struct MatiereReleveDto {
     pub moyenne_m: Option<i64>,
     pub coef_m: i64,
     pub hors_moyenne_generale: bool,
+    /// Moyenne de l'année dans la matière (à partir de la deuxième période).
+    #[serde(default)]
+    pub moyenne_annuelle_m: Option<i64>,
     /// Une phrase par évaluation, puis la conclusion (moteur du socle 21).
     pub explication: Vec<String>,
     pub resultats: Vec<ResultatReleveDto>,
@@ -113,6 +116,12 @@ pub struct ReleveV7Dto {
     pub matieres: Vec<MatiereReleveDto>,
     pub moyenne_generale_m: Option<i64>,
     pub explication_generale: Vec<String>,
+    /// Moyenne générale de l'année, jusqu'à cette période (à partir de la deuxième).
+    #[serde(default)]
+    pub moyenne_annuelle_m: Option<i64>,
+    /// Comment elle est calculée et sur quelles périodes.
+    #[serde(default)]
+    pub mention_annuelle: Option<String>,
     pub retirees: Vec<EvaluationRetireeDto>,
 }
 

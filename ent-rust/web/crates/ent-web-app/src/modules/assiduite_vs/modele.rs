@@ -292,6 +292,7 @@ pub fn libelle_cause(code: Option<&str>) -> &'static str {
         Some("correction") => "l'appel a été corrigé",
         Some("sujet_gele") => "dossier gelé",
         Some("absence_levee") => "l'absence a été levée",
+        Some("excusee") => "la vie scolaire a excusé l'absence",
         Some(_) => "situation modifiée",
         None => "",
     }
@@ -527,6 +528,7 @@ mod tests {
     #[test]
     fn sans_reponse_les_plus_anciens_d_abord() {
         let r = |n: u128, j: u32| EpisodeSansReponseDto {
+            eleve_nom: String::new(),
             absence_id: id(n),
             eleve_id: id(50),
             jour_debut: NaiveDate::from_ymd_opt(2026, 12, j).unwrap(),

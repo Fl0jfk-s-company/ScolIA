@@ -32,6 +32,17 @@ pub struct ControlePortailDto {
     pub motif: String,
 }
 
+/// Contrôle de sortie saisi après coup : jour et heure réels du passage, motif de la saisie différée.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControleApresCoupDto {
+    pub eleve_id: Uuid,
+    pub creneau: String,
+    pub jour: NaiveDate,
+    /// `HH:MM`.
+    pub heure: String,
+    pub motif: String,
+}
+
 /// Choix de sortie d'un élève, tel que la famille le voit : ce qui est coché et ce que les règles permettent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChoixSortieDto {
@@ -44,6 +55,17 @@ pub struct ChoixSortieDto {
     pub permis_soir: bool,
     pub interdit: bool,
     pub modifiable: bool,
+}
+
+/// Journée écourtée d'un élève : `peut_sortir_a` n'est rempli que si la sortie anticipée est permise.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SortieAnticipeeDto {
+    pub eleve_id: Uuid,
+    pub eleve_label: String,
+    pub fin_prevue: chrono::NaiveTime,
+    pub fin_maintenue: chrono::NaiveTime,
+    pub peut_sortir_a: Option<chrono::NaiveTime>,
+    pub motif: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -69,11 +69,11 @@ fn vue(titre: String, lignes: Vec<String>, vide: &str) -> VueMetier {
     }
 }
 
-fn euros(centimes: i64) -> String {
+pub(crate) fn euros(centimes: i64) -> String {
     format!("{},{:02} €", centimes / 100, (centimes % 100).abs())
 }
 
-fn jj(d: NaiveDate) -> String {
+pub(crate) fn jj(d: NaiveDate) -> String {
     d.format("%d/%m/%Y").to_string()
 }
 
@@ -1031,6 +1031,28 @@ impl PgEnt {
                     })
                     .collect();
                 vue("Brouillons :".into(), lignes, "Aucun brouillon.")
+            }
+            "finances.expliquer_ligne" => {
+                let lignes = self
+                    .ia_expliquer_facture(etab, acteur, role, saisie)
+                    .await?;
+                vue("Lignes de la facture :".into(), lignes, "Aucune facture à ce numéro.")
+            }
+            "finances.solde" => {
+                let lignes = self.ia_solde_eleve(etab, acteur, role, cible()?).await?;
+                vue("Reste à payer :".into(), lignes, "Rien n'est dû.")
+            }
+            "finances.simuler_grille" => {
+                let (titre, lignes) = self.ia_simuler_grille(etab, acteur, role).await?;
+                vue(titre, lignes, "Aucune famille type.")
+            }
+            "finances.etat_contributions" => {
+                let (titre, lignes) = self.ia_etat_contributions(etab, acteur, role).await?;
+                vue(titre, lignes, "Rien de facturé.")
+            }
+            "finances.avoirs_lot" => {
+                let (titre, lignes) = self.ia_avoirs_lot(etab, acteur, role, saisie).await?;
+                vue(titre, lignes, "Aucune ligne à créditer.")
             }
             "finances.depots_organismes" => {
                 let lignes = self

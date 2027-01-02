@@ -210,6 +210,14 @@ async fn rendre(state: &AppState) -> Response {
         }
     }
 
+    {
+        let (ok, echec, micros) = ent_db::pilotage_pi4::mesures_calcul_pilotage();
+        for (resultat, v) in [("ok", ok), ("echec", echec)] {
+            obs.jauge_definir("ent_pilotage_calculs", &[("resultat", resultat)], i64::try_from(v).unwrap_or(i64::MAX));
+        }
+        obs.jauge_definir("ent_pilotage_calcul_duree_microsecondes", &[], i64::try_from(micros).unwrap_or(i64::MAX));
+    }
+
     match state.ent.sondes_metriques().await {
         Ok(sondes) => {
             obs.jauge_definir("ent_sondes_erreur", &[], 0);

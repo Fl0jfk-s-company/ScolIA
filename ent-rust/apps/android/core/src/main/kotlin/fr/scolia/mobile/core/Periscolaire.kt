@@ -46,6 +46,8 @@ data class InscriptionActivite(
     /** `inscrit`, `attente`, `attente_autorisation`. */
     val etat: String,
     @SerialName("eleve_libelle") val eleveLibelle: String = "",
+    /** Absence ou départ annoncé par la famille (l'élève reste attendu). */
+    val annonce: String? = null,
 )
 
 @Serializable
@@ -136,7 +138,7 @@ data class ActiviteFamille(
     @SerialName("eleve_libelle") val eleveLibelle: String = "",
     val activite: ActivitePeriscolaire,
     @SerialName("inscription_id") val inscriptionId: String? = null,
-    /** `inscrit`, `attente`, `attente_autorisation` ; absent = pas inscrit. */
+    /** `inscrit`, `attente`, `attente_autorisation`, `proposee` ; absent = pas inscrit. */
     @SerialName("inscription_etat") val inscriptionEtat: String? = null,
 )
 
@@ -152,6 +154,17 @@ data class SeanceFamille(
     val etat: String,
     @SerialName("seance_id") val seanceId: String = "",
     @SerialName("absent_annonce") val absentAnnonce: Boolean = false,
+    /** Départ anticipé annoncé (`HH:MM:SS`). */
+    @SerialName("depart_annonce") val departAnnonce: String? = null,
+)
+
+/** Corps de `POST /famille/periscolaire/seances/{id}/depart`. */
+@Serializable
+data class DepartAnnonceBody(
+    @SerialName("eleve_id") val eleveId: String,
+    val heure: String? = null,
+    val avec: String? = null,
+    val retirer: Boolean = false,
 )
 
 @Serializable
@@ -189,6 +202,9 @@ suspend fun ApiClient.calendrierPeriscolaire(): List<SeanceFamille> =
 suspend fun ApiClient.annoncerAbsencePeriscolaire(seanceId: String, corps: AbsenceFamilleBody, cle: String? = null) =
     envoyerSansReponse("POST", "/famille/periscolaire/seances/${ApiClient.seg(seanceId)}/absence", json.encodeToString(AbsenceFamilleBody.serializer(), corps), cle = cle)
 
+suspend fun ApiClient.annoncerDepartPeriscolaire(seanceId: String, corps: DepartAnnonceBody, cle: String? = null) =
+    envoyerSansReponse("POST", "/famille/periscolaire/seances/${ApiClient.seg(seanceId)}/depart", json.encodeToString(DepartAnnonceBody.serializer(), corps), cle = cle)
+
 suspend fun ApiClient.demanderInscription(activiteId: String, eleveId: String, cle: String? = null): InscriptionActivite =
     post(
         "/famille/periscolaire/activites/${ApiClient.seg(activiteId)}/inscription",
@@ -196,6 +212,10 @@ suspend fun ApiClient.demanderInscription(activiteId: String, eleveId: String, c
         InscriptionActivite.serializer(),
         cle = cle,
     )
+
+/** La famille prend la place proposée (43 PS7) ; le serveur refuse si le délai est passé. */
+suspend fun ApiClient.accepterPlaceFamille(inscriptionId: String, cle: String? = null) =
+    envoyerSansReponse("POST", "/famille/periscolaire/inscriptions/${ApiClient.seg(inscriptionId)}/accepter", "{}", cle = cle)
 
 suspend fun ApiClient.retirerInscriptionFamille(inscriptionId: String, cle: String? = null): InscriptionActivite =
     post("/famille/periscolaire/inscriptions/${ApiClient.seg(inscriptionId)}/retrait", "{}", InscriptionActivite.serializer(), cle = cle)
@@ -265,11 +285,12 @@ object PeriscolaireRemise {
 }
 
 object PeriscolaireFamille {
-    fun inscrit(a: ActiviteFamille): Boolean = a.inscriptionEtat in setOf("inscrit", "attente", "attente_autorisation")
+    fun inscrit(a: ActiviteFamille): Boolean = a.inscriptionEtat in setOf("inscrit", "attente", "attente_autorisation", "proposee")
 
     fun libelleEtat(etat: String?): String = when (etat) {
         "inscrit" -> "Inscrit"
         "attente" -> "Liste d'attente"
+        "proposee" -> "Une place vous est proposée"
         "attente_autorisation" -> "En attente d'autorisation"
         else -> "Non inscrit"
     }

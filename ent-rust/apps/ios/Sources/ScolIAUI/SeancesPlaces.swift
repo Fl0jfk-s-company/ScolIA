@@ -29,7 +29,7 @@ struct EcranSeancesPlaces: View {
                 }
             }
         }
-        .navigationTitle("Inscriptions aux séances")
+        .navigationTitle("Séances")
         .masqueSiCapture()
     }
 }

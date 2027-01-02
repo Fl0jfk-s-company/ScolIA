@@ -90,6 +90,7 @@ private struct FicheAllegee: View {
                     }
                 }
             }
+            FaitsAccueilDeLEleve(modele: modele, eleveId: ligne.id)
             AppelerFamille(modele: modele, eleveId: ligne.id)
         }
         .navigationTitle(FicheEleve.nomComplet(ligne))

@@ -98,6 +98,12 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/{id}/alerte-remise", get(alerte_remise))
         .route("/voyages/{id}/reunion", get(reunion).post(reunion_planifier))
         // Lot V11a : bilan (pédagogique, coût réel, décision du solde) et clôture.
+        .route("/voyages/{id}/factures", get(factures).post(facture_rattacher))
+        .route("/voyages/{id}/factures/{facture}", axum::routing::delete(facture_retirer))
+        .route("/voyages/natures", axum::routing::put(natures_regler))
+        .route("/voyages/{id}/nature", get(nature_demande).put(nature_choisir))
+        .route("/voyages/{id}/dossier-comptable", post(dossier_comptable))
+        .route("/voyages/{id}/factures/{facture}/reclassement", post(facture_reclasser))
         .route("/voyages/{id}/bilan", get(bilan))
         .route("/voyages/{id}/bilan/pedagogique", post(bilan_pedagogique))
         .route("/voyages/{id}/bilan/cout-reel", post(bilan_cout_reel))
@@ -137,6 +143,12 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/{id}/documents", get(documents))
         .route("/voyages/{id}/documents/{doc}", get(document))
         .route("/voyages/{id}/rappels", get(rappels))
+        .route("/voyages/{id}/impact-cours", get(impact_cours))
+        .route(
+            "/voyages/{id}/chambres",
+            get(chambres).put(chambres_enregistrer),
+        )
+        .route("/voyages/{id}/chambres.csv", get(chambres_csv))
         .route("/voyages/rappels/traiter", post(rappels_traiter))
         .route("/voyages/apel", get(apel))
         .route("/voyages/apel.csv", get(apel_csv))
@@ -1038,6 +1050,18 @@ async fn rappels(
     ))
 }
 
+async fn impact_cours(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ent_types::voyages::ImpactCoursDto>> {
+    s.ent
+        .voyage_impact_cours(&acteur(&session), id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
 #[derive(Debug, serde::Serialize)]
 struct RappelsCrees {
     crees: usize,
@@ -1178,6 +1202,65 @@ async fn bilan(State(s): State<AppState>, session: EntSession, Path(id): Path<Uu
     Ok(Json(s.ent.voyage_bilan(&acteur(&session), id).await.map_err(map_db)?))
 }
 
+#[derive(Debug, serde::Deserialize)]
+struct NatureChoisie {
+    nature: Option<String>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct NaturesReglees {
+    libelles: Vec<String>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct Reclassement {
+    #[serde(default)]
+    confirme: bool,
+}
+
+async fn nature_demande(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ent_db::voyages_natures::NatureDemandeVue>> {
+    Ok(Json(s.ent.voyage_nature_demande(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+async fn nature_choisir(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<NatureChoisie>,
+) -> Res<StatusCode> {
+    s.ent.voyage_nature_demande_choisir(&acteur(&session), id, b.nature).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn natures_regler(State(s): State<AppState>, session: EntSession, Json(b): Json<NaturesReglees>) -> Res<StatusCode> {
+    s.ent.voyages_natures_regler(&acteur(&session), b.libelles).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn dossier_comptable(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.voyage_dossier_comptable_deposer(&acteur(&session), id).await.map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn facture_reclasser(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path((id, facture)): Path<(Uuid, Uuid)>,
+    Json(b): Json<Reclassement>,
+) -> Res<Json<ent_db::voyages_reclassement::ReclassementVue>> {
+    let jour = domain_eleve::heure_paris(chrono::Utc::now()).date();
+    Ok(Json(
+        s.ent
+            .voyage_facture_reclasser(&acteur(&session), id, facture, b.confirme, jour)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
 async fn bilan_pedagogique(
     State(s): State<AppState>,
     session: EntSession,
@@ -1185,6 +1268,31 @@ async fn bilan_pedagogique(
     Json(b): Json<ent_db::voyages_bilan::BilanPedagogiqueSaisie>,
 ) -> Res<Json<ent_db::voyages_bilan::BilanVue>> {
     Ok(Json(s.ent.voyage_bilan_pedagogique(&acteur(&session), id, b).await.map_err(map_db)?))
+}
+
+async fn factures(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ent_db::voyages_factures::FacturesSortieVue>> {
+    Ok(Json(s.ent.voyage_factures(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+async fn facture_rattacher(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_db::voyages_factures::RattachementFacture>,
+) -> Res<Json<ent_db::voyages_factures::FacturesSortieVue>> {
+    Ok(Json(s.ent.voyage_facture_rattacher(&acteur(&session), id, b).await.map_err(map_db)?))
+}
+
+async fn facture_retirer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path((id, facture)): Path<(Uuid, Uuid)>,
+) -> Res<Json<ent_db::voyages_factures::FacturesSortieVue>> {
+    Ok(Json(s.ent.voyage_facture_retirer(&acteur(&session), id, facture).await.map_err(map_db)?))
 }
 
 async fn bilan_cout_reel(
@@ -1252,4 +1360,54 @@ async fn appels_etape_lister(
     Path(id): Path<Uuid>,
 ) -> Res<Json<Vec<ent_db::voyages_appel_etape::AppelEtapeVue>>> {
     Ok(Json(s.ent.voyage_appels_etape_lister(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+async fn chambres(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ent_types::voyages::PlanChambresDto>> {
+    let v = s
+        .ent
+        .voyage_chambres(&acteur(&session), id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+async fn chambres_enregistrer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(corps): Json<ent_types::voyages::ChambresBody>,
+) -> Res<Json<ent_types::voyages::PlanChambresDto>> {
+    let v = s
+        .ent
+        .voyage_chambres_enregistrer(&acteur(&session), id, corps.chambres)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+async fn chambres_csv(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<impl IntoResponse> {
+    let csv = s
+        .ent
+        .voyage_chambres_csv(&acteur(&session), id)
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"chambres.csv\"",
+            ),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        csv,
+    ))
 }

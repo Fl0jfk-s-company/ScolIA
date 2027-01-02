@@ -31,7 +31,6 @@ class SaisiesEnAttente(
         if (nouveau == proprietaire) return
         fermer()
         proprietaire = nouveau
-        retenirProprietaires(proprietaires() + nouveau)
         relire(APPEL) { appel.importer(it) }
         relire(RETENUE) { retenue.importer(it) }
         relire(VOYAGE) { voyage.importer(it) }
@@ -54,14 +53,17 @@ class SaisiesEnAttente(
     /** Établissement retiré de l'appli : ses saisies, toutes personnes confondues, et elles seules. */
     fun retirer(etablissement: String) {
         val (retires, gardes) = proprietaires().partition { it.startsWith("$etablissement|") }
-        retires.forEach { p -> NOMS.forEach { magasin.effacer("$it|$p") } }
+        retires.forEach { p -> (NOMS + FileComptoir.CLE).forEach { magasin.effacer("$it|$p") } }
         if (proprietaire?.startsWith("$etablissement|") == true) fermer()
-        retenirProprietaires(gardes.toSet())
+        ProprietairesSaisies.garder(magasin, gardes.toSet(), maintenant())
     }
 
     /** Saisies pas encore parties d'un établissement (avant de le retirer). */
     fun nbDe(etablissement: String): Int = proprietaires().filter { it.startsWith("$etablissement|") }
-        .sumOf { p -> SaisiesEnAttente(magasin, maintenant, finDeJournee).also { it.ouvrir(p) }.nbEnAttente() }
+        .sumOf { p ->
+            SaisiesEnAttente(magasin, maintenant, finDeJournee).also { it.ouvrir(p) }.nbEnAttente() +
+                FileComptoir(magasin, { p }, maintenant).etat().attente.size
+        }
 
     /** Effacement ordonné : tout le magasin. */
     fun toutEffacer() {
@@ -96,21 +98,15 @@ class SaisiesEnAttente(
     }
 
     // Les noms de fichiers du magasin sont des empreintes : la liste des propriétaires est gardée à part.
-    private fun proprietaires(): Set<String> =
-        magasin.lire(PROPRIETAIRES)?.json?.lines()?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
-
-    private fun retenirProprietaires(liste: Set<String>) {
-        if (liste.isEmpty()) return magasin.effacer(PROPRIETAIRES)
-        val t = maintenant()
-        magasin.ecrire(PROPRIETAIRES, EntreeCache(liste.joinToString("\n"), t, t + DureeCache.PLAFOND_VOYAGE_MS, DureeCache.PLAFOND_VOYAGE_MS))
-    }
+    private fun proprietaires(): Set<String> = ProprietairesSaisies.lire(magasin)
 
     private fun cle(nom: String): String? = proprietaire?.let { "$nom|$it" }
 
     private fun garder(nom: String, vide: Boolean, expireMs: Long, plafondMs: Long = DureeCache.MAX_MS, json: () -> String) {
         val c = cle(nom) ?: return
-        proprietaire?.let { retenirProprietaires(proprietaires() + it) }
-        if (vide) magasin.effacer(c) else magasin.ecrire(c, EntreeCache(json(), maintenant(), expireMs, plafondMs))
+        if (vide) return magasin.effacer(c)
+        proprietaire?.let { ProprietairesSaisies.ajouter(magasin, it, maintenant()) }
+        magasin.ecrire(c, EntreeCache(json(), maintenant(), expireMs, plafondMs))
     }
 
     private fun relire(nom: String, importer: (String) -> Unit) {
@@ -120,12 +116,29 @@ class SaisiesEnAttente(
     }
 
     private companion object {
-        const val PROPRIETAIRES = "saisies.proprietaires"
         const val APPEL = "appel.hors_ligne.journal"
         const val RETENUE = "retenue.hors_ligne.journal"
         const val VOYAGE = "voyage.appels_etape.journal"
         const val NUIT = "internat.appel_nuit.journal"
         const val EXAMEN = "examens.emargement.journal"
         val NOMS = listOf(APPEL, RETENUE, VOYAGE, NUIT, EXAMEN)
+    }
+}
+
+/**
+ * Qui a des saisies gardées dans le magasin. Écrit avec la première saisie d'une personne, jamais à la connexion : ouvrir une
+ * session ne doit dépendre ni d'une écriture ni du coffre de clés du téléphone.
+ */
+internal object ProprietairesSaisies {
+    const val CLE = "saisies.proprietaires"
+
+    fun lire(magasin: Cache): Set<String> =
+        magasin.lire(CLE)?.json?.lines()?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+
+    fun ajouter(magasin: Cache, qui: String, t: Long) = garder(magasin, lire(magasin) + qui, t)
+
+    fun garder(magasin: Cache, liste: Set<String>, t: Long) {
+        if (liste.isEmpty()) return magasin.effacer(CLE)
+        magasin.ecrire(CLE, EntreeCache(liste.joinToString("\n"), t, t + DureeCache.PLAFOND_VOYAGE_MS, DureeCache.PLAFOND_VOYAGE_MS))
     }
 }

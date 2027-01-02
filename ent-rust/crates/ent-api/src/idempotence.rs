@@ -198,6 +198,8 @@ fn reponse_sensible(chemin: &str) -> bool {
     .iter()
     .any(|m| p.contains(m))
         || p.ends_with("/lien")
+        // Jeton de démarche des familles : un porteur d'accès, jamais conservé.
+        || p.ends_with("/preinscription/session")
         // Carte de retrait émise : la réponse porte le code en clair, gardé seulement en empreinte ailleurs.
         || (p.contains("/remise/eleves/") && p.ends_with("/cartes"))
         // Cartes du self : même raison, le code n'est rendu qu'à l'émission.

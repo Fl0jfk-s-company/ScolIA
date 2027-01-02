@@ -22,6 +22,32 @@ impl ApiClient {
         .await
     }
 
+    pub async fn cdi_frequentation(
+        &self,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<FrequentationCdiDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/cdi/lieu/frequentation?du={du}&au={au}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn cdi_reglage_non_arrives(&self) -> Result<ReglageNonArrivesDto, ApiError> {
+        self.appel(Methode::Get, "/cdi/lieu/reglage-non-arrives", None)
+            .await
+    }
+
+    pub async fn cdi_reglage_non_arrives_poser(
+        &self,
+        r: &ReglageNonArrivesDto,
+    ) -> Result<serde_json::Value, ApiError> {
+        self.appel(Methode::Post, "/cdi/lieu/reglage-non-arrives", corps(r)?)
+            .await
+    }
+
     pub async fn cdi_creneaux(&self) -> Result<Vec<CreneauCdiDto>, ApiError> {
         self.appel(Methode::Get, "/cdi/lieu/creneaux", None).await
     }
@@ -133,5 +159,25 @@ impl ApiClient {
     pub async fn cdi_clore_perte(&self, id: Uuid, i: &IssuePerteCdi) -> Result<(), ApiError> {
         self.appel::<()>(Methode::Post, &format!("/cdi/pertes/{id}/issue"), corps(i)?)
             .await
+    }
+
+    pub async fn cdi_mes_places(&self) -> Result<Vec<PlaceCdiDto>, ApiError> {
+        self.appel(Methode::Get, "/cdi/moi/places", None).await
+    }
+
+    pub async fn cdi_reserver_place(&self, d: &ReserverPlaceDto) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/cdi/moi/places", corps(d)?)
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn cdi_annuler_place(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/cdi/moi/places/{id}/annulation"),
+            Some(serde_json::json!({})),
+        )
+        .await
+        .map(|_| ())
     }
 }

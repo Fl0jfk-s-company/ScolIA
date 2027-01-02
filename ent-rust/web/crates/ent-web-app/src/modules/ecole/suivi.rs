@@ -620,6 +620,7 @@ pub fn PageCommuneOnde() -> impl IntoView {
                 }.into_any()
             }
         }}
+        <JournalOnde site=site/>
         <Convention site=site/>
         {move || onde.get().map(|r| match r {
             Err(m) => view! { <Alerte niveau=Niveau::Erreur titre=m/> }.into_any(),
@@ -637,6 +638,7 @@ pub fn PageCommuneOnde() -> impl IntoView {
                         </Alerte>
                     }.into_any()
                 }}
+                <TelechargerCsv nom=format!("onde-{}.csv", e.nature) contenu=e.csv.clone()/>
                 <textarea class="ui-champ__controle" readonly rows="8" aria-label="Contenu du tableur ONDE">{e.csv}</textarea>
             }.into_any(),
         })}
@@ -644,9 +646,69 @@ pub fn PageCommuneOnde() -> impl IntoView {
             Err(m) => view! { <Alerte niveau=Niveau::Erreur titre=m/> }.into_any(),
             Ok(c) => view! {
                 <h2 class="ui-titre-section">{format!("Liste communale ({} ligne{})", c.nb_lignes, if c.nb_lignes > 1 { "s" } else { "" })}</h2>
+                <TelechargerCsv nom="liste-communale.csv".to_string() contenu=c.csv.clone()/>
                 <textarea class="ui-champ__controle" readonly rows="8" aria-label="Contenu de la liste communale">{c.csv}</textarea>
             }.into_any(),
         })}
+    }
+}
+
+/// Journal des exports ONDE de l'école choisie (E50-4) : qui, quand, quoi.
+#[component]
+fn JournalOnde(site: RwSignal<String>) -> impl IntoView {
+    let journal = LocalResource::new(move || {
+        let s = Uuid::parse_str(&site.get()).ok();
+        async move {
+            match s {
+                Some(s) => session::client().journal_onde_ecole(s).await.ok(),
+                None => None,
+            }
+        }
+    });
+    view! {
+        <h2 class="ui-titre-section">"Exports déjà faits"</h2>
+        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| journal.refetch())>"Actualiser le journal"</Bouton>
+        {move || journal.get().flatten().map(|l| {
+            if l.is_empty() {
+                return view! { <p>"Aucun export pour cette école."</p> }.into_any();
+            }
+            let lignes = l.iter().map(ligne_journal_onde).collect::<Vec<_>>();
+            view! { <ul>{lignes.into_iter().map(|t| view! { <li>{t}</li> }).collect_view()}</ul> }.into_any()
+        })}
+    }
+}
+
+fn ligne_journal_onde(v: &serde_json::Value) -> String {
+    let texte = |c: &str| v[c].as_str().unwrap_or_default().to_string();
+    format!(
+        "{} : {}, du {} au {}, {} ligne(s), {} anomalie(s), par {}",
+        texte("cree_le").get(..10).unwrap_or_default(),
+        libelle_nature_onde(&texte("nature")),
+        texte("du"),
+        texte("au"),
+        v["nb_lignes"].as_i64().unwrap_or(0),
+        v["nb_anomalies"].as_i64().unwrap_or(0),
+        v["par_nom"].as_str().unwrap_or("compte non affiché"),
+    )
+}
+
+/// Enregistre le tableur affiché sur le poste (E50-4 : plus de recopie depuis la zone de texte).
+#[component]
+fn TelechargerCsv(nom: String, contenu: String) -> impl IntoView {
+    let erreur = RwSignal::new(None::<String>);
+    let telecharger = move |_| {
+        erreur.set(
+            crate::noyau::telechargement::enregistrer_telechargement(
+                &nom,
+                "text/csv;charset=utf-8",
+                contenu.as_bytes(),
+            )
+            .err(),
+        );
+    };
+    view! {
+        <Bouton variante=Variante::Secondaire on_click=Callback::new(telecharger)>"Télécharger le tableur"</Bouton>
+        {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
     }
 }
 

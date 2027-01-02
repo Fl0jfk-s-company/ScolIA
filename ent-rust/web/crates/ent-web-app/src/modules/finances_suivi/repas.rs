@@ -17,6 +17,7 @@ pub(super) fn RepasAuReel() -> impl IntoView {
     let articles = LocalResource::new(|| async { session::client().catalogue_articles().await });
     let annee = RwSignal::new(String::new());
     let article = RwSignal::new(String::new());
+    let panier = RwSignal::new(String::new());
     let du = RwSignal::new(String::new());
     let au = RwSignal::new(String::new());
     let exclus = RwSignal::new(Vec::<Uuid>::new());
@@ -47,6 +48,7 @@ pub(super) fn RepasAuReel() -> impl IntoView {
             article_id,
             du,
             au,
+            article_panier_id: Uuid::parse_str(&panier.get_untracked()).ok(),
             exclus: Vec::new(),
             apercu: true,
         }));
@@ -67,7 +69,7 @@ pub(super) fn RepasAuReel() -> impl IntoView {
     });
     view! {
         <RetourEcriture ecriture=ecriture/>
-        <p>"Les repas pris au self et non compris dans un forfait, sur une période terminée."</p>
+        <p>"Les repas non compris dans un forfait, sur une période terminée. Un mois entier validé par la restauration fait foi (jours dus moins les remises accordées) ; sinon, les passages au self."</p>
         {move || match articles.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! {
@@ -86,9 +88,13 @@ pub(super) fn RepasAuReel() -> impl IntoView {
                 if article.get_untracked().is_empty() {
                     article.set(premier);
                 }
+                let options_panier: Vec<(String, String)> = std::iter::once((String::new(), "Ne pas les facturer".to_string()))
+                    .chain(options.iter().cloned())
+                    .collect();
                 view! {
                     <ChampTexte id="repas-annee" libelle="Année (ex. 2026-2027)" valeur=annee/>
                     <Selection id="repas-article" libelle="Article" valeur=article options=options/>
+                    <Selection id="repas-panier" libelle="Paniers apportés par la famille (PAI)" valeur=panier options=options_panier/>
                     <ChampTexte id="repas-du" libelle="Du" genre="date" valeur=du/>
                     <ChampTexte id="repas-au" libelle="Au" genre="date" valeur=au
                         erreur=Signal::derive(move || erreur.get())/>
@@ -104,13 +110,14 @@ pub(super) fn RepasAuReel() -> impl IntoView {
             }.into_any(),
             Some(Ok(None)) => ().into_any(),
             Some(Ok(Some(r))) if r.lignes.is_empty() => view! {
-                <Alerte niveau=Niveau::Info titre="Aucun passage au self sur cette période.".to_string()/>
+                <Alerte niveau=Niveau::Info titre="Rien à facturer sur cette période.".to_string()/>
             }.into_any(),
             Some(Ok(Some(r))) => view! {
                 <p>"Total à facturer : "<strong>{euros(r.total_centimes)}</strong></p>
                 <div class="fin-defilement"><table class="fin-tableau">
                     <caption class="ui-sr">"Repas par élève"</caption>
                     <thead><tr><th scope="col">"Facturer"</th><th scope="col">"Élève"</th><th scope="col">"Repas"</th>
+                        <th scope="col">"Paniers"</th><th scope="col">"Remises"</th>
                         <th scope="col">"Prix"</th><th scope="col">"Total"</th><th scope="col">"Remarque"</th></tr></thead>
                     <tbody>
                         {r.lignes.into_iter().map(|l| {
@@ -128,6 +135,8 @@ pub(super) fn RepasAuReel() -> impl IntoView {
                                     })}</td>
                                     <th scope="row">{l.eleve.clone()}</th>
                                     <td class="fin-nombre">{l.repas}</td>
+                                    <td class="fin-nombre">{l.paniers}</td>
+                                    <td class="fin-nombre">{l.remises}</td>
                                     <td class="fin-nombre">{l.prix_centimes.map(euros)}</td>
                                     <td class="fin-nombre">{(!ecarte).then(|| euros(l.total_centimes))}</td>
                                     <td>{l.ecarte.clone()}</td>

@@ -282,6 +282,28 @@ async fn l6d_relance_sms_garde_fous_et_rappels() {
     ent.ntf_bilan_matin_for_actor(etab, cpe, cpe_role)
         .await
         .unwrap();
+
+    // N14 : l'assistant rend le même bilan, en nombres, à qui a le droit ; pas à un enseignant.
+    ent.ia_parametrer(
+        etab,
+        cast.admin.user_id,
+        "admin",
+        &crate::ia_repo::IaReglageModif {
+            actif: Some(true),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let r = ent
+        .ia_tache_executer(etab, cpe, cpe_role, "notifications.bilan_du_matin")
+        .await
+        .unwrap();
+    assert!(r.texte.starts_with("Aujourd'hui : ") && !r.avec_modele, "{}", r.texte);
+    assert!(ent
+        .ia_tache_executer(etab, cast.prof.user_id, cast.prof.role.as_str(), "notifications.bilan_du_matin")
+        .await
+        .is_err());
 }
 
 /// Contre-revue : canal mobile coupé pour de bon, SMS non coupés faute d'accusés branchés, rebond retenté, avis retenu
@@ -380,7 +402,7 @@ async fn l6d_garde_fous_sans_angle_mort() {
         .ntf_a_prevenir_for_actor(etab, cpe, cpe_role)
         .await
         .unwrap();
-    assert!(liste.iter().any(|t| t.eleve.is_some()), "{liste:?}");
+    assert!(liste.iter().any(|t| t.eleve.is_some() && t.eleve_id == Some(cast.eleve_lea_id)), "{liste:?}");
 
     crate::tests_eleve_revue_securite::proteger(&ent, &cast, cast.eleve_lea_id, &["hors_annuaire"])
         .await;
@@ -391,6 +413,7 @@ async fn l6d_garde_fous_sans_angle_mort() {
     assert!(!liste.is_empty());
     assert!(
         liste.iter().all(|t| t.eleve.is_none()
+            && t.eleve_id.is_none()
             && t.personne_id.is_none()
             && t.destinataire.starts_with("Dossier protégé")),
         "{liste:?}"

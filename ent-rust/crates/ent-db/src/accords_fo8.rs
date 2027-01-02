@@ -619,7 +619,7 @@ impl PgEnt {
                     user_id: *user,
                     kind: "campagne_accords_relance",
                     titre: "Autorisations à renouveler",
-                    corps: "Des autorisations de l'an dernier attendent votre choix. Ouvrez « Accords » pour les relire.",
+                    corps: "Des autorisations de l'an dernier attendent votre choix. Ouvrez « Autorisations à signer » pour les relire.",
                     eleve_id: None,
                     notification_id: None,
                     source_type: "campagne",

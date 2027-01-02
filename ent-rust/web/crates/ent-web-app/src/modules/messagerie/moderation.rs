@@ -13,7 +13,7 @@ use leptos_meta::Title;
 use super::modele::{en_local, libelle_date_heure};
 use super::moderation_modele::{
     libelle, libelle_motif_gel, libelle_nature_journal, options, MODES_RESTRICTION,
-    MOTIFS_RESTRICTION,
+    MOTIFS_LEVEE_GEL, MOTIFS_RESTRICTION,
 };
 use super::supervision::adresse_supervision;
 use crate::noyau::ecriture::Ecriture;
@@ -221,7 +221,16 @@ fn Gels() -> impl IntoView {
 #[component]
 fn LigneGel(g: GelActif, ecriture: Ecriture) -> impl IntoView {
     let motif = RwSignal::new(String::new());
+    let motif_levee = RwSignal::new(MOTIFS_LEVEE_GEL[1].0.to_string());
     let fil = g.fil_id;
+    // Ici et pas seulement dans la conversation : la direction n'en est souvent pas participante.
+    let lever = Callback::new(move |_| {
+        let m = motif_levee.get_untracked();
+        ecriture.lancer(async move {
+            session::client().lever_gel_conversation(fil, &m).await?;
+            Ok("Gel levé.".to_string())
+        });
+    });
     let occupe = Signal::derive(move || ecriture.en_cours.get());
     let maintenir = Callback::new(move |_| {
         let m = motif.get_untracked().trim().to_string();
@@ -239,7 +248,11 @@ fn LigneGel(g: GelActif, ecriture: Ecriture) -> impl IntoView {
             <ChampTexte id=format!("gel-motif-{fil}") libelle="Motif du maintien" valeur=motif desactive=occupe/>
             <div class="msg-suivi-actions">
                 <Bouton variante=Variante::Secondaire en_cours=occupe on_click=maintenir>"Maintenir le gel"</Bouton>
-                <a href=format!("/web/messages/{fil}")>"Lever le gel depuis la conversation"</a>
+            </div>
+            <Selection id=format!("gel-levee-{fil}") libelle="Motif de la levée" valeur=motif_levee
+                options=options(&MOTIFS_LEVEE_GEL) desactive=occupe/>
+            <div class="msg-suivi-actions">
+                <Bouton variante=Variante::Discret en_cours=occupe on_click=lever>"Lever le gel"</Bouton>
             </div>
         </li>
     }

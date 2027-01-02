@@ -308,3 +308,95 @@ fn une_limite_impossible_est_dite_et_une_limite_souhaitee_ne_bloque_pas() {
     assert!(r.non_placees.is_empty());
     assert_eq!(r.qualite.journees_longues, 1);
 }
+
+/// Deux groupes d'une même classe (LV2) alignés : même case, deux salles différentes, professeurs réservés.
+#[test]
+fn une_barrette_place_ses_cours_au_meme_moment() {
+    let (mut e, a, b) = barrette_lv2(&[1], &[2]);
+    for p in &mut e.pieces {
+        p.type_lieu = Some("banalisee".into());
+    }
+    e.salles = vec![(id(1), "banalisee".into()), (id(2), "banalisee".into())];
+    let r = generer(&e, Reglage::default());
+    assert!(r.non_placees.is_empty(), "{:?}", r.non_placees);
+    let place = |c: u128| -> Vec<(i16, usize, Vec<Uuid>)> {
+        let mut v: Vec<_> = r
+            .placements
+            .iter()
+            .filter(|(p, _)| e.pieces.iter().any(|x| x.id == *p && x.cours_id == id(c)))
+            .map(|(_, x)| (x.jour, x.debut, x.lieux.clone()))
+            .collect();
+        v.sort();
+        v
+    };
+    let (pa, pb) = (place(a), place(b));
+    assert_eq!(pa.len(), 2);
+    for (x, y) in pa.iter().zip(&pb) {
+        assert_eq!((x.0, x.1), (y.0, y.1), "même case");
+        assert_ne!(x.2, y.2, "salles différentes");
+    }
+}
+
+#[test]
+fn une_barrette_suit_la_seance_verrouillee() {
+    let (mut e, a, b) = barrette_lv2(&[1], &[2]);
+    let fixe = e.pieces.iter().position(|p| p.cours_id == id(a)).unwrap();
+    e.pieces[fixe].actuelle = Some(Position { jour: 2, debut: 3, lieux: vec![] });
+    e.pieces[fixe].verrouillee = true;
+    let r = generer(&e, Reglage::default());
+    assert!(r.non_placees.is_empty(), "{:?}", r.non_placees);
+    assert!(
+        r.placements
+            .iter()
+            .any(|(p, x)| e.pieces.iter().any(|q| q.id == *p && q.cours_id == id(b)) && (x.jour, x.debut) == (2, 3)),
+        "une séance de l'autre cours rejoint la case verrouillée"
+    );
+}
+
+#[test]
+fn deux_cours_alignes_du_meme_professeur_ne_se_superposent_pas() {
+    let (e, a, b) = barrette_lv2(&[1], &[1]);
+    let r = generer(&e, Reglage::default());
+    let cases: Vec<_> = r.placements.iter().map(|(_, x)| (x.jour, x.debut)).collect();
+    let distinctes: std::collections::HashSet<_> = cases.iter().collect();
+    assert_eq!(cases.len(), distinctes.len(), "cours {a} et {b}");
+}
+
+fn barrette_lv2(profs_a: &[u128], profs_b: &[u128]) -> (Entree, u128, u128) {
+    let mut e = entree();
+    for (n, profs) in [(1u128, profs_a), (2, profs_b)] {
+        let mut c = cours(n, 1, profs);
+        c.classe_id = None;
+        c.groupe_id = Some(id(5000 + n));
+        c.barrette = Some(id(9000));
+        e.cours.push(c);
+        pieces(&mut e, n, 2, 1);
+    }
+    (e, 1, 2)
+}
+
+/// Équité : deux professeurs évitent les deux mêmes créneaux et la classe n'en a que quatre ; chacun en subit un.
+#[test]
+fn les_voeux_non_suivis_se_partagent() {
+    let mut e = Entree { jours: vec![1], demi_journees: vec!["matin".to_string(); 4], ..Default::default() };
+    for (n, prof) in [(1, 1), (2, 2)] {
+        e.cours.push(cours(n, 1, &[prof]));
+        pieces(&mut e, n, 2, 1);
+        e.evites.insert(id(2000 + prof), [(1, 2), (1, 3)].into_iter().collect());
+    }
+    for graine in 1..=8 {
+        let r = generer(&e, Reglage { mode: Mode::Recalculer, graine, budget: 200_000 });
+        assert_eq!(r.placements.len(), 4, "graine {graine}");
+        for prof in [1u128, 2] {
+            let subis = r
+                .placements
+                .iter()
+                .filter(|(p, pos)| {
+                    let c = e.pieces.iter().find(|x| x.id == *p).unwrap().cours_id;
+                    c == id(prof) && pos.debut >= 2
+                })
+                .count();
+            assert_eq!(subis, 1, "graine {graine}, professeur {prof}");
+        }
+    }
+}

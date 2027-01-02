@@ -299,6 +299,17 @@ pub const TACHES: &[Tache] = &[
         version_consignes: 1,
     },
     Tache {
+        code: "notifications.bilan_du_matin",
+        capacites: &["notifications.bilan_matin.lire"],
+        classe: ClasseTraitement::Local,
+        avec_modele: false,
+        degradable: false,
+        profils: &[Profil::Personnel],
+        budget_appels_capacites: 1,
+        budget_jetons: 0,
+        version_consignes: 1,
+    },
+    Tache {
         code: "matin.resumer",
         capacites: &["portail.aujourdhui.lire"],
         classe: ClasseTraitement::Local,
@@ -377,9 +388,6 @@ pub const TACHES_A_VENIR: &[&str] = &[
     "eleve.quoi_de_neuf",
     "classe.quoi_de_neuf",
     "action.preparer",
-    "paiements.expliquer_rejet",
-    "paiements.suggerer_identification",
-    "paiements.resume_file",
     "paiements.preparer_relance",
     "paiements.preparer_plan",
 ];

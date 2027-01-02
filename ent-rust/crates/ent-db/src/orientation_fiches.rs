@@ -627,7 +627,9 @@ async fn profs_principaux(
     eleve: Uuid,
 ) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
-        "SELECT DISTINCT m.agent_id FROM ent_mission m
+        "SELECT DISTINCT pe.user_id FROM ent_mission m
+           JOIN ent_agent ag ON ag.etablissement_id = m.etablissement_id AND ag.id = m.agent_id
+           JOIN ent_personne pe ON pe.etablissement_id = ag.etablissement_id AND pe.id = ag.personne_id AND pe.user_id IS NOT NULL
            JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'professeur_principal'
            JOIN ent_mission_perimetre p ON p.etablissement_id = m.etablissement_id AND p.mission_id = m.id
            JOIN ent_affectation a ON a.etablissement_id = m.etablissement_id AND a.classe_id = p.cible_id
@@ -725,7 +727,7 @@ impl PgEnt {
         self.fin_exiger(etab, acteur, role, a).await.is_ok()
     }
 
-    async fn orn_gerer(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub(crate) async fn orn_gerer(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
         self.fin_exiger(etab, acteur, role, Action::OrientationCampagnesGerer)
             .await
     }
@@ -1311,7 +1313,7 @@ impl PgEnt {
                 JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'professeur_principal' \
                 JOIN ent_mission_perimetre p ON p.etablissement_id = m.etablissement_id AND p.mission_id = m.id AND p.nature = 'classe' \
                 JOIN ent_affectation a ON a.etablissement_id = m.etablissement_id AND a.classe_id = p.cible_id \
-               WHERE m.etablissement_id = $1 AND m.agent_id = $2 AND m.annule_le IS NULL AND m.du <= ent_aujourdhui_etab($1) \
+               WHERE m.etablissement_id = $1 AND m.agent_id IN (SELECT ag.id FROM ent_agent ag JOIN ent_personne pe ON pe.etablissement_id = ag.etablissement_id AND pe.id = ag.personne_id WHERE ag.etablissement_id = $1 AND pe.user_id = $2) AND m.annule_le IS NULL AND m.du <= ent_aujourdhui_etab($1) \
                  AND (m.au IS NULL OR m.au >= ent_aujourdhui_etab($1)) AND a.date_debut <= ent_aujourdhui_etab($1) \
                  AND (a.date_fin IS NULL OR a.date_fin >= ent_aujourdhui_etab($1)))",
             None => return Err(EntDbError::Forbidden),
@@ -1483,6 +1485,15 @@ impl PgEnt {
                 });
             }
         }
+        let signature: Option<String> = sqlx::query_scalar(
+            "SELECT signature_mention FROM orn_decision WHERE etablissement_id = $1 AND fiche_id = $2 AND remplacee_le IS NULL",
+        )
+        .bind(etab)
+        .bind(f.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .flatten();
         let decision = faits.decision(f.id).map(|d| {
             let ma = famille
                 .then(|| faits.reponse_de(d.1, acteur))
@@ -1496,6 +1507,7 @@ impl PgEnt {
                 });
             let ma_limite = faits.notification_de(d.1, acteur).map(|n| n.4);
             DecisionDto {
+                signature: signature.clone(),
                 id: d.1,
                 destination_id: d.2,
                 destination: d.3.clone(),
@@ -2164,6 +2176,9 @@ impl PgEnt {
             1000,
             "motif de l'avenant : 1000 caractères au plus",
         )?;
+        let pouvoir = self
+            .peut_signer_compte(etab, acteur, "decision_orientation")
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let f = charger_fiche(&mut tx, etab, id, true).await?;
         if !matches!(f.campagne_etat.as_str(), "active" | "gelee") || f.retiree_le.is_some() {
@@ -2215,9 +2230,42 @@ impl PgEnt {
         }
         crate::orientation_redoublement::exiger_dossier(&mut tx, etab, f.id, destination).await?;
         let decision = Uuid::new_v4();
-        sqlx::query("INSERT INTO orn_decision (id, etablissement_id, fiche_id, destination_id, conforme, motivation, motif_avenant, decide_par, decide_le, limite_reponse) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
-            .bind(decision).bind(etab).bind(f.id).bind(destination).bind(conforme).bind(&motivation).bind(if ancienne.is_some() { motif_avenant } else { None }).bind(acteur).bind(maintenant).bind(limite)
+        let nom: String = sqlx::query_scalar("SELECT display_name FROM ent_user WHERE id = $1")
+            .bind(acteur)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        let signature = match (&pouvoir.formule, pouvoir.origine.as_deref()) {
+            (Some(formule), _) => format!("{formule} : {nom}"),
+            (None, Some("fonction")) => format!("{nom}, chef d'établissement"),
+            _ => nom,
+        };
+        sqlx::query("INSERT INTO orn_decision (id, etablissement_id, fiche_id, destination_id, conforme, motivation, motif_avenant, decide_par, decide_le, limite_reponse, signature_mention) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)")
+            .bind(decision).bind(etab).bind(f.id).bind(destination).bind(conforme).bind(&motivation).bind(if ancienne.is_some() { motif_avenant } else { None }).bind(acteur).bind(maintenant).bind(limite).bind(&signature)
             .execute(&mut *tx).await.map_err(db)?;
+        // Un redoublement décidé demande son dispositif d'accompagnement à ceux qui les ouvrent (R-B09).
+        let redouble: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM orn_destination WHERE etablissement_id = $1 AND id = $2 AND nature = 'maintien')")
+            .bind(etab)
+            .bind(destination)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if redouble {
+            let charges = self
+                .porteurs_du_droit_conn(&mut tx, etab, Action::AccompagnementGerer)
+                .await?;
+            prevenir(
+                &mut tx,
+                etab,
+                "orientation.accompagnement",
+                "Un redoublement est décidé : le dispositif d'accompagnement prévu est à ouvrir.",
+                f.eleve_id,
+                f.id,
+                format!("orn-accompagnement:{}", f.id),
+                &charges,
+            )
+            .await?;
+        }
         let comptes = destinataires(&mut tx, etab, f.eleve_id, f.majeur).await?;
         prevenir(
             &mut tx,
@@ -3067,6 +3115,13 @@ impl PgEnt {
         self.orn_gerer(etab, acteur, role).await?;
         let nom = saisie.nom.trim();
         let qualite = saisie.qualite.trim();
+        let courriel = optionnel(&saisie.courriel, 254, "courriel : 254 caractères au plus")?;
+        if courriel
+            .as_deref()
+            .is_some_and(|c| !c.contains('@') || c.contains(char::is_whitespace))
+        {
+            return Err(refus("adresse électronique invalide"));
+        }
         if !(2..=160).contains(&nom.chars().count())
             || !(2..=160).contains(&qualite.chars().count())
         {
@@ -3119,8 +3174,32 @@ impl PgEnt {
                 return Err(refus("un membre ne peut pas statuer sur son élève"));
             }
         }
-        sqlx::query("INSERT INTO orn_commission_membre (id, etablissement_id, appel_id, nom, qualite, saisi_par) VALUES ($1,$2,$3,$4,$5,$6)")
-            .bind(Uuid::new_v4()).bind(etab).bind(appel).bind(nom).bind(qualite).bind(acteur).execute(&mut *tx).await.map_err(db)?;
+        sqlx::query("INSERT INTO orn_commission_membre (id, etablissement_id, appel_id, nom, qualite, saisi_par, courriel) VALUES ($1,$2,$3,$4,$5,$6,$7)")
+            .bind(Uuid::new_v4()).bind(etab).bind(appel).bind(nom).bind(qualite).bind(acteur).bind(courriel).execute(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)
+    }
+
+    /// Marque une pièce d'appel « santé, sous pli » : elle reste hors du dossier téléchargé par la commission.
+    pub async fn orientation_appel_piece_sous_pli_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        piece: Uuid,
+        sous_pli: bool,
+    ) -> Result<(), EntDbError> {
+        self.orn_gerer(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (appel, etat) = appel_vivant(&mut tx, etab, id).await?;
+        if etat != "ouvert" && etat != "transmis" {
+            return Err(conflit("cet appel est déjà jugé"));
+        }
+        let n = sqlx::query("UPDATE orn_appel_piece SET sous_pli = $4 WHERE etablissement_id = $1 AND appel_id = $2 AND id = $3")
+            .bind(etab).bind(appel).bind(piece).bind(sous_pli).execute(&mut *tx).await.map_err(db)?.rows_affected();
+        if n == 0 {
+            return Err(introuvable());
+        }
         tx.commit().await.map_err(db)
     }
 
@@ -3333,6 +3412,25 @@ pub(crate) fn pdf_de_la_vue(
     ))
 }
 
+/// Le dossier que la commission d'appel télécharge : fiche de dialogue, décision et appel, filigrané à son nom.
+pub(crate) fn pdf_dossier_commission(f: &FicheDto, filigrane: &str) -> Result<Vec<u8>, EntDbError> {
+    let mut l = lignes_pdf(f, "appel")?;
+    l[0] = "Dossier de la commission d'appel".into();
+    for sorte in ["fiche", "decision"] {
+        l.push("---".into());
+        // La fiche porte l'information des familles et les vœux ; la décision, sa motivation et sa signature.
+        let partie = lignes_pdf(f, sorte)?;
+        l.push(partie[0].clone());
+        l.extend(partie.into_iter().skip(4));
+    }
+    let meta = ent_pdf::Meta {
+        titre: format!("Dossier d'appel - {}", f.eleve_nom),
+        ..Default::default()
+    };
+    let pdf = ent_pdf::rendre_lignes(meta, "Document établi par l'établissement", &l);
+    ent_pdf::filigraner(&pdf, filigrane).map_err(|_| conflit("le dossier n'a pas pu être préparé"))
+}
+
 /// Les lignes du document demandé ; la première est son titre.
 fn lignes_pdf(f: &FicheDto, sorte: &str) -> Result<Vec<String>, EntDbError> {
     let jour = |d: DateTime<Utc>| {
@@ -3361,6 +3459,7 @@ fn lignes_pdf(f: &FicheDto, sorte: &str) -> Result<Vec<String>, EntDbError> {
     match sorte {
         "fiche" => {
             l[0] = "Fiche de dialogue".into();
+            l.push(INFORMATION_ORIENTATION.into());
             for d in &f.depots {
                 l.push(if d.etape == "demande_definitive" {
                     "Vœux définitifs".into()
@@ -3448,6 +3547,9 @@ fn lignes_pdf(f: &FicheDto, sorte: &str) -> Result<Vec<String>, EntDbError> {
             if let Some(m) = &d.motivation {
                 l.push(format!("Motivation : {m}"));
             }
+            if let Some(s) = &d.signature {
+                l.push(format!("Signé : {s}"));
+            }
             l.push(match d.ma_limite {
                 Some(l) => format!("Vous pouvez accepter ou faire appel jusqu'au {}.", l.format("%d/%m/%Y")),
                 None => "Vous pouvez accepter ou faire appel dans le délai indiqué dans la procédure ci-dessous, compté à partir du jour où vous en prenez connaissance.".into(),
@@ -3485,11 +3587,12 @@ fn lignes_pdf(f: &FicheDto, sorte: &str) -> Result<Vec<String>, EntDbError> {
                 }
                 for p in &a.pieces {
                     l.push(format!(
-                        "Pièce : {} ({})",
+                        "Pièce : {} ({}){}",
                         p.libelle,
                         p.recue_le
                             .map(|d| format!("reçue le {}", d.format("%d/%m/%Y")))
-                            .unwrap_or_else(|| "attendue".into())
+                            .unwrap_or_else(|| "attendue".into()),
+                        if p.sous_pli { ", transmise sous pli" } else { "" }
                     ));
                 }
                 if let Some(i) = &a.issue {
@@ -3694,7 +3797,7 @@ async fn lire_appel(
           WHERE a.etablissement_id = $1 AND a.fiche_id = $2 ORDER BY a.demande_le DESC LIMIT 1")
         .bind(etab).bind(fiche).fetch_optional(&mut *conn).await.map_err(db)?;
     let Some(a) = a else { return Ok(None) };
-    let pieces: Vec<(Uuid, String, Option<NaiveDate>)> = sqlx::query_as("SELECT id, libelle, recue_le FROM orn_appel_piece WHERE etablissement_id = $1 AND appel_id = $2 ORDER BY cree_le, id")
+    let pieces: Vec<(Uuid, String, Option<NaiveDate>, bool)> = sqlx::query_as("SELECT id, libelle, recue_le, sous_pli FROM orn_appel_piece WHERE etablissement_id = $1 AND appel_id = $2 ORDER BY cree_le, id")
         .bind(etab).bind(a.0).fetch_all(&mut *conn).await.map_err(db)?;
     let auteur: Option<Uuid> = sqlx::query_scalar(
         "SELECT demande_par FROM orn_appel WHERE etablissement_id = $1 AND id = $2",
@@ -3728,9 +3831,9 @@ async fn lire_appel(
         destination: a.7,
         observations: a.8,
         membres: if famille.is_none() {
-            sqlx::query_as::<_, (Uuid, String, String)>("SELECT id, nom, qualite FROM orn_commission_membre WHERE etablissement_id = $1 AND appel_id = $2 ORDER BY cree_le, id")
+            sqlx::query_as::<_, (Uuid, String, String, Option<String>, Option<DateTime<Utc>>, i64)>("SELECT m.id, m.nom, m.qualite, m.courriel, m.envoye_le, (SELECT count(*) FROM orn_commission_consultation c WHERE c.etablissement_id = m.etablissement_id AND c.membre_id = m.id) FROM orn_commission_membre m WHERE m.etablissement_id = $1 AND m.appel_id = $2 ORDER BY m.cree_le, m.id")
                 .bind(etab).bind(a.0).fetch_all(&mut *conn).await.map_err(db)?
-                .into_iter().map(|m| MembreCommissionDto { id: m.0, nom: m.1, qualite: m.2 }).collect()
+                .into_iter().map(|m| MembreCommissionDto { id: m.0, nom: m.1, qualite: m.2, courriel: m.3, envoye_le: m.4, consultations: m.5 }).collect()
         } else {
             Vec::new()
         },
@@ -3742,6 +3845,7 @@ async fn lire_appel(
                 id: p.0,
                 libelle: p.1,
                 recue_le: p.2,
+                sous_pli: p.3,
             })
             .collect(),
     }))

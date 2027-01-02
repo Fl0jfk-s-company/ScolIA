@@ -118,7 +118,9 @@ pub(crate) fn rendre_bulletin_pdf_mention(
         d.paragraphe(&format!("Motif de la nouvelle version : {m}"));
     }
     d.sous_titre("Matières");
-    let mut t = Tableau::new(vec![
+    let annee_generale = c.presentation.as_ref().and_then(|p| p.moyenne_annuelle);
+    let avec_annee = annee_generale.is_some() || c.lignes.iter().any(|l| l.moyenne_annuelle.is_some());
+    let mut colonnes = vec![
         Colonne::new("Matière", 3.2, Align::Gauche),
         Colonne::new("Coef.", 1.1, Align::Droite),
         Colonne::new("Élève", 1.4, Align::Droite),
@@ -126,9 +128,13 @@ pub(crate) fn rendre_bulletin_pdf_mention(
         Colonne::new("Min.", 1.2, Align::Droite),
         Colonne::new("Max.", 1.2, Align::Droite),
         Colonne::new("Appréciation", 5.0, Align::Gauche),
-    ]);
+    ];
+    if avec_annee {
+        colonnes.insert(3, Colonne::new("Année", 1.4, Align::Droite));
+    }
+    let mut t = Tableau::new(colonnes);
     for x in &c.lignes {
-        t.lignes.push(Ligne::new(vec![
+        let mut cases = vec![
             x.matiere.clone(),
             format_fr(x.coef),
             moy(x.moyenne),
@@ -136,9 +142,13 @@ pub(crate) fn rendre_bulletin_pdf_mention(
             moy(x.min),
             moy(x.max),
             x.appreciation.clone().unwrap_or_default(),
-        ]));
+        ];
+        if avec_annee {
+            cases.insert(3, moy(x.moyenne_annuelle));
+        }
+        t.lignes.push(Ligne::new(cases));
     }
-    t.lignes.push(Ligne::grasse(vec![
+    let mut cases = vec![
         "Moyenne générale".to_string(),
         String::new(),
         moy(c.moyenne_generale),
@@ -146,7 +156,11 @@ pub(crate) fn rendre_bulletin_pdf_mention(
         String::new(),
         String::new(),
         String::new(),
-    ]));
+    ];
+    if avec_annee {
+        cases.insert(3, moy(annee_generale));
+    }
+    t.lignes.push(Ligne::grasse(cases));
     d.tableau(&t);
     d.paragraphe(&format!(
         "Vie scolaire : {} absence(s) dont {} non justifiée(s), {} retard(s)",
@@ -231,6 +245,8 @@ struct Rubriques {
     /// Synthèses de compétences validées, par (élève, matière).
     syntheses: HashMap<(Uuid, Uuid), String>,
     par_eleve: HashMap<Uuid, RubriquesBulletinDto>,
+    /// Activités périscolaires (PS10), imprimées avec les projets si la case est cochée.
+    activites: HashMap<Uuid, Vec<ProjetBulletinDto>>,
 }
 
 fn genre_projet(nature: &str) -> &'static str {
@@ -489,6 +505,29 @@ impl PgEnt {
                 .projets
                 .push(ProjetBulletinDto { genre, intitule });
         }
+        // Activités périscolaires suivies sur la période (PS10) : ajoutées aux projets si la case est cochée.
+        let activites: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT DISTINCT i.eleve_id, a.libelle
+               FROM ent_per_inscription i
+               JOIN ent_per_activite a ON a.id = i.activite_id AND a.etablissement_id = i.etablissement_id
+              WHERE i.etablissement_id = $1 AND i.eleve_id = ANY($2) AND i.etat = 'inscrit'
+                AND a.nature IN ('club', 'atelier', 'association_sportive', 'autre')
+                AND a.du <= $4 AND a.au >= $3
+              ORDER BY 1, 2",
+        )
+        .bind(etab)
+        .bind(eleves)
+        .bind(debut)
+        .bind(fin)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for (e, libelle) in activites {
+            out.activites
+                .entry(e)
+                .or_default()
+                .push(ProjetBulletinDto { genre: "Activité".into(), intitule: libelle });
+        }
         let stages: Vec<(Uuid, NaiveDate, NaiveDate, String)> = sqlx::query_as(
             "SELECT c.eleve_id, c.debut, c.fin, e.raison_sociale
                FROM ent_convention_stage c
@@ -689,6 +728,19 @@ impl PgEnt {
         let chiffres = !r.sans_note;
         let avis_visible = r.avis_orientation == "toutes"
             || (r.avis_orientation == "derniere" && complements.derniere_periode);
+        // Moyenne de l'année : sur le dernier bulletin, à partir de deux périodes, mêmes notes publiées que le bulletin.
+        let mut annuelles = HashMap::new();
+        if r.moyenne_annuelle && complements.derniere_periode && chiffres {
+            if let Some(p) = self.eva_periode_pour_classe(etab, calc.periode.id, calc.classe_id).await? {
+                let mut tx_an = TenantTx::begin(self.pool(), etab).await?;
+                for (id, _, _) in &calc.eleves {
+                    let a = crate::evaluations_v1::annuelles_tx(&mut tx_an, etab, *id, p, true).await?;
+                    if a.periodes.len() > 1 {
+                        annuelles.insert(*id, a);
+                    }
+                }
+            }
+        }
         // Rang : celui de la moyenne générale parmi les élèves classés (ex æquo au même rang).
         let classees: Vec<f64> = calc.generales.values().map(|g| g.valeur()).collect();
         let mut out = Vec::new();
@@ -719,6 +771,12 @@ impl PgEnt {
                         matiere: lib.clone(),
                         coef: *coef,
                         moyenne,
+                        moyenne_annuelle: annuelles
+                            .get(id)
+                            .and_then(|a| a.matieres.get(m))
+                            .and_then(|x| x.affichee_m)
+                            .filter(|_| montre)
+                            .map(|x| x as f64 / 1000.0),
                         moyenne_classe: st.filter(|_| r.moyenne_classe).map(|s| s.moyenne.valeur()),
                         min: st.filter(|_| r.min_max).map(|s| s.min.valeur()),
                         max: st.filter(|_| r.min_max).map(|s| s.max.valeur()),
@@ -774,6 +832,11 @@ impl PgEnt {
                 appreciation_generale: r.appreciation_generale,
                 rang,
                 effectif_classe: rang.map(|_| classees.len() as u32),
+                moyenne_annuelle: annuelles
+                    .get(id)
+                    .and_then(|a| a.generale.affichee_m)
+                    .filter(|_| r.moyenne_generale)
+                    .map(|x| x as f64 / 1000.0),
                 evolution_generale: generale
                     .zip(avant.and_then(|a| a.moyenne_generale))
                     .filter(|_| r.evolution)
@@ -847,6 +910,9 @@ impl PgEnt {
                         // Chaque rubrique suit la case du type de classe ; le bilan de cycle suit « compétences ».
                         if !r.projets {
                             x.projets.clear();
+                        }
+                        if r.activites {
+                            x.projets.extend(rubriques.activites.get(id).cloned().unwrap_or_default());
                         }
                         if !r.stages {
                             x.stages.clear();
@@ -1360,7 +1426,7 @@ impl PgEnt {
         Ok(rows.into_iter().map(|t| BulletinDto { explication_possible: ouvertes, ..bulletin_de(t) }).collect())
     }
 
-    async fn eva_bulletin_accessible(
+    pub(crate) async fn eva_bulletin_accessible(
         &self,
         etab: Uuid,
         acteur: Uuid,
@@ -2002,6 +2068,7 @@ mod tests {
             arrondi: "centième".into(),
             lignes: (0..n)
                 .map(|i| BulletinLigneDto {
+                    moyenne_annuelle: None,
                     professeur: None,
                     synthese: None,
                     elements: vec![],

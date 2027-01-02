@@ -1,0 +1,16 @@
+{
+  "route": "GET /afaire/files",
+  "statut": 200,
+  "corps": {
+    "tuiles": [
+      {
+        "code": "justificatifs",
+        "libelle": "Justificatifs d'absence : Réunion d'information des responsables des élèves de la classe de quatrième B au sujet du séjour linguistique à Rome, du règlement en trois fois et des autorisations à rendre avant vendredi",
+        "ouvertes": 7,
+        "en_retard": 2,
+        "prises_par_moi": 1,
+        "prises_par_autres": 0
+      }
+    ]
+  }
+}

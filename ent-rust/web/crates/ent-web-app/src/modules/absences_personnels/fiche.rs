@@ -14,8 +14,8 @@ use ent_types::absences_personnels::{
 };
 use ent_web_api::{ActionDecision, ApiError};
 use ent_web_ui::{
-    AccesRefuse, Badge, Bouton, ChampTexte, Dialogue, EtatVide, LienBouton, OptionSegment,
-    Segmente, Selection, Squelette, Taille, Variante, ZoneTexte,
+    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, Dialogue, EtatVide, LienBouton, Niveau,
+    OptionSegment, Segmente, Selection, Squelette, Taille, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -172,9 +172,31 @@ fn Fiche(
                 "conservation" => view! { <OngletConservation id=id/> }.into_any(),
                 "suppleance" => view! { <OngletSuppleance id=id agent_id=a.agent_id/> }.into_any(),
                 "historique" => view! { <OngletHistorique id=id/> }.into_any(),
-                _ => view! { <OngletDecision a=a mienne=mienne ecriture=ecriture/> }.into_any(),
+                _ => view! { <Plafond absence=a.id/> <OngletDecision a=a mienne=mienne ecriture=ecriture/> }.into_any(),
             }
         }}
+    }
+}
+
+/// R-AP53 : le compteur de la nature, quand un plafond est réglé et que l'appelant peut lire la nature.
+#[component]
+fn Plafond(absence: Uuid) -> impl IntoView {
+    let compteur = LocalResource::new(move || async move {
+        session::client()
+            .absp_compteur(absence)
+            .await
+            .ok()
+            .flatten()
+    });
+    view! {
+        {move || compteur.get().flatten().map(|c| {
+            let texte = format!("{} jour(s) sur {} pour cette nature, absence comprise", c.jours_decomptes, c.plafond_jours);
+            if c.depasse {
+                view! { <Alerte niveau=Niveau::Info titre=format!("Plafond dépassé, une décision est à prendre : {texte}.")/> }.into_any()
+            } else {
+                view! { <p class="texte-attenue">{texte}</p> }.into_any()
+            }
+        })}
     }
 }
 
@@ -185,6 +207,7 @@ fn OngletDecision(a: AbsenceDto, mienne: Option<bool>, ecriture: Ecriture) -> im
     let moteur = use_droits_moteur();
     let id = a.id;
     let ouvert_confirmer = RwSignal::new(false);
+    let ouvert_rappel = RwSignal::new(false);
     let ouvert_fin = RwSignal::new(false);
     let fin_ecourter = RwSignal::new(false);
     let ouvert_requalifier = RwSignal::new(false);
@@ -235,13 +258,19 @@ fn OngletDecision(a: AbsenceDto, mienne: Option<bool>, ecriture: Ecriture) -> im
         let b = |libelle: &'static str, variante: Variante, cb: Callback<()>| {
             view! { <Bouton variante=variante taille=Taille::Compacte on_click=cb>{libelle}</Bouton> }
         };
+        // ABP-273 : l'adjoint ou la direction confirme après avoir rappelé la personne (le serveur juge).
+        let rappeler = !mienne
+            && g.confirmer
+            && (m.a("personnels.absences.valider") || m.a("personnels.absences.lire_organisation"));
         let rien = !(g.confirmer && mienne)
+            && !rappeler
             && f.aucune()
             && !(mienne && (annuler || prolonger || ecourter));
         Some(
             view! {
                 <div class="absp-boutons" role="group" aria-label="Actions sur cette absence">
                     {(mienne && g.confirmer).then(|| b("Confirmer mon absence", Variante::Primaire, Callback::new(move |_| ouvert_confirmer.set(true))))}
+                    {rappeler.then(|| b("Confirmée par rappel", Variante::Primaire, Callback::new(move |_| ouvert_rappel.set(true))))}
                     {f.valider.then(|| { let o = ouvrir.clone(); b("Valider", Variante::Primaire, Callback::new(move |_| o(ActionDecision::Valider))) })}
                     {f.refuser.then(|| { let o = ouvrir.clone(); b("Refuser", Variante::Danger, Callback::new(move |_| o(ActionDecision::Refuser))) })}
                     {f.demander_precision.then(|| { let o = ouvrir.clone(); b("Demander une précision", Variante::Secondaire, Callback::new(move |_| o(ActionDecision::Precision))) })}
@@ -295,6 +324,20 @@ fn OngletDecision(a: AbsenceDto, mienne: Option<bool>, ecriture: Ecriture) -> im
             <DialogueDecision action=action id_absence=id ouvert=ouvert ecriture=ecriture/>
         }).collect_view()}
         <DialogueConfirmer id_absence=id ouvert=ouvert_confirmer ecriture=ecriture/>
+        <ConfirmationDetaillee
+            ouvert=ouvert_rappel
+            id="absp-rappel"
+            titre="Confirmer après rappel"
+            message=Signal::derive(|| "Vous avez rappelé la personne et elle confirme son absence ?".to_string())
+            rappel=Signal::derive(|| "L'heure et votre nom sont gardés. L'absence aura alors ses effets à l'extérieur.".to_string())
+            libelle_confirmer="Oui, confirmée"
+            on_confirmer=Callback::new(move |_| {
+                ecriture.lancer(async move {
+                    session::client().absp_confirmer_par_rappel(id).await?;
+                    Ok("Absence confirmée par rappel.".to_string())
+                });
+            })
+        />
         <DialogueFin id_absence=id ouvert=ouvert_fin ecourter=fin_ecourter ecriture=ecriture/>
         <DialogueRequalifier id_absence=id ouvert=ouvert_requalifier ecriture=ecriture/>
         <DialogueDecisionExterne id_absence=id ouvert=ouvert_externe ecriture=ecriture/>

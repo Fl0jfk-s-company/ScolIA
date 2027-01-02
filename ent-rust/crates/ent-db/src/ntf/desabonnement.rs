@@ -46,6 +46,57 @@ pub async fn creer(
     Ok(jeton)
 }
 
+/// Jeton d'une personne avec un compte, pour l'e-mail d'une ligne de réglage (`None` : tout l'e-mail).
+pub async fn creer_pour_compte(
+    conn: &mut PgConnection,
+    etablissement_id: Uuid,
+    user_id: Uuid,
+    ligne: Option<&str>,
+    maintenant: DateTime<Utc>,
+) -> Result<String, sqlx::Error> {
+    let jeton = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    sqlx::query("DELETE FROM ent_ntf_desabonnement_compte WHERE etablissement_id = $1 AND user_id = $2 AND expire_le < $3")
+        .bind(etablissement_id)
+        .bind(user_id)
+        .bind(maintenant)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query(
+        "INSERT INTO ent_ntf_desabonnement_compte (id, etablissement_id, user_id, ligne, jeton_hash, expire_le)
+         VALUES ($1,$2,$3,$4,$5,$6)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etablissement_id)
+    .bind(user_id)
+    .bind(ligne)
+    .bind(empreinte(&jeton))
+    .bind(maintenant + Duration::days(VALIDITE_JOURS))
+    .execute(&mut *conn)
+    .await?;
+    Ok(jeton)
+}
+
+/// Le compte et la ligne que désigne un jeton encore valable.
+pub(crate) async fn compte_du_jeton(
+    pool: &PgPool,
+    etablissement_id: Uuid,
+    jeton: &str,
+    maintenant: DateTime<Utc>,
+) -> Result<Option<(Uuid, Option<String>)>, EntDbError> {
+    let mut tx = TenantTx::begin(pool, etablissement_id).await.map_err(db)?;
+    let cible = sqlx::query_as(
+        "SELECT user_id, ligne FROM ent_ntf_desabonnement_compte
+          WHERE etablissement_id = $1 AND jeton_hash = $2 AND expire_le > $3",
+    )
+    .bind(etablissement_id)
+    .bind(empreinte(jeton))
+    .bind(maintenant)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db)?;
+    Ok(cible)
+}
+
 /// Applique le désabonnement. `false` : jeton inconnu, expiré ou révoqué (rien n'est dit de plus). Rejouable.
 pub async fn appliquer(
     pool: &PgPool,

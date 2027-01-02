@@ -66,7 +66,7 @@ fn Eleve(eleve: Uuid) -> impl IntoView {
         <Livret eleve=eleve/>
         <Photos eleve=eleve/>
         <Orientation eleve=eleve/>
-        <VenuDAilleurs eleve=eleve/>
+        <VenuDAilleurs eleve=eleve/> <AppreciationsDAilleurs eleve=eleve/>
         <MesCompetences eleve=eleve/>
         <MesAttestations eleve=eleve/>
     }
@@ -162,6 +162,27 @@ fn MesAttestations(eleve: Uuid) -> impl IntoView {
 }
 
 /// Résultats d'un autre organisme, publiés et comptés (lot V5) : la section n'existe que s'il y en a.
+/// V16 : un conservatoire peut rendre une appréciation sans moyenne.
+#[component]
+fn AppreciationsDAilleurs(eleve: Uuid) -> impl IntoView {
+    let liste = LocalResource::new(move || async move {
+        session::client()
+            .eva5_appreciations_externes_famille(eleve)
+            .await
+    });
+    view! {
+        {move || liste.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
+            <section class="ra-section" aria-label="Appréciations d'un autre organisme">
+                <ul class="eva-notes">
+                    {l.into_iter().map(|a| view! {
+                        <li>{format!("{} ({}, {}) : {}", a.matiere_libelle, a.periode_libelle, a.mention, a.appreciation)}</li>
+                    }).collect_view()}
+                </ul>
+            </section>
+        })}
+    }
+}
+
 #[component]
 fn VenuDAilleurs(eleve: Uuid) -> impl IntoView {
     let liste =

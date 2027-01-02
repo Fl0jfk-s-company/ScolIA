@@ -2455,6 +2455,7 @@ async fn repas_au_reel_d_une_periode_par_foyer() {
         article_id: art.id,
         du: d(2026, 10, 1),
         au: d(2026, 10, 31),
+        article_panier_id: None,
         exclus: Vec::new(),
         apercu: true,
     };
@@ -2491,6 +2492,77 @@ async fn repas_au_reel_d_une_periode_par_foyer() {
         .unwrap();
     assert_eq!(dates, vec![(domain_eleve::horloge::jour_paris() + Duration::days(45),)]);
     ent.modifier_parametres_finances_for_actor(etab, ud, rd, &delai(30)).await.unwrap();
+
+    // FAC-219 : garde alternée un jour sur deux ; l'option activée, chaque repas va au parent qui héberge ce jour-là.
+    let (fa, fb) = (foyer(&ent, etab, "Garde A").await, foyer(&ent, etab, "Garde B").await);
+    let garde = eleve(&ent, etab, "Garde", d(2015, 1, 1), "externe").await;
+    payeur_personne(&ent, etab, garde, "Mere", fa, 50).await;
+    payeur_personne(&ent, etab, garde, "Pere", fb, 50).await;
+    for (f, jour) in [(fa, 0_i16), (fb, 1)] {
+        sqlx::query(
+            "INSERT INTO ent_eleve_residence (id, etablissement_id, eleve_id, foyer_id, mode, rythme_type, rythme_cycle, rythme_ref, rythme_jours, du, fondement)
+             VALUES (gen_random_uuid(), $1, $2, $3, 'alternee', 'jours', 2, $4, ARRAY[$5]::smallint[], $4, 'decision')",
+        )
+        .bind(etab)
+        .bind(garde)
+        .bind(f)
+        .bind(d(2026, 11, 2))
+        .bind(jour)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    }
+    for jour in [d(2026, 11, 2), d(2026, 11, 3), d(2026, 11, 4)] {
+        sqlx::query(
+            "INSERT INTO ent_repas_passage (id, etablissement_id, eleve_id, activite_id, jour, badge_empreinte, source)
+             VALUES (gen_random_uuid(), $1, $2, $3, $4, 'h1:' || encode(sha256($5::text::bytea), 'hex'), 'manuel')",
+        )
+        .bind(etab)
+        .bind(garde)
+        .bind(midi)
+        .bind(jour)
+        .bind(garde)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    }
+    b.du = d(2026, 11, 1);
+    b.au = d(2026, 11, 30);
+    let r0 = ent.repas_periode_for_actor(etab, u, r, &b).await.unwrap();
+    assert_eq!(r0.posees, 2, "sans l'option : moitié chacun, {r0:?}");
+    let etat = ent.regler_alternance_conso_for_actor(etab, u, r, garde, &AlternanceConsoBody { actif: true }).await.unwrap();
+    assert!(etat.actif && etat.garde_alternee);
+    ent.repas_periode_for_actor(etab, u, r, &b).await.unwrap();
+    let total = |f: Uuid| {
+        let ent = &ent;
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT COALESCE(sum(total_centimes), 0)::bigint FROM ent_fac_facture
+                  WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'brouillon'",
+            )
+            .bind(etab)
+            .bind(f)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!((total(fa).await, total(fb).await), (900, 450));
+    // Des frais datés d'un jour de garde (caution, dossier) gardent les pourcentages : moitié chacun.
+    let frais = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_fin_article (id, etablissement_id, code, libelle, categorie, compte_produit) VALUES ($1, $2, 'FRAIS_GARDE', 'Frais', 'frais', '706000')")
+        .bind(frais)
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.facturer_consommation_for_actor(etab, u, r, &ConsommationBody {
+        source: "garde-frais".into(), eleve_id: garde, article_id: frais, libelle: "Caution".into(), quantite: 1,
+        montant_unitaire_centimes: 1_000, periode_debut: Some(d(2026, 11, 2)), periode_fin: Some(d(2026, 11, 2)),
+    })
+    .await
+    .unwrap();
+    assert_eq!((total(fa).await, total(fb).await), (1_400, 950));
 }
 
 /// Un chèque arrivé après la préparation réduit puis retire la ligne : rien de déjà réglé ne part à la banque.
@@ -2997,7 +3069,7 @@ async fn f9_un_mois_clos_ne_recoit_plus_d_ecriture() {
         .fetch_one(ent.pool_verif())
         .await
         .unwrap();
-    assert!(emise.date_naive() >= courant, "datée du jour, pas dans le mois clos");
+    assert!(crate::finances::date_paris(emise) >= courant, "datée du jour, pas dans le mois clos");
 
     // La compta ne rouvre pas ; la direction rouvre avec un motif.
     assert!(ent.rouvrir_periode_for_actor(etab, cpt, role_cpt, precedent, "erreur de saisie").await.is_err());
@@ -3006,4 +3078,99 @@ async fn f9_un_mois_clos_ne_recoit_plus_d_ecriture() {
     assert!(!clos(precedent).await);
     let p = ent.periodes_comptables_for_actor(etab, dir, role_dir).await.unwrap();
     assert!(p.periodes.iter().any(|x| x.mois == precedent && x.rouverte && x.cloturable));
+}
+
+/// Socle 48, CG1 : le passage planifié comptabilise en brouillard ce qui est émis, une seule fois, et se coupe par réglage.
+#[tokio::test]
+async fn comptabilisation_planifiee_reglable() {
+    use crate::tests_paie_rh1::{donner, SEC};
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let _g = grille(&ent, &c).await;
+    let eleve = eleve(&ent, etab, "Bruno", d(2018, 3, 1), "demi_pension").await;
+    let fa = foyer(&ent, etab, "Foyer B").await;
+    payeur_compte(&ent, etab, eleve, c.parent_lea.user_id, fa, 100).await;
+    inscription_validee(&ent, etab, eleve).await;
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let (u, rl) = compta(&c);
+    let pieces = brouillons(&ent, etab, fa, "facture").await;
+    let em = ent.emettre_for_actor(etab, u, rl, &EmissionBody { factures: pieces }).await.unwrap();
+    let facture = em.emises[0].id;
+    // Sans entité comptable : rien à faire.
+    assert!(ent.cg_comptabilisation_planifiee(etab, Utc::now()).await.unwrap().is_none());
+
+    let sec = c.administratif.user_id;
+    donner(&ent, etab, sec, &["comptabilite.parametrer", "comptabilite.saisir", "comptabilite.lire"]).await;
+    ent.cg_creer_entite_a(
+        etab,
+        sec,
+        SEC,
+        &ent_types::comptabilite::CreerEntiteBody {
+            raison_sociale: "OGEC de test".into(),
+            siren: None,
+            regime: None,
+            seuil_double_validation_centimes: None,
+        },
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    let annee = domain_eleve::horloge::jour_paris().format("%Y").to_string().parse::<i32>().unwrap();
+    ent.cg_ouvrir_exercice_a(
+        etab,
+        sec,
+        SEC,
+        &ent_types::comptabilite::OuvrirExerciceBody { du: d(annee, 1, 1), au: d(annee, 12, 31) },
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    let ecritures = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM ent_cg_ecriture WHERE etablissement_id = $1 AND origine_id = $2 AND etat = 'brouillard'",
+        )
+        .bind(etab)
+        .bind(facture)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap()
+    };
+    // Coupé par réglage : rien ne s'écrit.
+    let mut reglages = ent_types::comptabilite::ReglagesCloture {
+        inventaire_double_validation: false,
+        extourne_automatique: true,
+        cloture_exige_inventaire: true,
+        comptabilisation_auto: false,
+    };
+    ent.cg_regler_cloture_a(etab, sec, SEC, &reglages, Utc::now()).await.unwrap();
+    assert!(ent.cg_comptabilisation_planifiee(etab, Utc::now()).await.unwrap().is_none());
+    assert_eq!(ecritures().await, 0);
+    reglages.comptabilisation_auto = true;
+    ent.cg_regler_cloture_a(etab, sec, SEC, &reglages, Utc::now()).await.unwrap();
+    // Une pièce qui ne peut pas s'écrire (sans compte payeur) est signalée après le délai réglé (sept jours par défaut).
+    let compte: Uuid = sqlx::query_scalar("SELECT compte_id FROM ent_fac_facture WHERE id = $1")
+        .bind(facture)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let poser_compte = |v: Uuid| {
+        crate::tests_reglages_p28::forcer(&ent, sqlx::query("UPDATE ent_fac_facture SET compte_id = $2 WHERE id = $1").bind(facture).bind(v))
+    };
+    poser_compte(Uuid::new_v4()).await;
+    let signalements = || {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'comptabilite.controle'")
+            .bind(etab)
+            .fetch_one(ent.pool_verif())
+    };
+    let dans_cinq_jours = Utc::now() + chrono::Duration::days(5);
+    ent.cg_comptabilisation_planifiee(etab, dans_cinq_jours).await.unwrap();
+    assert_eq!(signalements().await.unwrap(), 0, "sept jours par défaut");
+    crate::tests_reglages_p28::regler(&ent, etab, c.direction.user_id, "comptabilite.piece_manquante_jours", serde_json::json!(3)).await;
+    ent.cg_comptabilisation_planifiee(etab, dans_cinq_jours).await.unwrap();
+    assert!(signalements().await.unwrap() > 0);
+    poser_compte(compte).await;
+    for _ in 0..2 {
+        assert!(ent.cg_comptabilisation_planifiee(etab, Utc::now()).await.unwrap().is_some());
+        assert_eq!(ecritures().await, 1);
+    }
 }

@@ -2,6 +2,7 @@
 //! L'écran n'ajoute aucune règle (droits, états, unicité du prêt, doublons : serveur). Rien n'est envoyé : les retards
 //! sont listés, le rappel reste un geste humain. Lot M3 : tout le personnel réserve le matériel mobile marqué réservable.
 
+mod classement;
 mod inventaire;
 mod materiel_astreinte;
 pub use materiel_astreinte::PageAstreinte;
@@ -40,7 +41,9 @@ pub fn PageMateriel() -> impl IntoView {
         LocalResource::new(|| async { session::client().materiel_reservables().await });
     let reservations =
         LocalResource::new(|| async { session::client().materiel_reservations(false).await });
+    let inventaire_version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        inventaire_version.update(|v| *v += 1);
         reservables.refetch();
         reservations.refetch();
         biens.refetch();
@@ -77,6 +80,7 @@ pub fn PageMateriel() -> impl IntoView {
                                     <li class="voy-ligne">
                                         <span>{texte}</span>
                                         {(gerer && suivre).then(|| view! { <Suivi id=id version=version ecriture=ecriture/> })}
+                                        {(gerer && i.salle_id.is_some()).then(|| view! { <Fermeture id=id fermee=i.salle_fermee ecriture=ecriture/> })}
                                         {rouvrable.then(|| view! {
                                             <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                                                 ecriture.lancer(async move {
@@ -98,12 +102,15 @@ pub fn PageMateriel() -> impl IntoView {
         {move || moteur.get().a("agenda.lieux.gerer").then(|| view! {
             <suivi::Fiches aujourdhui=crate::noyau::temps::aujourdhui()/>
             <suivi::Stocks/>
+            <suivi::DureesPret/>
             <inventaire::Tableau ecriture=ecriture/>
             <Inventaire biens=biens ecriture=ecriture/>
-            <sortie::SortieInventaire recharger_inventaire=Callback::new(move |_| biens.refetch())/>
+            <sortie::SortieInventaire inventaire=inventaire_version recharger_inventaire=Callback::new(move |_| biens.refetch())/>
             <inventaire::ImportTableur ecriture=ecriture/>
             <inventaire::InventairePointage ecriture=ecriture/>
             <inventaire::Etiquettes/>
+            <CodesSalles/>
+            <classement::Classement inventaire=inventaire_version/>
             <Preter biens=biens ecriture=ecriture/>
             <section aria-labelledby="mat-prets">
                 <h2 id="mat-prets" class="vs-section-titre">"Prêts en cours"</h2>
@@ -217,6 +224,9 @@ fn Signaler(ecriture: Ecriture) -> impl IntoView {
     let nature = RwSignal::new("panne".to_string());
     let urgence = RwSignal::new("normale".to_string());
     let lieu = RwSignal::new(String::new());
+    // Code affiché dans la salle : `/web/materiel?salle=B12` le préremplit.
+    let requete = leptos_router::hooks::use_query_map();
+    let code = RwSignal::new(requete.with_untracked(|q| q.get("salle").unwrap_or_default()));
     let description = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let natures: Vec<(String, String)> = NATURES
@@ -232,23 +242,92 @@ fn Signaler(ecriture: Ecriture) -> impl IntoView {
             <h2 id="mat-signaler" class="vs-section-titre">"Signaler un problème"</h2>
             <Selection id="mat-nature" libelle="De quoi s'agit-il ?" valeur=nature options=natures/>
             <Selection id="mat-urgence" libelle="Urgence" valeur=urgence options=urgences/>
+            <ChampTexte id="mat-salle" libelle="Code de la salle (facultatif, affiché sur la porte)" valeur=code/>
             <ChampTexte id="mat-lieu" libelle="Où ? (salle, couloir, équipement)" valeur=lieu/>
             <ZoneTexte id="mat-description" libelle="Ce qui se passe" valeur=description/>
             <p class="texte-attenue">"Ne citez aucun nom d'élève : décrivez seulement ce qui est cassé ou dangereux. Les faits de discipline se signalent en vie scolaire."</p>
             <materiel_astreinte::AvantEnvoi nature=nature lieu=lieu/>
             {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
             <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                match composer_signalement(&nature.get_untracked(), &urgence.get_untracked(), &lieu.get_untracked(), &description.get_untracked()) {
+                match composer_signalement(&nature.get_untracked(), &urgence.get_untracked(), &lieu.get_untracked(), &description.get_untracked(), &code.get_untracked()) {
                     Err(m) => erreur.set(Some(m)),
                     Ok(s) => {
                         erreur.set(None);
                         ecriture.lancer(async move {
-                            session::client().materiel_intervention_ouvrir(&s).await?;
+                            session::client().materiel_intervention_ouvrir(&s).await.map_err(|e| match e {
+                                ent_web_api::ApiError::Introuvable(_) if s.salle_code.is_some() => ent_web_api::ApiError::Conflit(
+                                    "aucune salle ne porte ce code, vérifiez l'affiche sur la porte".into(),
+                                ),
+                                autre => autre,
+                            })?;
                             Ok("Demande transmise au gestionnaire.".to_string())
                         })
                     }
                 }
             })>"Envoyer la demande"</Bouton>
+        </section>
+    }
+}
+
+/// Fermer la salle d'une demande, puis la rouvrir en disant ce qui a été vérifié.
+#[component]
+fn Fermeture(id: Uuid, fermee: bool, ecriture: Ecriture) -> impl IntoView {
+    let constat = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    if !fermee {
+        return view! {
+            <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                ecriture.lancer(async move {
+                    session::client().materiel_salle_fermer(id).await?;
+                    Ok("Salle fermée : elle n'est plus réservable.".to_string())
+                })
+            })>"Fermer la salle"</Bouton>
+        }
+        .into_any();
+    }
+    view! {
+        <details>
+            <summary>"Salle fermée : la rouvrir"</summary>
+            <ChampTexte id=format!("mat-constat-{id}") libelle="Ce qui a été vérifié" valeur=constat/>
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let c = constat.get_untracked();
+                if c.trim().chars().count() < 3 {
+                    erreur.set(Some("Dites ce qui a été vérifié.".into()));
+                    return;
+                }
+                erreur.set(None);
+                ecriture.lancer(async move {
+                    session::client().materiel_salle_rouvrir(id, c.trim()).await?;
+                    Ok("Salle rouverte.".to_string())
+                })
+            })>"Rouvrir la salle"</Bouton>
+        </details>
+    }
+    .into_any()
+}
+
+/// Planche PDF des codes à afficher dans les salles.
+#[component]
+fn CodesSalles() -> impl IntoView {
+    let planche = RwSignal::new(None::<Result<ent_types::cdi_campagne::PlancheCdiDto, String>>);
+    view! {
+        <section aria-labelledby="mat-codes-salles">
+            <h2 id="mat-codes-salles" class="vs-section-titre">"Codes à afficher dans les salles"</h2>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                leptos::task::spawn_local(async move {
+                    let r = session::client().materiel_salles_etiquettes().await;
+                    planche.set(Some(r.map_err(|_| "Aucune salle à imprimer.".to_string())));
+                });
+            })>"Préparer la planche"</Bouton>
+            {move || planche.get().map(|r| match r {
+                Err(m) => view! { <p class="texte-attenue">{m}</p> }.into_any(),
+                Ok(p) => view! {
+                    <p><a download=p.nom.clone() href=format!("data:application/pdf;base64,{}", p.pdf_base64)>
+                        {format!("Télécharger ({} salle(s))", p.nombre)}
+                    </a></p>
+                }.into_any(),
+            })}
         </section>
     }
 }
@@ -399,6 +478,26 @@ fn Preter(
             } else {
                 session::client().materiel_emprunteurs(&t).await
             }
+        }
+    });
+    // La date de retour est préremplie avec la durée habituelle de la catégorie ; elle reste modifiable.
+    let durees = LocalResource::new(|| async { session::client().materiel_durees_pret().await });
+    Effect::new(move |_| {
+        let choisi_bien = bien.get();
+        let jours = biens
+            .get()
+            .and_then(|b| b.ok())
+            .and_then(|l| l.into_iter().find(|b| b.id.to_string() == choisi_bien))
+            .and_then(|b| {
+                durees
+                    .get()
+                    .and_then(|d| d.ok())
+                    .and_then(|d| d.into_iter().find(|d| d.categorie == b.categorie))
+                    .and_then(|d| d.jours)
+            });
+        if let Some(j) = jours {
+            let d = crate::noyau::temps::aujourdhui() + chrono::Duration::days(j.into());
+            retour.set(d.format("%Y-%m-%d").to_string());
         }
     });
     view! {

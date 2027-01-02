@@ -166,6 +166,9 @@ pub fn grouper_par_enseignant(lignes: &[LignePlanningDto]) -> Vec<(String, Vec<L
 
 /// « Prénom Nom — responsable » d'un créneau réservé (vue de l'organisateur ou de l'enseignant).
 pub fn qui(l: &LignePlanningDto) -> String {
+    if l.statut == "bloque" {
+        return "Bloqué".into();
+    }
     if l.statut != "reserve" {
         return "Libre".into();
     }
@@ -174,10 +177,16 @@ pub fn qui(l: &LignePlanningDto) -> String {
         l.eleve_prenom.as_deref().unwrap_or(""),
         l.eleve_nom.as_deref().unwrap_or("")
     );
-    match l.responsable_nom.as_deref() {
+    let mut texte = match l.responsable_nom.as_deref() {
         Some(r) => format!("{} — {r}", eleve.trim()),
         None => eleve.trim().to_string(),
+    };
+    match l.presence.as_deref() {
+        Some("honore") => texte.push_str(" · noté : venu"),
+        Some("non_venu") => texte.push_str(" · noté : pas venu"),
+        _ => {}
     }
+    texte
 }
 
 #[cfg(test)]
@@ -271,6 +280,7 @@ mod tests {
             eleve_prenom: (statut == "reserve").then(|| "Harry".into()),
             eleve_nom: (statut == "reserve").then(|| "Potter".into()),
             responsable_nom: (statut == "reserve").then(|| "Lily Potter".into()),
+            presence: None,
         };
         let l = [
             ligne(1, 8, "libre"),
@@ -282,5 +292,8 @@ mod tests {
         assert_eq!(g[0].1.len(), 2);
         assert_eq!(qui(&l[0]), "Libre");
         assert_eq!(qui(&l[1]), "Harry Potter — Lily Potter");
+        let mut note = l[1].clone();
+        note.presence = Some("non_venu".into());
+        assert_eq!(qui(&note), "Harry Potter — Lily Potter · noté : pas venu");
     }
 }

@@ -7,6 +7,7 @@ use chrono::{NaiveDate, NaiveTime};
 use ent_types::assiduite::{
     AlerteDto, ConfigTableauDto, ExclusDuJourDto, FileDuMatinDto, HeureBasculeBody,
     PreferencePanneauDto, PreferenceTableauBody, ResultatPrevenirDto, TracerContactBody,
+    VigilanceDto,
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -23,6 +24,28 @@ impl ApiClient {
         let q = jour.map(|j| format!("?jour={j}")).unwrap_or_default();
         self.appel(Methode::Get, &format!("/assiduite/file-du-matin{q}"), None)
             .await
+    }
+
+    /// `GET /assiduite/vigilances` : élèves sous vigilance.
+    pub async fn vigilances(&self) -> Result<Vec<VigilanceDto>, ApiError> {
+        self.appel(Methode::Get, "/assiduite/vigilances", None)
+            .await
+    }
+
+    /// `POST /assiduite/incoherences/traiter` : l'incohérence quitte la file du jour, aucun appel n'est modifié.
+    pub async fn incoherence_traiter(
+        &self,
+        eleve_id: Uuid,
+        kind: &str,
+        code: &str,
+        jour: Option<NaiveDate>,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            "/assiduite/incoherences/traiter",
+            Some(json!({ "eleve_id": eleve_id, "kind": kind, "code": code, "jour": jour })),
+        )
+        .await
     }
 
     /// `GET /assiduite/exclus-du-jour` : exclus de cours dont l'arrivée n'est pas confirmée.

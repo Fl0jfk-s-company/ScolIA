@@ -31,6 +31,8 @@ pub struct MesureIa {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ConsommationIa {
     pub appels_aujourdhui: i64,
+    /// Jetons (entrée et sortie) consommés par cette personne aujourd'hui (AST-285).
+    pub jetons_personne_jour: i64,
     pub jetons_entree_mois: i64,
     pub jetons_sortie_mois: i64,
     pub cout_estime_mois_centimes: u64,
@@ -49,6 +51,13 @@ pub struct LigneCoutIa {
 }
 
 /// Lit la consommation (appels du jour de `acteur`, jetons du mois de l'établissement).
+/// La limite du jour d'une personne : nombre de demandes, ou budget de jetons s'il y en a un (AST-285).
+fn quota_du_jour_atteint(reglage: &Reglage, profil: Profil, conso: &ConsommationIa) -> bool {
+    let budget = i64::from(reglage.budget_jetons_personne_jour);
+    conso.appels_aujourdhui >= i64::from(reglage.quota_jour(profil))
+        || (budget > 0 && conso.jetons_personne_jour >= budget)
+}
+
 pub(crate) async fn lire_consommation(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -56,6 +65,15 @@ pub(crate) async fn lire_consommation(
 ) -> Result<ConsommationIa, EntDbError> {
     let appels: i64 = sqlx::query_scalar(&format!(
         "SELECT COALESCE(SUM(nb_avec_modele), 0)::bigint FROM ent_ia_consommation WHERE etablissement_id = $1 AND user_id = $2 AND jour = {JOUR_PARIS}"
+    ))
+    .bind(etab)
+    .bind(acteur)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let jetons_personne_jour: i64 = sqlx::query_scalar(&format!(
+        "SELECT COALESCE(SUM(jetons_entree + jetons_sortie), 0)::bigint FROM ent_ia_consommation \
+         WHERE etablissement_id = $1 AND user_id = $2 AND jour = {JOUR_PARIS}"
     ))
     .bind(etab)
     .bind(acteur)
@@ -72,6 +90,7 @@ pub(crate) async fn lire_consommation(
     .map_err(db)?;
     Ok(ConsommationIa {
         appels_aujourdhui: appels,
+        jetons_personne_jour,
         jetons_entree_mois: ent,
         jetons_sortie_mois: sor,
         cout_estime_mois_centimes: ent_ia::politique::cout_estime_centimes(
@@ -121,6 +140,8 @@ pub struct IaReglageModif {
     pub quota_personnel_jour: Option<u16>,
     pub quota_famille_jour: Option<u16>,
     pub quota_eleve_jour: Option<u16>,
+    pub budget_jetons_personne_jour: Option<u32>,
+    pub observation_automatique: Option<bool>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -133,6 +154,8 @@ struct LigneReglage {
     quota_personnel_jour: i16,
     quota_famille_jour: i16,
     quota_eleve_jour: i16,
+    budget_jetons_personne_jour: i32,
+    observation_automatique: bool,
 }
 
 impl LigneReglage {
@@ -146,12 +169,15 @@ impl LigneReglage {
             quota_personnel_jour: self.quota_personnel_jour as u16,
             quota_famille_jour: self.quota_famille_jour as u16,
             quota_eleve_jour: self.quota_eleve_jour as u16,
+            budget_jetons_personne_jour: self.budget_jetons_personne_jour as u32,
+            observation_automatique: self.observation_automatique,
         }
     }
 }
 
 const COLONNES: &str = "actif, conservation_jours, mention_retirable, formation_obligatoire, plafond_mensuel_centimes, \
-                        quota_personnel_jour, quota_famille_jour, quota_eleve_jour";
+                        quota_personnel_jour, quota_famille_jour, quota_eleve_jour, \
+                        budget_jetons_personne_jour, observation_automatique";
 
 pub(crate) async fn lire_reglage(
     conn: &mut PgConnection,
@@ -213,6 +239,9 @@ fn controler(m: &IaReglageModif) -> Result<(), EntDbError> {
         if q > 1000 {
             return Err(refus("quota journalier hors limites (0 à 1000)"));
         }
+    }
+    if m.budget_jetons_personne_jour.is_some_and(|b| b > 10_000_000) {
+        return Err(refus("budget de jetons hors limites (0 à 10 000 000)"));
     }
     Ok(())
 }
@@ -288,6 +317,12 @@ impl PgEnt {
             quota_personnel_jour: m.quota_personnel_jour.unwrap_or(avant.quota_personnel_jour),
             quota_famille_jour: m.quota_famille_jour.unwrap_or(avant.quota_famille_jour),
             quota_eleve_jour: m.quota_eleve_jour.unwrap_or(avant.quota_eleve_jour),
+            budget_jetons_personne_jour: m
+                .budget_jetons_personne_jour
+                .unwrap_or(avant.budget_jetons_personne_jour),
+            observation_automatique: m
+                .observation_automatique
+                .unwrap_or(avant.observation_automatique),
         };
         if apres == avant {
             tx.commit().await.map_err(db)?;
@@ -296,7 +331,7 @@ impl PgEnt {
         sqlx::query(
             "UPDATE ent_ia_reglage SET actif = $2, conservation_jours = $3, mention_retirable = $4, formation_obligatoire = $5, \
                 plafond_mensuel_centimes = $6, quota_personnel_jour = $7, quota_famille_jour = $8, quota_eleve_jour = $9, \
-                modifie_par = $10, updated_at = now() WHERE etablissement_id = $1",
+                modifie_par = $10, budget_jetons_personne_jour = $11, observation_automatique = $12, updated_at = now() WHERE etablissement_id = $1",
         )
         .bind(etab)
         .bind(apres.actif)
@@ -308,6 +343,8 @@ impl PgEnt {
         .bind(apres.quota_famille_jour as i16)
         .bind(apres.quota_eleve_jour as i16)
         .bind(acteur)
+        .bind(apres.budget_jetons_personne_jour as i32)
+        .bind(apres.observation_automatique)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -343,6 +380,14 @@ impl PgEnt {
                 avant.quota_famille_jour != apres.quota_famille_jour,
             ),
             (
+                "observation_automatique",
+                avant.observation_automatique != apres.observation_automatique,
+            ),
+            (
+                "budget_jetons_personne_jour",
+                avant.budget_jetons_personne_jour != apres.budget_jetons_personne_jour,
+            ),
+            (
                 "quota_eleve_jour",
                 avant.quota_eleve_jour != apres.quota_eleve_jour,
             ),
@@ -370,13 +415,40 @@ impl PgEnt {
         role: &str,
         actif: bool,
         modele: &str,
+        reference: Option<&str>,
     ) -> Result<bool, EntDbError> {
         self.ia_exiger(etab, acteur, role, Action::IaParametrer)
             .await?;
         if !ent_ia::fournisseur_autorise("mistral") {
             return Err(refus("fournisseur non autorisé"));
         }
+        let reference = reference.map(str::trim).filter(|r| !r.is_empty());
+        if reference.is_some_and(|r| r.chars().count() > 200) {
+            return Err(refus("référence de contrat trop longue (200 caractères au plus)"));
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Rien ne se branche sans les deux déclarations de l'établissement : analyse d'impact et contrat.
+        let reference: Option<String> = if actif {
+            let contrat: Option<String> = match reference {
+                Some(r) => Some(r.to_string()),
+                None => sqlx::query_scalar(
+                    "SELECT reference_contrat FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $1 \
+                       AND fournisseur_code = 'mistral' AND reference_contrat IS NOT NULL ORDER BY actif_du DESC LIMIT 1",
+                )
+                .bind(etab)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?,
+            };
+            if !Self::ia_aipd_attestee(&mut tx, etab).await? || contrat.is_none() {
+                return Err(refus(
+                    "avant de brancher le fournisseur, attestez l'analyse d'impact et enregistrez la référence du contrat (réglages de la traduction de l'assistant)",
+                ));
+            }
+            contrat
+        } else {
+            None
+        };
         sqlx::query("UPDATE ent_ia_fournisseur_autorise SET actif_au = now() + interval '1 millisecond' WHERE etablissement_id = $1 AND classe = 'standard' AND actif_au IS NULL")
             .bind(etab)
             .execute(&mut *tx)
@@ -385,13 +457,12 @@ impl PgEnt {
         if actif {
             sqlx::query(
                 "INSERT INTO ent_ia_fournisseur_autorise (id, etablissement_id, classe, fournisseur_code, modele_code, actif_du, reference_contrat) \
-                 VALUES ($1,$2,'standard','mistral',$3, now() + interval '2 milliseconds', \
-                    (SELECT reference_contrat FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $2 \
-                        AND fournisseur_code = 'mistral' AND reference_contrat IS NOT NULL ORDER BY actif_du DESC LIMIT 1))",
+                 VALUES ($1,$2,'standard','mistral',$3, now() + interval '2 milliseconds', $4)",
             )
             .bind(Uuid::new_v4())
             .bind(etab)
             .bind(modele)
+            .bind(reference)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
@@ -461,6 +532,33 @@ impl PgEnt {
         Ok(())
     }
 
+    async fn ia_aipd_attestee(conn: &mut sqlx::PgConnection, etab: Uuid) -> Result<bool, EntDbError> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_ia_reglage WHERE etablissement_id = $1 AND aipd_attestee_le IS NOT NULL)",
+        )
+        .bind(etab)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)
+    }
+
+    /// Porte de l'envoi : vrai seulement si l'analyse d'impact est attestée **et** le contrat du fournisseur en vigueur
+    /// déclaré. Relu à chaque envoi : retirer l'un des deux coupe tout de suite.
+    pub async fn ia_envoi_declare(&self, etab: Uuid) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let aipd = Self::ia_aipd_attestee(&mut tx, etab).await?;
+        let contrat: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $1 AND classe = 'standard' \
+               AND actif_au IS NULL AND reference_contrat IS NOT NULL)",
+        )
+        .bind(etab)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(aipd && contrat)
+    }
+
     /// Atteste (ou retire l'attestation) que l'analyse d'impact est faite (`ia.parametrer`) : date et auteur.
     pub async fn ia_attester_aipd(
         &self,
@@ -512,7 +610,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let m: Option<String> = sqlx::query_scalar(
             "SELECT modele_code FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $1 AND classe = 'standard' \
-             AND actif_du <= now() AND (actif_au IS NULL OR actif_au > now()) LIMIT 1",
+             AND actif_au IS NULL LIMIT 1",
         )
         .bind(etab)
         .fetch_optional(&mut *tx)
@@ -628,8 +726,8 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let reglage = lire_reglage(&mut tx, etab, false).await?;
-        let appels = lire_consommation(&mut tx, etab, acteur).await?.appels_aujourdhui;
-        if appels >= i64::from(reglage.quota_jour(profil)) {
+        let conso = lire_consommation(&mut tx, etab, acteur).await?;
+        if quota_du_jour_atteint(&reglage, profil, &conso) {
             return Ok(None);
         }
         compter_appel(&mut tx, etab, acteur, tache_code, &MesureIa::default()).await?;
@@ -973,11 +1071,23 @@ impl PgEnt {
                 return Ok(Err(Refus::FormationRequise));
             }
         }
-        let ouvertures = Self::ia_ouvertures(&mut tx, etab).await?;
+        let mut ouvertures = Self::ia_ouvertures(&mut tx, etab).await?;
+        // Tâche en observation (AST-244) : fermée à tous, sauf à qui règle l'assistant.
+        if crate::ia_observation::en_observation(&mut tx, etab, tache_code).await?
+            && !self.a_action_etablissement(etab, acteur, role, Action::IaParametrer).await?
+        {
+            ouvertures.retain(|o| !(o.tache_code == tache_code && o.profil == profil));
+            ouvertures.push(Ouverture {
+                tache_code: tache_code.to_string(),
+                profil,
+                ouverte: false,
+                niveau_minimal: None,
+            });
+        }
         let fournisseur_disponible: bool = if tache.avec_modele {
             sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $1 AND classe = $2 \
-                 AND actif_du <= now() AND (actif_au IS NULL OR actif_au > now()))",
+                 AND actif_au IS NULL)",
             )
             .bind(etab)
             .bind(tache.classe.code())
@@ -996,8 +1106,7 @@ impl PgEnt {
         // Dépassement : arrêt propre du **modèle** seulement ; le déterministe continue (R-CH25).
         let plafond_atteint = tache.avec_modele
             && conso.cout_estime_mois_centimes >= u64::from(reglage.plafond_mensuel_centimes);
-        let quota_atteint =
-            tache.avec_modele && conso.appels_aujourdhui >= i64::from(reglage.quota_jour(profil));
+        let quota_atteint = tache.avec_modele && quota_du_jour_atteint(&reglage, profil, &conso);
         let etat = Etat {
             reglage: &reglage,
             ouvertures: &ouvertures,

@@ -40,13 +40,17 @@ struct Ligne {
     creance_centimes: i64,
     nb_pieces: i32,
     perte_centimes: Option<i64>,
+    plan_numero: Option<i64>,
     decision_motif: Option<String>,
     ouvert_le: DateTime<Utc>,
     decision_le: Option<DateTime<Utc>>,
 }
 
 const SELECT: &str = "SELECT u.id, u.numero, u.foyer_id, fo.libelle AS foyer, u.commission, u.date_recevabilite, u.date_bodacc, u.statut,
-        u.creance_centimes, u.nb_pieces, u.perte_centimes, u.decision_motif, u.ouvert_le, u.decision_le
+        u.creance_centimes, u.nb_pieces, u.perte_centimes,
+        (SELECT p.numero FROM ent_pay_plan p WHERE p.etablissement_id = u.etablissement_id AND p.surendettement_id = u.id
+           AND p.statut IN ('actif', 'revocation_proposee')) AS plan_numero,
+        u.decision_motif, u.ouvert_le, u.decision_le
    FROM ent_pay_surendettement u LEFT JOIN ent_foyer fo ON fo.id = u.foyer_id AND fo.etablissement_id = u.etablissement_id";
 
 /// Dates limites tant que la procédure est en cours (`ouvert`, `plan` ou `mesures`).
@@ -74,6 +78,7 @@ fn dto(l: Ligne) -> SurendettementDto {
         creance_centimes: l.creance_centimes,
         nb_pieces: l.nb_pieces,
         perte_centimes: l.perte_centimes,
+        plan_numero: l.plan_numero,
         decision_motif: l.decision_motif,
         ouvert_le: l.ouvert_le,
         decision_le: l.decision_le,
@@ -82,14 +87,15 @@ fn dto(l: Ligne) -> SurendettementDto {
     }
 }
 
-/// Ce qui reste dû, à la date de recevabilité, sur les échéances du foyer antérieures ou égales à cette date.
-pub(crate) async fn etat_de_creance(
+/// Ce qui reste dû, à la date de recevabilité, sur les échéances du foyer antérieures ou égales à cette date, facture par facture
+/// (la plus ancienne d'abord).
+async fn creances_par_facture(
     conn: &mut sqlx::PgConnection,
     etab: Uuid,
     foyer: Uuid,
     recevabilite: NaiveDate,
-) -> Result<(i64, i32), EntDbError> {
-    let factures: Vec<FactureRow> = sqlx::query_as(&format!(
+) -> Result<Vec<(Uuid, i64)>, EntDbError> {
+    let mut factures: Vec<FactureRow> = sqlx::query_as(&format!(
         "{SELECT_FACTURE} WHERE f.etablissement_id = $1 AND f.foyer_id = $2 AND f.statut = 'emise' AND f.type_piece = 'facture'"
     ))
     .bind(etab)
@@ -97,7 +103,8 @@ pub(crate) async fn etat_de_creance(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    let (mut total, mut pieces) = (0i64, 0i32);
+    factures.sort_by_key(|f| (f.emise_at, f.id));
+    let mut out = Vec::new();
     for f in factures.iter().filter(|f| f.reste() > 0) {
         let es = echeances_couvertes(&mut *conn, etab, f).await?;
         let du: i64 = if es.is_empty() {
@@ -110,11 +117,74 @@ pub(crate) async fn etat_de_creance(
             es.iter().filter(|(e, _)| e.date_echeance <= recevabilite).map(|(e, couvert)| e.montant_centimes - couvert).sum()
         };
         if du > 0 {
-            total += du;
-            pieces += 1;
+            out.push((f.id, du));
         }
     }
-    Ok((total, pieces))
+    Ok(out)
+}
+
+pub(crate) async fn etat_de_creance(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+    recevabilite: NaiveDate,
+) -> Result<(i64, i32), EntDbError> {
+    let cs = creances_par_facture(conn, etab, foyer, recevabilite).await?;
+    Ok((cs.iter().map(|c| c.1).sum(), i32::try_from(cs.len()).unwrap_or(i32::MAX)))
+}
+
+/// Effacement : les créances gelées passent en perte (la plus ancienne d'abord), à hauteur du montant effacé.
+async fn passer_effacement_en_perte(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    foyer: Uuid,
+    recevabilite: NaiveDate,
+    montant: i64,
+) -> Result<(), EntDbError> {
+    let mut candidates = Vec::new();
+    for (facture, du) in creances_par_facture(&mut *conn, etab, foyer, recevabilite).await? {
+        let (deja,): (bool,) =
+            sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_pay_creance_perte WHERE etablissement_id = $1 AND facture_id = $2)")
+                .bind(etab)
+                .bind(facture)
+                .fetch_one(&mut *conn)
+                .await
+                .map_err(db)?;
+        if !deja {
+            candidates.push((facture, du));
+        }
+    }
+    let disponible: i64 = candidates.iter().map(|c| c.1).sum();
+    if montant > disponible {
+        return Err(EntDbError::ConflitDossierDetail(format!(
+            "le montant effacé dépasse ce qui reste dû à la date de recevabilité : {},{:02} €",
+            disponible / 100,
+            disponible % 100
+        )));
+    }
+    let mut reste = montant;
+    for (facture, du) in candidates {
+        if reste <= 0 {
+            break;
+        }
+        let part = du.min(reste);
+        reste -= part;
+        sqlx::query(
+            "INSERT INTO ent_pay_creance_perte (id, etablissement_id, facture_id, montant_centimes, motif, decide_par, recevabilite)
+             VALUES ($1, $2, $3, $4, 'Effacement (surendettement)', $5, $6)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(facture)
+        .bind(part)
+        .bind(actor)
+        .bind(recevabilite)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    }
+    Ok(())
 }
 
 /// Ce qui reste dû sur des échéances **gelées** (antérieures ou égales à la dernière recevabilité, procédure close ou non) : ni plan
@@ -304,6 +374,12 @@ impl PgEnt {
             (_, Some(_)) => return Err(invalide("seul un effacement porte un montant perdu")),
             _ => None,
         };
+        let echeancier = match (decision, &b.echeancier) {
+            ("plan", None) => return Err(invalide("un plan porte son échéancier : nombre de mensualités et première date")),
+            ("plan" | "mesures", e) => e.as_ref(),
+            (_, Some(_)) => return Err(invalide("seuls un plan ou des mesures portent un échéancier")),
+            _ => None,
+        };
         let mut tx = self.fin_tx(etab).await?;
         let l = Self::une(&mut tx, etab, id).await?;
         verrou_foyer(&mut tx, etab, l.foyer_id).await?;
@@ -343,6 +419,14 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        // La décision remplace tout plan en cours ; un effacement passe en perte ce qui est gelé.
+        crate::paiements_plans::remplacer_par_la_commission(&mut tx, etab, actor, l.foyer_id).await?;
+        if let Some(p) = perte {
+            passer_effacement_en_perte(&mut tx, etab, actor, l.foyer_id, l.date_recevabilite, p).await?;
+        }
+        if let Some(e) = echeancier {
+            crate::paiements_plans::creer_plan_commission_tx(&mut tx, etab, actor, l.foyer_id, id, &l.commission, e).await?;
+        }
         evt(&mut tx, etab, &format!("{EVT_SURENDETTEMENT}_decision"), id, Some(actor), &[]).await?;
         journaliser_tx(
             &mut tx,

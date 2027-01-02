@@ -127,6 +127,43 @@ public struct DemandePretCdi: Decodable, Equatable, Identifiable, Sendable {
 
 struct DemanderPretCdiBody: Encodable { let codeBarres: String }
 
+/// CDI-195 : un créneau réservable, et ma place s'il y en a une.
+public struct PlaceCdi: Decodable, Equatable, Sendable {
+    public let jour: String
+    public let debut: String
+    public let fin: String
+    public let restantes: Int
+    public let empechement: String?
+    public let maVenue: String?
+
+    public var jourEtHeure: String { "\(jour) \(debut)" }
+}
+
+struct ReserverPlaceCdiBody: Encodable {
+    let jour: String
+    let debut: String
+    let fin: String
+}
+
+/// Manuels scolaires d'un élève : ses exemplaires, et la réception à confirmer s'il y en a une demandée.
+public struct ManuelCdi: Decodable, Equatable, Sendable {
+    public let titre: String
+    public let codeBarres: String
+}
+
+public struct AccuseManuelsCdi: Decodable, Equatable, Sendable {
+    public let id: String
+    public let liste: [String]
+    public let demandeLe: String
+    public let accuseLe: String?
+}
+
+/// `GET /cdi/moi/manuels` et `GET /cdi/enfants/{eleve_id}/manuels`.
+public struct ManuelsEleveCdi: Decodable, Equatable, Sendable {
+    public let manuels: [ManuelCdi]
+    public let accuse: AccuseManuelsCdi?
+}
+
 public extension Module {
     static let cdi = Module(id: "cdi", titre: "CDI", ordre: 185, symbole: "books.vertical")
 }
@@ -136,7 +173,34 @@ public extension ApiClient {
 
     func pretsEnfantCdi(_ eleveId: String) async throws -> PretsEnfantCdi { try await get("/cdi/enfants/\(seg(eleveId))/prets") }
 
+    /// Titres en retard de plus de trois semaines, seulement avant 15 ans et si l'établissement l'a réglé (le serveur décide).
+    func titresEnRetardCdi(_ eleveId: String) async throws -> [String] { try await get("/cdi/enfants/\(seg(eleveId))/retards") }
+
+    /// Le parent demande les titres empruntés : le documentaliste répond par la messagerie.
+    func demanderTitresCdi(_ eleveId: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/cdi/enfants/\(seg(eleveId))/titres/demande", corps: nil, cle: cle)
+    }
+
+    func mesManuelsCdi() async throws -> ManuelsEleveCdi { try await get("/cdi/moi/manuels") }
+
+    func manuelsEnfantCdi(_ eleveId: String) async throws -> ManuelsEleveCdi { try await get("/cdi/enfants/\(seg(eleveId))/manuels") }
+
+    /// « J'ai bien reçu ces manuels » : par l'élève ou un titulaire de l'autorité parentale.
+    func accuserManuelsCdi(_ accuseId: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/cdi/manuels/accuses/\(seg(accuseId))/confirmation", corps: nil, cle: cle)
+    }
+
     func chercherNoticesCdi(_ texte: String) async throws -> [NoticeCdi] { try await get("/cdi/notices?q=\(q(texte))&limite=20") }
+
+    func placesCdi() async throws -> [PlaceCdi] { try await get("/cdi/moi/places") }
+
+    func reserverPlaceCdi(_ p: PlaceCdi, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/cdi/moi/places", corps: try Self.encodeur.encode(ReserverPlaceCdiBody(jour: p.jour, debut: p.debut, fin: p.fin)), cle: cle)
+    }
+
+    func annulerPlaceCdi(_ venueId: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/cdi/moi/places/\(seg(venueId))/annulation", corps: Data("{}".utf8), cle: cle)
+    }
 
     func infosCdi() async throws -> InfosCdi { try await get("/cdi/infos") }
 
@@ -202,6 +266,9 @@ public enum Cdi {
     /// Une réservation n'a de sens que si tous les exemplaires sont sortis (le serveur refuse sinon).
     public static func reservable(_ n: NoticeCdi) -> Bool { n.exemplaires > 0 && n.disponibles == 0 }
 
+    public static let phraseViePrivee =
+        "Pour sa vie privée, le titre des documents empruntés par votre enfant n'est pas affiché, sauf, avant 15 ans, après un long retard."
+
     public static func libelleFamille(_ p: PretsEnfantCdi) -> String {
         if p.enCours == 0 { return "Aucun prêt en cours" }
         let s = p.enCours > 1 ? "s" : ""
@@ -214,6 +281,23 @@ public enum Cdi {
         case "refusee": return "Refusée" + (d.motifRefus.map { " : \($0)" } ?? "")
         default: return d.etat
         }
+    }
+
+    public static func libellePlace(_ p: PlaceCdi) -> String { "\(jour(p.jour)) de \(p.debut.prefix(5)) à \(p.fin.prefix(5))" }
+
+    public static func detailPlace(_ p: PlaceCdi) -> String {
+        if p.maVenue != nil { return "Réservée" }
+        if let e = p.empechement { return e }
+        return "\(p.restantes) place\(p.restantes > 1 ? "s" : "")"
+    }
+
+    public static func intentionPlace(_ p: PlaceCdi) -> String { "cdi-place:\(p.jour):\(p.debut)" }
+
+    public static func intentionManuels(_ accuseId: String) -> String { "cdi-manuels:\(accuseId)" }
+
+    public static func phraseAccuse(_ a: AccuseManuelsCdi) -> String {
+        if let le = a.accuseLe { return "Réception confirmée le \(jour(le))" }
+        return "Le CDI attend votre confirmation depuis le \(jour(a.demandeLe))."
     }
 
     public static func intentionDemande(_ code: String) -> String { "cdi-demande:\(code)" }

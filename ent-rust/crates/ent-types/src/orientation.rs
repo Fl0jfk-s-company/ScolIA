@@ -313,6 +313,9 @@ pub struct DecisionDto {
     pub motif_avenant: Option<String>,
     pub decide_le: DateTime<Utc>,
     pub limite_reponse: NaiveDate,
+    /// Qui a signé, avec la mention de délégation s'il y en a une.
+    #[serde(default)]
+    pub signature: Option<String>,
     /// `accepte`, `refuse`, `constatee` (silence constaté par la direction) ou absente. Rien n'est déduit d'un délai.
     pub reponse: Option<String>,
     pub reponse_motif: Option<String>,
@@ -360,6 +363,9 @@ pub struct PieceAppelDto {
     pub id: Uuid,
     pub libelle: String,
     pub recue_le: Option<NaiveDate>,
+    /// Pièce de santé : elle ne figure pas dans le dossier téléchargé, elle est remise sous pli.
+    #[serde(default)]
+    pub sous_pli: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -390,13 +396,35 @@ pub struct MembreCommissionDto {
     pub id: Uuid,
     pub nom: String,
     pub qualite: String,
+    /// Adresse du membre : elle permet de lui ouvrir un accès borné au dossier.
+    #[serde(default)]
+    pub courriel: Option<String>,
+    #[serde(default)]
+    pub envoye_le: Option<DateTime<Utc>>,
+    /// Consultations du dossier par ce membre.
+    #[serde(default)]
+    pub consultations: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MembreSaisieDto {
     pub nom: String,
     pub qualite: String,
+    #[serde(default)]
+    pub courriel: Option<String>,
 }
+
+/// Ce qu'un membre de commission voit avant son code : rien sur l'enfant.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CommissionPublicDto {
+    pub etablissement: String,
+    pub commission_le: NaiveDate,
+    /// Dernier jour d'accès (séance + 7 jours).
+    pub jusqu_au: NaiveDate,
+}
+
+/// Information des familles sur le traitement de leurs données (RGPD art. 13), jointe à la fiche de dialogue.
+pub const INFORMATION_ORIENTATION: &str = "Vos données : l'établissement traite les vœux, avis, décisions et appels d'orientation pour remplir sa mission (code de l'éducation, art. D. 331-31 et suivants). Ils sont lus par la direction, les personnels chargés de l'orientation, le professeur principal et, en cas d'appel, la commission d'appel. Ils sont conservés le temps prévu pour le dossier scolaire. Vous pouvez y accéder, les faire rectifier ou demander des précisions auprès de l'établissement et de son délégué à la protection des données, et saisir la CNIL.";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EntretienSaisieDto {
@@ -492,6 +520,12 @@ pub struct RedoublementSaisieDto {
     /// PDF en base64 (second redoublement au collège).
     #[serde(default)]
     pub accord_dasen: Option<String>,
+    /// Au collège, sans historique : l'élève a-t-il déjà redoublé ? Jamais supposé « non » (R-B32).
+    #[serde(default)]
+    pub deja_redouble: Option<bool>,
+    /// Comment la réponse a été vérifiée.
+    #[serde(default)]
+    pub verification: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

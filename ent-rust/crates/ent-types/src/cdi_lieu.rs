@@ -12,6 +12,35 @@ pub struct CreneauCdiDto {
     pub debut: NaiveTime,
     pub fin: NaiveTime,
     pub jauge: i32,
+    /// Les élèves peuvent y réserver leur place (CDI-195).
+    #[serde(default = "oui")]
+    pub reservable: bool,
+}
+
+fn oui() -> bool {
+    true
+}
+
+/// CDI-195 : un créneau réservable, vu par l'élève.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaceCdiDto {
+    pub jour: NaiveDate,
+    pub debut: NaiveTime,
+    pub fin: NaiveTime,
+    pub restantes: i32,
+    /// Pourquoi je ne peux pas réserver.
+    #[serde(default)]
+    pub empechement: Option<String>,
+    /// Ma venue sur ce créneau, s'il y en a une.
+    #[serde(default)]
+    pub ma_venue: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ReserverPlaceDto {
+    pub jour: NaiveDate,
+    pub debut: NaiveTime,
+    pub fin: NaiveTime,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -20,6 +49,8 @@ pub struct NouveauCreneauCdi {
     pub debut: NaiveTime,
     pub fin: NaiveTime,
     pub jauge: i32,
+    #[serde(default = "oui")]
+    pub reservable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,7 +85,7 @@ pub struct VenueCdiDto {
     pub eleve: String,
     pub debut: NaiveTime,
     pub fin: NaiveTime,
-    /// `envoi_vs` ou `spontane`.
+    /// `envoi_vs`, `spontane` ou `reservation`.
     pub source: String,
     /// `attendu`, `present`, `parti` ou `annule`.
     pub statut: String,
@@ -150,4 +181,28 @@ pub struct SommePerteCdiDto {
     pub montant_centimes: i32,
     #[serde(default)]
     pub reference_externe: String,
+}
+
+/// Passages d'un jour de semaine (1 = lundi) à une heure d'arrivée.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaseFrequentationDto {
+    pub jour_semaine: i16,
+    pub heure: i16,
+    pub passages: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrequentationCdiDto {
+    pub passages: i64,
+    /// Élèves distincts ; absent en dessous de cinq.
+    pub eleves: Option<i64>,
+    pub envoyes_par_la_vie_scolaire: i64,
+    pub jours_ouverts: i64,
+    pub cases: Vec<CaseFrequentationDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglageNonArrivesDto {
+    pub actif: bool,
+    pub minutes: i16,
 }

@@ -374,8 +374,14 @@ fn Participants(f: FicheConseilDto, ecriture: Ecriture) -> impl IntoView {
                 {f.participants.into_iter().enumerate().map(|(i, p)| {
                     let presence = RwSignal::new(p.presence.clone());
                     let user_id = p.user_id;
+                    let delegue = p.role.starts_with("delegue_");
+                    let confidentialite = RwSignal::new(p.confidentialite_acceptee);
                     let noter = Callback::new(move |_| {
-                        let body = EmargementDto { user_id, presence: presence.get_untracked() };
+                        let body = EmargementDto {
+                            user_id,
+                            presence: presence.get_untracked(),
+                            confidentialite: delegue && confidentialite.get_untracked(),
+                        };
                         ecriture.lancer(async move {
                             session::client().conseil_emarger(id, &body).await?;
                             Ok("Présence notée.".into())
@@ -389,9 +395,11 @@ fn Participants(f: FicheConseilDto, ecriture: Ecriture) -> impl IntoView {
                         <li class="jvs-ligne">
                             <span>{p.nom.clone()}</span>
                             <span class="texte-attenue">{libelle_role(&p.role)}</span>
+                            {(delegue && p.confidentialite_acceptee).then(|| view! { <Badge libelle="Confidentialité acceptée" ton=TonEtat::Ok/> })}
                             {if emarge {
                                 view! {
                                     <Selection id=format!("cc-pres-{i}") libelle=format!("Présence de {}", p.nom) valeur=presence options=choix/>
+                                    {delegue.then(|| view! { <Case id=format!("cc-conf-{i}") libelle="Obligation de confidentialité rappelée et acceptée" coche=confidentialite/> })}
                                     <Bouton variante=Variante::Discret on_click=noter>"Noter"</Bouton>
                                 }.into_any()
                             } else {
@@ -553,7 +561,7 @@ fn Eleve(
                         }).collect_view()}
                     </ul>
                     {preparation.then(|| view! { <Contribution conseil=id eleve=eleve_id miens=miens.clone() prefixe=prefixe.clone() ecriture=ecriture/> })}
-                    {examinable.then(|| view! { <Examen conseil=id eleve=eleve_id examen=examen.clone() mentions=f.mentions.clone() prefixe=prefixe.clone() ecriture=ecriture/> })}
+                    {examinable.then(|| view! { <Examen delegue_concerne=e.delegue_concerne conseil=id eleve=eleve_id examen=examen.clone() mentions=f.mentions.clone() prefixe=prefixe.clone() ecriture=ecriture/> })}
                 </details>
             })}
         </li>
@@ -604,6 +612,9 @@ fn ContenuDossier(d: DossierEleveDto) -> impl IntoView {
                 </li>
             }).collect_view()}
         </ul>
+        {(!d.voeux.is_empty()).then(|| view! {
+            <p><strong>"Vœux de l'élève : "</strong>{d.voeux.join(", ")}</p>
+        })}
         {(!d.mentions_passees.is_empty()).then(|| view! {
             <p><strong>"Conseils précédents"</strong></p>
             <ul class="jvs-liste">
@@ -715,6 +726,7 @@ fn Contribution(
 /// Examen d'un élève en séance.
 #[component]
 fn Examen(
+    delegue_concerne: bool,
     conseil: Uuid,
     eleve: Uuid,
     examen: Option<ExamenDto>,
@@ -730,7 +742,8 @@ fn Examen(
     let motif = champ(x.as_ref().map(|x| x.proposition_motif.clone()));
     let pourquoi = RwSignal::new(String::new());
     let deja = x.as_ref().is_some_and(|x| x.etat == "arrete");
-    let sortis = RwSignal::new(x.as_ref().is_some_and(|x| x.delegues_sortis));
+    // BUL-463 : proposé pour un délégué ou l'enfant d'un délégué ; le président peut le décocher.
+    let sortis = RwSignal::new(x.as_ref().map_or(delegue_concerne, |x| x.delegues_sortis));
     let cases: Vec<(Uuid, String, RwSignal<bool>)> = mentions
         .iter()
         .map(|m| {
@@ -854,6 +867,26 @@ fn Proces(d: Donnees, pv: PvApercuDto, ecriture: Ecriture) -> impl IntoView {
             Ok("Synthèse des délégués validée.".into())
         });
     });
+    let clore = Callback::new(move |_| {
+        ecriture.lancer(async move {
+            session::client().conseil_clore(id).await?;
+            Ok("Conseil clos.".into())
+        });
+    });
+    let telecharger = Callback::new(move |_| {
+        leptos::task::spawn_local(async move {
+            let r = match session::client().conseil_pv_pdf(id).await {
+                Ok(o) => crate::noyau::telechargement::enregistrer_telechargement(
+                    "proces-verbal.pdf",
+                    "application/pdf",
+                    &o,
+                ),
+                Err(e) => Err(crate::noyau::ecriture::message_echec(e)),
+            };
+            ecriture.erreur.set(r.err());
+        });
+    });
+    let a_clore = preside && valide && s_valide && d.fiche.conseil.etat == "tenu";
     view! {
         <h2>"Procès-verbal"</h2>
         <p class="texte-attenue">{format!("{} présent(s), {} excusé(s), {} absent(s), {} élève(s) examiné(s).", pv.presents.len(), pv.excuses.len(), pv.absents.len(), pv.decisions.len())}</p>
@@ -862,6 +895,7 @@ fn Proces(d: Donnees, pv: PvApercuDto, ecriture: Ecriture) -> impl IntoView {
                 <Badge libelle="Validé" ton=TonEtat::Ok/>
                 <p>{synthese.get_untracked()}</p>
                 <p>{interventions.get_untracked()}</p>
+                <Bouton variante=Variante::Secondaire on_click=telecharger>"Télécharger le procès-verbal (PDF)"</Bouton>
             }.into_any()
         } else {
             view! {
@@ -890,5 +924,9 @@ fn Proces(d: Donnees, pv: PvApercuDto, ecriture: Ecriture) -> impl IntoView {
                 </div>
             }.into_any()
         }}
+        {a_clore.then(|| view! {
+            <p class="texte-attenue">"Le procès-verbal et la synthèse sont validés. Clore le conseil le fige définitivement."</p>
+            <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=clore>"Clore le conseil"</Bouton>
+        })}
     }
 }

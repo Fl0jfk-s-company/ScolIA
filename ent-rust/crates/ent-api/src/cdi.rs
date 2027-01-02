@@ -73,6 +73,10 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/series-classe/{id}/transfert", post(transferer_serie))
         .route("/cdi/series-classe/{id}/bilan", get(bilan_serie))
         .route("/cdi/moi/prets", get(mes_prets))
+        .route("/cdi/moi/places", get(mes_places).post(reserver_place))
+        .route("/cdi/lieu/frequentation", get(frequentation))
+        .route("/cdi/lieu/reglage-non-arrives", get(reglage_non_arrives).post(poser_reglage_non_arrives))
+        .route("/cdi/moi/places/{id}/annulation", post(annuler_place))
         .route("/cdi/moi/demandes-pret", get(mes_demandes).post(demander_pret))
         .route("/cdi/demandes-pret", get(demandes_pret))
         .route("/cdi/demandes-pret/{id}/validation", post(valider_demande))
@@ -103,6 +107,9 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/pertes/{id}/issue", post(clore_perte))
         .route("/cdi/pertes/{id}/somme", post(somme_perte))
         .route("/cdi/export-unimarc", get(exporter_unimarc))
+        .route("/cdi/imports", get(lots_import))
+        .route("/cdi/imports/{id}/annulation", post(annuler_lot_import))
+        .route("/cdi/numeros/{id}/articles", get(articles).post(ajouter_article))
         .route("/cdi/bareme", get(bareme).put(regler_bareme))
         .route("/cdi/bareme/seances/{id}", post(inscrire_bareme))
         .route("/cdi/manuels", get(manuels_reference))
@@ -459,6 +466,44 @@ async fn prolonger_pret(State(st): State<AppState>, s: EntSession, Path(id): Pat
 
 async fn delier_prets(State(st): State<AppState>, s: EntSession) -> Res<Json<serde_json::Value>> {
     json(st.ent.cdi_prets_delier_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(|n| serde_json::json!({ "deliés": n })))
+}
+
+async fn mes_places(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_types::cdi_lieu::PlaceCdiDto>>> {
+    json(st.ent.cdi_places_for_actor(&crate::referentiel::acteur(&s)).await)
+}
+
+async fn reserver_place(State(st): State<AppState>, s: EntSession, Json(d): Json<ent_types::cdi_lieu::ReserverPlaceDto>) -> Res<Json<serde_json::Value>> {
+    json(st.ent.cdi_place_reserver_for_actor(&crate::referentiel::acteur(&s), d).await.map(|()| serde_json::json!({})))
+}
+
+async fn annuler_place(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<serde_json::Value>> {
+    json(st.ent.cdi_place_annuler_for_actor(&crate::referentiel::acteur(&s), id).await.map(|()| serde_json::json!({})))
+}
+
+#[derive(serde::Deserialize)]
+struct PeriodeFrequentation {
+    du: chrono::NaiveDate,
+    au: chrono::NaiveDate,
+}
+
+async fn frequentation(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(p): Query<PeriodeFrequentation>,
+) -> Res<Json<ent_types::cdi_lieu::FrequentationCdiDto>> {
+    json(st.ent.cdi_frequentation_for_actor(s.etablissement_id, s.user_id, &s.role, p.du, p.au).await)
+}
+
+async fn reglage_non_arrives(State(st): State<AppState>, s: EntSession) -> Res<Json<ent_types::cdi_lieu::ReglageNonArrivesDto>> {
+    json(st.ent.cdi_reglage_non_arrives_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn poser_reglage_non_arrives(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(d): Json<ent_types::cdi_lieu::ReglageNonArrivesDto>,
+) -> Res<Json<serde_json::Value>> {
+    json(st.ent.cdi_reglage_non_arrives_poser_for_actor(s.etablissement_id, s.user_id, &s.role, d).await.map(|()| serde_json::json!({})))
 }
 
 async fn mes_prets(State(st): State<AppState>, s: EntSession) -> Res<Json<ent_db::cdi_reservation::MesPrets>> {
@@ -838,4 +883,33 @@ async fn bulletiner(State(state): State<AppState>, s: EntSession, Path(id): Path
 
 async fn importer_unimarc(State(state): State<AppState>, s: EntSession, Json(b): Json<ImportUnimarcCdi>) -> Res<Json<ResultatImportCdi>> {
     json(state.ent.cdi_importer_unimarc_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
+}
+
+async fn lots_import(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_types::cdi_stock::LotImportCdiDto>>> {
+    json(st.ent.cdi_lots_import_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn annuler_lot_import(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ent_types::cdi_stock::AnnulationImportCdiDto>> {
+    json(st.ent.cdi_lot_annuler_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn articles(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ent_types::cdi_periodiques::ArticleCdiDto>>> {
+    json(st.ent.cdi_articles_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn ajouter_article(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::cdi_periodiques::ArticleCdiBody>,
+) -> Res<Json<Uuid>> {
+    json(st.ent.cdi_article_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b).await)
 }

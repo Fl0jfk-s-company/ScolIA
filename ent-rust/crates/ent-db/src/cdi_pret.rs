@@ -179,6 +179,28 @@ pub(crate) async fn fait_pret(c: &mut PgConnection, etab: Uuid, pret: Option<Uui
     Ok(())
 }
 
+/// Les cinq catégories et leurs valeurs par défaut, sans toucher à une catégorie déjà réglée.
+pub(crate) async fn amorcer_categories_tx(tx: &mut sqlx::PgConnection, etab: Uuid) -> Result<(), EntDbError> {
+    for c in CategorieEmprunteur::TOUS {
+        let (max, duree, prol) = regle_par_defaut(*c);
+        sqlx::query(
+            "INSERT INTO ent_pret_categorie (id, etablissement_id, code, libelle, max_documents, duree_jours, prolongations)
+             VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (etablissement_id, code) DO NOTHING",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(c.code())
+        .bind(libelle_categorie(*c))
+        .bind(max)
+        .bind(duree)
+        .bind(prol)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+    }
+    Ok(())
+}
+
 impl PgEnt {
     pub(crate) async fn pret_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
         if self.a_action_etablissement(etab, acteur, role, action).await? {
@@ -195,23 +217,7 @@ impl PgEnt {
     pub async fn cdi_categories_amorcer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<CategorieVue>, EntDbError> {
         self.pret_exiger(etab, acteur, role, Action::CdiParametrer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        for c in CategorieEmprunteur::TOUS {
-            let (max, duree, prol) = regle_par_defaut(*c);
-            sqlx::query(
-                "INSERT INTO ent_pret_categorie (id, etablissement_id, code, libelle, max_documents, duree_jours, prolongations)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (etablissement_id, code) DO NOTHING",
-            )
-            .bind(Uuid::new_v4())
-            .bind(etab)
-            .bind(c.code())
-            .bind(libelle_categorie(*c))
-            .bind(max)
-            .bind(duree)
-            .bind(prol)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        }
+        amorcer_categories_tx(&mut tx, etab).await?;
         let rows = sqlx::query("SELECT * FROM ent_pret_categorie WHERE etablissement_id = $1 ORDER BY code").bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(rows.iter().map(categorie_depuis).collect())
@@ -304,13 +310,15 @@ impl PgEnt {
         if p.is_none() {
             return Err(introuvable());
         }
+        // Première carte : les catégories par défaut sont posées, sans attendre qu'on les amorce.
+        amorcer_categories_tx(&mut tx, etab).await?;
         let cat_id: Uuid = sqlx::query_scalar("SELECT id FROM ent_pret_categorie WHERE etablissement_id = $1 AND code = $2")
             .bind(etab)
             .bind(cat.code())
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?
-            .ok_or_else(|| conflit("catégories non initialisées : les amorcer d'abord"))?;
+            .ok_or_else(|| conflit("catégorie de prêt introuvable"))?;
         sqlx::query("UPDATE ent_pret_carte SET revoquee_le = now(), modifie_le = now() WHERE etablissement_id = $1 AND personne_id = $2 AND revoquee_le IS NULL")
             .bind(etab)
             .bind(personne_id)
@@ -412,6 +420,7 @@ impl PgEnt {
         let (personne, cat) = Self::porteur(&mut tx, etab, jeton, personne).await?;
         let ident = sqlx::query("SELECT nom, prenom FROM ent_personne WHERE id = $1 AND etablissement_id = $2").bind(personne).bind(etab).fetch_one(&mut *tx).await.map_err(db)?;
         let (en_cours, en_retard) = Self::comptes(&mut tx, etab, personne, domain_eleve::horloge::jour_paris()).await?;
+        self.cdi_consultation_noter(&mut tx, etab, acteur, personne, Utc::now()).await?;
         tx.commit().await.map_err(db)?;
         Ok(EmprunteurVue { personne_id: personne, nom: ident.get("nom"), prenom: ident.get("prenom"), categorie: cat.code, max_documents: cat.max_documents, en_cours, en_retard })
     }

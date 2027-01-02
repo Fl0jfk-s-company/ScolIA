@@ -809,6 +809,80 @@ async fn v5_ce06_une_moyenne_externe_vaut_moyenne_de_matiere_sans_double_compte(
         .await
         .unwrap();
     assert_eq!(liste.len(), 2);
+
+    // EVA-170 et EVA-171 : en attente ou non significative, la moyenne ne se calcule plus ; la direction seule dit « non
+    // significative » et la lève.
+    let pose = |statut: Option<&str>| PoserMoyenneStatutBody {
+        cours_id: w.cours_fr,
+        periode_id: w.t1,
+        statut: statut.map(String::from),
+    };
+    let prof_fr = autre_prof(&cast, &w);
+    ent.eva_v5_poser_moyenne_statut_for_actor(w.etab, prof_fr, PROF, jour(), a, &pose(Some("en_attente")))
+        .await
+        .unwrap();
+    assert_eq!(moyenne(&ent, &w, a, w.francais, w.t1, false).await, None);
+    let r = ent
+        .eva_v5_poser_moyenne_statut_for_actor(w.etab, prof_fr, PROF, jour(), a, &pose(Some("non_significative")))
+        .await;
+    assert!(matches!(r, Err(EntDbError::Forbidden)), "{r:?}");
+    ent.eva_v5_poser_moyenne_statut_for_actor(w.etab, w.direction, DIR, jour(), a, &pose(None))
+        .await
+        .unwrap();
+    assert_eq!(moyenne(&ent, &w, a, w.francais, w.t1, false).await, Some(12_000));
+
+    // Après l'arrêt, le professeur ne touche plus au statut ; la direction le peut encore.
+    arreter(&ent, &w, w.t1, w.classe_a).await;
+    let r = ent
+        .eva_v5_poser_moyenne_statut_for_actor(w.etab, prof_fr, PROF, jour(), a, &pose(Some("en_attente")))
+        .await;
+    assert!(matches!(r, Err(EntDbError::SaisieInvalide(_))), "{r:?}");
+    for statut in [Some("en_attente"), None] {
+        ent.eva_v5_poser_moyenne_statut_for_actor(w.etab, w.direction, DIR, jour(), a, &pose(statut))
+            .await
+            .unwrap();
+    }
+
+    // V16 : une appréciation sans moyenne exige un texte, se publie et se lit côté famille.
+    let appreciation = |texte: Option<&str>| SaisirMoyenneExterneBody {
+        appreciation_transcrite: texte.map(String::from),
+        motif: Some("Le conservatoire ne note pas".into()),
+        ..saisie(None, "appreciation")
+    };
+    let r = ent
+        .eva_v5_saisir_moyenne_externe_for_actor(w.etab, w.direction, DIR, ma.id, &appreciation(None))
+        .await;
+    assert!(matches!(r, Err(EntDbError::SaisieInvalide(_))), "{r:?}");
+    ent.eva_v5_saisir_moyenne_externe_for_actor(
+        w.etab,
+        w.direction,
+        DIR,
+        ma.id,
+        &appreciation(Some("Travail régulier.")),
+    )
+    .await
+    .unwrap();
+    let vue = ent
+        .eva_v5_enseignements_externes_for_actor(w.etab, w.direction, DIR, jour(), a)
+        .await
+        .unwrap();
+    let m = vue.iter().find(|e| e.id == ma.id).unwrap().moyennes[0].clone();
+    ent.eva_v5_publier_moyenne_externe_for_actor(
+        w.etab,
+        w.direction,
+        DIR,
+        m.id,
+        &PublierMoyenneExterneBody {
+            vue: VueMoyenneExterne { version: m.version },
+        },
+    )
+    .await
+    .unwrap();
+    let lues = ent
+        .eva_v5_appreciations_externes_famille_for_actor(w.etab, w.direction, DIR, a)
+        .await
+        .unwrap();
+    assert!(lues.len() == 1 && lues[0].appreciation == "Travail régulier.", "{lues:?}");
 }
 
 // ───────────────────────── CE-03 : élève parti ─────────────────────────

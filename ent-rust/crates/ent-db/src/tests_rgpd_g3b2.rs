@@ -236,9 +236,17 @@ async fn g3b2_parents_separes_adresse_protegee() {
     ));
     // Tout accepter : l'extrait devient remissible et le contenu remis est propre.
     for m in &brut.marquages {
-        ent.droits_masquage_decider(etab, dir, DIR, d.id, m.id, "masque", None)
-            .await
-            .unwrap();
+        ent.droits_masquage_decider(
+            etab,
+            dir,
+            DIR,
+            d.id,
+            m.id,
+            "masque",
+            Some("donnée d'un tiers"),
+        )
+        .await
+        .unwrap();
     }
     let apres = ent.droits_extraits(etab, dir, DIR, d.id).await.unwrap();
     assert_eq!(apres[0].masquages_a_decider, 0);
@@ -367,9 +375,17 @@ async fn g3b2_decision_reportee_a_la_nouvelle_version() {
         .await
         .unwrap();
     for m in &c.marquages {
-        ent.droits_masquage_decider(etab, dir, DIR, d.id, m.id, "masque", None)
-            .await
-            .unwrap();
+        ent.droits_masquage_decider(
+            etab,
+            dir,
+            DIR,
+            d.id,
+            m.id,
+            "masque",
+            Some("donnée d'un tiers"),
+        )
+        .await
+        .unwrap();
     }
     let e2 = ent
         .droits_extrait_assembler(etab, dir, DIR, d.id, None)
@@ -567,4 +583,90 @@ async fn l_extrait_ne_donne_la_sante_qu_a_l_infirmerie() {
     let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
     let remis = texte(&ent.droits_contenu_reconstruit(&mut tx, etab, d.id, e.id).await.unwrap());
     assert!(remis.contains(&ordinaire.to_string()) && !remis.contains(&confidentiel.to_string()));
+}
+
+/// Masquer comme lever demande un motif ; la file du délégué aux données est réservée à `droits.arbitrer`, ne montre que
+/// les extraits soumis sans avis, et se vide une fois l'avis rendu.
+#[tokio::test]
+async fn g3b2_motif_pour_masquer_et_file_des_avis() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir, adm) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.administratif.user_id,
+    );
+    parents_separes(&ent, &cast, true).await;
+    let d = demande(
+        &ent,
+        &cast,
+        "titulaire_autorite",
+        Some(cast.parent_lea.user_id),
+    )
+    .await;
+    let e = ent
+        .droits_extrait_assembler(etab, dir, DIR, d.id, None)
+        .await
+        .unwrap();
+    let c = ent
+        .droits_extrait_lire(etab, dir, DIR, d.id, e[0].id)
+        .await
+        .unwrap();
+    assert!(
+        ent.droits_masquage_decider(etab, dir, DIR, d.id, c.marquages[0].id, "masque", None)
+            .await
+            .is_err(),
+        "ce qui est retiré de l'extrait se justifie"
+    );
+    assert!(ent
+        .droits_extraits_a_relire(etab, dir, DIR)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(matches!(
+        ent.droits_extraits_a_relire(etab, adm, ADF).await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(matches!(
+        ent.droits_extrait_avis_dpo(etab, adm, ADF, d.id, e[0].id, "favorable", "Relu.")
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(matches!(
+        ent.droits_extrait_arbitrer_incomplet(
+            etab,
+            adm,
+            ADF,
+            d.id,
+            e[0].id,
+            &[("sante", "Module inactif.")]
+        )
+        .await,
+        Err(EntDbError::Forbidden)
+    ));
+    ent.droits_extrait_soumettre_dpo(etab, adm, ADF, d.id, e[0].id)
+        .await
+        .unwrap();
+    let file = ent.droits_extraits_a_relire(etab, dir, DIR).await.unwrap();
+    assert_eq!(file.len(), 1);
+    assert_eq!(file[0].demande_id, d.id);
+    assert_eq!(file[0].echeance, d.echeance_effective);
+    assert_eq!(file[0].jours_restants, d.jours_restants);
+    ent.droits_extrait_avis_dpo(
+        etab,
+        dir,
+        DIR,
+        d.id,
+        e[0].id,
+        "reserves",
+        "Un passage à revoir.",
+    )
+    .await
+    .unwrap();
+    assert!(ent
+        .droits_extraits_a_relire(etab, dir, DIR)
+        .await
+        .unwrap()
+        .is_empty());
 }

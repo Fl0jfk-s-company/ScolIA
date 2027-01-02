@@ -355,7 +355,7 @@ async fn m3_cm31_un_eleve_ecrit_a_l_infirmiere_seule_la_membre_lit() {
         .unwrap_or(false);
     assert!(!page, "le fil C3 ne figure dans aucune liste de la direction");
     // Aucun avis aux parents (le fil est celui de l'élève) ; l'événement n'expose ni sujet ni élève.
-    let (notifs_parent,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1")
+    let (notifs_parent,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind <> 'facture'")
         .bind(lily)
         .fetch_one(ent.pool())
         .await

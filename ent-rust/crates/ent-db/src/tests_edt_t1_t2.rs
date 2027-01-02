@@ -10,7 +10,9 @@
 
 use super::*;
 use crate::edt_ports::{CibleSeances, RaisonSalleLibre, RessourcePlan};
-use crate::edt_versions::{NatureConflitPlan, NouveauPlacement, PositionPlacement};
+use crate::edt_versions::{NatureConflitPlan, NouveauPlacement, PlacementEdt, PositionPlacement};
+use ent_types::edt_t1::{PieceBesoinDto, ReglerBesoinBody};
+use ent_types::structure_cours::AlignementSaisieDto as AlignementSaisie;
 use chrono::{Datelike, Duration, NaiveDate, NaiveTime};
 use domain_eleve::today_utc;
 use ent_auth::Role;
@@ -432,6 +434,47 @@ async fn t1_brouillon_conflits_publiee_intouchable_et_temporaire() {
         .unwrap();
     assert_eq!(p2.creneau_debut_code.as_deref(), Some("M4"));
     assert!(ent.edt_version_conflits(&a, v.id).await.unwrap().is_empty());
+    // STR-58 : deux cours alignés sur la même case se déplacent ensemble, salles des autres gardées ; un seul
+    // sur demande ; rien ne bouge si l'un est verrouillé ou déjà à l'arrivée.
+    let barrette = ent
+        .structure_alignement_creer(
+            &a,
+            AlignementSaisie {
+                annee_id: d.annee_id,
+                libelle: "Langues".into(),
+                cours: vec![d.cours, d.cours2],
+            },
+        )
+        .await
+        .unwrap();
+    let poser = |cours_id, lieux| NouveauPlacement {
+        version_id: v.id,
+        cours_id,
+        position: pos(5, "M1", 1, lieux),
+    };
+    let q1 = ent.edt_placement_creer(&a, poser(d.cours, vec![d.salle])).await.unwrap();
+    let q2 = ent.edt_placement_creer(&a, poser(d.cours2, vec![])).await.unwrap();
+    let ou = |l: &[PlacementEdt], id: Uuid| {
+        let p = l.iter().find(|p| p.id == id).unwrap();
+        (p.jour_semaine, p.lieux.clone())
+    };
+    ent.edt_placement_deplacer_barrette(&a, q2.id, pos(4, "M2", 1, vec![])).await.unwrap();
+    let l = ent.edt_placements(&a, v.id).await.unwrap();
+    assert_eq!((ou(&l, q1.id), ou(&l, q2.id)), ((4, vec![d.salle]), (4, vec![])));
+    ent.edt_placement_deplacer(&a, q2.id, pos(5, "M2", 1, vec![])).await.unwrap();
+    let l = ent.edt_placements(&a, v.id).await.unwrap();
+    assert_eq!((ou(&l, q1.id).0, ou(&l, q2.id).0), (4, 5));
+    // L'autre cours est déjà à l'arrivée : seul, on peut le rejoindre ; la barrette entière n'a alors personne à emmener.
+    ent.edt_placement_deplacer_barrette(&a, q2.id, pos(4, "M2", 1, vec![])).await.unwrap();
+    ent.edt_placements_verrouiller(&a, v.id, &[q1.id], true).await.unwrap();
+    assert!(ent.edt_placement_deplacer_barrette(&a, q2.id, pos(1, "M1", 1, vec![])).await.is_err());
+    let l = ent.edt_placements(&a, v.id).await.unwrap();
+    assert_eq!((ou(&l, q1.id).0, ou(&l, q2.id).0), (4, 4));
+    ent.edt_placements_verrouiller(&a, v.id, &[q1.id], false).await.unwrap();
+    ent.edt_placement_retirer(&a, q1.id).await.unwrap();
+    ent.edt_placement_retirer(&a, q2.id).await.unwrap();
+    ent.structure_alignement_supprimer(&a, barrette).await.unwrap();
+
     // Échange (EDT-129) : chacun prend le jour et le créneau de l'autre, garde sa durée ; refait, il s'annule.
     ent.edt_placement_deplacer(&a, p2.id, pos(3, "M1", 1, vec![d.salle])).await.unwrap();
     for attendu in [(3, 2), (2, 3)] {
@@ -900,4 +943,97 @@ async fn t2_seances_rattachees_stables_et_ports() {
         apres.iter().map(|s| s.id).collect::<Vec<_>>(),
         avant.iter().map(|s| s.id).collect::<Vec<_>>()
     );
+}
+
+#[tokio::test]
+async fn t1_decoupage_ajuste_garde_les_seances_qui_rentrent() {
+    let Some((ent, cast)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let d = decor(&ent, &cast).await;
+    let a = dir(&cast);
+    let prof = acteur(&cast, cast.prof.user_id, Role::Prof);
+    let v = ent
+        .edt_version_creer(&a, d.annee_id, "Découpage", None, None)
+        .await
+        .unwrap();
+    let pieces = |l: &[(i16, &str)]| ReglerBesoinBody {
+        pieces: l
+            .iter()
+            .map(|(duree, semaine)| PieceBesoinDto {
+                duree_creneaux: *duree,
+                semaine_type: (*semaine).into(),
+                placee: false,
+            })
+            .collect(),
+    };
+    let posee = ent
+        .edt_placement_creer(
+            &a,
+            NouveauPlacement {
+                version_id: v.id,
+                cours_id: d.cours,
+                position: PositionPlacement {
+                    jour_semaine: 1,
+                    creneau_debut_code: "M1".into(),
+                    duree_creneaux: 2,
+                    semaine_type: "toutes".into(),
+                    lieux: vec![],
+                },
+            },
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        ent.edt_besoin_regler(&prof, v.id, d.cours, &pieces(&[(2, "toutes")])).await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(ent.edt_besoin_regler(&a, v.id, d.cours, &pieces(&[(13, "toutes")])).await.is_err());
+
+    ent.edt_besoin_regler(&a, v.id, d.cours, &pieces(&[(2, "toutes"), (1, "toutes"), (1, "A")]))
+        .await
+        .unwrap();
+    let b = ent.edt_besoins(&a, v.id).await.unwrap().remove(0);
+    assert!(b.ajuste);
+    assert_eq!(b.pieces.iter().filter(|p| p.placee).count(), 1);
+    assert_eq!(b.pieces.len(), 3);
+    assert_eq!(ent.edt_placements(&a, v.id).await.unwrap()[0].id, posee.id);
+
+    // Retirer une séance d'un découpage fixé à la main la laisse à reposer.
+    ent.edt_placement_retirer(&a, posee.id).await.unwrap();
+    assert_eq!(ent.edt_besoins(&a, v.id).await.unwrap()[0].pieces.len(), 3);
+
+    // Une séance verrouillée qui ne rentre pas fait tout refuser.
+    let posee = ent
+        .edt_placement_creer(
+            &a,
+            NouveauPlacement {
+                version_id: v.id,
+                cours_id: d.cours,
+                position: PositionPlacement {
+                    jour_semaine: 2,
+                    creneau_debut_code: "M1".into(),
+                    duree_creneaux: 2,
+                    semaine_type: "toutes".into(),
+                    lieux: vec![],
+                },
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        ent.edt_besoins(&a, v.id).await.unwrap()[0].pieces.len(),
+        3,
+        "la séance posée reprend celle qui attendait"
+    );
+    ent.edt_placements_verrouiller(&a, v.id, &[posee.id], true).await.unwrap();
+    assert!(ent.edt_besoin_regler(&a, v.id, d.cours, &pieces(&[(1, "toutes")])).await.is_err());
+    assert_eq!(ent.edt_besoins(&a, v.id).await.unwrap()[0].pieces.len(), 3);
+
+    // Retour au volume du cours : les séances non posées partent, la posée reste.
+    ent.edt_besoin_regler(&a, v.id, d.cours, &pieces(&[])).await.unwrap();
+    let b = ent.edt_besoins(&a, v.id).await.unwrap().remove(0);
+    assert!(!b.ajuste);
+    assert_eq!(b.pieces.len(), 1);
 }

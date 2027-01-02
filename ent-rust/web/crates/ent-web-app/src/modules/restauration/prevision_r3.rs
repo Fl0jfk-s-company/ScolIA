@@ -77,8 +77,21 @@ pub fn PagePrevisionRepas() -> impl IntoView {
 fn Prevision(options: Vec<(String, String)>, gerer: bool) -> impl IntoView {
     let service = RwSignal::new(options.first().map(|o| o.0.clone()).unwrap_or_default());
     let jour = RwSignal::new(String::new());
-    // La date est posée après l'hydratation : demain.
-    Effect::new(move |_| jour.set((aujourdhui() + Duration::days(1)).to_string()));
+    // La date est posée après l'hydratation : le prochain jour de service (à défaut, demain).
+    Effect::new(move |_| {
+        let Ok(activite) = service.get_untracked().parse::<Uuid>() else {
+            return;
+        };
+        leptos::task::spawn_local(async move {
+            let j = session::client()
+                .repas_prochain_jour(activite)
+                .await
+                .unwrap_or_else(|_| aujourdhui() + Duration::days(1));
+            if jour.get_untracked().is_empty() {
+                jour.set(j.to_string());
+            }
+        });
+    });
     let choix = Memo::new(move |_| {
         Some((
             service.get().parse::<Uuid>().ok()?,
@@ -91,7 +104,11 @@ fn Prevision(options: Vec<(String, String)>, gerer: bool) -> impl IntoView {
             <ChampTexte id="prev-jour" libelle="Jour" genre="date" valeur=jour/>
         </section>
         {move || choix.get().map(|(activite, j)| view! { <Jour activite=activite jour=j gerer=gerer/> })}
-        {gerer.then(|| view! { <Prestataire/> <Historique/> })}
+        {gerer.then(|| view! {
+            {move || choix.get().map(|(activite, j)| view! { <super::choix_r4::ChoixCuisine activite=activite jour=j/> })}
+            <super::choix_r4::Pannes/>
+            <Prestataire/> <Historique/>
+        })}
     }
 }
 
@@ -183,7 +200,7 @@ fn vue_effectif(e: EffectifDto) -> impl IntoView {
                     {e.plats.into_iter().map(|p| view! {
                         <li class="ui-liste__element"><div class="ui-liste__principal">
                             <span class="ui-liste__titre">{p.libelle}</span>
-                            <span class="ui-liste__detail">{format!("{} portions", p.nombre)}</span>
+                            <span class="ui-liste__detail">{format!("{} portion{}", p.nombre, if p.nombre > 1 { "s" } else { "" })}</span>
                         </div></li>
                     }).collect_view()}
                 </ul>

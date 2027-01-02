@@ -4,8 +4,7 @@
 //!
 //! Route `/web/cahier/travail?cours=<id>&seance=<id>`. Le serveur contrôle l'échéance (après le don, dans l'année,
 //! jour ouvré, hors plage calme), les droits à la date et renvoie les avertissements non bloquants.
-//! Limite : le public restreint à une liste d'élèves existe côté API (`eleve_ids`) ; l'écran ne le propose pas
-//! encore (aucune liste d'élèves d'un cours exposée au client).
+//! Avec un seul cours choisi, le travail peut n'être donné qu'à quelques élèves (liste du plan de classe).
 
 use ent_web_api::cahier_c2_types::{NatureTravailDto, TravauxCreesDto};
 use ent_web_ui::{
@@ -20,12 +19,15 @@ use uuid::Uuid;
 use super::bandeau_charge::BandeauCharge;
 use super::cours::ADRESSE_COURS;
 use super::modele::Erreurs;
-use super::modele_c2::{message_avertissement, valider_travail_c2, SaisieTravailC2};
+use super::modele_c2::{
+    etat_travail, heure_en_clair, message_avertissement, valider_travail_c2, SaisieTravailC2,
+};
 use super::pieces_travail::PiecesDuTravail;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::date_longue;
 
 #[component]
 pub fn PageDonnerTravail() -> impl IntoView {
@@ -139,6 +141,23 @@ fn FormulaireDonner(
     let alerte_active = RwSignal::new(false);
     let bandeau_cours = choisis.clone();
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let quelques = RwSignal::new(false);
+    let eleves_cibles = RwSignal::new(Vec::<Uuid>::new());
+    let seul_cours = {
+        let choisis = choisis.clone();
+        Memo::new(move |_| {
+            let mut c = choisis.iter().filter(|(_, s)| s.get()).map(|(id, _)| *id);
+            match (c.next(), c.next()) {
+                (Some(id), None) => Some(id),
+                _ => None,
+            }
+        })
+    };
+    // Un autre cours a d'autres élèves : la sélection repart de zéro.
+    Effect::new(move |_| {
+        let _ = seul_cours.get();
+        eleves_cibles.set(Vec::new());
+    });
     let proposition = move || {
         let code = nature.get();
         duree_proposee
@@ -192,7 +211,15 @@ fn FormulaireDonner(
                         ("publie_heure", e_ph),
                     ],
                 ),
-                Ok(corps) => {
+                Ok(mut corps) => {
+                    if quelques.get_untracked() && seul_cours.get_untracked().is_some() {
+                        let choix = eleves_cibles.get_untracked();
+                        if choix.is_empty() {
+                            e_cours.set(Some("Choisissez les élèves concernés.".into()));
+                            return;
+                        }
+                        corps.eleve_ids = choix;
+                    }
                     for s in [
                         e_cours, e_titre, e_consigne, e_nature, e_duree, e_jour, e_heure, e_pj,
                         e_ph,
@@ -265,7 +292,7 @@ fn FormulaireDonner(
                 <ul class="cdt-liste">
                     {r.travaux.iter().map(|t| view! {
                         <li>
-                            {format!("{} · {} · pour le {} à {} · {}", t.titre, t.nature, t.echeance_jour, t.echeance_heure, t.etat)}
+                            {format!("{} · {} · pour le {} à {} · {}", t.titre, t.nature, date_longue(t.echeance_jour).to_lowercase(), heure_en_clair(&t.echeance_heure), etat_travail(&t.etat).0.to_lowercase())}
                             <PiecesDuTravail travail=t.id pieces=t.pieces.clone()/>
                         </li>
                     }).collect_view()}
@@ -280,6 +307,7 @@ fn FormulaireDonner(
                 }).collect_view()}
                 {move || e_cours.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
             </fieldset>
+            {move || seul_cours.get().map(|c| view! { <ChoixEleves cours=c quelques=quelques choisis=eleves_cibles/> })}
             <Selection id="cdt-d-nature" libelle="Nature du travail" valeur=nature options=options_nature erreur=e_nature requis=true/>
             <ChampTexte id="cdt-d-titre" libelle="Titre" valeur=titre erreur=e_titre requis=true/>
             <ZoneTexte id="cdt-d-consigne" libelle="Consigne" valeur=consigne erreur=e_consigne requis=true
@@ -306,5 +334,42 @@ fn FormulaireDonner(
             })}
             <Bouton soumettre=true en_cours=ecriture.en_cours>"Enregistrer le travail"</Bouton>
         </form>
+    }
+}
+
+/// « Pour quelques élèves seulement » : les élèves du cours, à cocher. Les autres ne voient pas le travail.
+#[component]
+fn ChoixEleves(
+    cours: Uuid,
+    quelques: RwSignal<bool>,
+    choisis: RwSignal<Vec<Uuid>>,
+) -> impl IntoView {
+    let liste =
+        LocalResource::new(move || async move { session::client().plan_classe(cours).await });
+    view! {
+        <Case id="cdt-d-quelques" libelle="Pour quelques élèves seulement" coche=quelques/>
+        {move || quelques.get().then(|| match liste.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement des élèves…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(p)) => view! {
+                <fieldset class="cdt-cours-choix">
+                    <legend>"Élèves concernés"</legend>
+                    {p.eleves.into_iter().map(|e| {
+                        let id = e.id;
+                        let coche = RwSignal::new(choisis.get_untracked().contains(&id));
+                        Effect::new(move |_| {
+                            let oui = coche.get();
+                            choisis.update(|l| {
+                                l.retain(|x| *x != id);
+                                if oui {
+                                    l.push(id);
+                                }
+                            });
+                        });
+                        view! { <Case id=format!("cdt-d-eleve-{id}") libelle=format!("{} {}", e.nom, e.prenom) coche=coche/> }
+                    }).collect_view()}
+                </fieldset>
+            }.into_any(),
+        })}
     }
 }

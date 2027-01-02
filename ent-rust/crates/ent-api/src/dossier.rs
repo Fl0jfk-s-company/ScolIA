@@ -112,6 +112,8 @@ pub fn routes() -> Router<AppState> {
         .route("/dossier/individu/propositions/ecarter", post(individu_ecarter))
         .route("/dossier/eleves/{id}/payeurs", put(payeurs))
         .route("/dossier/eleves/{id}/contacts", get(contacts).post(ajouter_contact))
+        .route("/dossier/eleves/{id}/relais", get(relais_lire).post(relais_declarer))
+        .route("/dossier/eleves/{id}/relais/{relais}", axum::routing::delete(relais_retirer))
         .route("/dossier/eleves/{id}/personne-eleve", post(personne_eleve))
         .route("/dossier/liens/{id}", put(modifier_lien))
         .route("/dossier/liens/{id}/suspendre", post(suspendre))
@@ -306,6 +308,7 @@ fn contact_dto(c: ContactUrgence) -> ContactUrgenceDto {
         relation: c.relation,
         ordre: c.ordre,
         peut_recuperer: c.peut_recuperer,
+        jours_recuperation: c.jours_recuperation,
         statut: c.statut,
         commentaire: c.commentaire,
     }
@@ -508,6 +511,32 @@ async fn contacts(
         .await
         .map_err(map_db)?;
     Ok(Json(v.into_iter().map(contact_dto).collect()))
+}
+
+#[derive(Deserialize)]
+struct RelaisBody {
+    nom: String,
+    telephone: Option<String>,
+    langue: Option<String>,
+    #[serde(default)]
+    mineur: bool,
+}
+
+async fn relais_lire(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::dossier_personnes::RelaisCommunication>>> {
+    state.ent.relais_eleve_for_actor(session.etablissement_id, session.user_id, &session.role, id).await.map(Json).map_err(map_db)
+}
+
+async fn relais_declarer(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(b): Json<RelaisBody>) -> Res<StatusCode> {
+    state.ent
+        .relais_declarer_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.nom, b.telephone.as_deref(), b.langue.as_deref(), b.mineur)
+        .await
+        .map(|_| StatusCode::CREATED)
+        .map_err(map_db)
+}
+
+async fn relais_retirer(State(state): State<AppState>, session: EntSession, Path((id, relais)): Path<(Uuid, Uuid)>) -> Res<StatusCode> {
+    state.ent.relais_retirer_for_actor(session.etablissement_id, session.user_id, &session.role, id, relais).await
+        .map(|_| StatusCode::NO_CONTENT).map_err(map_db)
 }
 
 #[derive(Deserialize)]
@@ -948,6 +977,7 @@ async fn ajouter_contact(
         relation: b.relation,
         ordre: b.ordre,
         peut_recuperer: b.peut_recuperer,
+        jours_recuperation: b.jours_recuperation,
         commentaire: b.commentaire,
     };
     let c = state

@@ -15,8 +15,8 @@ pub mod modele;
 use ent_types::evaluations::PeriodeNotesDto;
 use ent_types::evaluations_v3::EvaluationColonneDto;
 use ent_types::evaluations_v3f::{
-    ApercuConversionDto, BaremeDetailleDto, ConversionBody, DetailsEvaluationDto, ExerciceDto,
-    VisibiliteDetailBody,
+    ApercuConversionDto, BaremeDetailleDto, ConversionBody, DetailsEvaluationDto, DupliquerBody,
+    DupliquerItemDto, ExerciceDto, VisibiliteDetailBody,
 };
 use ent_web_api::{ApiError, EnseignementApi};
 use ent_web_ui::{
@@ -52,6 +52,7 @@ pub fn PageBaremeDetaille() -> impl IntoView {
     let donnees = LocalResource::new(|| async {
         let client = session::client();
         let enseignements = client.mes_enseignements(aujourdhui()).await?;
+        // La grille des notes (`/eva/grille`) désigne une période de l'année : un identifiant de période de notes répond 404.
         let periodes = client.periodes_notes_annee().await?;
         Ok::<_, ApiError>((enseignements, periodes))
     });
@@ -111,6 +112,7 @@ fn ChoixEvaluation(
             }
         }
     });
+    let cibles: Vec<(String, String)> = options_cours.clone();
     view! {
         <div class="evb-ligne">
             <Selection id="evb-cours".to_string() libelle="Cours".to_string() valeur=cours options=options_cours/>
@@ -131,15 +133,60 @@ fn ChoixEvaluation(
             }}
         </div>
         {move || match Uuid::parse_str(&evaluation.get()).ok() {
-            Some(id) => view! { <ZoneEvaluation id=id/> }.into_any(),
+            Some(id) => view! { <Dupliquer source=id cibles=cibles.clone()/> <ZoneEvaluation id=id/> }.into_any(),
             None => view! { <EtatVide titre="Choisissez une évaluation" message="Le barème détaillé se règle évaluation par évaluation."/> }.into_any(),
         }}
+    }
+}
+
+/// EVA-125 : copier l'évaluation choisie, sans résultats, dans un de ses cours.
+#[component]
+fn Dupliquer(source: Uuid, cibles: Vec<(String, String)>) -> impl IntoView {
+    let cible = RwSignal::new(String::new());
+    let date = RwSignal::new(String::new());
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let envoyer = move |_| {
+        let (Ok(cours_cible_id), Ok(date_eval)) = (
+            Uuid::parse_str(&cible.get_untracked()),
+            chrono::NaiveDate::parse_from_str(&date.get_untracked(), "%Y-%m-%d"),
+        ) else {
+            ecriture
+                .erreur
+                .set(Some("Choisissez le cours et la date de la copie.".into()));
+            return;
+        };
+        let body = DupliquerBody {
+            cours_cible_id,
+            evaluations: vec![DupliquerItemDto {
+                evaluation_id: source,
+                date_eval,
+            }],
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .eva3f_dupliquer(&body)
+                .await
+                .map(|_| "Évaluation dupliquée, sans les résultats.".to_string())
+        });
+    };
+    view! {
+        <details>
+            <summary>"Dupliquer cette évaluation"</summary>
+            <div class="evb-ligne">
+                <Selection id="evb-dup-cours".to_string() libelle="Dans le cours".to_string() valeur=cible options=cibles/>
+                <ChampTexte id="evb-dup-date" libelle="Date de la copie" valeur=date genre="date"/>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(envoyer)>"Dupliquer"</Bouton>
+            </div>
+            <RetourEcriture ecriture=ecriture/>
+        </details>
     }
 }
 
 #[component]
 fn ZoneEvaluation(id: Uuid) -> impl IntoView {
     let version = RwSignal::new(0u32);
+    // Points par élève enregistrés : la réussite se relit, sans remonter le reste de l'écran.
+    let saisies = RwSignal::new(0u32);
     let bareme = LocalResource::new(move || {
         version.track();
         async move { session::client().eva3f_bareme(id).await }
@@ -153,8 +200,8 @@ fn ZoneEvaluation(id: Uuid) -> impl IntoView {
             Some(Ok(b)) => view! {
                 <SectionBareme id=id b=b.clone() version=version/>
                 {(!b.exercices.is_empty()).then(|| view! {
-                    <SectionReussite b=b.clone()/>
-                    <SectionDetail id=id version=version/>
+                    <SectionReussite id=id b=b.clone() saisies=saisies/>
+                    <SectionDetail id=id version=version saisies=saisies/>
                     <SectionConversion id=id b=b.clone() version=version/>
                 })}
             }.into_any(),
@@ -307,25 +354,39 @@ fn SectionBareme(id: Uuid, b: BaremeDetailleDto, version: RwSignal<u32>) -> impl
 }
 
 #[component]
-fn SectionReussite(b: BaremeDetailleDto) -> impl IntoView {
-    let lignes: Vec<String> = b
-        .reussite
-        .iter()
-        .filter_map(|r| {
-            b.exercices
-                .iter()
-                .find(|x| x.id == r.exercice_id)
-                .map(|x| phrase_reussite(r, &x.libelle, x.maximum_m))
-        })
-        .collect();
+fn SectionReussite(id: Uuid, b: BaremeDetailleDto, saisies: RwSignal<u32>) -> impl IntoView {
+    let relu = LocalResource::new(move || {
+        let n = saisies.get();
+        async move {
+            if n == 0 {
+                return None;
+            }
+            session::client().eva3f_bareme(id).await.ok()
+        }
+    });
+    let lignes = Memo::new(move |_| {
+        let b = relu.get().flatten().unwrap_or_else(|| b.clone());
+        b.reussite
+            .iter()
+            .filter_map(|r| {
+                b.exercices
+                    .iter()
+                    .find(|x| x.id == r.exercice_id)
+                    .map(|x| phrase_reussite(r, &x.libelle, x.maximum_m))
+            })
+            .collect::<Vec<String>>()
+    });
     view! {
         <section class="classe-section" aria-labelledby="evb-reussite">
             <h2 id="evb-reussite">"Réussite par exercice"</h2>
             <p class="texte-attenue">"Des statistiques de la classe : aucun nom, aucun classement."</p>
-            {if lignes.is_empty() {
-                view! { <p class="texte-attenue">"Aucun détail à jour pour le moment."</p> }.into_any()
-            } else {
-                view! { <ul>{lignes.into_iter().map(|l| view! { <li>{l}</li> }).collect_view()}</ul> }.into_any()
+            {move || {
+                let l = lignes.get();
+                if l.is_empty() {
+                    view! { <p class="texte-attenue">"Aucun détail à jour pour le moment."</p> }.into_any()
+                } else {
+                    view! { <ul>{l.into_iter().map(|l| view! { <li>{l}</li> }).collect_view()}</ul> }.into_any()
+                }
             }}
         </section>
     }
@@ -334,10 +395,9 @@ fn SectionReussite(b: BaremeDetailleDto) -> impl IntoView {
 // ═══════════════════════════════════ Détail des points ═══════════════════════════════════
 
 #[component]
-fn SectionDetail(id: Uuid, version: RwSignal<u32>) -> impl IntoView {
-    let v = RwSignal::new(0u32);
+fn SectionDetail(id: Uuid, version: RwSignal<u32>, saisies: RwSignal<u32>) -> impl IntoView {
     let details = LocalResource::new(move || {
-        v.track();
+        saisies.track();
         version.track();
         async move { session::client().eva3f_details(id).await }
     });
@@ -349,7 +409,7 @@ fn SectionDetail(id: Uuid, version: RwSignal<u32>) -> impl IntoView {
                 Some(Err(e)) => view! {
                     <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| details.refetch())/>
                 }.into_any(),
-                Some(Ok(d)) => view! { <TableDetail d=d relecture=v/> }.into_any(),
+                Some(Ok(d)) => view! { <TableDetail d=d relecture=saisies/> }.into_any(),
             }}
         </section>
     }
@@ -462,6 +522,8 @@ fn TableDetail(d: DetailsEvaluationDto, relecture: RwSignal<u32>) -> impl IntoVi
                         };
                         let etat = if l.version.is_none() {
                             "Pas de note"
+                        } else if l.points_m.iter().all(Option::is_none) {
+                            "Pas encore de détail"
                         } else if l.a_jour {
                             "Détail à jour"
                         } else {

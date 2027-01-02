@@ -27,6 +27,7 @@ import fr.scolia.mobile.core.envoyerEnAttente
 import fr.scolia.mobile.core.FicheAppelVoyage
 import fr.scolia.mobile.core.JournalAppelsVoyage
 import fr.scolia.mobile.core.ClesIntention
+import fr.scolia.mobile.core.FileComptoir
 import fr.scolia.mobile.core.CoffreFichesSecours
 import fr.scolia.mobile.core.fichesSecours
 import fr.scolia.mobile.core.EntreeCache
@@ -154,6 +155,11 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         private set
     /** Clés d'idempotence gardées par intention pour les nouveaux essais (§5.5). */
     val cles = ClesIntention()
+    /**
+     * Comptoir du CDI pendant une coupure (CDI-258) : magasin à part, que l'expiration de la session ne vide pas ; chaque
+     * personne ne retrouve et n'envoie que ses propres saisies.
+     */
+    val fileComptoir = FileComptoir(CacheChiffre(app, "saisies_en_attente"), { proprietaireFiches() })
 
     /** M12 : brouillon d'une réponse, gardé chiffré sur le téléphone (24 h au plus, effacé à la déconnexion). */
     private fun cleBrouillon(filId: String) =
@@ -441,6 +447,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     init {
         // DA1 : aucune lecture échue ne survit au démarrage.
         cache.purgerEchues(System.currentTimeMillis())
+        fileComptoir.purger()
         saisies.purger()
         // Session mobile existante (jeton au coffre) : reprise directe, verrou biométrique ensuite.
         actif?.let {
@@ -573,13 +580,14 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     private var reprise: kotlinx.coroutines.Job? = null
 
     /** Gestes et lectures gardés sur le téléphone et non envoyés (écran « Sur ce téléphone »). */
-    fun gestesNonEnvoyes(): Int = saisies.nbEnAttente()
+    fun gestesNonEnvoyes(): Int = saisies.nbEnAttente() + fileComptoir.etat().attente.size
 
     /** Non nul : une déconnexion demandée attend confirmation, avec ce nombre de gestes pas encore envoyés. */
     var deconnexionAConfirmer by mutableStateOf<Int?>(null)
 
     /** MB7 : tout effacer (ordre à distance, ou geste de la personne) : lectures, journaux et fiches de secours. */
     fun effacerHorsLigne() {
+        fileComptoir.toutEffacer()
         effacerEnFinDeSession(abandon = true)
         saisies.toutEffacer()
         cache.toutEffacer()
@@ -678,6 +686,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         dictionnaire = null
         ouverture = null
         WidgetAccueil.ecrire(getApplication(), null)
+        getApplication<Application>().getSharedPreferences("scolia_ppms", Context.MODE_PRIVATE).edit().clear().apply()
     }
 
     /** Horodatage de mise en arrière-plan (survit aux recréations de l'activité). */
@@ -719,6 +728,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     }
 
     private fun deconnecter() = action {
+        fileComptoir.abandonner()
         effacerEnFinDeSession(abandon = true)
         oublierPortail()
         service?.deconnexion()

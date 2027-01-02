@@ -351,6 +351,17 @@ pub struct SerieReservation {
     pub au: NaiveDate,
 }
 
+/// AGD-241 : demande d'échange de salle avec un cours. Une demande, jamais une écriture de l'emploi du temps.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DemandeEchangeSalle {
+    pub salle_id: Uuid,
+    pub jour: NaiveDate,
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
+    #[serde(default)]
+    pub motif: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NouvelleReservation {
     pub salle_id: Uuid,
@@ -999,6 +1010,9 @@ pub struct AttenduAccueil {
     /// Heure d'arrivée notée à l'accueil.
     #[serde(default)]
     pub arrivee: Option<NaiveTime>,
+    /// Interdiction en vigueur visant une personne attendue : la consigne, jamais le motif.
+    #[serde(default)]
+    pub alerte: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

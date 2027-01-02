@@ -826,6 +826,8 @@ fn domaine_factures() {
 fn specs_domaine_finances_comptes() -> Vec<Spec> {
     vec![
         borne_a("fin-journal", "GET", "/finances/journal", None, &[]),
+        borne_a("fin-balance-agee", "GET", "/finances/balance-agee", None, &[]),
+        borne_a("fin-reversements-tiers", "GET", "/finances/reversements-tiers", None, &[]),
         borne_a("fin-creances-perte", "GET", "/finances/creances-perte", None, &[]),
         borne_a("fin-depots", "GET", "/finances/organismes/factures", None, &[]),
         borne_a("fin-excedents", "GET", "/finances/aides/excedents?annee=2026-2027", None, &[]),
@@ -1237,6 +1239,8 @@ fn specs_domaine_cours() -> Vec<Spec> {
         ecrire_sur_b("cahier-c7-variante-retirer-B", "DELETE", "/cahier/c7/variantes/{cours}/eleves", Some(r#"{"eleve_ids":["{eleve}"]}"#)),
         ecrire_sur_b("cahier-c7-pastilles-B", "GET", "/cahier/c7/cours/{cours}/pastilles", None),
         ecrire_sur_b("cahier-c7-amenagements-B", "POST", "/cahier/c7/travaux/{cours}/amenagements?confirmer=true", None),
+        ecrire_sur_b("cahier-c7-leves-B", "GET", "/cahier/c7/travaux/{cours}/amenagements/levee", None),
+        ecrire_sur_b("cahier-c7-lever-B", "POST", "/cahier/c7/travaux/{cours}/amenagements/levee", Some(r#"{"eleve_id":"{eleve}","leve":true}"#)),
         ecrire_sur_b("cahier-c7-notes-travail-B", "GET", "/cahier/c7/travaux/{cours}/notes-accompagnement", None),
         ecrire_sur_b("cahier-c7-notes-entree-B", "GET", "/cahier/c7/entrees/{cours}/notes-accompagnement", None),
         ecrire_sur_b("cahier-c7-aesh-agenda-B", "GET", "/cahier/c7/aesh/agenda?eleve_id={eleve}&du=2026-01-05&au=2026-01-30", None),
@@ -1394,6 +1398,8 @@ fn routes_sans_identifiant_bornees_a_l_etablissement_de_la_session() {
         borne_a("cahier-c9-progression-creer-B", "POST", "/cahier/c9/progressions", Some(r#"{"titre":"x","etapes":[{"titre":"e","duree_seances":1}]}"#), interdits),
         borne_a("cahier-c10-banque-B", "GET", "/cahier/c10/exercices", None, interdits),
         borne_a("cahier-c10-exercice-creer-B", "POST", "/cahier/c10/exercices", Some(r#"{"titre":"x","questions":[{"type":"courte","enonce":"q","reponses":[{"valeur":"a"}]}]}"#), interdits),
+        borne_a("cahier-c7-amenagements-auto-B", "GET", "/cahier/c7/amenagements-auto", None, interdits),
+        borne_a("cahier-c7-amenagements-auto-regler-B", "PUT", "/cahier/c7/amenagements-auto", Some(r#"{"actif":true}"#), interdits),
         borne_a("cahier-c7-affichage-regler-B", "PUT", "/cahier/c7/affichage", Some(r#"{"taille_police":"grande","interligne":"large","lecture_audio":false,"animations_reduites":false}"#), interdits),
     ];
     jouer("cahier : routes sans identifiant, session de A", &specs);
@@ -1642,6 +1648,9 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/orientation/lien/{id}/consulter"),
     ("POST", "/orientation/lien/{id}/code"),
     ("POST", "/orientation/lien/{id}/fiche"),
+    ("POST", "/orientation/commission/{id}/consulter"),
+    ("POST", "/orientation/commission/{id}/code"),
+    ("POST", "/orientation/commission/{id}/dossier"),
     ("POST", "/orientation/lien-externe/{id}/consulter"),
     ("POST", "/orientation/lien-externe/{id}/intervenant"),
     ("POST", "/orientation/lien-externe/{id}/devenir"),
@@ -1650,6 +1659,14 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/examens/lien-ceremonie/{id}/code"),
     ("POST", "/examens/lien-ceremonie/{id}/invitation"),
     ("POST", "/examens/lien-ceremonie/{id}/reponse"),
+    // Inscriptions sans compte (socle 3) : page publique, demande d'information et avis externe par lien à 256 bits ; débit limité.
+    ("GET", "/public/inscriptions"),
+    ("POST", "/public/inscriptions/information"),
+    // Dossier transmis à l'établissement suivant, ouvert par un lien à 256 bits.
+    ("POST", "/public/transmission/consulter"),
+    ("GET", "/public/transmission/archive"),
+    ("POST", "/public/avis-externe/consulter"),
+    ("POST", "/public/avis-externe/repondre"),
     ("GET", "/metrics"), // politique d'accès propre (jeton / désactivé)
     // Dépôt d'une demande de droit sans compte (socle 27, G3a, RGP-142) : l'établissement vient de l'adresse, la réponse est
     // invariable (R-RG42), débit limité par IP et par contact.
@@ -2672,6 +2689,12 @@ fn specs_domaine_assiduite_verification() -> Vec<Spec> {
             "POST",
             "/assiduite/eleves/{eleve}/prevenir-maintenant",
             Some(r#"{"raison_code":"fugue_suspectee"}"#),
+        ),
+        ecrire_sur_b(
+            "assiduite-incoherence-traiter-sur-B",
+            "POST",
+            "/assiduite/incoherences/traiter",
+            Some(r#"{"eleve_id":"{eleve}","kind":"absent_puis_present","code":"sans_suite"}"#),
         ),
         ecrire_sur_b("assiduite-vigilance-poser-sur-B", "POST", "/assiduite/eleves/{eleve}/vigilance", Some("{}")),
         ecrire_sur_b("assiduite-vigilance-lever-sur-B", "POST", "/assiduite/eleves/{eleve}/vigilance/lever", Some("{}")),
@@ -3711,7 +3734,7 @@ fn evaluations_v7_famille_eleve_et_personnel_chacun_a_sa_place() {
     });
 }
 
-/// Lot V15 (secrétariat des bulletins) : les 11 routes `/eva/v15/*` répondent **403** à la famille, à l'élève et au
+/// Lot V15 (secrétariat des bulletins) : les 12 routes `/eva/v15/*` répondent **403** à la famille, à l'élève et au
 /// personnel sans `bulletins.publier` ni `livrets.exporter` (professeur, CPE, comptabilité, infirmerie, psychologue),
 /// avant toute lecture : aucun destinataire, aucune adresse, aucun bandeau de restriction ne sort.
 #[test]
@@ -3726,13 +3749,14 @@ fn evaluations_v15_secretariat_seulement_sur_les_routes() {
         ("POST", format!("/eva/v15/programmations/{id}/annuler"), Some(json!({"motif": "essai hors droit"}))),
         ("POST", "/eva/v15/lots".into(), Some(json!({"classe_id": id, "periode_id": id, "nature": "initial"}))),
         ("POST", "/eva/v15/duplicata".into(), Some(json!({"bulletin_id": id, "demandeur_qualite": "eleve"}))),
+        ("GET", format!("/eva/v15/lots/{id}/impression"), None),
         ("GET", format!("/eva/v15/eleves/{eleve}/guichet"), None),
         ("POST", "/eva/v15/archives/recherche".into(), Some(json!({"nom": "Potter"}))),
         ("POST", "/eva/v15/registres".into(), Some(json!({"annee_id": id, "classe_id": id}))),
         ("POST", format!("/eva/v15/eleves/{eleve}/transfert"), None),
         ("GET", format!("/eva/v15/fichiers/lot/{id}"), None),
     ];
-    assert_eq!(routes.len(), 11, "toutes les routes /eva/v15 de evaluations_v15.rs sont couvertes");
+    assert_eq!(routes.len(), 12, "toutes les routes /eva/v15 de evaluations_v15.rs sont couvertes");
     rt().block_on(async {
         for a in [Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux, Prof, Cpe, Compta, Infirmiere, Psy] {
             for (methode, chemin, corps) in &routes {
@@ -4040,6 +4064,7 @@ fn evaluations_v10_famille_et_eleve_recoivent_403_sur_toutes_les_routes() {
         ("GET", "/eva/v10/communes".into(), None),
         ("POST", "/eva/v10/communes".into(), Some(json!({"libelle": "Bac blanc", "date_eval": "2031-12-05", "bareme_m": 20000, "evaluations": [id]}))),
         ("GET", format!("/eva/v10/communes/{id}"), None),
+        ("GET", format!("/eva/v10/communes/{id}/candidates"), None),
         ("POST", format!("/eva/v10/communes/{id}/rattacher"), Some(evals.clone())),
         ("POST", format!("/eva/v10/communes/{id}/detacher"), Some(evals.clone())),
         ("GET", format!("/eva/v10/communes/{id}/comparaison"), None),
@@ -4051,7 +4076,7 @@ fn evaluations_v10_famille_et_eleve_recoivent_403_sur_toutes_les_routes() {
         ("GET", "/eva/v10/non-publiees?delai_jours=5".into(), None),
         ("GET", "/eva/v10/consultations".into(), None),
     ];
-    assert_eq!(routes.len(), 13, "toutes les routes de evaluations_v10.rs sont couvertes (GET et POST d'un même chemin comptés)");
+    assert_eq!(routes.len(), 14, "toutes les routes de evaluations_v10.rs sont couvertes (GET et POST d'un même chemin comptés)");
     rt().block_on(async {
         for a in [Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux] {
             for (methode, chemin, corps) in &routes {

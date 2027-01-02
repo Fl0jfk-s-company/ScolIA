@@ -423,6 +423,8 @@ pub struct Modele {
     pub sections: &'static [ModeleSection],
     /// Objet d'accord que le modèle exige (question « accord » ajoutée en tête), s'il y en a un.
     pub objet_accord: Option<&'static str>,
+    /// `anonyme` pour les sondages sans nom ; sinon nominatif.
+    pub confidentialite: Option<&'static str>,
 }
 
 const fn q(
@@ -450,6 +452,7 @@ pub const MODELES: &[Modele] = &[
         nature: "collecte",
         unite: "eleve_un_titulaire",
         objet_accord: None,
+        confidentialite: None,
         sections: &[ModeleSection {
             titre: "Votre réponse",
             questions: &[
@@ -474,6 +477,7 @@ pub const MODELES: &[Modele] = &[
         nature: "collecte",
         unite: "eleve_un_titulaire",
         objet_accord: None,
+        confidentialite: None,
         sections: &[ModeleSection {
             titre: "Atelier",
             questions: &[q("choix_unique", "Atelier souhaité", true, &["Atelier 1", "Atelier 2", "Atelier 3"])],
@@ -486,6 +490,7 @@ pub const MODELES: &[Modele] = &[
         nature: "collecte",
         unite: "eleve_chaque_titulaire",
         objet_accord: None,
+        confidentialite: None,
         sections: &[ModeleSection {
             titre: "Votre avis",
             questions: &[
@@ -509,6 +514,7 @@ pub const MODELES: &[Modele] = &[
         nature: "mixte",
         unite: "eleve_un_titulaire",
         objet_accord: Some("sortie_facultative"),
+        confidentialite: None,
         sections: &[ModeleSection {
             titre: "La sortie",
             questions: &[
@@ -524,6 +530,7 @@ pub const MODELES: &[Modele] = &[
         nature: "collecte",
         unite: "eleve_un_titulaire",
         objet_accord: None,
+        confidentialite: None,
         sections: &[ModeleSection {
             titre: "Invitation",
             questions: &[
@@ -540,7 +547,30 @@ pub const MODELES: &[Modele] = &[
             ],
         }],
     },
+    Modele {
+        code: "climat_scolaire",
+        titre: "Climat scolaire (élèves, anonyme)",
+        description: "Sondage anonyme auprès des élèves : sécurité, respect, adultes à qui parler.",
+        nature: "collecte",
+        unite: "eleve_lui_meme",
+        objet_accord: None,
+        confidentialite: Some("anonyme"),
+        sections: &[ModeleSection {
+            titre: "Comment tu te sens ici",
+            questions: &[
+                q("choix_unique", "Je me sens bien dans l'établissement", true, &ACCORD_4),
+                q("choix_unique", "Je me sens en sécurité, y compris aux abords et dans les couloirs", true, &ACCORD_4),
+                q("choix_unique", "Les élèves se respectent entre eux", true, &ACCORD_4),
+                q("choix_unique", "Je connais un adulte à qui parler en cas de problème", true, &ACCORD_4),
+                q("choix_unique", "Ces derniers mois, des élèves se sont moqués de moi ou m'ont mis à l'écart", true, &FREQUENCE),
+                q("choix_unique", "Ces derniers mois, j'ai reçu des messages blessants en ligne", true, &FREQUENCE),
+            ],
+        }],
+    },
 ];
+
+const ACCORD_4: [&str; 4] = ["Tout à fait", "Plutôt", "Pas vraiment", "Pas du tout"];
+const FREQUENCE: [&str; 3] = ["Jamais", "Parfois", "Souvent"];
 
 pub fn modele(code: &str) -> Option<&'static Modele> {
     MODELES.iter().find(|m| m.code == code)
@@ -781,7 +811,7 @@ pub struct ValeurSaisie {
 }
 
 /// Une ligne de valeur à écrire (une colonne typée renseignée, comme la base l'exige).
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LigneValeur {
     pub option_id: Option<Uuid>,
     pub ligne_id: Option<Uuid>,
@@ -1123,7 +1153,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(MODELES.len(), 5);
+        assert_eq!(MODELES.len(), 6);
         assert!(modele("sortie").is_some() && modele("inconnu").is_none());
     }
 

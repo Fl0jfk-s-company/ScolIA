@@ -676,6 +676,23 @@ pub fn libelle_statut_campagne(statut: &str) -> &'static str {
     }
 }
 
+/// Préréglages du §4.6 de `03_INSCRIPTIONS.md` : `(code, libellé)`.
+pub const PROFILS_CAMPAGNE: [(&str, &str); 3] = [
+    ("public", "Établissement public (élèves affectés)"),
+    ("prive_contrat", "Privé sous contrat (admission)"),
+    ("hors_contrat", "Privé hors contrat (admission)"),
+];
+
+/// Ce qu'un profil pré-remplit dans « Nouvelle campagne » : `(nature, accord de tous les titulaires)`. La personne
+/// reste libre de tout changer ensuite.
+pub fn preregle_campagne(profil: &str) -> Option<(&'static str, bool)> {
+    match profil {
+        "public" => Some(("affectes", false)),
+        "prive_contrat" | "hors_contrat" => Some(("admission", true)),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1063,5 +1080,15 @@ mod tests {
         assert_eq!(lien_accord(Some(d.to_string()), Some("<b>".into())), None);
         assert!(phrase_etat_accord("envoyee").is_none());
         assert!(phrase_etat_accord("expiree").is_some());
+    }
+
+    #[test]
+    fn prereglages_par_profil() {
+        assert_eq!(preregle_campagne("public"), Some(("affectes", false)));
+        assert_eq!(preregle_campagne("hors_contrat"), Some(("admission", true)));
+        assert_eq!(preregle_campagne(""), None);
+        assert!(PROFILS_CAMPAGNE
+            .iter()
+            .all(|(c, _)| preregle_campagne(c).is_some()));
     }
 }

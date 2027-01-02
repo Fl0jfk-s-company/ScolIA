@@ -1041,6 +1041,125 @@ impl PgEnt {
         Ok(None)
     }
 
+    /// AGD-241 : la salle est prise par un cours et quelqu'un la souhaite. Les personnes qui traitent les demandes
+    /// d'emploi du temps sont prévenues ; l'emploi du temps ne change pas. Une demande par personne, salle et heure.
+    pub async fn agenda_demander_echange_salle(
+        &self,
+        a: &Acteur<'_>,
+        n: ent_types::agenda::DemandeEchangeSalle,
+    ) -> Result<(), EntDbError> {
+        self.exiger_lieu(a, Action::AgendaLieuxReserver).await?;
+        let e = a.etablissement_id;
+        let motif = n.motif.as_deref().map(str::trim).filter(|m| !m.is_empty());
+        if motif.is_some_and(|m| m.chars().count() > 300) {
+            return Err(EntDbError::SaisieInvalide("motif : 300 caractères au plus"));
+        }
+        if n.heure_fin <= n.heure_debut || n.jour < self.aujourdhui_etablissement(e).await? {
+            return Err(EntDbError::SaisieInvalide("créneau passé ou vide"));
+        }
+                let occupation = self.edt_occupation_lieu(a, n.salle_id, n.jour, n.jour).await?;
+        let cours = occupation
+            .iter()
+            .find(|o| o.heure_debut < n.heure_fin && n.heure_debut < o.heure_fin);
+        let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
+        let Some(cours) = cours else {
+            // Pas de cours : la salle est peut-être réservée par quelqu'un, on le dit.
+            let tz = tz_sql("$1");
+            let (reservee,): (bool,) = sqlx::query_as(&format!(
+                "SELECT EXISTS (SELECT 1 FROM ent_agenda_reservation r
+                  WHERE r.etablissement_id = $1 AND r.salle_id = $2 AND r.statut IN ('demandee', 'confirmee')
+                    AND r.debut < (($3::date + $5::time) AT TIME ZONE {tz})
+                    AND r.fin > (($3::date + $4::time) AT TIME ZONE {tz}))"
+            ))
+            .bind(e)
+            .bind(n.salle_id)
+            .bind(n.jour)
+            .bind(n.heure_debut)
+            .bind(n.heure_fin)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            return Err(EntDbError::ConflitDossier(if reservee {
+                "cette salle est réservée à cette heure : voyez avec la personne qui l'a réservée ou choisissez une autre salle"
+            } else {
+                "aucun cours n'occupe cette salle à cette heure : réservez-la"
+            }));
+        };
+        let info = self.info_salle(&mut tx, e, n.salle_id, Some(n.jour)).await?;
+        let (nom,): (String,) = sqlx::query_as("SELECT display_name FROM ent_user WHERE id = $1")
+            .bind(a.user_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        let quand = format!(
+            "le {} de {} à {}",
+            n.jour.format("%d/%m/%Y"),
+            n.heure_debut.format("%H:%M"),
+            n.heure_fin.format("%H:%M")
+        );
+        let corps = format!(
+            "{nom} souhaite {} {quand}, occupée par le cours de {}.{}",
+            info.libelle,
+            cours.classe,
+            motif.map(|m| format!(" Motif : {m}")).unwrap_or_default()
+        );
+        let destinataires = self.porteurs_du_droit_conn(&mut tx, e, Action::EdtDemandeTraiter).await?;
+        if destinataires.is_empty() {
+            return Err(EntDbError::ConflitDossier("personne ne traite les demandes d'emploi du temps"));
+        }
+        let evt = tx
+            .publier(MetierEventDraft {
+                etablissement_id: e,
+                type_name: "agenda.lieu_demande".to_string(),
+                aggregate: AggregateKind::AgendaReservation,
+                aggregate_id: n.salle_id,
+                eleve_id: None,
+                payload: json!({ "salle_id": n.salle_id, "jour": n.jour.to_string() }),
+                actor_user_id: Some(a.user_id.to_string()),
+            })
+            .await?;
+        let maintenant = Utc::now();
+        for user_id in destinataires {
+            // Un second envoi de la même demande ne prévient pas deux fois.
+            let (deja,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM ent_notification
+                  WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'agenda_lieu_demande' AND corps = $3)",
+            )
+            .bind(e)
+            .bind(user_id)
+            .bind(&corps)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if deja {
+                continue;
+            }
+            notifier_personne(
+                &mut tx,
+                EnvoiAPlanifier {
+                    etablissement_id: e,
+                    user_id,
+                    kind: "agenda_lieu_demande",
+                    titre: "Échange de salle demandé",
+                    corps: &corps,
+                    eleve_id: None,
+                    notification_id: None,
+                    source_type: "evenement",
+                    source_id: n.salle_id,
+                    cle_dedup: format!("lieu-echange:{}:{}:{}:{}", n.salle_id, n.jour, n.heure_debut, a.user_id),
+                    droit_requis: None,
+                    regroupable: false,
+                    canaux_voulus: &["email", "push"],
+                },
+                evt.id,
+                maintenant,
+            )
+            .await?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
     /// Réserve une salle (unitaire ou en série). Les conflits sont **dits par occurrence** ; une série en
     /// conflit n'écrit rien tant que l'auteur ne confirme pas (`confirmer_partiel`). Les mêmes contrôles
     /// valent pour l'écran, l'assistant IA et tout appel : il n'y a qu'une seule commande.

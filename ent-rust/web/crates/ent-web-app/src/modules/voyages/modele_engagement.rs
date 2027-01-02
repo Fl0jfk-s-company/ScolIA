@@ -69,6 +69,7 @@ mod tests {
 
     fn eng(decision: Option<&str>, signable: bool) -> EngagementFamilleDto {
         EngagementFamilleDto {
+            inscriptions_closes: false,
             destination_libelle: None,
             paiement_modalites: None,
             prix_centimes: None,

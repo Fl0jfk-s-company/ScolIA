@@ -144,3 +144,62 @@ mod tests {
         assert!(chemin_local_existant("--dump", "/chemin/qui/nexiste/pas").is_err());
     }
 }
+
+/// Marque d'un jeu entièrement inventé (posée par `jeu-fictif`, couverte par ses empreintes).
+pub const MARQUE_JEU_FICTIF: &str = "JEU_FICTIF.txt";
+/// Rapport écrit par `anonymiser`, couvert par les empreintes de l'export.
+pub const MARQUE_ANONYMISATION: &str = "rapport_anonymisation.json";
+
+/// MS0 : hors production, seul un export **sans donnée réelle** peut être chargé. Le dossier du dump doit
+/// porter un `SHA256SUMS` conforme qui couvre le dump **et** la marque d'anonymisation ou de jeu fictif.
+/// Il n'existe aucun réglage pour passer outre ; l'erreur ne recopie aucune donnée du fichier.
+pub fn exiger_export_sans_donnees_reelles(dump: &Path) -> Res<()> {
+    const REFUS: &str = "hors production, seul un export anonymisé ou fictif peut être chargé";
+    let dossier = match dump.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    let verifications = crate::empreintes::verifier_sommes(&dossier.join("SHA256SUMS"))
+        .map_err(|_| err!("{REFUS} : empreintes absentes ou illisibles"))?;
+    if verifications
+        .iter()
+        .any(|v| v.verdict != crate::empreintes::Verdict::Conforme)
+    {
+        return Err(err!("{REFUS} : un fichier diffère de son empreinte"));
+    }
+    let couvert = |nom: &str| verifications.iter().any(|v| v.fichier == nom);
+    let dump_couvert = dump
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(couvert);
+    if !dump_couvert || !(couvert(MARQUE_ANONYMISATION) || couvert(MARQUE_JEU_FICTIF)) {
+        return Err(err!("{REFUS} : marque d'anonymisation absente"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests_ms0 {
+    use super::*;
+
+    #[test]
+    fn un_export_non_marque_ou_retouche_est_refuse() {
+        let d = std::env::temp_dir().join(format!("ms0-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let dump = d.join("dump.sql");
+        std::fs::write(&dump, "-- export\n").unwrap();
+        assert!(exiger_export_sans_donnees_reelles(&dump).is_err());
+        let sommes = |noms: &[&str]| {
+            let t = crate::empreintes::ecrire_sommes(&d, noms).unwrap();
+            std::fs::write(d.join("SHA256SUMS"), t).unwrap();
+        };
+        sommes(&["dump.sql"]);
+        assert!(exiger_export_sans_donnees_reelles(&dump).is_err());
+        std::fs::write(d.join(MARQUE_ANONYMISATION), "{}").unwrap();
+        sommes(&["dump.sql", MARQUE_ANONYMISATION]);
+        assert!(exiger_export_sans_donnees_reelles(&dump).is_ok());
+        std::fs::write(&dump, "-- export remplacé\n").unwrap();
+        assert!(exiger_export_sans_donnees_reelles(&dump).is_err());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+}

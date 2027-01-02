@@ -263,9 +263,20 @@ const GARDES_DE_REJEU: &[(&str, &str)] = &[
     (
         "748_sortie_cloture_liste",
         "DO $$ BEGIN
-        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ent_sortie_document_type_v2_chk')
+        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname IN ('ent_sortie_document_type_v2_chk', 'ent_sortie_document_type_v4_chk'))
            AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ent_sortie_document_type_v3_chk') THEN
             ALTER TABLE ent_sortie_document ADD CONSTRAINT ent_sortie_document_type_v3_chk CHECK (true);
+        END IF;
+    END $$",
+    ),
+    // 8696 remplace la v2 par la v4 (`dossier_comptable`) : au rejeu, 6937 recréerait la v2 et refuserait un dossier
+    // existant. Une v2 factice fait sauter son bloc ; 8696 la retire.
+    (
+        "6937_sortie_bon_pour_accord",
+        "DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ent_sortie_document_type_v4_chk')
+           AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ent_sortie_document_type_v2_chk') THEN
+            ALTER TABLE ent_sortie_document ADD CONSTRAINT ent_sortie_document_type_v2_chk CHECK (true);
         END IF;
     END $$",
     ),
@@ -404,15 +415,25 @@ const CONTRAINTES_REMPLACEES: &[(&str, &str)] = &[
     ("7496_materiel_sortie", "ent_materiel_journal_action_check"),
     ("3031_postbac_pba9_suivi_livret", "ent_apprentissage_lien_acces_objet_consulte_check"),
     ("7410_voyages_conservation_purge_auto", "ent_sortie_purge_categorie_check"),
+    // 7416 remplace la liste de codes des rappels de sortie (v9) : 748 ne repose plus la v3, plus courte
+    // (instruction indentée dans un bloc DO).
+    ("748_sortie_cloture_liste", "ent_sortie_rappel_code_v3_chk"),
     ("7651_echanges_exports_sds", "ent_ech_export_type_export_check"),
+    // 8572 ajoute « effectifs », « registre_eleves » et « transfert » aux listes de 7656 et 8570.
+    ("7656_echanges_exports_apple", "ent_ech_export_type_export_check"),
+    ("8570_echanges_traces_personne", "ent_ech_export_type_export_check"),
     ("6811_lot_prelevement_automatique", "ent_pay_lot_ecarte_code_check"),
     ("8502_pay_lot_retrait_manuel", "ent_pay_lot_ecarte_code_check"),
     ("333_structure_calendrier", "ent_structure_journal_objet_check"),
     ("338_structure_offre", "ent_structure_journal_objet_check"),
     ("339_structure_groupes", "ent_structure_journal_objet_check"),
     ("341_cours", "ent_structure_journal_objet_check"),
+    // 8694 ajoute « demande_structure » à la liste : 8133 ne repose plus la sienne, plus courte.
+    ("8133_structure_scenarios", "ent_structure_journal_objet_check"),
     ("481_msg_m0b_securite_fiabilite", "ent_notif_envoi_statut_chk"),
     ("2242_assiduite_as2_appel_v2", "ent_appel_ligne_lieu_chk"),
+    // 8789 ajoute « excusee » : 2253 ne repose plus sa liste, plus courte.
+    ("2253_assiduite_as6_prevenir_maintenant", "ent_asd_avis_demi_journee_cause_code_check"),
     ("2264_dis_d2_punitions_retenues", "ent_dis_journal_objet_type_chk"),
     ("2265_dis_d3_procedures_sanctions", "ent_dis_journal_objet_type_chk"),
     ("2266_dis_d4_execution", "ent_dis_journal_objet_type_chk"),
@@ -437,9 +458,10 @@ const CONTRAINTES_REMPLACEES: &[(&str, &str)] = &[
     ("6429_inclusion_in6_examens", "ent_inc_acces_objet_check"),
     ("7560_publications_personnels", "ent_pub_critere_type_chk"),
     ("7560_publications_personnels", "ent_pub_critere_colonne_chk"),
+    ("7830_accueil_main_courante", "ent_accueil_lecture_objet_check"),
+    // 8572 ajoute « effectifs », « registre_eleves » et « transfert » aux listes de 7656 et 8570.
     ("7656_echanges_exports_apple", "ent_ech_export_type_export_check"),
     ("8570_echanges_traces_personne", "ent_ech_export_type_export_check"),
-    ("7830_accueil_main_courante", "ent_accueil_lecture_objet_check"),
 ];
 
 /// Retire du fichier les `ALTER TABLE … CONSTRAINT <nom>` listés ci-dessus (ordre lu jusqu'à son `;` de fin de ligne).
@@ -453,7 +475,7 @@ fn sans_contraintes_remplacees<'a>(nom: &str, sql: &'a str) -> std::borrow::Cow<
     let mut garde = String::with_capacity(sql.len());
     let mut saute = false;
     for ligne in sql.lines() {
-        saute = saute || (ligne.starts_with("ALTER TABLE") && contraintes.iter().any(|c| ligne.contains(c)));
+        saute = saute || (ligne.trim_start().starts_with("ALTER TABLE") && contraintes.iter().any(|c| ligne.contains(c)));
         if saute {
             saute = !ligne.trim_end().ends_with(';');
             continue;
@@ -726,6 +748,25 @@ const REJEUX_GROUPES: &[&[&str]] = &[
         "2546_rgpd_g4_traces_acces",
         "6871_acc_trace_duree_par_etablissement",
         "6872_acc_trace_purge_horloge_base",
+    ],
+    // 281, 283, 285 et 286 posent les gardes élève strictes que 293 remplace pour laisser la fusion repointer `eleve_id` :
+    // rejouées une à une, une fusion ou une défusion voisine était refusée (« identifiant : ... immuables », course entre
+    // `defusion_refusee_si_une_ligne_deplacee_a_change` et `m4_le_rejeu_de_la_migration_...`). Toute la plage, pour garder
+    // l'ordre des reprises.
+    &[
+        "281_eleve_identifiants",
+        "282_eleve_numero",
+        "283_eleve_scolarisation",
+        "284_eleve_inscription",
+        "285_eleve_capacite_majorite",
+        "286_eleve_options",
+        "287_eleve_param_champ",
+        "288_eleve_proposition",
+        "289_eleve_proposition_garde",
+        "290_eleve_recherche",
+        "291_eleve_doublon",
+        "292_eleve_fusion",
+        "293_eleve_fusion_gardes",
     ],
 ];
 

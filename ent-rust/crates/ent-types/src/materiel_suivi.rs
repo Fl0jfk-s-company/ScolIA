@@ -121,7 +121,28 @@ pub struct EtatLieuxDto {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EtatLieuxSaisieDto {
+    /// Ignoré quand `chambre_id` est donné : le lieu est alors le nom de la chambre.
     pub lieu: String,
+    #[serde(default)]
+    pub chambre_id: Option<Uuid>,
     pub moment: String,
     pub observations: String,
+}
+
+/// Durée de prêt habituelle d'une catégorie de biens ; `jours` absent : aucune.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DureePretDto {
+    pub categorie: String,
+    #[serde(default)]
+    pub jours: Option<i32>,
+}
+
+/// Une chambre d'internat et ses états des lieux depuis le 1er septembre. Aucun nom d'occupant.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChambreEtatDto {
+    pub chambre_id: Uuid,
+    pub libelle: String,
+    pub occupants: i64,
+    pub entree_le: Option<DateTime<Utc>>,
+    pub sortie_le: Option<DateTime<Utc>>,
 }

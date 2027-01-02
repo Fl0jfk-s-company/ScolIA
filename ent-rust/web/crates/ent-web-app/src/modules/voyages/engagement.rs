@@ -93,9 +93,15 @@ fn CarteEngagement(
             {e.paiement_modalites.clone().map(|m| view! { <p class="voy-carte__detail">{format!("Paiement : {m}")}</p> })}
             <div class="voy-actions">
                 {signable.then(|| view! {
-                    <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours
-                        libelle_accessible=format!("Accepter pour {}", e.enfant_prenom)
-                        on_click=Callback::new(move |_| signer("accepte", "Votre accord est enregistré."))>"J'accepte"</Bouton>
+                    {if e.inscriptions_closes {
+                        view! { <p class="voy-note">"Inscriptions closes : pour accepter, adressez-vous au secrétariat."</p> }.into_any()
+                    } else {
+                        view! {
+                            <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours
+                                libelle_accessible=format!("Accepter pour {}", e.enfant_prenom)
+                                on_click=Callback::new(move |_| signer("accepte", "Votre accord est enregistré."))>"J'accepte"</Bouton>
+                        }.into_any()
+                    }}
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
                         libelle_accessible=format!("Refuser pour {}", e.enfant_prenom)
                         on_click=Callback::new(move |_| signer("refuse", "Votre refus est enregistré."))>"Je refuse"</Bouton>
@@ -113,6 +119,21 @@ fn CarteEngagement(
                             }
                         });
                     })>"Ajouter à mon agenda"</Bouton>
+                {e.decision.is_some().then(|| view! {
+                    <Bouton variante=Variante::Discret
+                        on_click=Callback::new(move |_| {
+                            leptos::task::spawn_local(async move {
+                                match session::client().voyage_engagement_pdf(sid, pid).await {
+                                    Ok(o) => {
+                                        if let Err(m) = crate::noyau::telechargement::enregistrer_telechargement("engagement.pdf", "application/pdf", &o) {
+                                            ics_erreur.set(Some(m));
+                                        }
+                                    }
+                                    Err(err) => ics_erreur.set(Some(err.message_utilisateur())),
+                                }
+                            });
+                        })>"Télécharger ma réponse (PDF)"</Bouton>
+                })}
             </div>
             {move || ics_erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             {signable.then(|| view! {
@@ -171,13 +192,14 @@ pub fn PanneauEngagement(id: Uuid) -> impl IntoView {
                 None => view! { <Squelette lignes=2 libelle="Chargement de l'aperçu…"/> }.into_any(),
                 Some(Err(ApiError::Interdit(_))) | Some(Err(ApiError::Introuvable(_))) => ().into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| apercu.refetch())/> }.into_any(),
-                Some(Ok(a)) => view! {
+                Some(Ok(a)) => { let prevues = a.a_emettre; view! {
                     <ul>{phrases_apercu(&a).into_iter().map(|p| view! { <li>{p}</li> }).collect_view()}</ul>
                     <div class="voy-actions">
                         <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours
                             on_click=Callback::new(move |_| ecriture.lancer(async move {
-                                let r = session::client().voyage_engagement_envoyer(id, true).await?;
-                                Ok(format!("{} invitation(s) envoyée(s).", r.a_emettre))
+                                // La réponse décrit l'état d'après l'envoi : le compte est celui annoncé avant.
+                                session::client().voyage_engagement_envoyer(id, true).await?;
+                                Ok(format!("{prevues} invitation(s) envoyée(s)."))
                             }))>"Envoyer les invitations"</Bouton>
                         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
                             on_click=Callback::new(move |_| ecriture.lancer(async move {
@@ -209,7 +231,7 @@ pub fn PanneauEngagement(id: Uuid) -> impl IntoView {
                                 Ok(format!("{} invitation(s) révoquée(s).", r.revoquees))
                             }))>"Révoquer toutes les invitations"</Bouton>
                     </div>
-                }.into_any(),
+                }.into_any() },
             }}
             {move || match suivi.get() {
                 None => ().into_any(),

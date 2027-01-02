@@ -245,6 +245,18 @@ impl PgEnt {
         role: &str,
         limite: i64,
     ) -> Result<Vec<JournalLigneDto>, EntDbError> {
+        self.journal_financier_filtre_for_actor(etab, actor, role, limite, false).await
+    }
+
+    /// `iban` : ne garde que les fichiers bancaires produits ou retéléchargés, ceux qui déchiffrent des IBAN.
+    pub async fn journal_financier_filtre_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        limite: i64,
+        iban: bool,
+    ) -> Result<Vec<JournalLigneDto>, EntDbError> {
         let tout = self
             .a_action_etablissement(etab, actor, role, Action::FacturationJournal)
             .await?;
@@ -261,12 +273,14 @@ impl PgEnt {
                         eleve_id, montant_centimes, motif, detail
                    FROM ent_fin_journal
                   WHERE etablissement_id = $1 AND ($2 OR acteur_user_id = $3)
+                    AND (NOT $5 OR action IN ('lot.fichier', 'lot_remboursement.generer', 'lot_remboursement.telecharger'))
                   ORDER BY le DESC, id LIMIT $4",
             )
             .bind(etab)
             .bind(tout)
             .bind(actor)
             .bind(limite)
+            .bind(iban)
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
@@ -453,10 +467,24 @@ impl PgEnt {
         compte: Uuid,
         auth: AuthentificationGuichet,
     ) -> Result<GuichetCompteDto, EntDbError> {
+        self.guichet_compte_motive_for_actor(etab, actor, role, compte, auth, None).await
+    }
+
+    /// Même vue, avec le motif exigé pour un compte protégé.
+    pub async fn guichet_compte_motive_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        compte: Uuid,
+        auth: AuthentificationGuichet,
+        motif: Option<&str>,
+    ) -> Result<GuichetCompteDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationGuichet).await?;
         self.controler_quota_guichet(etab, actor, role).await?;
         let mut tx = self.fin_tx(etab).await?;
         let c = compte_row(&mut tx, etab, compte).await?;
+        self.garder_consultation_compte(&mut tx, etab, actor, role, compte, c.foyer_id, motif).await?;
         let vue: CompteFoyerDto = compte_tx(&mut tx, etab, c.foyer_id, false).await?;
         let soldes_comptabilite =
             crate::finances_cohabitation::soldes_externes(&mut tx, etab, c.foyer_id, None).await?;
@@ -588,9 +616,21 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<CompteDto, EntDbError> {
+        self.compte_motive_for_actor(etab, actor, role, id, None).await
+    }
+
+    pub async fn compte_motive_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        motif: Option<&str>,
+    ) -> Result<CompteDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
         let mut tx = self.fin_tx(etab).await?;
         let c = compte_row(&mut tx, etab, id).await?;
+        self.garder_consultation_compte(&mut tx, etab, actor, role, id, c.foyer_id, motif).await?;
         // R-F36 : toute lecture nominative d'un compte par le personnel est journalisée.
         journaliser_tx(
             &mut tx,
@@ -1528,6 +1568,51 @@ impl PgEnt {
         .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
+    }
+
+    /// Les répartitions encore en attente pour un élève, que la comptabilité peut débloquer par la pièce.
+    pub async fn designations_en_attente_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<Vec<DesignationEnAttenteDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationEngagements).await?;
+        let mut tx = self.fin_tx(etab).await?;
+        let lignes: Vec<(Uuid, String, NaiveDate, Uuid, String, i32, i16, String)> = sqlx::query_as(
+            "SELECT d.groupe_id, d.categorie, d.du, d.compte_id, c.libelle_facturation, d.part_bps, d.rang, d.acceptation
+               FROM ent_fin_designation d
+               JOIN ent_fin_compte c ON c.etablissement_id = d.etablissement_id AND c.id = d.compte_id
+              WHERE d.etablissement_id = $1 AND d.eleve_id = $2 AND d.statut = 'en_attente'
+              ORDER BY d.du, d.groupe_id, d.rang, d.id
+              LIMIT 200",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let mut out: Vec<DesignationEnAttenteDto> = Vec::new();
+        for (groupe, categorie, du, compte, libelle, bps, rang, acceptation) in lignes {
+            let part = PartPayeurDto { compte_id: compte, libelle, part_bps: bps, rang };
+            let attendue = i32::from(acceptation == "en_attente");
+            match out.iter_mut().find(|d| d.groupe_id == groupe) {
+                Some(d) => {
+                    d.parts.push(part);
+                    d.acceptations_attendues += attendue;
+                }
+                None => out.push(DesignationEnAttenteDto {
+                    groupe_id: groupe,
+                    categorie,
+                    date_effet: du,
+                    parts: vec![part],
+                    acceptations_attendues: attendue,
+                }),
+            }
+        }
+        Ok(out)
     }
 
     /// Les répartitions proposées qui attendent la réponse de la personne connectée (R-F30) : seulement celles qui

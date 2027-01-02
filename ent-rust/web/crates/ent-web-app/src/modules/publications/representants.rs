@@ -211,8 +211,12 @@ fn etat_rep(p: &PublicationRepresentantDto) -> String {
     let base = match (p.statut.as_str(), p.suspendue) {
         (_, true) => "Suspendue".to_string(),
         ("publiee", _) => format!(
-            "Publiée — {} destinataire(s), {} lue(s)",
-            p.nb_destinataires, p.nb_lues
+            "Publiée — {} destinataire(s), {}",
+            p.nb_destinataires,
+            p.nb_lues.map_or_else(
+                || "moins de 5 lectures".to_string(),
+                |n| format!("{n} lue(s)")
+            )
         ),
         ("brouillon", _) => "Brouillon".to_string(),
         ("retiree", _) => "Retirée".to_string(),

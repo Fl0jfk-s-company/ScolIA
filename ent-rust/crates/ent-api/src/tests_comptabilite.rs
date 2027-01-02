@@ -406,6 +406,10 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
         ("POST", format!("/comptabilite/enveloppes/depassements/{id}/decision"), Some(json!({ "accorde": true }))),
         ("POST", format!("/comptabilite/budgets/{id}/variation"), Some(json!({ "charges_bp": 0, "produits_bp": 0 }))),
         ("GET", format!("/comptabilite/budgets/{id}/presentation"), None),
+        ("POST", format!("/comptabilite/budgets/{id}/proposition"), Some(json!({ "masse_mois": "2026-09-01" }))),
+        ("POST", format!("/comptabilite/budgets/{id}/lignes-en-lot"), Some(json!({ "lignes": [{ "compte_numero": "606100", "montant_centimes": 1 }] }))),
+        ("POST", "/comptabilite/enveloppes/repartition".into(), Some(json!({ "exercice_id": id, "total_centimes": 1, "base": "heures" }))),
+        ("POST", "/comptabilite/enveloppes/repartition/creer".into(), Some(json!({ "exercice_id": id, "lignes": [] }))),
         // CG9b : lettrage, balance du cabinet, dossier de révision.
         ("GET", "/comptabilite/lettrage".into(), None),
         ("GET", "/comptabilite/lettrage/lignes?compte=411000".into(), None),

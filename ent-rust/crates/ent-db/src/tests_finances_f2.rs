@@ -498,8 +498,12 @@ async fn acceptation_de_tous_les_payeurs_rend_la_repartition_opposable() {
         date_effet: d(2030, 10, 1), piece: None, motif: None,
     }).await.unwrap();
     assert_eq!(prop.statut, "en_attente");
+    let attente = ent.designations_en_attente_for_actor(etab, u, r, el).await.unwrap();
+    assert_eq!((attente.len(), attente[0].parts.len(), attente[0].acceptations_attendues), (1, 2, 2));
+    assert!(ent.designations_en_attente_for_actor(etab, c.parent_tom.user_id, "parent", el).await.is_err());
     let a1 = ent.repondre_designation_for_actor(etab, c.parent_lea.user_id, "parent", prop.groupe_id, true).await.unwrap();
     assert_eq!(a1.statut, "en_attente", "un seul des deux a accepté");
+    assert_eq!(ent.designations_en_attente_for_actor(etab, u, r, el).await.unwrap()[0].acceptations_attendues, 1);
     let a2 = ent.repondre_designation_for_actor(etab, c.parent_tom.user_id, "parent", prop.groupe_id, true).await.unwrap();
     assert_eq!(a2.statut, "effective");
     let mut tx = ent.pool_verif().begin().await.unwrap();
@@ -1149,6 +1153,26 @@ async fn f1_vue_guichet_du_secretariat() {
         && l.detail.as_deref() == Some("rappel au numéro enregistré")));
     assert!(j.iter().any(|l| l.action == "guichet.rechercher"));
     assert!(j.iter().filter(|l| l.action == "guichet.rechercher").all(|l| !l.detail.clone().unwrap_or_default().contains(&nom)));
+    // F15 : un compte désigné par la direction ne s'ouvre plus sans motif, et la consultation est tracée.
+    let corps = ProtectionCompteBody { compte_id: Some(compte), protege: true, motif: "Signalement".into(), ..Default::default() };
+    assert!(ent.regler_protection_compte_for_actor(etab, su, sr, &corps).await.is_err(), "réservé à qui paramètre");
+    let p = ent.regler_protection_compte_for_actor(etab, du, dr, &corps).await.unwrap();
+    assert!(p.familles_personnel && p.comptes.iter().any(|x| x.compte_id == compte));
+    assert!(matches!(
+        ent.guichet_compte_for_actor(etab, su, sr, compte, AuthentificationGuichet::Presentiel).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+    ent.guichet_compte_motive_for_actor(etab, su, sr, compte, AuthentificationGuichet::Presentiel, Some("Appel du payeur"))
+        .await
+        .unwrap();
+    let j = ent.journal_financier_for_actor(etab, du, dr, 500).await.unwrap();
+    assert!(j.iter().any(|l| l.action == "compte.consulter_protege" && l.compte_id == Some(compte)
+        && l.motif.as_deref() == Some("Appel du payeur")));
+    let banque = ent.journal_financier_filtre_for_actor(etab, du, dr, 500, true).await.unwrap();
+    assert!(banque.iter().all(|l| l.action.starts_with("lot")), "seuls les fichiers bancaires");
+    let leve = ProtectionCompteBody { compte_id: Some(compte), ..Default::default() };
+    ent.regler_protection_compte_for_actor(etab, du, dr, &leve).await.unwrap();
+    ent.guichet_compte_for_actor(etab, su, sr, compte, AuthentificationGuichet::Presentiel).await.unwrap();
     // Compte d'un autre établissement ou inexistant : introuvable.
     assert!(matches!(
         ent.guichet_compte_for_actor(etab, su, sr, Uuid::new_v4(), AuthentificationGuichet::Presentiel).await,
@@ -2479,4 +2503,133 @@ async fn compte_commun_chacun_ne_lit_que_son_mandat() {
         }
     };
     assert_eq!((lire(mere).await, lire(pere).await), (1, 0));
+}
+
+/// FAC-132 : le rang 1 va à l'aîné, ou au plus jeune quand l'établissement le règle ainsi ; la famille ne le change pas.
+#[tokio::test(flavor = "multi_thread")]
+async fn f8_ordre_de_fratrie_regle_par_etablissement() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = (c.direction.user_id, Role::Direction.as_str());
+    assert_eq!(ent.ordre_fratrie_for_actor(etab, u, r).await.unwrap(), OrdreFratrie::Aine);
+    ent.regler_ordre_fratrie_for_actor(etab, u, r, OrdreFratrie::Cadet).await.unwrap();
+    assert_eq!(ent.ordre_fratrie_for_actor(etab, u, r).await.unwrap(), OrdreFratrie::Cadet);
+    let refus = ent.regler_ordre_fratrie_for_actor(etab, Uuid::new_v4(), "parent", OrdreFratrie::Aine).await;
+    assert!(refus.is_err());
+}
+
+/// FAC-153 et PAY-127 : les lignes des brouillons sont listées avec leur origine ; l'émission envoie la pré-notification.
+#[tokio::test]
+async fn lignes_en_attente_puis_prenotification_a_l_emission() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    grille(&ent, &c).await;
+    let (cu, cr) = compta(&c);
+    crate::tests_paiements_p3::creancier_pret(&ent, &c, "FR14 2004 1010 0505 0001 3M02 606").await;
+    let el = eleve(&ent, etab, "Nina", d(2018, 3, 1), "demi_pension").await;
+    let fm = foyer(&ent, etab, "Foyer Attente").await;
+    payeur_compte(&ent, etab, el, c.parent_lea.user_id, fm, 100).await;
+    facturer(&ent, etab, el).await.unwrap();
+    let lignes = ent.lignes_en_attente_for_actor(etab, cu, cr).await.unwrap();
+    let miennes: Vec<_> = lignes.iter().filter(|l| l.compte == "Foyer Attente").collect();
+    assert!(!miennes.is_empty() && miennes.iter().all(|l| !l.explication.is_empty()));
+    assert!(ent.lignes_en_attente_for_actor(etab, c.parent_lea.user_id, "parent").await.is_err());
+    sqlx::query(
+        "INSERT INTO ent_fac_sepa_mandat (id, etablissement_id, foyer_id, rum, iban, titulaire, statut, signe_at, payeur_user_id)
+         VALUES ($1, $2, $3, 'A-' || $1::text, 'FR7630006000011234567890189', 'Titulaire', 'actif', now() - interval '60 days', $4)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(fm)
+    .bind(c.parent_lea.user_id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.emettre_for_actor(etab, cu, cr, &EmissionBody { factures: vec![miennes[0].facture_id] }).await.unwrap();
+    let (annonces,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_pay_prenotification WHERE etablissement_id = $1 AND foyer_id = $2")
+        .bind(etab)
+        .bind(fm)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(annonces >= 1, "PAY-127 : l'annuelle part avec la facture");
+}
+
+/// F12 : avoirs en lot vérifiés puis créés en brouillon (la pièce émise ne change pas), et jour de prélèvement.
+#[tokio::test]
+async fn avoirs_en_lot_verifies_puis_brouillons_et_jour_de_prelevement() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    grille(&ent, &c).await;
+    let (cu, cr) = compta(&c);
+    let el = eleve(&ent, etab, "Lou", d(2018, 3, 1), "demi_pension").await;
+    let fm = foyer(&ent, etab, "Foyer Lot").await;
+    payeur_compte(&ent, etab, el, c.parent_lea.user_id, fm, 100).await;
+    ent.modifier_parametres_finances_for_actor(etab, cu, cr, &ParametresFinancesBody { jour_prelevement: Some(17), ..Default::default() })
+        .await
+        .unwrap();
+    facturer(&ent, etab, el).await.unwrap();
+    let (brouillon,): (Uuid,) = sqlx::query_as("SELECT id FROM ent_fac_facture WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'brouillon'")
+        .bind(etab).bind(fm).fetch_one(ent.pool_verif()).await.unwrap();
+    ent.emettre_for_actor(etab, cu, cr, &EmissionBody { factures: vec![brouillon] }).await.unwrap();
+    let (hors, total): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE extract(day FROM date_echeance) <> 17), count(*) FROM ent_fac_echeance WHERE facture_id = $1",
+    )
+    .bind(brouillon).fetch_one(ent.pool_verif()).await.unwrap();
+    assert!(total > 0 && hors == 0, "toutes les échéances sont au jour de prélèvement");
+    let (categorie, annee): (String, String) = sqlx::query_as(
+        "SELECT l.categorie, f.annee_scolaire FROM ent_fac_ligne l JOIN ent_fac_facture f ON f.id = l.facture_id
+          WHERE l.facture_id = $1 AND l.montant_unitaire_centimes > 0 AND l.categorie IS NOT NULL ORDER BY l.id LIMIT 1",
+    )
+    .bind(brouillon).fetch_one(ent.pool_verif()).await.unwrap();
+    let criteres = CriteresAvoirsLot { annee_scolaire: annee, categorie, debut: None, fin: None, taux_bps: 1_000 };
+    let vu = ent.apercu_avoirs_lot_for_actor(etab, cu, cr, &criteres).await.unwrap();
+    assert!(vu.lignes.iter().any(|l| l.facture_id == brouillon));
+    let perime = AppliquerAvoirsLotBody { criteres: criteres.clone(), motif: "Geste".into(), empreinte: "x".into() };
+    assert!(ent.appliquer_avoirs_lot_for_actor(etab, cu, cr, &perime).await.is_err(), "liste non vérifiée : rien");
+    let avant: (i64, String) = sqlx::query_as("SELECT total_centimes, statut FROM ent_fac_facture WHERE id = $1")
+        .bind(brouillon).fetch_one(ent.pool_verif()).await.unwrap();
+    let ok = AppliquerAvoirsLotBody { criteres, motif: "Geste".into(), empreinte: vu.empreinte.clone() };
+    let fait = ent.appliquer_avoirs_lot_for_actor(etab, cu, cr, &ok).await.unwrap();
+    assert_eq!((fait.nb_avoirs, fait.total_centimes), (vu.nb_pieces, vu.total_centimes));
+    let apres: (i64, String) = sqlx::query_as("SELECT total_centimes, statut FROM ent_fac_facture WHERE id = $1")
+        .bind(brouillon).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(avant, apres, "la pièce émise n'est pas modifiée");
+    let (statut,): (String,) = sqlx::query_as("SELECT statut FROM ent_fac_facture WHERE facture_origine_id = $1 AND type_piece = 'avoir'")
+        .bind(brouillon).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(statut, "brouillon");
+    assert!(ent.appliquer_avoirs_lot_for_actor(etab, cu, cr, &ok).await.is_err(), "rejouer la même confirmation : refusé");
+
+    // Les brouillons se retirent tant qu'ils ne sont pas émis, et le reste à créditer revient.
+    let liste = ent.avoirs_brouillons_for_actor(etab, cu, cr).await.unwrap();
+    let mien = liste.iter().find(|a| a.compte == "Foyer Lot").expect("l'avoir du lot est listé").clone();
+    assert!(mien.montant_centimes > 0 && !mien.facture.is_empty());
+    let corps = SupprimerAvoirsBrouillonsBody { lot: mien.lot, pieces: vec![mien.piece_id] };
+    assert!(ent.supprimer_avoirs_brouillons_for_actor(etab, c.parent_lea.user_id, "parent", &corps).await.is_err());
+    let retire = ent.supprimer_avoirs_brouillons_for_actor(etab, cu, cr, &corps).await.unwrap();
+    assert_eq!((retire.nb_avoirs, retire.total_centimes), (1, mien.montant_centimes));
+    let relu = ent.apercu_avoirs_lot_for_actor(etab, cu, cr, &ok.criteres).await.unwrap();
+    assert_eq!(relu.empreinte, vu.empreinte, "le reste à créditer est celui d'avant le lot");
+    assert!(ent.supprimer_avoirs_brouillons_for_actor(etab, cu, cr, &corps).await.is_err(), "déjà retiré : refusé");
+    // Un avoir émis ne se supprime plus.
+    ent.appliquer_avoirs_lot_for_actor(etab, cu, cr, &ok).await.unwrap();
+    let liste = ent.avoirs_brouillons_for_actor(etab, cu, cr).await.unwrap();
+    let mien = liste.iter().find(|a| a.compte == "Foyer Lot").unwrap().clone();
+    // Un second lot sur la même pièce : retirer l'un laisse l'autre intact.
+    let autre = AvoirBody { motif: "Autre geste".into(), montant_centimes: Some(100), lignes: Vec::new() };
+    ent.creer_avoir_for_actor(etab, cu, cr, brouillon, &autre).await.unwrap();
+    let deux: Vec<_> = ent.avoirs_brouillons_for_actor(etab, cu, cr).await.unwrap()
+        .into_iter().filter(|a| a.piece_id == mien.piece_id).collect();
+    assert_eq!(deux.len(), 2, "deux lots sur la même pièce");
+    let second = deux.iter().find(|a| a.lot != mien.lot).unwrap();
+    let corps = SupprimerAvoirsBrouillonsBody { lot: second.lot, pieces: vec![second.piece_id] };
+    let retire = ent.supprimer_avoirs_brouillons_for_actor(etab, cu, cr, &corps).await.unwrap();
+    assert_eq!(retire.total_centimes, second.montant_centimes);
+    let reste = ent.avoirs_brouillons_for_actor(etab, cu, cr).await.unwrap();
+    let reste = reste.iter().find(|a| a.piece_id == mien.piece_id).expect("le premier lot reste");
+    assert_eq!((reste.lot, reste.montant_centimes), (mien.lot, mien.montant_centimes));
+    let emis = mien.piece_id;
+    ent.emettre_for_actor(etab, cu, cr, &EmissionBody { factures: vec![emis] }).await.unwrap();
+    let corps = SupprimerAvoirsBrouillonsBody { lot: mien.lot, pieces: vec![emis] };
+    assert!(ent.supprimer_avoirs_brouillons_for_actor(etab, cu, cr, &corps).await.is_err(), "émis : figé");
 }

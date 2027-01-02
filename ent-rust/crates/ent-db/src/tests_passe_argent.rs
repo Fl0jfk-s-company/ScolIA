@@ -184,6 +184,7 @@ async fn les_repas_vont_au_seul_payeur_de_rang_1_et_une_seule_fois() {
         article_id: repas,
         du: d(2026, 10, 1),
         au: d(2026, 10, 31),
+        article_panier_id: None,
         exclus: Vec::new(),
         apercu: false,
     };
@@ -198,6 +199,38 @@ async fn les_repas_vont_au_seul_payeur_de_rang_1_et_une_seule_fois() {
     let second = ent.repas_periode_for_actor(etab, u, r, &b).await.unwrap();
     let ligne = second.lignes.iter().find(|l| l.eleve_id == suivi).unwrap();
     assert!(ligne.ecarte.as_deref().is_some_and(|m| m.starts_with("Repas déjà facturés")), "{second:?}");
+
+    // Novembre validé par la restauration : les jours dus moins les remises font foi (aucun passage saisi), et les
+    // paniers famille remis se facturent à l'article choisi.
+    let mois = uuid::Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_repas_mois (id, etablissement_id, mois, version, valide_par) VALUES ($1,$2,'2026-11-01',1,$3)")
+        .bind(mois).bind(etab).bind(u).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query(
+        "INSERT INTO ent_repas_mois_ligne (id, etablissement_id, mois_id, eleve_id, activite_id, dus, remises)
+         VALUES (gen_random_uuid(),$1,$2,$3,$4,10,3)",
+    )
+    .bind(etab).bind(mois).bind(suivi).bind(midi).execute(ent.pool_verif()).await.unwrap();
+    // Un troisième panier tombe un jour déjà retiré des dus (dispense « panier ») : il ne se retire pas deux fois.
+    sqlx::query(
+        "INSERT INTO ent_repas_non_repas (id, etablissement_id, eleve_id, activite_id, jour, cause, source_socle)
+         VALUES (gen_random_uuid(),$1,$2,$3,'2026-11-09','panier_famille','famille')",
+    )
+    .bind(etab).bind(suivi).bind(midi).execute(ent.pool_verif()).await.unwrap();
+    for jour in ["2026-11-05", "2026-11-06", "2026-11-09"] {
+        sqlx::query(
+            "INSERT INTO ent_repas_panier_remis (id, etablissement_id, eleve_id, jour, activite_id, remis_par)
+             VALUES (gen_random_uuid(),$1,$2,$3::date,$4,$5)",
+        )
+        .bind(etab).bind(suivi).bind(jour).bind(midi).bind(u).execute(ent.pool_verif()).await.unwrap();
+    }
+    b.article_id = repas;
+    b.article_panier_id = Some(autre);
+    (b.du, b.au) = (d(2026, 11, 1), d(2026, 11, 30));
+    b.apercu = false;
+    let novembre = ent.repas_periode_for_actor(etab, u, r, &b).await.unwrap();
+    let ligne = novembre.lignes.iter().find(|l| l.eleve_id == suivi).unwrap();
+    assert_eq!((ligne.repas, ligne.remises, ligne.paniers), (5, 3, 3), "{novembre:?}");
+    assert_eq!((novembre.total_centimes, novembre.posees), (5 * 450 + 3 * 500, 2), "{novembre:?}");
 }
 
 #[tokio::test]

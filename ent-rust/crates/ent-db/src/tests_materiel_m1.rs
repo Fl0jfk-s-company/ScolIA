@@ -616,10 +616,31 @@ async fn stock_et_etat_des_lieux() {
     assert!(ent.materiel_stock_mouvement(&dir, id, m(-4)).await.is_err());
     ent.materiel_stock_mouvement(&dir, id, m(-2)).await.unwrap();
     assert_eq!(ent.materiel_stocks(&dir).await.unwrap().into_iter().find(|s| s.id == id).unwrap().quantite, 1);
-    let e = ent_types::materiel_suivi::EtatLieuxSaisieDto { lieu: "Chambre 12".into(), moment: "entree".into(), observations: "Lit et bureau en bon état".into() };
+    let e = ent_types::materiel_suivi::EtatLieuxSaisieDto { chambre_id: None, lieu: "Chambre 12".into(), moment: "entree".into(), observations: "Lit et bureau en bon état".into() };
     let etat = ent.materiel_etat_lieux_creer(&prof, e).await.unwrap();
     assert!(ent.materiel_etat_lieux_contresigner(&prof, etat).await.is_err());
     ent.materiel_etat_lieux_contresigner(&dir, etat).await.unwrap();
     assert!(ent.materiel_etat_lieux_contresigner(&dir, etat).await.is_err());
     assert!(ent.materiel_etats_lieux(&prof).await.unwrap().iter().any(|x| x.id == etat && x.contre_signe_par.is_some() && !x.a_contresigner));
+}
+
+/// La durée habituelle d'une catégorie se règle, se remplace et s'efface ; réservée à qui gère.
+#[cfg(feature = "labo")]
+#[tokio::test]
+async fn duree_de_pret_par_categorie() {
+    let Some((ent, cast)) = crate::tests_evaluations::labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let dir = crate::ref_commun::Acteur { etablissement_id: etab, user_id: cast.direction.user_id, role: "direction" };
+    let prof = crate::ref_commun::Acteur { etablissement_id: etab, user_id: cast.prof.user_id, role: "prof" };
+    let d = |jours| ent_types::materiel_suivi::DureePretDto { categorie: "sport".into(), jours };
+    assert!(ent.materiel_duree_pret_regler(&prof, d(Some(7))).await.is_err());
+    assert!(ent.materiel_duree_pret_regler(&dir, d(Some(0))).await.is_err());
+    ent.materiel_duree_pret_regler(&dir, d(Some(7))).await.unwrap();
+    ent.materiel_duree_pret_regler(&dir, d(Some(14))).await.unwrap();
+    let l = ent.materiel_durees_pret(&dir).await.unwrap();
+    assert_eq!(l.iter().find(|x| x.categorie == "sport").and_then(|x| x.jours), Some(14));
+    ent.materiel_duree_pret_regler(&dir, d(None)).await.unwrap();
+    assert!(!ent.materiel_durees_pret(&dir).await.unwrap().iter().any(|x| x.categorie == "sport"));
 }

@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 const ADRESSES_VERIFIEES: &[&str] = &[
     // Test de `ent-web-api::postbac_cpge`.
     "adresse_liste_universite(unite, annee)",
+    // Dossier transmis : `/public/…` sans session, hors du relais (qui exige le cookie), ouvert par un lien à 256 bits.
+    "archive_publique.get_value()",
     "adresse_planning_colloscope(c.id, qui)",
     "adresse_attestation_cpge(a.id)",
     "adresse_mon_planning_cpge()",
@@ -44,6 +46,8 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     "lien_remerciement_taxe(id)", // préfixe du relais (`ent-web-api::apprentissage_qualite`)
     "ent_web_api::lien_export_attentes(id)", // préfixe du relais (`ent-web-api::publications_attentes`)
     "fichier", // `data:` CSV fabriqué par `adresse_donnees_csv` (heures_structure/listes.rs)
+    // Lien rendu par le serveur : relatif, `adresse_signee` lui ajoute le préfixe du relais ; signé du stockage, pris tel quel.
+    "session::client().adresse_signee(&url)",
     // `data:` fabriquées par `cdi/modele.rs::adresse_fichier` (test de `modele`).
     "ticket",
     "avis_de_somme_data",

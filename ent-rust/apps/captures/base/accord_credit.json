@@ -1,0 +1,12 @@
+{
+  "route": "GET /finances/famille/accord-credit",
+  "statut": 200,
+  "corps": [
+    {
+      "foyer_id": "00000000-0000-4000-8000-000000000040",
+      "foyer": "Foyer Martin",
+      "donne": false,
+      "demande": true
+    }
+  ]
+}

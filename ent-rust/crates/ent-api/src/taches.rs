@@ -72,6 +72,30 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         (d.clone(), d.lancer())
     });
 
+    // Socle 1 A8 : les retraits de passkeys demandés avec délai s'appliquent seuls.
+    let ent = state.ent.clone();
+    tokio::spawn(async move {
+        loop {
+            match ent.appliquer_retraits_passkeys_echus().await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!("{n} retrait(s) de passkeys appliqué(s)"),
+                Err(e) => tracing::warn!("retraits de passkeys : {e}"),
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        }
+    });
+
+    // Socle 16 M8 : à la majorité de l'élève, ses responsables sortent des fils ouverts par l'établissement.
+    let ent = state.ent.clone();
+    tokio::spawn(async move {
+        loop {
+            if let Err(e) = ent.appliquer_majorite_messagerie_tache().await {
+                tracing::warn!("majorité dans la messagerie : {e}");
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+        }
+    });
+
     // Cases « professeur principal » cochées avant qu'elles ne nomment la mission : rattrapées une fois.
     let ent = state.ent.clone();
     tokio::spawn(async move {
@@ -522,6 +546,28 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             }
         });
     }
+    // Socle 13 (EQ072) : séances de retenue des huit prochaines semaines, une fois par jour, idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(r) = ent
+                    .tache_de_fond_valeur("discipline.seances_retenue", &instance_id(), || {
+                        ent.discipline_seances_auto_tache()
+                    })
+                    .await
+                    .transpose()
+                {
+                    match r {
+                        Ok(n) if n > 0 => tracing::info!(seances = n, "séances de retenue créées"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("séances de retenue : {e}"),
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(86400)).await;
+            }
+        });
+    }
     // Socle 48, lot CG3b : brouillons des demandes d'achat récurrentes arrivées à échéance (idempotent : une échéance, une issue)
     // et relances des demandes soumises sans décision. Toutes les heures, au jour de Paris.
     {
@@ -661,6 +707,22 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             }
         });
     }
+    // Socle 40 (RES-148) : rappel du jeudi aux habitués de la réservation ; une clé par semaine, rejouable.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("repas.rappels", &instance_id(), || ent.repas_rappels_tache())
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("rappel de réservation des repas : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // Socle 40 (RES-120) : inscription au service des élèves dont l'inscription vient d'être validée ; idempotent.
     {
         let ent = state.ent.clone();
@@ -694,6 +756,70 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                     tracing::warn!("résumé de pilotage : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+    // Socle 40 (RES-225) : signal facultatif au CPE ; ne fait rien sans réglage ; idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("repas.signal_cpe", &instance_id(), || ent.repas_signal_cpe_tache())
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("signal restauration au CPE : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(21600)).await;
+            }
+        });
+    }
+    // Socle 43 (PSC-132) : propositions de places échues ; ne fait rien sans réglage ; idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("periscolaire.propositions", &instance_id(), || ent.periscolaire_propositions_tache())
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("propositions de places périscolaires : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(21600)).await;
+            }
+        });
+    }
+    // Socle 45 (BIB6) : élèves attendus au CDI et non arrivés, toutes les 5 minutes.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("cdi.non_arrives", &instance_id(), || ent.cdi_non_arrives_tache())
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("non arrivés au CDI : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+            }
+        });
+    }
+    // Socle 35 (IN9) : rappel avant la fin d'un accès de personne de confiance.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("inclusion.delegations", &instance_id(), || ent.inclusion_delegations_rappel_tache())
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("rappel des accès de confiance : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(21600)).await;
             }
         });
     }
@@ -1239,6 +1365,27 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         });
     }
 
+    // Comptabilité (CG1) : les faits des finances passent en brouillard, les oublis sont signalés.
+    if std::env::var("ENT_TACHES_COMPTABILITE").as_deref() != Ok("0") {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(180)).await;
+            loop {
+                let _ = ent
+                    .tache_de_fond("comptabilite.faits", &instance_id(), || async {
+                        let mut echec = false;
+                        if let Err(e) = ent.cg_comptabilisation_planifiee_tous().await {
+                            echec = true;
+                            tracing::warn!("comptabilisation planifiée : {e}");
+                        }
+                        etapes(echec)
+                    })
+                    .await;
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+
     // Socle 36 (SO3, R-SOC35) : une préoccupation non prise en charge dans le délai de l'établissement devient
     // visible de la cellule de protection. Idempotent.
     {
@@ -1483,6 +1630,24 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                     .transpose()
                 {
                     tracing::warn!("rappels de rentrée : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+    // Socle 36 (SO4) : demandes d'élèves adressées à un adulte qui ne peut pas les lire. Idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("suivi.demandes_sans_lecteur", &instance_id(), || {
+                        ent.demandes_sans_lecteur_tache()
+                    })
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("demandes sans lecteur : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
@@ -1861,6 +2026,17 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                                 tracing::warn!("effacement des essais de reprise : {e}")
                             }
                         }
+                        // Socle 30 (AST-281) : le détail nominatif du journal de l'assistant est effacé après un an.
+                        match ent.ia_journal_purger_tous().await {
+                            Ok(n) if n > 0 => {
+                                tracing::info!(n, "lignes du journal de l'assistant dépersonnalisées")
+                            }
+                            Ok(_) => {}
+                            Err(e) => {
+                                echec = true;
+                                tracing::warn!("dépersonnalisation du journal de l'assistant : {e}")
+                            }
+                        }
                         // Socle 27 (G4) : partitions mensuelles des traces d'accès créées à l'avance (mois courant et deux suivants).
                         if let Err(e) = ent.acces_partitions_assurer().await {
                             echec = true;
@@ -2015,6 +2191,14 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                 // Socle 6, PRS-104 : la fenêtre d'observation est d'une heure, la passe aussi.
                 if let Err(e) = ent.acces_massifs_signaler_tous_etablissements().await {
                     tracing::warn!("accès massifs : {e}");
+                }
+                // Socle 45, CDI-280 : exemplaires de série restés chez un élève sorti du cours.
+                if let Err(e) = ent.cdi_series_hors_cours_tous_etablissements().await {
+                    tracing::warn!("CDI : veille des séries : {e}");
+                }
+                // Socle 20, CDT-266 : aménagements de délai appliqués par défaut aux travaux publiés.
+                if let Err(e) = ent.cdt_amenagements_auto_tous_etablissements().await {
+                    tracing::warn!("cahier : aménagements par défaut : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }

@@ -32,6 +32,19 @@ fn vers_periodes_annee(periodes: Vec<PeriodeNotesDto>) -> Vec<PeriodeNotesDto> {
 }
 
 impl ApiClient {
+    /// `GET /evaluations/periodes/{id}/journal` (direction) : qui a changé le verrou, quand, pourquoi.
+    pub async fn journal_periode(
+        &self,
+        periode: Uuid,
+    ) -> Result<Vec<ent_types::evaluations::JournalPeriodeDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/evaluations/periodes/{periode}/journal"),
+            None,
+        )
+        .await
+    }
+
     /// `GET /evaluations/services` : services que la personne peut évaluer ou consulter.
     pub async fn services_evaluables(&self) -> Result<Vec<ServiceEvaluationDto>, ApiError> {
         self.appel(Methode::Get, "/evaluations/services", None)

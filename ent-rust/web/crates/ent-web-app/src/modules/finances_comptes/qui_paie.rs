@@ -1,7 +1,9 @@
 //! « Qui paie » : les comptes payeurs d'un enfant (partage, moyen de paiement, quotient, tranche imposée, manques) et la
 //! liste des comptes incomplets avant l'émission. Montants et motif : le serveur ne les rend qu'à qui gère la facturation.
 
-use ent_web_api::finances_comptes_types::{CompteEnfantDto, TrancheImposeeBody};
+use ent_web_api::finances_comptes_types::{
+    CompteEnfantDto, OrdreFratrie, RegleFratrieDto, TrancheImposeeBody,
+};
 use ent_web_api::ApiError;
 use ent_web_ui::{
     Alerte, Badge, Bouton, ChampTexte, EtatVide, Niveau, Squelette, TonEtat, Variante,
@@ -35,6 +37,7 @@ pub fn QuiPaie(eleve: Uuid, ecriture: Ecriture, version: RwSignal<u32>) -> impl 
     view! {
         <section class="fgc-section" aria-labelledby="fgp-qui">
             <h2 id="fgp-qui" class="vs-section-titre">"Qui paie"</h2>
+            <GardeAlternee eleve=eleve ecriture=ecriture version=version/>
             <ChampTexte id="fgq-annee" libelle="Année scolaire" valeur=annee aide="Par exemple 2026-2027."/>
             {move || match ressource.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
@@ -52,6 +55,30 @@ pub fn QuiPaie(eleve: Uuid, ecriture: Ecriture, version: RwSignal<u32>) -> impl 
                 }.into_any(),
             }}
         </section>
+    }
+}
+
+/// FAC-219 : repas et activités d'un jour au parent qui héberge l'enfant ce jour-là. Montré seulement si le dossier porte
+/// une résidence alternée (ou si l'option est déjà activée) et si la personne tient les engagements.
+#[component]
+fn GardeAlternee(eleve: Uuid, ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let etat = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().finances_alternance(eleve).await }
+    });
+    view! {
+        {move || etat.get().and_then(Result::ok).filter(|e| e.garde_alternee || e.actif).map(|e| view! {
+            <label class="rangee">
+                <input type="checkbox" prop:checked=e.actif on:change=move |ev| {
+                    let actif = event_target_checked(&ev);
+                    ecriture.lancer(async move {
+                        session::client().finances_regler_alternance(eleve, actif).await?;
+                        Ok("Réglage enregistré. Il s'applique aux prochaines préparations de repas et d'activités.".to_string())
+                    });
+                }/>
+                "Garde alternée : facturer chaque repas ou activité d'un jour au parent qui a l'enfant ce jour-là"
+            </label>
+        })}
     }
 }
 
@@ -336,15 +363,31 @@ pub fn RegleFratrie(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView
                     <label class="fgc-case">
                         <input type="checkbox" prop:checked=r.par_foyer_de_vie disabled=!parametrer
                             on:change=move |ev| {
-                                let coche = event_target_checked(&ev);
+                                let regle = RegleFratrieDto { par_foyer_de_vie: event_target_checked(&ev), ordre: None };
                                 ecriture.lancer(async move {
-                                    session::client().finances_regler_fratrie(coche).await?;
+                                    session::client().finances_regler_fratrie(regle).await?;
                                     Ok("Règle de fratrie enregistrée. Elle s'applique aux prochains calculs.".to_string())
                                 });
                             }/>
                         " Compter les enfants de tous les comptes d'un même foyer de vie"
                     </label>
                     <p class="texte-attenue">"Décochée, le rang se compte sur les enfants payés par le même compte."</p>
+                    <label for="fgp-fratrie-ordre">"Premier enfant de la fratrie"</label>
+                    <select id="fgp-fratrie-ordre" disabled=!parametrer
+                        on:change=move |ev| {
+                            let regle = RegleFratrieDto {
+                                par_foyer_de_vie: r.par_foyer_de_vie,
+                                ordre: Some(OrdreFratrie::depuis_code(&event_target_value(&ev))),
+                            };
+                            ecriture.lancer(async move {
+                                session::client().finances_regler_fratrie(regle).await?;
+                                Ok("Règle de fratrie enregistrée. Elle s'applique aux prochains calculs.".to_string())
+                            });
+                        }>
+                        {OrdreFratrie::TOUS.map(|o| view! {
+                            <option value=o.code() selected=r.ordre.unwrap_or_default() == o>{o.libelle()}</option>
+                        }).collect_view()}
+                    </select>
                 </section>
             }
         })}

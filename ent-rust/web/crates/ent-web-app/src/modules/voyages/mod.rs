@@ -14,6 +14,7 @@ mod bilan_pieces;
 mod bilan_sortie;
 mod budget;
 mod campagne;
+mod chambres;
 mod classe_entiere;
 mod conservation;
 mod controle;
@@ -23,14 +24,18 @@ mod edition;
 mod engagement;
 mod espace_famille;
 mod etranger;
+mod factures_sortie;
 mod famille;
 mod fijais;
 mod fil;
 mod guichet;
+mod impact_cours;
 mod modele_famille;
+mod nature_sortie;
 pub mod reprise_sejours;
 pub use famille::PageSortieFamille;
 pub mod argent;
+pub mod argent_gestes;
 pub mod argent_suite;
 mod jour_j;
 mod message_transporteur;
@@ -573,6 +578,8 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         <pieces::Pieces id=id/>
         <Encadrants d=d.clone() ecriture=ecriture/>
         <Participants d=d.clone() ecriture=ecriture/>
+        {(d.acces.porteur || d.acces.valider || d.acces.autoriser).then(|| view! { <impact_cours::ImpactCours id=id/> })}
+        {(d.acces.porteur || d.acces.participants).then(|| view! { <chambres::Chambres id=id ecriture=ecriture/> })}
         {d.acces.participants.then(|| view! { <engagement::PanneauEngagement id=id/> })}
         {d.acces.autoriser.then(|| view! { <guichet::PanneauDesaccords id=id/> })}
         {d.acces.participants.then(|| view! { <guichet::PanneauGuichet id=id/> })}
@@ -593,6 +600,8 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         <terrain::Terrain d=d.clone() ecriture=ecriture/>
         <sante_sortie::SanteSortie d=d.clone() ecriture=ecriture/>
         <urgence::ContactsUrgence d=d.clone() ecriture=ecriture/>
+        <nature_sortie::NatureSortie id=id ecriture=ecriture/>
+        <factures_sortie::FacturesSortie d=d.clone() ecriture=ecriture/>
         <bilan_sortie::Bilan d=d.clone() ecriture=ecriture/>
         <bilan_pieces::PiecesBilan d=d.clone()/>
         <espace_famille::EspaceFamille id=id/>

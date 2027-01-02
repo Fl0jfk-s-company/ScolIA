@@ -23,6 +23,7 @@
 use crate::discipline_d1::{
     annee_scolaire, journaliser, noms_proteges, prochain_numero, publier, refus as refus_d1,
 };
+use crate::notifications::{notifier_personne_cibles, EnvoiAPlanifier};
 use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::structure_feries::{feries, Territoire};
@@ -1570,7 +1571,18 @@ impl PgEnt {
                     && i16::try_from(jour.weekday().number_from_monday()).ok()
                         == Some(g.jour_semaine)
             }) {
-                if ferie {
+                // Vacances et fermetures de l'établissement, en plus des jours fériés.
+                let (ferme,): (bool,) = sqlx::query_as(
+                    "SELECT EXISTS (SELECT 1 FROM ent_periode_vacances v WHERE v.etablissement_id = $1 AND $2 BETWEEN v.debut AND v.fin)
+                         OR EXISTS (SELECT 1 FROM ent_jour_calendrier j WHERE j.etablissement_id = $1 AND j.jour = $2 AND j.site_id IS NULL
+                                     AND j.kind IN ('ferme', 'ferie', 'vacances'))",
+                )
+                .bind(etab)
+                .bind(jour)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+                if ferie || ferme {
                     bilan.ignorees.push((jour, g.id));
                     continue;
                 }
@@ -2283,6 +2295,67 @@ impl PgEnt {
         Ok(rows.len())
     }
 
+    /// EQ072 : les séances des huit prochaines semaines existent toujours pour les créneaux actifs (réglable). Elles sont
+    /// créées au nom d'une personne qui gère les retenues ; une séance annulée n'est jamais recréée.
+    pub async fn discipline_seances_auto(&self, etab: Uuid) -> Result<u32, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if !crate::structure_etab::structure::booleen(&mut tx, etab, "discipline.seances_retenue_auto").await? {
+            return Ok(0);
+        }
+        let actifs: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_dis_retenue_gabarit WHERE etablissement_id = $1 AND actif")
+            .bind(etab)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if actifs == 0 {
+            return Ok(0);
+        }
+        let mut comptes = self.porteurs_du_droit_conn(&mut tx, etab, Action::DisciplineRetenuesGerer).await?;
+        comptes.sort();
+        let mut candidats = Vec::new();
+        for c in comptes {
+            let roles: Vec<String> = sqlx::query_scalar(
+                "SELECT role FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve') ORDER BY role",
+            )
+            .bind(etab)
+            .bind(c)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            candidats.extend(roles.into_iter().map(|r| (c, r)));
+        }
+        tx.commit().await.map_err(db)?;
+        let mut auteur = None;
+        for (c, role) in candidats {
+            if self.a_action_etablissement(etab, c, &role, Action::DisciplineRetenuesGerer).await? {
+                auteur = Some((c, role));
+                break;
+            }
+        }
+        let Some((acteur, role)) = auteur else {
+            return Ok(0);
+        };
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        Ok(self
+            .discipline_generer_seances_for_actor(etab, acteur, &role, jour, jour + Duration::days(56))
+            .await?
+            .creees as u32)
+    }
+
+    pub async fn discipline_seances_auto_tache(&self) -> Result<usize, EntDbError> {
+        let mut total = 0;
+        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("discipline_seances_auto"))
+            .await
+            .map_err(db)?
+        {
+            match self.discipline_seances_auto(etab).await {
+                Ok(n) => total += n as usize,
+                Err(e) => tracing::warn!(%etab, "séances de retenue : {e}"),
+            }
+        }
+        Ok(total)
+    }
+
     /// Tâche système : rappels de la veille dans chaque établissement ; un établissement en erreur n'arrête pas les
     /// suivants.
     pub async fn discipline_rappels_retenue_tache(&self) -> Result<usize, EntDbError> {
@@ -2303,6 +2376,80 @@ impl PgEnt {
     }
 
     // ── Exclusion ponctuelle de cours (DIS-148 à DIS-150) ──────────────────────────────────────────────────
+
+    /// « Appel à la vie scolaire » depuis l'appel (DIS-325) : un élève refuse de sortir, ou le cours ne peut plus
+    /// continuer. Prévient les CPE (à défaut la direction), sans nom d'élève sur l'écran verrouillé. Rien n'est
+    /// enregistré contre l'élève. Renvoie le nombre de personnes prévenues (zéro : appeler soi-même).
+    pub async fn discipline_appel_vie_scolaire_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        appel_id: Uuid,
+        eleve_id: Option<Uuid>,
+        lieu: &str,
+    ) -> Result<usize, EntDbError> {
+        self.d2_staff(role).await?;
+        let lieu = lieu.trim();
+        if lieu.is_empty() || lieu.chars().count() > 80 || lieu.chars().any(char::is_control) {
+            return Err(EntDbError::SaisieInvalide("indiquez la salle ou le lieu (80 caractères au plus)"));
+        }
+        let appel = self.repo_appels().get(etab, appel_id).await?.ok_or(EntDbError::AppelInvalide)?;
+        self.autoriser_acces_appel_pub(&appel, acteur, role).await?;
+        if let Some(e) = eleve_id {
+            self.exiger_eleve_existe(etab, e).await?;
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut comptes: Vec<Uuid> = Vec::new();
+        for r in ["cpe", "direction"] {
+            comptes = sqlx::query_scalar(
+                "SELECT DISTINCT user_id FROM ent_membership WHERE etablissement_id = $1 AND role = $2 AND user_id <> $3
+                    AND etat = 'ouvert' AND (date_fin IS NULL OR date_fin >= ent_aujourdhui_etab($1))",
+            )
+            .bind(etab)
+            .bind(r)
+            .bind(acteur)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            if !comptes.is_empty() {
+                break;
+            }
+        }
+        let qui: Option<String> = sqlx::query_scalar("SELECT display_name FROM ent_user WHERE id = $1")
+            .bind(acteur)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        let id = Uuid::new_v4();
+        let corps = format!("{} demande la vie scolaire : {lieu}.", qui.as_deref().unwrap_or("Un professeur"));
+        let cibles = [("push".to_string(), Utc::now(), false), ("email".to_string(), Utc::now(), false)];
+        for user in &comptes {
+            notifier_personne_cibles(
+                &mut tx,
+                EnvoiAPlanifier {
+                    etablissement_id: etab,
+                    user_id: *user,
+                    kind: "discipline.appel_vie_scolaire",
+                    titre: "La vie scolaire est demandée en classe",
+                    corps: &corps,
+                    eleve_id,
+                    notification_id: None,
+                    source_type: "systeme",
+                    source_id: id,
+                    cle_dedup: format!("appel_vs:{id}"),
+                    droit_requis: None,
+                    regroupable: false,
+                    canaux_voulus: &["email", "push"],
+                },
+                id,
+                &cibles,
+            )
+            .await?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(comptes.len())
+    }
 
     /// Exclut un élève du cours **depuis l'appel** : le professeur de la séance (ou son délégué), avec un motif rédigé
     /// pour la famille et le travail demandé (RG-34). Dans une transaction : punition `exclusion_cours`, ligne d'appel

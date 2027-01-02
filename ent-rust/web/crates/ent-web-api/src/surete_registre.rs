@@ -57,6 +57,61 @@ impl ApiClient {
         .map(|_| ())
     }
 
+    pub async fn exercices_surete(&self) -> Result<ExercicesDto, ApiError> {
+        self.appel(Methode::Get, "/accueil/securite/exercices", None)
+            .await
+    }
+
+    pub async fn planifier_exercice_surete(&self, b: &ExerciceSaisieDto) -> Result<(), ApiError> {
+        let corps = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel::<serde_json::Value>(Methode::Post, "/accueil/securite/exercices", Some(corps))
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn prealables_exercice_surete(
+        &self,
+        id: Uuid,
+        p: &PrealablesDto,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::to_value(p).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.geste_exercice(id, "prealables", Some(corps)).await
+    }
+
+    pub async fn lancer_exercice_surete(&self, id: Uuid) -> Result<(), ApiError> {
+        self.geste_exercice(id, "lancer", None).await
+    }
+
+    pub async fn annuler_exercice_surete(&self, id: Uuid) -> Result<(), ApiError> {
+        self.geste_exercice(id, "annuler", None).await
+    }
+
+    /// `geste` : `familles`, `constats` ou `transmission`.
+    pub async fn texte_exercice_surete(
+        &self,
+        id: Uuid,
+        geste: &str,
+        texte: &str,
+    ) -> Result<(), ApiError> {
+        self.geste_exercice(id, geste, Some(json!({ "texte": texte })))
+            .await
+    }
+
+    async fn geste_exercice(
+        &self,
+        id: Uuid,
+        geste: &str,
+        corps: Option<serde_json::Value>,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/securite/exercices/{id}/{geste}"),
+            corps,
+        )
+        .await
+        .map(|_| ())
+    }
+
     pub async fn regler_frequence_exercice(&self, kind: &str, mois: i32) -> Result<(), ApiError> {
         self.appel::<serde_json::Value>(
             Methode::Post,

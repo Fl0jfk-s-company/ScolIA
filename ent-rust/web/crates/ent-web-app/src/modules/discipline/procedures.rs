@@ -24,7 +24,8 @@ use uuid::Uuid;
 
 use super::modele_d3::{
     corps_engagement, corps_geste, est_close, gestes_proposes, libelle_etat_procedure,
-    libelle_geste, libelle_instance, libelle_qualite, libelle_raison, obligations, ton_etat_procedure,
+    libelle_geste, libelle_instance, libelle_qualite, libelle_raison, obligations,
+    ton_etat_procedure,
 };
 use super::procedure_actions::ActionsProcedure;
 use super::procedure_complements::ComplementsProcedure;

@@ -29,12 +29,15 @@ pub fn PagePaniersRepas() -> impl IntoView {
         {move || {
             let gerer = moteur.get().peut_gerer_repas();
             let demandeur = ctx.securite.get().is_some_and(|m| matches!(m.role.as_str(), "direction" | "administratif" | "admin"));
-            if !(gerer || demandeur) {
+            let servir = moteur.get().peut_scanner_repas();
+            if !(servir || demandeur) {
                 return view! { <EtatVide titre="Écran réservé" message="Réservé à la restauration, à la direction et au secrétariat."/> }.into_any();
             }
+            // Au self sans la gestion : remettre les paniers, sans les sorties ni les commandes.
             view! {
-                {gerer.then(|| view! { <SectionPaniers/> <SectionSorties/> })}
-                <SectionCommandes gerer=gerer/>
+                {servir.then(|| view! { <SectionPaniers/> })}
+                {gerer.then(|| view! { <SectionSorties/> })}
+                {(gerer || demandeur).then(|| view! { <SectionCommandes gerer=gerer/> })}
             }.into_any()
         }}
     }

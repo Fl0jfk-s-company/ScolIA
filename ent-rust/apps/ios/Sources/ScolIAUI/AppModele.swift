@@ -31,6 +31,8 @@ public final class AppModele {
     public private(set) var client: ApiClient?
     /// Clés d'idempotence gardées par intention pour les nouveaux essais (§5.5).
     @ObservationIgnored public let cles = ClesIntention()
+    /// Comptoir du CDI pendant une coupure (CDI-258).
+    @ObservationIgnored public private(set) lazy var fileComptoir = FileComptoir(magasin: CacheFichiers(nom: "saisies_en_attente")) { [unowned self] in proprietaireFiches }
     public private(set) var lecteur: LecteurHorsLigne?
 
     /// Phrases de l'interface dans la langue choisie (socle 29) ; `nil` : français. Jamais gardé sur l'appareil.
@@ -63,6 +65,7 @@ public final class AppModele {
     }
 
     private func oublierPortail() {
+        UserDefaults.standard.removeObject(forKey: "ppms_consignes")
         dictionnaire = nil
         ouverture = nil
         publierWidget(nil)
@@ -343,6 +346,7 @@ public final class AppModele {
         lecteurLiens = LecteurRattachement(modeLabo: modeLabo)
         // DA1 : aucune lecture échue ne survit au démarrage.
         cache.purgerEchues(Date())
+        CacheFichiers(nom: "saisies_en_attente").purgerEchues(Date())
         coffreFiches = CoffreFichesSecours(cache: cache, chiffre: ChiffreFichesKeychain())
         // Le Keychain survit à la désinstallation : au premier lancement, on repart de zéro.
         if !UserDefaults.standard.bool(forKey: "deja_lance") {
@@ -500,13 +504,14 @@ public final class AppModele {
 
     /// Reprise de session ; annule une reprise en cours pour un autre établissement.
     /// Gestes gardés sur le téléphone et non envoyés (écran « Sur ce téléphone »).
-    public func gestesNonEnvoyes() -> Int { saisies.nbEnAttente() }
+    public func gestesNonEnvoyes() -> Int { saisies.nbEnAttente() + fileComptoir.etat().attente.count }
 
     /// Non nul : une déconnexion demandée attend confirmation, avec ce nombre de gestes pas encore envoyés.
     public var deconnexionAConfirmer: Int?
 
     /// MB7 : tout effacer (ordre à distance, ou geste de la personne) : lectures, journaux et fiches de secours.
     public func effacerHorsLigne() {
+        fileComptoir.toutEffacer()
         effacerEnFinDeSession(abandon: true)
         saisies.toutEffacer()
         cache.toutEffacer()
@@ -592,6 +597,7 @@ public final class AppModele {
     }
 
     private func deconnecter() {
+        fileComptoir.abandonner()
         effacerEnFinDeSession(abandon: true)
         action {
             await self.service?.deconnexion()

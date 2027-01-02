@@ -101,7 +101,7 @@ use domain_eleve::{
     AjouterDossierConseil, CreerConseilClasse, PublierDocASigner,
     SignerDocASigner, CreerInfoCompChamp, UpsertInfoCompValeur,
     CreerPeriodeVacances, RechercherHomonymes, UpsertMenuCantine,
-    CreerTauxTva, UpsertQuotientFoyer, CreerSalle, UpsertParamEtab,
+    CreerTauxTva, UpsertQuotientFoyer, UpsertParamEtab,
     CreerFiliere, PoserVoeu, UpsertInscriptionSuivi, ExporterLsl, ExporterOnde,
     CreerTarifConso, ExporterNotanet, DeclarerAbsenceRh, AffecterEdtCreneau,
     ExporterLsun, ExporterParcoursup, CreerConventionStage, CreerEntreprise,
@@ -720,6 +720,7 @@ pub fn router() -> Router<AppState> {
         .route("/messagerie/mon-export", get(exporter_mes_echanges))
         // M10a : référents de la vigilance (désignés par la direction) et indicateur sans contenu (MSG-228).
         .route("/messagerie/vigilance", get(vigilance_messagerie))
+        .route("/messagerie/vigilance/acces", get(vigilance_acces))
         .route("/messagerie/vigilance/referents/{user_id}", post(designer_referent_vigilance).delete(retirer_referent_vigilance))
         // M8a : gestes sur ses fils (muet, sortie de l'élève), mention d'encadrement, alerte de rédaction (majorité).
         .route("/messages/fils/{id}/muet", post(rendre_fil_muet))
@@ -811,6 +812,7 @@ pub fn router() -> Router<AppState> {
         .route("/ecoles/livret/{annee}/{eleve}/{periode}/appreciation", put(apprecier_livret_e3))
         .route("/ecoles/livret/{annee}/{eleve}/{periode}/viser", post(viser_livret_e3))
         .route("/ecoles/livret/{annee}/{eleve}/{periode}/rouvrir", post(rouvrir_livret_e3))
+        .route("/ecoles/onde/{site}/journal", get(journal_onde_ecole_e4))
         .route("/ecoles/onde/{site}/{nature}", get(exporter_onde_ecole_e4))
         .route("/ecoles/classes/{classe}/equipe", get(lister_equipe_classe_e5).post(affecter_equipe_classe_e5))
         .route("/ecoles/equipe/{id}/annuler", post(annuler_equipe_classe_e5))
@@ -1213,6 +1215,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paie_rh9::routes());
     let r = r.merge(crate::inclusion_in11a::routes());
     let r = r.merge(crate::inclusion_in11b::routes());
+    let r = r.merge(crate::inclusion_delegation::routes());
     let r = r.merge(crate::reprise_fichiers::routes());
     // Personnels : agents, engagements, fonctions, annuaire (socle 6, lot P1 : `personnels.rs`).
     let r = r.merge(crate::personnels::routes());
@@ -7425,22 +7428,20 @@ async fn creer_salle(
     session: EntSession,
     Json(body): Json<CreerSalleBody>,
 ) -> Result<(StatusCode, Json<SalleDto>), (StatusCode, String)> {
+    let acteur = ent_db::Acteur {
+        etablissement_id: session.etablissement_id,
+        user_id: session.user_id,
+        role: &session.role,
+    };
     let s = state
         .ent
-        .creer_salle_for_actor(
-            &session.role,
-            CreerSalle {
-                etablissement_id: session.etablissement_id,
-                code: body.code,
-                libelle: body.libelle,
-                capacite: body.capacite,
-                site: body.site,
-                actor_user_id: session.user_id,
-            },
-        )
+        .structure_salle_creer_courte(&acteur, &body.code, &body.libelle, body.capacite, body.site.as_deref())
         .await
         .map_err(map_db)?;
-    Ok((StatusCode::CREATED, Json(SalleDto::from(&s))))
+    Ok((
+        StatusCode::CREATED,
+        Json(SalleDto { id: s.id, code: s.code, libelle: s.libelle, capacite: s.capacite, site: s.site_code }),
+    ))
 }
 
 async fn list_filieres(
@@ -10771,6 +10772,18 @@ async fn flux_messagerie(
 }
 
 /// MSG-228 : l'indicateur de vigilance, pour le seul référent désigné.
+async fn vigilance_acces(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let ouvert = state
+        .ent
+        .vigilance_ouverte_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "ouvert": ouvert })))
+}
+
 async fn vigilance_messagerie(
     State(state): State<AppState>,
     session: EntSession,
@@ -14378,6 +14391,8 @@ async fn poser_dispense_repas(
                 jour: body.jour,
                 // R0 (RR-09) : seule la cause codée est retenue ; `motif` (libre) est ignoré.
                 cause: match body.cause.as_deref() {
+                    // Sans cause, « il ne mangera pas » d'une famille est une absence annoncée, pas une « autre cause ».
+                    None if matches!(source, DispenseSource::Parent) => domain_eleve::CauseDispense::AbsenceAnnoncee,
                     None => domain_eleve::CauseDispense::Autre,
                     Some(c) => domain_eleve::CauseDispense::parse(c).ok_or_else(|| {
                         (StatusCode::UNPROCESSABLE_ENTITY, "cause de dispense inconnue".to_string())
@@ -14679,6 +14694,14 @@ pub struct PolitiqueSecuriteDto {
     /// l'écriture : inchangé.
     #[serde(default)]
     pub passkey_reset_delai_heures: Option<i32>,
+    /// `AAAA-MM-JJ` : jour à partir duquel la passkey est obligatoire ; `""` : tout de suite. Absent à
+    /// l'écriture : inchangé.
+    #[serde(default)]
+    pub passkey_obligatoire_le: Option<String>,
+}
+
+fn date_passkey(le: Option<chrono::NaiveDate>) -> Option<String> {
+    Some(le.map(|d| d.to_string()).unwrap_or_default())
 }
 
 async fn get_politique_securite(
@@ -14696,6 +14719,7 @@ async fn get_politique_securite(
     Ok(Json(PolitiqueSecuriteDto {
         passkey_obligatoire_roles: p.passkey_obligatoire_roles,
         passkey_reset_delai_heures: Some(p.passkey_reset_delai_heures),
+        passkey_obligatoire_le: date_passkey(p.passkey_obligatoire_le),
     }))
 }
 
@@ -14704,6 +14728,18 @@ async fn put_politique_securite(
     session: EntSession,
     Json(body): Json<PolitiqueSecuriteDto>,
 ) -> Result<Json<PolitiqueSecuriteDto>, (StatusCode, String)> {
+    if let Some(t) = body.passkey_obligatoire_le.as_deref().map(str::trim) {
+        let le = if t.is_empty() {
+            None
+        } else {
+            Some(t.parse::<chrono::NaiveDate>().map_err(|_| (StatusCode::BAD_REQUEST, "date attendue : AAAA-MM-JJ".to_string()))?)
+        };
+        state
+            .ent
+            .definir_date_passkey_for_actor(session.etablissement_id, &session.role, le)
+            .await
+            .map_err(map_db)?;
+    }
     let p = state
         .ent
         .definir_politique_securite_for_actor(
@@ -14718,6 +14754,7 @@ async fn put_politique_securite(
     Ok(Json(PolitiqueSecuriteDto {
         passkey_obligatoire_roles: p.passkey_obligatoire_roles,
         passkey_reset_delai_heures: Some(p.passkey_reset_delai_heures),
+        passkey_obligatoire_le: date_passkey(p.passkey_obligatoire_le),
     }))
 }
 
@@ -15312,6 +15349,20 @@ mod tests_export_onde {
         assert!(debut_export_onde("admissions", None, au).is_err());
         assert!(debut_export_onde("radiations", None, au).is_err());
     }
+}
+
+async fn journal_onde_ecole_e4(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(site): Path<Uuid>,
+) -> Result<Json<Vec<ent_db::ExportOndeTrace>>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_onde_journal_for_actor(session.etablissement_id, &session.role, site)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn exporter_onde_ecole_e4(

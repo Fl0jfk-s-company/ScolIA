@@ -187,6 +187,7 @@ async fn seance_tenue(ent: &PgEnt, etab: Uuid, dir: Uuid, c: &Cadre, cpe: Uuid, 
         CPE,
         c.conseil,
         &EmargementDto {
+            confidentialite: false,
             user_id: prof,
             presence: "present".into(),
         },
@@ -200,6 +201,7 @@ async fn seance_tenue(ent: &PgEnt, etab: Uuid, dir: Uuid, c: &Cadre, cpe: Uuid, 
         CPE,
         c.conseil,
         &EmargementDto {
+            confidentialite: false,
             user_id: dir,
             presence: "excuse".into(),
         },
@@ -632,6 +634,31 @@ async fn synthese_anonyme_des_delegues() {
         ent.noter_synthese_delegues_a(etab, cpe, CPE, c.conseil, &s("Autre texte."), t(10, 17, 53))
             .await,
     );
+    // Clore le conseil : le procès-verbal doit d'abord être validé ; le secrétaire ou le CPE ne clôt pas.
+    en_conflit(ent.clore_conseil_a(etab, dir, DIR, c.conseil, t(10, 17, 53)).await);
+    let pv = ent
+        .noter_pv_a(
+            etab,
+            dir,
+            DIR,
+            c.conseil,
+            &ent_types::conseils::PvSaisieDto {
+                texte_synthese: Some("Classe sérieuse.".into()),
+                interventions_delegues: None,
+            },
+            t(10, 17, 53),
+        )
+        .await
+        .unwrap();
+    ent.valider_pv_a(etab, dir, DIR, c.conseil, pv.version, t(10, 17, 53)).await.unwrap();
+    interdit(ent.clore_conseil_a(etab, cpe, CPE, c.conseil, t(10, 17, 53)).await);
+    ent.clore_conseil_a(etab, dir, DIR, c.conseil, t(10, 17, 53)).await.unwrap();
+    let etat: String = sqlx::query_scalar("SELECT etat FROM cns_conseil WHERE id = $1")
+        .bind(c.conseil)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(etat, "clos");
     let lue = ent
         .lire_synthese_delegues_a(etab, cpe, CPE, c.conseil, t(10, 17, 54))
         .await
@@ -663,4 +690,71 @@ async fn synthese_anonyme_des_delegues() {
     .await
     .unwrap();
     assert_eq!(evs, 1);
+}
+
+struct CachetPv;
+
+impl crate::documents::CachetEtablissement for CachetPv {
+    fn sceller(&self, _: Uuid, pdf: &[u8]) -> Result<crate::documents::Scelle, crate::documents::ErreurCachet> {
+        Ok(crate::documents::Scelle {
+            octets: pdf.to_vec(),
+            cle_ref: "cle-test-1".into(),
+        })
+    }
+}
+
+#[tokio::test]
+async fn pv_valide_verse_une_fois_et_lu_par_la_direction() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir, prof, cpe, parent) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.prof.user_id,
+        cast.cpe.user_id,
+        cast.parent_lea.user_id,
+    );
+    let c = cadre(&ent, etab, dir, prof, cpe).await;
+    seance_tenue(&ent, etab, dir, &c, cpe, prof).await;
+    let moteur = crate::documents_repo::Moteur {
+        rendu: &crate::documents_pdf::RenduPdfDocuments,
+        cachet: &CachetPv,
+        url_verification: "https://test.scolia.fr/verifier",
+    };
+    let acteur = |user_id, role| crate::Acteur {
+        etablissement_id: etab,
+        user_id,
+        role,
+    };
+    // Rien avant la validation.
+    assert!(ent.pv_document_pdf_a(&acteur(dir, DIR), c.conseil, &moteur).await.is_err());
+    let pv = ent
+        .noter_pv_a(etab, dir, DIR, c.conseil, &notes(Some("Classe sérieuse."), None), t(10, 18, 0))
+        .await
+        .unwrap();
+    ent.valider_pv_a(etab, dir, DIR, c.conseil, pv.version, t(10, 18, 5))
+        .await
+        .unwrap();
+    let pdf = ent
+        .pv_document_pdf_a(&acteur(dir, DIR), c.conseil, &moteur)
+        .await
+        .unwrap();
+    assert!(pdf.starts_with(b"%PDF-"));
+    assert_eq!(
+        ent.pv_document_pdf_a(&acteur(dir, DIR), c.conseil, &moteur)
+            .await
+            .unwrap(),
+        pdf
+    );
+    let verses: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_doc_document WHERE etablissement_id = $1 AND nature_code = 'conseils.proces_verbal' AND source_id = $2",
+    )
+    .bind(etab)
+    .bind(c.conseil)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(verses, 1);
+    assert!(ent.pv_document_pdf_a(&acteur(parent, "parent"), c.conseil, &moteur).await.is_err());
 }

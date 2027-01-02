@@ -281,6 +281,9 @@ fn PlanningGroupe(
     /// Lien vers la salle : seulement pour les créneaux de l'enseignant connecté.
     #[prop(optional)]
     visio: bool,
+    /// Gestes de l'enseignant sur ses propres créneaux (bloquer, présence, annuler).
+    #[prop(optional)]
+    gestes: Option<Ecriture>,
 ) -> impl IntoView {
     if lignes.is_empty() {
         return view! { <EtatVide titre="Aucun créneau" message="Ajoutez des créneaux pour un enseignant."/> }.into_any();
@@ -298,12 +301,70 @@ fn PlanningGroupe(
                                 "Visio"
                             </LienBouton>
                         })}
+                        {gestes.map(|e| view! { <GestesCreneau creneau=c.creneau_id statut=c.statut.clone() passe=c.debut <= chrono::Utc::now() ecriture=e/> })}
                     </li>
                 }).collect_view()}
             </ul>
         }).collect_view()}
     }
     .into_any()
+}
+
+/// Ce que l'enseignant fait de son créneau : le bloquer s'il est libre ; s'il est réservé, dire si la famille est
+/// venue (une fois l'heure passée) ou l'annuler avec un motif.
+#[component]
+fn GestesCreneau(creneau: Uuid, statut: String, passe: bool, ecriture: Ecriture) -> impl IntoView {
+    let motif = RwSignal::new(String::new());
+    let bloquer = move |b: bool| {
+        ecriture.lancer(async move {
+            session::client().bloquer_creneau(creneau, b).await?;
+            Ok(if b {
+                "Créneau bloqué."
+            } else {
+                "Créneau rouvert."
+            }
+            .to_string())
+        });
+    };
+    let presence = move |p: &'static str| {
+        ecriture.lancer(async move {
+            session::client().presence_rendez_vous(creneau, p).await?;
+            Ok("Présence enregistrée.".to_string())
+        });
+    };
+    let annuler = move |_: ()| {
+        let m = motif.get_untracked().trim().to_string();
+        ecriture.lancer(async move {
+            session::client().annuler_rendez_vous(creneau, &m).await?;
+            Ok("Rendez-vous annulé, la famille est prévenue.".to_string())
+        });
+    };
+    let bouton = |libelle: &'static str, action: Callback<()>| {
+        view! {
+            <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours on_click=action>
+                {libelle}
+            </Bouton>
+        }
+    };
+    match statut.as_str() {
+        "libre" => bouton("Bloquer", Callback::new(move |_| bloquer(true))).into_any(),
+        "bloque" => bouton("Débloquer", Callback::new(move |_| bloquer(false))).into_any(),
+        "reserve" => view! {
+            {passe.then(|| view! {
+                {bouton("Venu", Callback::new(move |_| presence("honore")))}
+                {bouton("Pas venu", Callback::new(move |_| presence("non_venu")))}
+            })}
+            <details>
+                <summary>"Annuler ce rendez-vous"</summary>
+                <ChampTexte id=format!("rdv-motif-{creneau}") libelle="Motif" valeur=motif/>
+                <Bouton variante=Variante::Danger taille=Taille::Compacte en_cours=ecriture.en_cours on_click=Callback::new(annuler)>
+                    "Annuler le rendez-vous"
+                </Bouton>
+            </details>
+        }
+        .into_any(),
+        _ => ().into_any(),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -315,6 +376,7 @@ pub fn PageRendezVous() -> impl IntoView {
     let rencontres = LocalResource::new(|| async { session::client().rencontres_famille().await });
     let mes = LocalResource::new(|| async { session::client().mes_creneaux_rencontre().await });
     let choix = RwSignal::new(None::<(Uuid, Uuid, String)>);
+    let gestes = Ecriture::nouveau(Callback::new(move |_| mes.refetch()));
     view! {
         <Title text="Rendez-vous"/>
         <EnTetePage
@@ -364,7 +426,8 @@ pub fn PageRendezVous() -> impl IntoView {
             Some(Ok(l)) if !l.is_empty() => view! {
                 <section class="ra-section" aria-labelledby="rdv-mes">
                     <h2 id="rdv-mes" class="vs-section-titre">"Mes rendez-vous (enseignant)"</h2>
-                    <PlanningGroupe lignes=l visio=true/>
+                    <RetourEcriture ecriture=gestes/>
+                    <PlanningGroupe lignes=l visio=true gestes=gestes/>
                 </section>
             }
             .into_any(),

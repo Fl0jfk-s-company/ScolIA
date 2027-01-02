@@ -82,10 +82,14 @@ pub struct CoursMembre {
     pub du: NaiveDate,
     pub au: Option<NaiveDate>,
     pub annulee: bool,
+    /// « Prénom Nom » (affichage).
+    pub eleve_nom: String,
 }
 
 const COLONNES_MEMBRE: &str =
-    "id, cours_id, eleve_id, nature, motif_code, du, au, (annulee_le IS NOT NULL) AS annulee";
+    "id, cours_id, eleve_id, nature, motif_code, du, au, (annulee_le IS NOT NULL) AS annulee,
+     (SELECT e.prenom || ' ' || e.nom FROM ent_eleve e
+       WHERE e.id = ent_cours_membre.eleve_id AND e.etablissement_id = ent_cours_membre.etablissement_id) AS eleve_nom";
 
 impl PgEnt {
     /// Public du ou des cours à la date `jour` (paires cours × élève), par la règle unique.

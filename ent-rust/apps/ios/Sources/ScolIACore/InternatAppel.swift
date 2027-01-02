@@ -27,6 +27,8 @@ public struct LigneAppelNuit: Codable, Equatable, Sendable, Identifiable {
     public let litNumero: Int?
     public let statut: String
     public var marque: String?
+    /// Permission particulière de la nuit (INT-258).
+    public var permission: String? = nil
     public let conflit: Bool?
     public let renvoiInfirmerie: Bool?
     public init(eleveId: String, nom: String? = nil, prenom: String? = nil, protege: Bool? = false, chambreCode: String? = nil, litNumero: Int? = nil, statut: String = "attendu", marque: String? = nil, conflit: Bool? = false, renvoiInfirmerie: Bool? = false) {

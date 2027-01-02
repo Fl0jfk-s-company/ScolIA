@@ -422,7 +422,7 @@ fun Coquille(modele: AppModele, connecte: EtatConnexion.Connecte) {
                         onClick = { courant = m },
                         modifier = Modifier.testTag("module-${m.name}"),
                         icon = { Icon(icone(m), contentDescription = null) },
-                        label = { Text(Portail.traduire(modele.dictionnaire, m.titre), maxLines = 1) },
+                        label = { Text(libelleOnglet(Portail.traduire(modele.dictionnaire, m.titre)), maxLines = 1) },
                     )
                 }
                 if (espace.autres.isNotEmpty()) {
@@ -468,4 +468,11 @@ fun Coquille(modele: AppModele, connecte: EtatConnexion.Connecte) {
             EcranModule(courant, modele, connecte, ouvrir = { courant = it })
         }
     }
+}
+
+/** Dans la barre du bas, la place manque : « Vie scolaire » s'affichait « Vie » et « Emploi du temps » « Emploi du ». */
+internal fun libelleOnglet(titre: String): String = when (titre) {
+    "Vie scolaire" -> "Vie sco"
+    "Emploi du temps" -> "EDT"
+    else -> titre
 }

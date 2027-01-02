@@ -19,10 +19,11 @@ use ent_types::competences::{EchelleDto, ReferentielDto, VersionDetailDto};
 use ent_types::competences_suivi::{PositionnementDto, SyntheseDto};
 use ent_types::evaluations::PeriodeNotesDto;
 use ent_types::structure_offre::MatiereDto;
+use ent_web_api::competences_c3c::ProjetEleve;
 use ent_web_api::ApiError;
 use ent_web_ui::{
     Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau, OptionSegment,
-    Segmente, Selection, Squelette, TonEtat, Variante,
+    Segmente, Selection, Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -202,6 +203,8 @@ fn VueEleve(eleve: Uuid, titre: String) -> impl IntoView {
             options=vec![
                 OptionSegment::new("positionnements", "Positionnements"),
                 OptionSegment::new("syntheses", "Synthèses de période"),
+                OptionSegment::new("projets", "Projets"),
+                OptionSegment::new("apercu", "Aperçu famille"),
             ]
             valeur=section
         />
@@ -213,7 +216,109 @@ fn VueEleve(eleve: Uuid, titre: String) -> impl IntoView {
                 // Chaque section a sa propre ressource : une section masquée ne charge rien.
                 match section.get().as_str() {
                     "syntheses" => view! { <SectionSyntheses eleve=eleve echelles=echelles/> }.into_any(),
+                    "projets" => view! { <SectionProjets eleve=eleve/> }.into_any(),
+                    "apercu" => view! { <SectionApercu eleve=eleve/> }.into_any(),
                     _ => view! { <SectionPositionnements eleve=eleve echelles=echelles/> }.into_any(),
+                }
+            }
+        }}
+    }
+}
+
+/// CMP-145 : les projets de l'élève et son appréciation dans chacun.
+#[component]
+fn SectionProjets(eleve: Uuid) -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let liste = LocalResource::new(move || {
+        version.track();
+        async move { session::client().proj_eleve(eleve).await }
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement des projets…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun projet" message="Cet élève n'est rattaché à aucun projet."/> }.into_any(),
+            Some(Ok(l)) => l.into_iter().map(|p| view! { <AppreciationProjet eleve=eleve p=p ecriture=ecriture/> }).collect_view().into_any(),
+        }}
+    }
+}
+
+#[component]
+fn AppreciationProjet(eleve: Uuid, p: ProjetEleve, ecriture: Ecriture) -> impl IntoView {
+    let texte = RwSignal::new(p.appreciation.clone().unwrap_or_default());
+    let erreur = RwSignal::new(None::<String>);
+    let rattachement = p.rattachement_id;
+    let envoyer = Callback::new(move |_| {
+        let t = texte.get_untracked().trim().to_string();
+        if t.chars().count() > 1000 {
+            erreur.set(Some("1000 caractères au plus.".to_string()));
+            return;
+        }
+        erreur.set(None);
+        ecriture.lancer(async move {
+            session::client()
+                .proj_apprecier(eleve, rattachement, &t)
+                .await?;
+            Ok("Appréciation enregistrée.".to_string())
+        });
+    });
+    view! {
+        <section class="cmpsv-section">
+            <h2 class="vs-section-titre">{p.projet.intitule.clone()}</h2>
+            <ZoneTexte
+                id=format!("cmpsv-proj-{rattachement}")
+                libelle="Appréciation de l'élève dans ce projet".to_string()
+                valeur=texte
+                erreur=Signal::derive(move || erreur.get())
+            />
+            <Bouton en_cours=ecriture.en_cours on_click=envoyer>"Enregistrer"</Bouton>
+        </section>
+    }
+}
+
+/// CMP-149 : l'aperçu avant publication, marqué comme tel.
+#[component]
+fn SectionApercu(eleve: Uuid) -> impl IntoView {
+    let projets =
+        LocalResource::new(move || async move { session::client().proj_eleve(eleve).await });
+    let liste =
+        LocalResource::new(
+            move || async move { session::client().cmpsv_apercu_famille(eleve).await },
+        );
+    view! {
+        <Alerte
+            niveau=Niveau::Avertissement
+            titre="Aperçu : voici comment la famille lira ces observations une fois publiées. Rien n'est publié par cette page."
+        />
+        {move || projets.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
+            <section class="cmpsv-section" aria-label="Projets">
+                <h2 class="vs-section-titre">"Projets"</h2>
+                <ul class="cmpsv-liste">
+                    {l.into_iter().map(|p| view! { <li>{match p.appreciation {
+                        Some(a) => format!("{} : {a}", p.projet.intitule),
+                        None => p.projet.intitule,
+                    }}</li> }).collect_view()}
+                </ul>
+            </section>
+        })}
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=4 libelle="Chargement de l'aperçu…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) => {
+                let l = lignes_famille(l);
+                if l.is_empty() {
+                    view! { <EtatVide titre="Rien à montrer" message="Aucune observation n'est saisie pour cet élève."/> }.into_any()
+                } else {
+                    view! {
+                        <section class="cmpsv-section" aria-label="Aperçu de la vue famille">
+                            <Badge libelle="Aperçu, non publié" ton=TonEtat::Avertissement/>
+                            <ul class="cmpsv-liste">
+                                {l.into_iter().map(|p| view! { <li>{phrase_famille(&p, &[])}</li> }).collect_view()}
+                            </ul>
+                        </section>
+                    }.into_any()
                 }
             }
         }}
@@ -231,8 +336,10 @@ fn SectionPositionnements(eleve: Uuid, echelles: StoredValue<Vec<EchelleDto>>) -
     });
     let historique_de = RwSignal::new(None::<PositionnementDto>);
     let annulation_de = RwSignal::new(None::<PositionnementDto>);
+    let correction_de = RwSignal::new(None::<PositionnementDto>);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
         annulation_de.set(None);
+        correction_de.set(None);
         recharge.update(|v| *v += 1);
     }));
     view! {
@@ -250,14 +357,66 @@ fn SectionPositionnements(eleve: Uuid, echelles: StoredValue<Vec<EchelleDto>>) -
                     let resume = decompte(&l);
                     view! {
                         <p class="texte-attenue">{resume}</p>
-                        <TableauPositionnements l=l echelles=echelles historique_de=historique_de annulation_de=annulation_de/>
+                        <TableauPositionnements l=l echelles=echelles historique_de=historique_de annulation_de=annulation_de correction_de=correction_de/>
                     }.into_any()
                 }
             }}
         </section>
         {move || annulation_de.get().map(|p| view! { <AnnulerPositionnement p=p annulation_de=annulation_de ecriture=ecriture/> })}
+        {move || correction_de.get().map(|p| view! { <CorrigerPositionnement p=p echelles=echelles correction_de=correction_de ecriture=ecriture/> })}
         {move || historique_de.get().map(|p| view! { <Historique p=p echelles=echelles historique_de=historique_de/> })}
         <FormulairePositionner eleve=eleve echelles=echelles ecriture=ecriture/>
+    }
+}
+
+/// CMP-131 : correction par la direction, motif écrit obligatoire ; la valeur précédente reste à l'historique.
+#[component]
+fn CorrigerPositionnement(
+    p: PositionnementDto,
+    echelles: StoredValue<Vec<EchelleDto>>,
+    correction_de: RwSignal<Option<PositionnementDto>>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let niveau = RwSignal::new(p.niveau_code.clone().unwrap_or_default());
+    let motif = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let id = p.id;
+    let options = echelles.with_value(|e| {
+        let mut v = modele::echelle_imposee(e, p.echelle_code.as_deref())
+            .or_else(|| modele::echelle_synthese(e))
+            .map(options_niveaux)
+            .unwrap_or_default();
+        if let Some(premier) = v.first_mut() {
+            premier.1 = "Non évalué".to_string();
+        }
+        v
+    });
+    let envoyer = Callback::new(move |_| {
+        let m = motif.get_untracked().trim().to_string();
+        if m.chars().count() < 3 {
+            erreur.set(Some("Écrivez le motif.".into()));
+            return;
+        }
+        erreur.set(None);
+        let n = Some(niveau.get_untracked()).filter(|n| !n.is_empty());
+        ecriture.lancer(async move {
+            session::client()
+                .cmpsv_corriger(id, n.as_deref(), &m)
+                .await?;
+            Ok("Positionnement corrigé.".to_string())
+        });
+    });
+    view! {
+        <section class="cmpsv-section" aria-labelledby="cmpsv-corr">
+            <h2 id="cmpsv-corr" class="vs-section-titre">{format!("Corriger « {} »", p.element_libelle)}</h2>
+            <p class="texte-attenue">"Possible même après l'arrêt de la période. Le bulletin déjà publié ne change pas."</p>
+            <Selection id="cmpsv-corr-niveau" libelle="Niveau" valeur=niveau options=options/>
+            <ChampTexte id="cmpsv-corr-motif" libelle="Motif" valeur=motif erreur=Signal::derive(move || erreur.get())/>
+            <div class="cmpsv-actions">
+                <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get()) on_click=envoyer>"Enregistrer la correction"</Bouton>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| correction_de.set(None))>"Retour"</Bouton>
+            </div>
+        </section>
     }
 }
 
@@ -267,7 +426,21 @@ fn TableauPositionnements(
     echelles: StoredValue<Vec<EchelleDto>>,
     historique_de: RwSignal<Option<PositionnementDto>>,
     annulation_de: RwSignal<Option<PositionnementDto>>,
+    correction_de: RwSignal<Option<PositionnementDto>>,
 ) -> impl IntoView {
+    let droits = use_droits();
+    let session_ctx = session::use_session();
+    let direction = Signal::derive(move || {
+        droits.track();
+        session_ctx.securite.with(|s| {
+            s.as_ref().is_some_and(|m| {
+                matches!(
+                    crate::noyau::droits::Role::depuis(&m.role),
+                    Some(crate::noyau::droits::Role::Direction | crate::noyau::droits::Role::Admin)
+                )
+            })
+        })
+    });
     view! {
         <table class="ui-tableau cmpsv-tableau">
             <caption class="ui-sr">"Positionnements : élément, date, état, source, version, actions"</caption>
@@ -315,6 +488,17 @@ fn TableauPositionnements(
                             <td class="cmpsv-actions">
                                 <Bouton variante=Variante::Secondaire libelle_accessible=libelle_hist
                                     on_click=Callback::new(move |_| historique_de.set(Some(p_hist.clone())))>"Historique"</Bouton>
+                                {(!annule).then(|| {
+                                    let p = p.clone();
+                                    let libelle = format!("Corriger : {phrase}");
+                                    move || direction.get().then(|| {
+                                        let p = p.clone();
+                                        view! {
+                                            <Bouton variante=Variante::Secondaire libelle_accessible=libelle.clone()
+                                                on_click=Callback::new(move |_| correction_de.set(Some(p.clone())))>"Corriger"</Bouton>
+                                        }
+                                    })
+                                })}
                                 {annulable.then(|| view! {
                                     <Bouton variante=Variante::Danger libelle_accessible=libelle_annul
                                         on_click=Callback::new(move |_| annulation_de.set(Some(p_annul.clone())))>"Annuler"</Bouton>

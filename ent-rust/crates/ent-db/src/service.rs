@@ -895,6 +895,20 @@ impl PgEnt {
         actor_user_id: Option<Uuid>,
         attachments: Vec<MailAttachment>,
     ) -> Result<usize, EntDbError> {
+        // Un payeur interdit de communication ne reçoit rien (filtre des adresses) : la comptabilité le sait.
+        {
+            let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+            let comptes = crate::finances::comptes_payeurs(&mut tx, etablissement_id, foyer_id).await?;
+            crate::finances::payeurs_a_prevenir(&mut tx, etablissement_id, foyer_id, comptes, &format!("{kind}:{source_id}"), subject).await?;
+            tx.commit().await?;
+        }
+        // N11 : l'avis de facture passe par la brique de notification (préférences, heures calmes, avis dans l'ENT,
+        // dédoublonnage). La quittance (pièce jointe) et la pré-notification (obligation, tout de suite) restent directes.
+        if kind == "facture" && attachments.is_empty() {
+            return self
+                .aviser_payeurs_facture(etablissement_id, foyer_id, eleve_id, subject, body_text, source_id, actor_user_id)
+                .await;
+        }
         if !self.mailer.is_ready() {
             return Ok(0);
         }
@@ -923,6 +937,56 @@ impl PgEnt {
             Some(emails),
         )
         .await
+    }
+
+    /// Avis de facture aux payeurs joignables : la brique pour les comptes membres de l'établissement ; le courriel
+    /// direct, comme avant, pour un compte qui ne l'est pas (la brique ne saurait pas le joindre : rien ne se perd).
+    #[allow(clippy::too_many_arguments)]
+    async fn aviser_payeurs_facture(
+        &self,
+        etablissement_id: Uuid,
+        foyer_id: Uuid,
+        eleve_id: Uuid,
+        titre: &str,
+        corps: &str,
+        source_id: Uuid,
+        actor_user_id: Option<Uuid>,
+    ) -> Result<usize, EntDbError> {
+        let payeurs = self.foyers.payeurs_foyer_joignables(etablissement_id, foyer_id).await?;
+        let membres: Vec<Uuid> = payeurs.iter().filter(|p| p.2).map(|p| p.0).collect();
+        if !membres.is_empty() {
+            let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+            let avis = crate::notif_modules::Avis {
+                etablissement_id,
+                kind: "facture",
+                titre,
+                corps,
+                eleve_id: None,
+                objet_id: source_id,
+                cle: format!("facture:{source_id}"),
+            };
+            crate::notif_modules::notifier_comptes(&mut tx, &avis, &membres).await?;
+            tx.commit().await?;
+        }
+        let autres: Vec<String> = payeurs.into_iter().filter(|p| !p.2).map(|p| p.1).collect();
+        if autres.is_empty() || !self.mailer.is_ready() {
+            return Ok(membres.len());
+        }
+        let n = self
+            .envoyer_mail_parents(
+                etablissement_id,
+                eleve_id,
+                "facture",
+                titre,
+                corps,
+                "facture",
+                source_id,
+                actor_user_id,
+                Vec::new(),
+                Some(autres),
+            )
+            .await?;
+        Ok(membres.len() + n)
     }
 
     async fn diffusion_coupee(&self, etab: Uuid, eleve: Uuid, kind: &str, compte: Option<Uuid>) -> Result<bool, EntDbError> {
@@ -2534,7 +2598,7 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : rien ne 
         token: &str,
         public_base_url: &str,
     ) -> Result<DateTime<Utc>, EntDbError> {
-        self.demarrer_recuperation_passkey(token, public_base_url, crate::recuperation_repo::delai_securite_heures())
+        self.demarrer_recuperation_passkey(token, public_base_url, crate::recuperation_repo::delai_securite_heures(), false)
             .await
     }
 
@@ -2544,6 +2608,7 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : rien ne 
         token: &str,
         public_base_url: &str,
         delai: i64,
+        par_direction: bool,
     ) -> Result<DateTime<Utc>, EntDbError> {
         if public_base_url.trim().is_empty() || !self.mailer.is_ready() {
             return Err(EntDbError::EnvoiImpossible);
@@ -2552,26 +2617,36 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : rien ne 
         let (final_raw, final_hash) = generate_reset_token();
         let demande = self
             .recup
-            .confirmer(&hash_token(token.trim()), &annul_hash, &final_hash, delai)
+            .confirmer(&hash_token(token.trim()), &annul_hash, &final_hash, delai, par_direction)
             .await?
             .ok_or(EntDbError::RecuperationLienInvalide)?;
         let to = self.auth.resolve_user_email(demande.user_id).await?;
         let base = public_base_url.trim_end_matches('/');
         let quand = demande.effective_at.format("%d/%m/%Y à %H:%M UTC");
-        let envoi = self
-            .mailer
-            .send(OutgoingMail {
-                to: to.clone(),
-                subject: "Récupération de passkey en cours — annulez si ce n'est pas vous".into(),
-                body_text: format!(
-                    "Bonjour,\n\nUne récupération de votre passkey est en cours. Ce n'est pas vous ? \
+        let corps = if par_direction {
+            format!(
+                "Bonjour,\n\nVotre établissement a demandé le retrait des passkeys de votre compte (appareil perdu ou volé). \
+Il s'appliquera automatiquement à partir du {quand} : vos sessions seront fermées et vous vous reconnecterez par mot de passe \
+(si vous n'en avez pas de connu, utilisez « mot de passe oublié »).\n\n\
+Pour l'empêcher, si l'établissement se trompe :\n{base}/recuperation-passkey/annuler?token={annul_raw}\n"
+            )
+        } else {
+            format!(
+                "Bonjour,\n\nUne récupération de votre passkey est en cours. Ce n'est pas vous ? \
 Annulez-la immédiatement :\n{base}/recuperation-passkey/annuler?token={annul_raw}\n\n\
 Si c'est bien vous : à partir du {quand}, ouvrez ce lien pour supprimer vos passkeys et vous reconnecter \
 par mot de passe (toutes vos sessions seront fermées ; si vous n'avez pas de mot de passe connu, utilisez \
 « mot de passe oublié » ensuite) :\n{base}/recuperation-passkey/finaliser?token={final_raw}\n\n\
 Ce dernier lien reste valable {} h après cette date. Une connexion réussie par passkey annule aussi la récupération.\n",
-                    crate::recuperation_repo::FINALISATION_FENETRE_HEURES,
-                ),
+                crate::recuperation_repo::FINALISATION_FENETRE_HEURES,
+            )
+        };
+        let envoi = self
+            .mailer
+            .send(OutgoingMail {
+                to: to.clone(),
+                subject: "Récupération de passkey en cours — annulez si ce n'est pas vous".into(),
+                body_text: corps,
                 attachments: vec![],
             })
             .await;
@@ -2637,6 +2712,28 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
                 Ok(())
             }
         }
+    }
+
+    /// Socle 1 A8 : applique les retraits de passkeys demandés par la direction dont le délai est écoulé.
+    pub async fn appliquer_retraits_passkeys_echus(&self) -> Result<usize, EntDbError> {
+        let mut n = 0;
+        for id in self.recup.retraits_direction_echus().await? {
+            let Some((user_id, etab, passkeys, sessions)) = self.recup.appliquer_retrait_direction(id).await? else {
+                continue;
+            };
+            n += 1;
+            self.securite_comptes.supprimer_codes(user_id).await?;
+            let email = self.auth.resolve_user_email(user_id).await.unwrap_or_default();
+            self.audit_recuperation_passkey(
+                user_id,
+                &email,
+                "passkey_recuperation_finalisee",
+                "Passkeys retirées à l'échéance demandée par la direction",
+                json!({ "etablissement_id": etab, "passkeys_retirees": passkeys, "sessions_revoquees": sessions }),
+            )
+            .await;
+        }
+        Ok(n)
     }
 
     /// Purge les demandes de récupération closes/périmées (maintenance boot).
@@ -5901,7 +5998,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             // secret aléatoire que personne ne connaît ; le responsable définit
             // le sien via le lien d'activation (flux « mot de passe oublié »).
             let pwd_alea = ent_auth::generate_temp_password();
-            let created = self
+            let created = match self
                 .register_user(
                     email,
                     pwd_alea.as_str(),
@@ -5909,7 +6006,67 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     etablissement_id,
                     Role::Parent.as_str(),
                 )
-                .await?;
+                .await
+            {
+                Ok(u) => u,
+                // C1 : adresse connue dans un **autre** établissement. Même réponse qu'un succès (pas d'oracle
+                // d'existence) ; le responsable est noté ici **sans compte**, aucun compte n'est touché.
+                Err(EntDbError::Auth(ent_auth::AuthError::EmailTaken))
+                    if !self.auth.email_membre_de(etablissement_id, email).await? =>
+                {
+                    let nom = display_name.map(str::trim).filter(|n| !n.is_empty()).unwrap_or_else(|| {
+                        email.split('@').next().unwrap_or("responsable")
+                    });
+                    let ajout = crate::dossier_personnes::AjoutResponsable {
+                        nouvelle_personne: Some(crate::dossier_personnes::PersonneSaisie {
+                            nom: nom.to_string(),
+                            prenom: None,
+                            civilite: None,
+                            email: Some(email.to_string()),
+                            telephone: telephone.map(str::to_string),
+                            telephone_2: None,
+                            adresse: None,
+                        }),
+                        lien: crate::dossier_personnes::LienSaisie {
+                            personne_id: None,
+                            foyer_id: Some(foyer_id),
+                            lien: lien.to_string(),
+                            autorite_parentale: true,
+                            garde: None,
+                            date_debut: None,
+                            date_fin: None,
+                            peut_voir_notes,
+                            peut_voir_vs,
+                            peut_justifier_absence,
+                            peut_autoriser_sorties,
+                        },
+                    };
+                    if let Err(e) = self
+                        .ajouter_responsable_for_actor(etablissement_id, actor_user_id, role, eleve_id, &ajout)
+                        .await
+                    {
+                        tracing::warn!("rattachement sans compte non enregistré : {e}");
+                    }
+                    return Ok((
+                        EleveLien {
+                            id: Uuid::new_v4(),
+                            etablissement_id,
+                            eleve_id,
+                            user_id: Uuid::new_v4(),
+                            foyer_id: Some(foyer_id),
+                            lien: lien.to_string(),
+                            peut_voir_notes,
+                            peut_voir_vs,
+                            peut_justifier_absence,
+                            peut_autoriser_sorties,
+                            est_payeur,
+                            part_paiement,
+                        },
+                        Some(true),
+                    ));
+                }
+                Err(e) => return Err(e),
+            };
             self.auth.marquer_activation_attendue(created.id).await?;
             compte_cree = true;
             created.id
@@ -7793,7 +7950,35 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// Contrôle d'accès à un appel **existant** (ouverture, lecture, pointage, validation) :
     /// supervision, délégué de la séance (AS-105), intervenant du créneau ou, pour une activité sans
     /// créneau (permanence, étude…), l'auteur de l'appel.
+    /// Droit sur un appel ; un refus est noté pour l'alerte de la vie scolaire (AS0). La note ne change jamais la
+    /// réponse : si elle échoue, le refus reste un refus.
     pub(crate) async fn autoriser_acces_appel(
+        &self,
+        appel: &Appel,
+        acteur_user_id: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        let decision = self.decider_acces_appel(appel, acteur_user_id, role).await;
+        if matches!(decision, Err(EntDbError::Forbidden)) {
+            if let Ok(mut tx) = TenantTx::begin(&self.pool, appel.etablissement_id).await {
+                let note = sqlx::query(
+                    "INSERT INTO ent_appel_refus (id, etablissement_id, user_id, appel_id) VALUES ($1, $2, $3, $4)",
+                )
+                .bind(Uuid::new_v4())
+                .bind(appel.etablissement_id)
+                .bind(acteur_user_id)
+                .bind(appel.id)
+                .execute(&mut *tx)
+                .await;
+                if note.is_ok() {
+                    let _ = tx.commit().await;
+                }
+            }
+        }
+        decision
+    }
+
+    async fn decider_acces_appel(
         &self,
         appel: &Appel,
         acteur_user_id: Uuid,
@@ -12032,6 +12217,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if !Self::role_can_manage_continuum(role) {
             return Err(EntDbError::Forbidden);
         }
+        if let Some(motif) = self.blocages_de_montee(cmd.etablissement_id, &cmd.annee_courante).await?.get(&cmd.eleve_id) {
+            return Err(crate::internat_nuit::conflit(match *motif {
+                "redoublement_decide" => "redoublement décidé : passer par la montée de classe",
+                "depart_decide" => "départ décidé pour cet élève",
+                _ => "décision de passage pas encore définitive",
+            }));
+        }
         self.montee_rapide(cmd, jour, true).await
     }
 
@@ -12094,8 +12286,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let actor = cmd.actor_user_id.clone();
         let mut montes = Vec::new();
         let mut ignores = Vec::new();
+        // La décision du conseil ou de la fiche de dialogue passe avant la montée automatique.
+        let blocages = self.blocages_de_montee(cmd.etablissement_id, &cmd.annee_courante).await?;
 
         for c in candidats {
+            if let Some(motif) = blocages.get(&c.eleve_id) {
+                ignores.push(LotMonteeIgnore { eleve_id: c.eleve_id, motif: (*motif).into() });
+                continue;
+            }
             if let Some(proj) = self
                 .continuum
                 .get_scolarite(cmd.etablissement_id, c.eleve_id, &annee_n1)
@@ -15618,6 +15816,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?
             || self
                 .a_action_etablissement(etablissement_id, actor_user_id, role, Action::StagesLire)
+                .await?
+            // Socle 51 : saisir un contrat d'apprentissage demande de choisir l'employeur au carnet.
+            || self
+                .a_action_etablissement(etablissement_id, actor_user_id, role, Action::ApprentissageContrats)
                 .await?;
         if !peut {
             return Err(EntDbError::Forbidden);
@@ -17964,7 +18166,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
 
     /// Événements `messagerie.*` de l'ouverture d'un fil (R-M14) : jamais de sujet, de corps ni de
     /// nom, que des identifiants, la nature, la sensibilité et le nombre de participants par côté.
-    async fn publier_ouverture_fil(&self, fil: &MsgFil, message_id: Uuid) -> Result<(), EntDbError> {
+    pub(crate) async fn publier_ouverture_fil(&self, fil: &MsgFil, message_id: Uuid) -> Result<(), EntDbError> {
         let (famille, personnel, eleve) = self
             .messages
             .compter_participants(fil.etablissement_id, fil.id)
@@ -18988,6 +19190,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if !modele.actif {
             return Err(DomainError::MsgModeleInvalide.into());
         }
+        // Le modèle personnel d'un collègue, ou celui d'un service dont on n'est pas membre, ne se réutilise pas.
+        if !self
+            .modeles_visibles_for_actor(etablissement_id, actor_user_id, role)
+            .await?
+            .iter()
+            .any(|m| m.id == modele.id)
+        {
+            return Err(EntDbError::Forbidden);
+        }
         let eleve = self
             .eleves
             .get(etablissement_id, eleve_id)
@@ -19315,9 +19526,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     "facture",
                     &format!("Facture {}", emise.numero),
                     &format!(
-                        "Votre facture {} d'un montant de {} est disponible dans le portail famille (rubrique Facturation).",
-                        emise.numero,
-                        domain_eleve::euros_centimes(emise.total_centimes)
+                        "Votre facture {} est disponible dans le portail famille (rubrique Facturation).",
+                        emise.numero
                     ),
                     "facture",
                     emise.id,

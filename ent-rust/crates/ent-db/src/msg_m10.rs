@@ -211,6 +211,12 @@ impl PgEnt {
         self.vigilance_a(etab, user, role, Utc::now()).await
     }
 
+    /// Le lien « Vigilance » n'est montré qu'à un référent : répondre « non » évite de sonder par un refus.
+    pub async fn vigilance_ouverte_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<bool, EntDbError> {
+        Ok(Role::parse(role).is_some_and(|r| r.is_staff())
+            && self.est_referent_nature(etab, user, "vigilance").await?)
+    }
+
     pub(crate) async fn vigilance_a(
         &self,
         etab: Uuid,

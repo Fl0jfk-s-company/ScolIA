@@ -133,6 +133,13 @@ async fn un_positionnement_se_corrige_par_version_et_s_annule_sans_disparaitre()
 
     // Après annulation, on peut ressaisir : une nouvelle ligne vivante.
     let neuf = ent.competences_positionner_for_actor(etab, prof, "prof", pos(eleve, e1, "positionne", Some("tres_bonne"))).await.unwrap();
+    // CMP-131 : la correction avec motif est réservée à la direction ; l'ancienne valeur reste à l'historique.
+    assert!(matches!(ent.competences_positionnement_corriger_for_actor(etab, prof, "prof", neuf.id, "positionne", Some("fragile"), "Erreur").await, Err(EntDbError::Forbidden)));
+    assert!(ent.competences_positionnement_corriger_for_actor(etab, cast.direction.user_id, "direction", neuf.id, "positionne", Some("fragile"), "x").await.is_err());
+    let corrige = ent.competences_positionnement_corriger_for_actor(etab, cast.direction.user_id, "direction", neuf.id, "positionne", Some("fragile"), "Erreur de saisie").await.unwrap();
+    assert_eq!(corrige.niveau_code.as_deref(), Some("fragile"));
+    let h = ent.competences_positionnement_historique_for_actor(etab, cast.direction.user_id, "direction", neuf.id).await.unwrap();
+    assert!(h.iter().any(|v| v.niveau_code.as_deref() == Some("tres_bonne")));
     assert_ne!(neuf.id, p1.id);
 }
 
@@ -151,6 +158,13 @@ async fn la_famille_ne_lit_rien_de_non_publie_et_la_base_garde_l_historique() {
     let lu = ent.competences_positionnements_eleve_for_actor(etab, cast.parent_lea.user_id, "parent", eleve, None).await;
     assert!(lu.is_err() || lu.is_ok_and(|l| l.is_empty()));
     assert!(ent.competences_positionnement_historique_for_actor(etab, cast.parent_lea.user_id, "parent", p.id).await.is_err());
+
+    // CMP-149 : l'aperçu montre au professeur la vue famille avant publication, et reste fermé aux familles.
+    let apercu = ent.competences_apercu_famille_for_actor(etab, prof, "prof", eleve).await.unwrap();
+    assert_eq!(apercu.len(), 1);
+    assert!(apercu[0].element_libelle.starts_with("Famille "));
+    assert!(apercu[0].auteur_user_id.is_none() && !apercu[0].publie);
+    assert!(ent.competences_apercu_famille_for_actor(etab, cast.parent_lea.user_id, "parent", eleve).await.is_err());
 
     // La base refuse suppression et réécriture de l'identité, et la modification de l'historique.
     for sql in [

@@ -296,6 +296,16 @@ impl ApiClient {
         .await
     }
 
+    /// Propose à la famille de se faire aider (avis sans montant).
+    pub async fn orienter_vers_aide(&self, foyer: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/finances/foyers/{foyer}/orientation-sociale"),
+            None,
+        )
+        .await
+    }
+
     pub async fn periodes_comptables(&self) -> Result<PeriodesComptablesDto, ApiError> {
         self.appel(Methode::Get, "/finances/periodes", None).await
     }
@@ -656,6 +666,48 @@ impl ApiClient {
         .await
     }
 
+    pub async fn apercu_avoirs_lot(
+        &self,
+        c: &CriteresAvoirsLot,
+    ) -> Result<ApercuAvoirsLotDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/avoirs-lot/apercu",
+            Some(corps(c)?),
+        )
+        .await
+    }
+
+    pub async fn appliquer_avoirs_lot(
+        &self,
+        b: &AppliquerAvoirsLotBody,
+    ) -> Result<ResultatAvoirsLotDto, ApiError> {
+        self.appel(Methode::Post, "/finances/avoirs-lot", Some(corps(b)?))
+            .await
+    }
+
+    pub async fn avoirs_brouillons(&self) -> Result<Vec<AvoirBrouillonDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/avoirs-brouillons", None)
+            .await
+    }
+
+    pub async fn supprimer_avoirs_brouillons(
+        &self,
+        b: &SupprimerAvoirsBrouillonsBody,
+    ) -> Result<ResultatAvoirsLotDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/avoirs-brouillons/supprimer",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn lignes_en_attente(&self) -> Result<Vec<LigneEnAttenteDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/lignes-en-attente", None)
+            .await
+    }
+
     pub async fn factures_organismes(&self) -> Result<Vec<FactureOrganismeDto>, ApiError> {
         self.appel(Methode::Get, "/finances/organismes/factures", None)
             .await
@@ -670,6 +722,39 @@ impl ApiClient {
             Methode::Post,
             &format!("/finances/organismes/factures/{facture}/depot"),
             Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn balance_agee(&self) -> Result<BalanceAgeeDto, ApiError> {
+        self.appel(Methode::Get, "/finances/balance-agee", None)
+            .await
+    }
+
+    pub async fn reversements_tiers(&self) -> Result<ReversementTiersDto, ApiError> {
+        self.appel(Methode::Get, "/finances/reversements-tiers", None)
+            .await
+    }
+
+    pub async fn reverser_tiers(&self, b: &ReversementTiersBody) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            "/finances/reversements-tiers",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn corriger_facture(
+        &self,
+        facture: Uuid,
+        motif: String,
+    ) -> Result<FactureDetailDto, ApiError> {
+        let b = CorrectionFactureBody { motif };
+        self.appel(
+            Methode::Post,
+            &format!("/finances/factures/{facture}/correction"),
+            Some(corps(&b)?),
         )
         .await
     }

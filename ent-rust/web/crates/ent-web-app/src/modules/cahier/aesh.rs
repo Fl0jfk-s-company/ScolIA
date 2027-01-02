@@ -33,6 +33,7 @@ pub fn PageAesh() -> impl IntoView {
             Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun élève accompagné" message="Aucun élève ne vous est affecté aujourd'hui."/> }.into_any(),
             Some(Ok(l)) => view! { <Choix eleves=l/> }.into_any(),
         }}
+        <crate::modules::evaluations_seances::SujetsAesh seulement_si_rempli=true/>
     }
 }
 

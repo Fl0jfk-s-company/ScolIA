@@ -175,6 +175,9 @@ fn Comparaison(
     ecriture: Ecriture,
 ) -> impl IntoView {
     let presente_le = RwSignal::new(String::new());
+    let pdf = RwSignal::new(None::<(String, String)>);
+    let seance = RwSignal::new(String::new());
+    let seances = LocalResource::new(|| async { session::client().seances().await });
     let dotation = d.dotation;
     let synthese = format!(
         "Structure actuelle : {} h de besoins pour {} h de dotation.",
@@ -187,6 +190,19 @@ fn Comparaison(
     view! {
         <p>{synthese}</p>
         <ChampTexte id="hr-sc-presente" libelle="Date de présentation aux instances (au moment de retenir)" valeur=presente_le genre="date"/>
+        {move || match seances.get() {
+            Some(Ok(l)) => {
+                let mut o = vec![(String::new(), "Aucune".to_string())];
+                o.extend(l.into_iter().filter(|s| s.etat == "preparation" || s.etat == "convoquee").map(|s| {
+                    (s.id.to_string(), format!("{} du {}", s.instance_libelle, s.date_seance.format("%d/%m/%Y")))
+                }));
+                view! { <Selection id="hr-sc-seance" libelle="Séance d'instance (pour l'ordre du jour)" valeur=seance options=o/> }.into_any()
+            }
+            _ => ().into_any(),
+        }}
+        {move || pdf.get().map(|(href, nom)| view! {
+            <p><a class="ui-btn ui-btn--primaire" href=href download=nom.clone()>{format!("Enregistrer {nom}")}</a></p>
+        })}
         <div class="ra-tableau-conteneur"><table class="ra-tableau">
             <caption class="ui-sr">"Comparaison des scénarios : besoins en heures et écart à la dotation"</caption>
             <thead><tr>
@@ -213,6 +229,28 @@ fn Comparaison(
                                 <Bouton variante=Variante::Discret on_click=Callback::new(move |_| {
                                     en_cours.set(Some(modifie.clone()));
                                 })>"Modifier"</Bouton>
+                                <Bouton variante=Variante::Discret on_click=Callback::new(move |_| {
+                                    spawn_local(async move {
+                                        match session::client().presentation_scenario(id).await {
+                                            Ok(f) => {
+                                                pdf.try_set(Some((format!("data:application/pdf;base64,{}", f.pdf_base64), f.nom)));
+                                            }
+                                            Err(e) => {
+                                                ecriture.erreur.try_set(Some(message_echec(e)));
+                                            }
+                                        }
+                                    });
+                                })>"Trame PDF"</Bouton>
+                                <Bouton variante=Variante::Discret on_click=Callback::new(move |_| {
+                                    let Ok(s) = seance.get_untracked().parse::<Uuid>() else {
+                                        ecriture.erreur.set(Some("Choisissez la séance.".to_string()));
+                                        return;
+                                    };
+                                    ecriture.lancer(async move {
+                                        session::client().inscrire_scenario(id, s).await?;
+                                        Ok("Inscrit à l'ordre du jour.".to_string())
+                                    });
+                                })>"Inscrire à la séance"</Bouton>
                                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
                                         let jour = presente_le.get_untracked().parse().ok();
                                         ecriture.lancer(async move {

@@ -71,6 +71,27 @@ impl ApiClient {
         }
     }
 
+    /// `GET …/pdf` : ma réponse signée.
+    pub async fn voyage_engagement_pdf(
+        &self,
+        id: Uuid,
+        participant: Uuid,
+    ) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) = crate::transport::envoyer_octets(
+            &self.url(&format!("/voyages/{id}/engagement/{participant}/pdf")),
+            self.auth(),
+        )
+        .await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
+    }
+
     /// `GET /voyages/{id}/engagement/apercu`.
     pub async fn voyage_engagement_apercu(
         &self,

@@ -194,6 +194,9 @@ fn Adultes(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
                         view! {
                             <li class="jvs-ligne">
                                 <p>{format!("{} depuis le {}", a.nom, date_longue(a.du))}</p>
+                                {(!a.peut_lire).then(|| view! {
+                                    <p role="alert">"Cette personne n'a pas le droit de lire les demandes : elle n'est pas proposée aux élèves. Donnez-lui le droit « Suivi social : recevoir et répondre aux demandes des élèves » dans les rôles, ou retirez-la."</p>
+                                })}
                                 <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ecriture.lancer(async move {
                                     session::client().suivi_adulte_retirer(id).await.map(|()| "Désignation retirée.".to_string())
                                 }))>"Retirer"</Bouton>

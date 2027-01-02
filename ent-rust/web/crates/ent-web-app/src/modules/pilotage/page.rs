@@ -193,6 +193,7 @@ pub fn PagePilotage() -> impl IntoView {
             Some((p, _)) if moteur.get().a_etablissement("pilotage.concordance") => Some(view! { <Concordance periode=p/> }),
             _ => None,
         }}
+        {move || moteur.get().a_etablissement("suivi.statistiques.lire").then(|| view! { <crate::modules::suivi_protection::StatistiquesSuivi/> })}
         {move || moteur.get().a_etablissement("pilotage.parametrer").then(|| view! { <Reglages apres=apres_reglage/> })}
     }
 }
@@ -394,10 +395,10 @@ fn AbonnementResume() -> impl IntoView {
                     let voulu = event_target_checked(&ev);
                     ecriture.lancer(async move {
                         session::client().pil_resume_regler(voulu).await?;
-                        Ok(if voulu { "Résumé demandé chaque lundi." } else { "Résumé arrêté." }.to_string())
+                        Ok(if voulu { "Résumé demandé chaque semaine." } else { "Résumé arrêté." }.to_string())
                     });
                 }/>
-                " Recevoir le résumé de mon tableau chaque lundi"
+                " Recevoir le résumé de mon tableau chaque semaine"
             </label>
         })}
     }
