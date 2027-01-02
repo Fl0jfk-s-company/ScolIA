@@ -1070,7 +1070,7 @@ async fn une_classe_close_sort_ses_bulletins_sans_attendre_les_autres() {
             format!(
                 "UPDATE eva_periode_etat SET etat = '{etat}', modifie_par = '{dir}'{}
                   WHERE etablissement_id = $1 AND periode_id = ent_periode_de_note_pour_classe($1, $2, $3) AND classe_id = $3",
-                if arret { ", date_arret_effective = COALESCE(date_arret_effective, current_date)" } else { "" }
+                if arret { ", date_arret_effective = COALESCE(date_arret_effective, ent_aujourdhui_etab($1))" } else { "" }
             )
         };
         sqlx::query(&sql).bind(etab).bind(m.periode).bind(m.classe).execute(ent.pool_verif()).await.unwrap();
