@@ -159,7 +159,6 @@ impl ApiClient {
         self.geste_groupe(id, "relance", Some(corps(&b)?)).await
     }
 
-    /// `POST …/encadrants` : ajoute un accompagnateur (compte du personnel).
     /// `POST …/encadrants/{user}/retrait`.
     pub async fn internat_retirer_accompagnateur(
         &self,
@@ -203,6 +202,7 @@ impl ApiClient {
         self.geste_groupe(id, "retour/annulation", Some(c)).await
     }
 
+    /// `POST …/encadrants` : ajoute un accompagnateur (compte du personnel).
     pub async fn internat_ajouter_accompagnateur(
         &self,
         id: Uuid,
