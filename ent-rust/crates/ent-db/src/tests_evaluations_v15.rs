@@ -200,6 +200,16 @@ async fn du_controle_au_lot_d_impression_sans_fuite() {
         assert!(!txt.contains("justice") && !txt.contains("ne rien transmettre"), "{txt}");
     }
 
+    // Une autre classe n'a pas clos : ni la programmation ni le publieur ne l'attendent.
+    let annee = ent.referentiel_annee_courante_assuree(etab).await.unwrap();
+    let nom = format!("B15-{}", &Uuid::new_v4().simple().to_string()[..6]);
+    let autre = ent
+        .referentiel_creer_classe("admin", etab, Some(annee.id), &nom, Some("4e B"), Some("4EME"))
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO eva_periode_etat (etablissement_id, periode_id, classe_id)
+                 VALUES ($1, ent_periode_de_note_pour_classe($1, $2, $3), $3) ON CONFLICT DO NOTHING")
+        .bind(etab).bind(m.periode).bind(autre.id).execute(ent.pool_verif()).await.unwrap();
     // Programmation : direction seulement ; heure à venir ; une seule active.
     let prog = ProgrammerPublicationBody {
         classe_id: m.classe, periode_id: m.periode, controle_id: c1.id,

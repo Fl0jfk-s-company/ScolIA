@@ -433,6 +433,9 @@ pub struct JournalLigne {
     pub apres: Option<Value>,
     pub par: Option<Uuid>,
     pub le: DateTime<Utc>,
+    /// Nom lisible de l'objet et de l'auteur du changement (l'écran n'affiche jamais un identifiant).
+    pub libelle: Option<String>,
+    pub par_nom: Option<String>,
 }
 
 impl PgEnt {
@@ -639,9 +642,20 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let rows = sqlx::query_as::<_, JournalLigne>(
-            "SELECT id, objet, objet_ref, action, avant, apres, par, le FROM ent_structure_journal
-              WHERE etablissement_id = $1 AND objet = $2 AND ($3::text IS NULL OR objet_ref = $3)
-              ORDER BY le DESC, id LIMIT $4",
+            "SELECT j.id, j.objet, j.objet_ref, j.action, j.avant, j.apres, j.par, j.le,
+                    COALESCE(j.apres->>'libelle', j.apres->>'nom', j.avant->>'libelle', j.avant->>'nom', j.apres->>'code',
+                             CASE j.objet
+                               WHEN 'periodisation' THEN (SELECT x.libelle FROM ent_periodisation x WHERE x.etablissement_id = $1 AND x.id::text = j.objet_ref)
+                               WHEN 'periode' THEN (SELECT x.libelle FROM ent_periode x WHERE x.etablissement_id = $1 AND x.id::text = j.objet_ref)
+                               WHEN 'matiere' THEN (SELECT x.libelle FROM ent_matiere x WHERE x.etablissement_id = $1 AND x.id::text = j.objet_ref)
+                               WHEN 'groupe' THEN (SELECT x.libelle FROM ent_groupe x WHERE x.etablissement_id = $1 AND x.id::text = j.objet_ref)
+                               WHEN 'cours' THEN (SELECT x.libelle FROM ent_cours x WHERE x.etablissement_id = $1 AND x.id::text = j.objet_ref)
+                               WHEN 'salle' THEN (SELECT x.libelle FROM ent_salle x WHERE x.etablissement_id = $1 AND x.id::text = j.objet_ref)
+                             END) AS libelle,
+                    (SELECT u.display_name FROM ent_user u WHERE u.id = j.par) AS par_nom
+               FROM ent_structure_journal j
+              WHERE j.etablissement_id = $1 AND j.objet = $2 AND ($3::text IS NULL OR j.objet_ref = $3)
+              ORDER BY j.le DESC, j.id LIMIT $4",
         )
         .bind(a.etablissement_id)
         .bind(objet)
@@ -999,6 +1013,16 @@ pub fn registre() -> Vec<DefinitionParam> {
         booleen("messagerie.boites_fermees_vacances", "Messagerie : les boîtes des services qui ont des horaires sont fermées les jours fériés, de fermeture et de vacances", true, 16),
         booleen("discipline.seances_retenue_auto", "Créer seules les séances de retenue des huit prochaines semaines à partir des créneaux habituels (hors vacances et jours fériés)", true, 13),
         booleen("personnels.depart_auto", "Le lendemain d'un départ planifié, appliquer seul la fin de l'engagement, des missions et de l'accès (sauf blocage)", true, 14),
+        booleen("notifications.alerte_budget_sms", "Prévenir la direction quand 80 % du plafond de SMS du jour est atteint", true, 8),
+        booleen("notifications.silence_absents", "Personnel en absence validée : ni SMS ni notification mobile, les e-mails attendent le retour (les urgences passent)", true, 15),
+        booleen("notifications.sms_repli", "Qui n'a choisi que le SMS reçoit un avis neutre pour un cours annulé, une convocation ou une signature", true, 8),
+        booleen("documents.rappel_signature", "Rappeler aux signataires un document à signer, sept jours avant l'échéance", true, 30),
+        booleen("publications.rappel_auteur_lecture", "Prévenir l'auteur d'une publication deux jours avant puis le lendemain de l'échéance, s'il reste des non-lecteurs", true, 17),
+        booleen("examens.recalcul_candidats_auto", "Mettre à jour seul les candidats des épreuves à venir (arrivées, départs, changements de classe)", true, 22),
+        booleen("eleves.tache_majorite", "Avant les 18 ans d'un élève, prévenir le secrétariat des points à revoir", true, 5),
+        booleen("bourses.versements_auto", "Prévoir seul les trois versements d'une bourse versée à la famille, dès l'accord", true, 35),
+        booleen("orientation.sans_solution_auto", "À partir de la date de contrôle, tenir seule la liste des élèves sans solution", true, 38),
+        booleen("paie.preparation_auto", "Ouvrir le mois de paie et reprendre seul les heures et absences validées, tant qu'il n'est pas arrêté", true, 49),
         booleen("edt.rappel_matin", "Rappeler le matin même un changement de cours annoncé la veille au soir", true, 10),
         DefinitionParam {
             cle: "edt.heure_rappel_matin",

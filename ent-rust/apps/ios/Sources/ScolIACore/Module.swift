@@ -43,9 +43,11 @@ public struct ContexteModule: Sendable {
     public let droits: [Droit]
     public let enseigne: Bool
     public let dejaVisibles: Set<Module>
+    public let eleveMajeur: Bool
 
-    public init(profil: Profil, droits: [Droit], enseigne: Bool, dejaVisibles: Set<Module>) {
+    public init(profil: Profil, droits: [Droit], enseigne: Bool, dejaVisibles: Set<Module>, eleveMajeur: Bool = false) {
         self.profil = profil; self.droits = droits; self.enseigne = enseigne; self.dejaVisibles = dejaVisibles
+        self.eleveMajeur = eleveMajeur
     }
 
     /// Le droit `action` existe, avec une portée acceptée par `portee`.

@@ -350,6 +350,9 @@ impl PgEnt {
         if !(5..=120).contains(&n.duree_minutes) || !(1..=40).contains(&n.nombre) {
             return Err(EntDbError::SaisieInvalide("durée ou nombre de créneaux invalide"));
         }
+        if n.debut <= Utc::now() {
+            return Err(EntDbError::SaisieInvalide("un créneau ne se propose pas dans le passé"));
+        }
         let r = self.rencontre(etab, rencontre_id).await?;
         if r.statut == "close" {
             return Err(EntDbError::ConflitDossier("la rencontre est close"));
@@ -421,6 +424,9 @@ impl PgEnt {
         self.exiger_rencontres(etab, acteur, role).await?;
         if !(5..=120).contains(&p.duree_minutes) || p.fin <= p.debut || p.fin - p.debut > Duration::hours(12) {
             return Err(EntDbError::SaisieInvalide("plage ou durée de créneau invalide"));
+        }
+        if p.debut <= Utc::now() {
+            return Err(EntDbError::SaisieInvalide("un créneau ne se propose pas dans le passé"));
         }
         let r = self.rencontre(etab, rencontre_id).await?;
         if r.statut == "close" {
@@ -735,6 +741,8 @@ impl PgEnt {
                 }
             }
         }
+        let delai = crate::structure_etab::structure::entier(&mut tx, etab, "rencontres.reservation_heures").await?;
+        let limite = Utc::now() + Duration::hours(delai);
         drop(tx);
         Ok(profs
             .into_iter()
@@ -749,7 +757,7 @@ impl PgEnt {
                         id: k.0,
                         debut: k.2,
                         fin: k.3,
-                        etat: if k.4 == "libre" {
+                        etat: if k.4 == "libre" && k.2 > limite {
                             "libre"
                         } else if k.4 == "reserve" && k.5 == Some(user_id) && k.6 == Some(eleve_id) {
                             "reserve_par_moi"

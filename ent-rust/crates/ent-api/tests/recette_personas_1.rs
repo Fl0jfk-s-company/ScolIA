@@ -897,7 +897,7 @@ fn rp1_c27_rencontre_sans_prof_hors_groupe() {
                 &format!("/rencontres/{id}/creneaux"),
                 Some("Direction"),
                 Some(
-                    &json!({"enseignant_user_id":prof3,"debut":"2026-12-20T16:00:00Z",
+                    &json!({"enseignant_user_id":prof3,"debut":"2035-12-20T16:00:00Z",
                     "duree_minutes":10,"nombre":2}),
                 ),
             )

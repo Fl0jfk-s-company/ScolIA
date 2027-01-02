@@ -568,6 +568,29 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             }
         });
     }
+    // Rappels et préparations du quotidien (signatures, lectures, candidats, majorités, bourses, orientation, paie) :
+    // toutes les heures, idempotent, chaque automatisme a sa case sur la page des réglages.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(r) = ent
+                    .tache_de_fond_valeur("automatismes.quotidien", &instance_id(), || {
+                        ent.automatismes_p32_tache()
+                    })
+                    .await
+                    .transpose()
+                {
+                    match r {
+                        Ok(n) if n > 0 => tracing::info!(gestes = n, "rappels et préparations automatiques"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("automatismes du quotidien : {e}"),
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // Socle 48, lot CG3b : brouillons des demandes d'achat récurrentes arrivées à échéance (idempotent : une échéance, une issue)
     // et relances des demandes soumises sans décision. Toutes les heures, au jour de Paris.
     {

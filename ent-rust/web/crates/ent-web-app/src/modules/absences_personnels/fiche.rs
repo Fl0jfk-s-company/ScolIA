@@ -157,7 +157,7 @@ fn Fiche(
             if !est_mienne && moteur.get().a("personnels.absences.suppleer") {
                 options.insert(4, OptionSegment::new("suppleance", "Suppléance"));
             }
-            if !est_mienne && moteur.get().a("personnels.absences.conservation") {
+            if !est_mienne && moteur.get().a("personnels.absences.conserver") {
                 options.push(OptionSegment::new("conservation", "Conservation"));
             }
             view! { <Segmente nom="absp-onglet" legende="Section de la fiche" valeur=onglet options=options/> }

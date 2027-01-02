@@ -272,9 +272,9 @@ fn FormContrat(ecriture: Ecriture) -> impl IntoView {
                 <ChampTexte id="ct-n-diplome" libelle="Diplôme visé" valeur=s.diplome requis=true/>
                 <ChampTexte id="ct-n-rncp" libelle="Code RNCP" valeur=s.rncp aide="Facultatif."/>
                 <ChampTexte id="ct-n-opco" libelle="Opérateur de compétences" valeur=s.opco aide="Facultatif."/>
-                <ChampTexte id="ct-n-debut" libelle="Début du contrat" valeur=s.debut requis=true aide="AAAA-MM-JJ"/>
-                <ChampTexte id="ct-n-fin" libelle="Fin du contrat" valeur=s.fin requis=true aide="AAAA-MM-JJ, de six mois à trois ans."/>
-                <ChampTexte id="ct-n-formation" libelle="Début de la formation" valeur=s.formation aide="AAAA-MM-JJ ; facultatif."/>
+                <ChampTexte id="ct-n-debut" libelle="Début du contrat" valeur=s.debut requis=true genre="date"/>
+                <ChampTexte id="ct-n-fin" libelle="Fin du contrat" valeur=s.fin requis=true genre="date" aide="De six mois à trois ans."/>
+                <ChampTexte id="ct-n-formation" libelle="Début de la formation" valeur=s.formation genre="date" aide="Facultatif."/>
                 <Selection id="ct-n-etat" libelle="Où en est le contrat" valeur=s.etat options=etats_initiaux()/>
                 <ChampTexte id="ct-n-numero" libelle="Numéro de dépôt" valeur=s.numero aide="Seulement pour un contrat déposé ou en cours."/>
                 <label>
@@ -481,7 +481,7 @@ fn FormEtape(contrat: Uuid, ecriture: Ecriture) -> impl IntoView {
             <summary>"Faire avancer le contrat"</summary>
             <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
                 <Selection id=format!("ct-e-{contrat}") libelle="Étape" valeur=etape options=options/>
-                <ChampTexte id=format!("ct-j-{contrat}") libelle="Date d'effet" valeur=jour aide="AAAA-MM-JJ" requis=true/>
+                <ChampTexte id=format!("ct-j-{contrat}") libelle="Date d'effet" valeur=jour genre="date" requis=true/>
                 <ChampTexte id=format!("ct-n-{contrat}") libelle="Numéro de dépôt" valeur=numero aide="Obligatoire pour un dépôt."/>
                 <ChampTexte id=format!("ct-p-{contrat}") libelle="Identifiant de la pièce" valeur=piece aide="Obligatoire pour une signature."/>
                 {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
@@ -530,8 +530,8 @@ fn FormAvenant(contrat: Uuid, ecriture: Ecriture) -> impl IntoView {
         <details>
             <summary>"Enregistrer un avenant"</summary>
             <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
-                <ChampTexte id=format!("av-j-{contrat}") libelle="Date d'effet" valeur=jour aide="AAAA-MM-JJ" requis=true/>
-                <ChampTexte id=format!("av-f-{contrat}") libelle="Nouvelle fin" valeur=fin aide="AAAA-MM-JJ ; facultatif."/>
+                <ChampTexte id=format!("av-j-{contrat}") libelle="Date d'effet" valeur=jour genre="date" requis=true/>
+                <ChampTexte id=format!("av-f-{contrat}") libelle="Nouvelle fin" valeur=fin genre="date" aide="Facultatif."/>
                 <ChampTexte id=format!("av-d-{contrat}") libelle="Détail" valeur=detail requis=true/>
                 <label>
                     <input type="checkbox" prop:checked=move || derogatoire.get() on:change=move |ev| derogatoire.set(event_target_checked(&ev))/>
@@ -580,7 +580,7 @@ fn FormResync(contrat: Uuid, ecriture: Ecriture) -> impl IntoView {
             <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
                 <p>"Pour un contrat reçu d'un CFA : les écarts avec le fichier sont consignés au dossier du contrat. Le contrat lui-même ne change pas ; une correction passe par un avenant ou une étape datée."</p>
                 <ChampTexte id=format!("rs-i-{contrat}") libelle="Identifiant de l'import" valeur=import requis=true aide="Copié depuis la page des fichiers reçus du CFA."/>
-                <ChampTexte id=format!("rs-j-{contrat}") libelle="Date d'effet" valeur=jour aide="AAAA-MM-JJ ; aujourd'hui par défaut."/>
+                <ChampTexte id=format!("rs-j-{contrat}") libelle="Date d'effet" valeur=jour genre="date" aide="Aujourd'hui par défaut."/>
                 {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
                 <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Resynchroniser"</Bouton></div>
             </form>
@@ -758,7 +758,7 @@ fn DeclarerMaitre(
                     <ChampTexte id=format!("ma-p-{contrat}") libelle="Prénom" valeur=prenom/>
                     <ChampTexte id=format!("ma-e-{contrat}") libelle="Courriel" valeur=email aide="Facultatif."/>
                 </div>
-                <ChampTexte id=format!("ma-d-{contrat}") libelle="À partir du" valeur=du aide="AAAA-MM-JJ" requis=true/>
+                <ChampTexte id=format!("ma-d-{contrat}") libelle="À partir du" valeur=du genre="date" requis=true/>
                 {a_remplacer.then(|| view! {
                     <label>
                         <input type="checkbox" prop:checked=move || remplace.get() on:change=move |ev| remplace.set(event_target_checked(&ev))/>

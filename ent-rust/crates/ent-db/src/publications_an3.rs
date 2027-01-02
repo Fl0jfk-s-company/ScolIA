@@ -237,7 +237,7 @@ async fn identites_eleves(
 
 /// Cibles d'une relance : (compte, élève, compte d'élève) des destinataires joignables, sollicitables, qui n'ont
 /// pas lu (ou pas pris connaissance quand elle est demandée).
-async fn cibles_relance(
+pub(crate) async fn cibles_relance(
     conn: &mut sqlx::PgConnection,
     etab: Uuid,
     id: Uuid,

@@ -329,14 +329,18 @@ impl PgEnt {
         if leve.is_some() {
             return Err(EntDbError::ConflitDossier("ce désaccord est déjà levé"));
         }
-        let piece: Option<(i32,)> =
-            sqlx::query_as("SELECT 1 FROM ent_doc_document WHERE etablissement_id = $1 AND id = $2 AND eleve_id = $3")
-                .bind(etab)
-                .bind(piece_document_id)
-                .bind(eleve)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let piece: Option<(i32,)> = sqlx::query_as(
+            "SELECT 1 FROM ent_doc_document WHERE etablissement_id = $1 AND id = $2 AND eleve_id = $3
+             UNION ALL
+             SELECT 1 FROM ent_eleve_document WHERE etablissement_id = $1 AND id = $2 AND eleve_id = $3
+             LIMIT 1",
+        )
+        .bind(etab)
+        .bind(piece_document_id)
+        .bind(eleve)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         if piece.is_none() {
             return Err(refus(
                 RefusMetier::Invalide,

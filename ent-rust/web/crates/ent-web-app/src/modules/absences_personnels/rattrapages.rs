@@ -67,7 +67,7 @@ fn Contenu() -> impl IntoView {
         if m.a("personnels.absences.valider") || m.a("personnels.absences.lire_nature") {
             o.push(OptionSegment::new("suivi", "Suivi de l'établissement"));
         }
-        if m.a("rcd.gerer") {
+        if m.a("personnels.rcd.gerer") {
             o.push(OptionSegment::new("perdues", "Cours perdus par les élèves"));
         }
         o
@@ -83,7 +83,7 @@ fn Contenu() -> impl IntoView {
             let m = moteur.get();
             let suivi = m.a("personnels.absences.valider") || m.a("personnels.absences.lire_nature");
             match section.get().as_str() {
-                "perdues" if m.a("rcd.gerer") => view! { <SectionCoursPerdus/> }.into_any(),
+                "perdues" if m.a("personnels.rcd.gerer") => view! { <SectionCoursPerdus/> }.into_any(),
                 "suivi" if suivi => view! { <SectionSuivi version=version noms=noms ecriture=ecriture/> }.into_any(),
                 _ => view! { <SectionMes version=version noms=noms ecriture=ecriture/> }.into_any(),
             }

@@ -25,13 +25,32 @@ use crate::noyau::temps::date_heure_paris;
 
 #[component]
 pub fn PageInformationsEnfant() -> impl IntoView {
-    let enfants = LocalResource::new(|| async { session::client().enfants_famille().await });
+    let moi = LocalResource::new(|| async { session::client().moi().await });
     view! {
-        <Title text="Informations de mon enfant"/>
+        <Title text="Informations à corriger"/>
         <EnTetePage
-            titre="Informations de mon enfant".to_string()
+            titre="Informations à corriger".to_string()
             sous_titre="Signalez une information à corriger : le secrétariat vérifie, puis modifie la fiche.".to_string()
         />
+        {move || match moi.get() {
+            None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
+            Some(Err(e)) => {
+                view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| moi.refetch())/> }
+                    .into_any()
+            }
+            // L'élève majeur signale pour sa propre fiche ; le serveur revérifie.
+            Some(Ok(m)) => match (m.role.as_str(), m.eleve_majeur, m.eleve_id) {
+                ("eleve", true, Some(id)) => view! { <FicheEnfant eleve=id/> }.into_any(),
+                _ => view! { <MesEnfants/> }.into_any(),
+            },
+        }}
+    }
+}
+
+#[component]
+fn MesEnfants() -> impl IntoView {
+    let enfants = LocalResource::new(|| async { session::client().enfants_famille().await });
+    view! {
         {move || match enfants.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => {

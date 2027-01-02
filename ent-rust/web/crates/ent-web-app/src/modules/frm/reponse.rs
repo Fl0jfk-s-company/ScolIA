@@ -8,8 +8,8 @@ use std::collections::{HashMap, HashSet};
 use ent_types::frm::{ARepondreFrm, FrmQuestionDto, FrmStructureDto, ReponseFrmBody};
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
-    TonEtat, Variante, ZoneTexte,
+    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau, Selection,
+    Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -30,13 +30,20 @@ type Etat = RwSignal<HashMap<Uuid, SaisieReponse>>;
 #[component]
 pub fn PageFrmARepondre() -> impl IntoView {
     let liste = LocalResource::new(|| async { session::client().frm_a_repondre().await });
+    let droits = crate::noyau::coquille::use_droits();
     view! {
         <Title text="Formulaires à traiter"/>
         <EnTetePage
             surtitre="Communication".to_string()
             titre="Formulaires à traiter".to_string()
             sous_titre="Vous pouvez modifier une réponse tant que le formulaire est ouvert.".to_string()
-        />
+        >
+            {move || droits.get().portail_famille.then(|| view! {
+                <LienBouton href=format!("{}/renouvellement", navigation::FORMULAIRES_FRM) variante=Variante::Secondaire>
+                    "Renouvellement de rentrée"
+                </LienBouton>
+            })}
+        </EnTetePage>
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des formulaires…"/> }.into_any(),
             Some(Err(e)) => view! {

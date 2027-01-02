@@ -218,6 +218,33 @@ impl PgEnt {
         .execute(&mut **tx)
         .await
         .map_err(db)?;
+        // Dossier neuf : le CPE référent de la classe de l'élève est désigné d'emblée, s'il n'y en a qu'un (modifiable).
+        sqlx::query(
+            "UPDATE ent_asd_dossier d SET referent_user_id = x.user_id
+               FROM (SELECT min(p.user_id::text)::uuid AS user_id
+                       FROM ent_mission m
+                       JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'cpe_referent'
+                       JOIN ent_agent a ON a.etablissement_id = m.etablissement_id AND a.id = m.agent_id
+                       JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+                       JOIN ent_mission_perimetre r ON r.etablissement_id = m.etablissement_id AND r.mission_id = m.id
+                       JOIN ent_classe c ON c.etablissement_id = m.etablissement_id
+                            AND ((r.nature = 'classe' AND r.cible_id = c.id) OR (r.nature = 'niveau' AND r.cible_id = c.niveau_id))
+                       JOIN ent_affectation f ON f.etablissement_id = c.etablissement_id AND f.classe_id = c.id
+                      WHERE m.etablissement_id = $1 AND f.eleve_id = $2
+                        AND f.date_debut <= ent_aujourdhui_etab($1) AND (f.date_fin IS NULL OR f.date_fin >= ent_aujourdhui_etab($1))
+                        AND m.du <= ent_aujourdhui_etab($1) AND (m.au IS NULL OR m.au >= ent_aujourdhui_etab($1))
+                     HAVING count(DISTINCT p.user_id) = 1) x
+              WHERE d.etablissement_id = $1 AND d.eleve_id = $2 AND d.annee_scolaire = $3
+                AND d.referent_user_id IS NULL AND d.etat <> 'clos' AND x.user_id IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM ent_asd_dossier_evenement v
+                                 WHERE v.etablissement_id = d.etablissement_id AND v.dossier_id = d.id)",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(&annee)
+        .execute(&mut **tx)
+        .await
+        .map_err(db)?;
         let r = sqlx::query("SELECT id, etat FROM ent_asd_dossier WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_scolaire = $3 FOR UPDATE")
             .bind(etab)
             .bind(eleve)

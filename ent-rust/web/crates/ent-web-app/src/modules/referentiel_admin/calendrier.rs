@@ -121,7 +121,21 @@ fn action_journal(action: &str) -> &str {
         "modifie" => "modifié",
         "ferme" => "fermé",
         "archivee" => "archivé",
+        "assignee" => "niveaux ou classes visés modifiés",
+        "modifiee" => "modifié",
         autre => autre,
+    }
+}
+
+fn ligne_journal(le: &str, libelle: Option<&str>, action: &str, par: Option<&str>) -> String {
+    let mut t = le.to_string();
+    if let Some(l) = libelle {
+        t = format!("{t} · {l}");
+    }
+    t = format!("{t} · {}", action_journal(action));
+    match par {
+        Some(p) => format!("{t} · par {p}"),
+        None => t,
     }
 }
 
@@ -153,7 +167,7 @@ fn HistoriqueStructure() -> impl IntoView {
                     <ul class="ui-liste">
                         {l.into_iter().map(|j| view! {
                             <li class="ui-liste__element">
-                                {format!("{} · {} · {}", date_heure_paris(j.le), j.objet_ref, action_journal(&j.action))}
+                                {ligne_journal(&date_heure_paris(j.le), j.libelle.as_deref(), &j.action, j.par_nom.as_deref())}
                             </li>
                         }).collect_view()}
                     </ul>

@@ -54,6 +54,12 @@ public struct PassageJour: Decodable, Equatable, Identifiable, Sendable {
     public let familleInformation: String
 }
 
+/// Ce que le serveur dit de l'avis qu'on vient de demander : les personnes avisées, ou personne.
+public struct AvisFamille: Decodable, Equatable, Sendable {
+    public let avises: [String]
+    public let personneAAviser: Bool
+}
+
 public extension Module {
     static let sortiesAnticipees = Module(id: "sorties_anticipees", titre: "Sorties anticipées", ordre: 71, symbole: "figure.walk")
     static let heuresPeriscolaire = Module(id: "heures_periscolaire", titre: "Heures de périscolaire", ordre: 72, symbole: "clock")
@@ -101,8 +107,15 @@ public enum GestesPersonnel {
         p.familleInformation == "informee" ? "Famille informée" : "Famille non informée"
     }
 
-    /// Jamais pour un passage confidentiel, ni deux fois.
-    public static func peutInformer(_ p: PassageJour) -> Bool { p.visibleFamille && p.familleInformation != "informee" }
+    /// Jamais deux fois. Qui peut recevoir l'avis, c'est le serveur qui le décide (`visible_famille` n'y est pour rien).
+    public static func peutInformer(_ p: PassageJour) -> Bool { p.familleInformation != "informee" }
+
+    /// La même phrase que sur le web : qui a été avisé, ou qu'il faut prévenir de vive voix.
+    public static func compteRenduAvis(_ a: AvisFamille) -> String {
+        if !a.avises.isEmpty { return "Avisé(s), sans détail médical : \(a.avises.joined(separator: ", "))." }
+        if a.personneAAviser { return "Personne n'a pu être avisé (ni responsable habilité, ni compte de l'élève) : prévenez de vive voix." }
+        return "L'avis avait déjà été envoyé."
+    }
 
     public static func intentionRemarque(_ b: RemarqueRepasBody) -> String { "remarque-repas:\(b.nature):\(b.texte)" }
 
@@ -135,7 +148,7 @@ public extension ApiClient {
 
     func passagesDuJour(_ jour: String) async throws -> [PassageJour] { try await get("/sante/passages?jour=\(q(jour))") }
 
-    func informerFamillePassage(_ id: String, cle: String? = nil) async throws {
-        _ = try await envoyer("POST", "/sante/passages/\(seg(id))/informer-famille", corps: nil, cle: cle)
+    func informerFamillePassage(_ id: String, cle: String? = nil) async throws -> AvisFamille {
+        try decoder(try await envoyer("POST", "/sante/passages/\(seg(id))/informer-famille", corps: nil, cle: cle))
     }
 }

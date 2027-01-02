@@ -30,6 +30,8 @@ final class BoursesTests: XCTestCase {
     func testModulePourLaFamilleSeulement() {
         XCTAssertTrue(Capacites.espace(me: me("parent"), droits: []).contient(.bourses))
         XCTAssertFalse(Capacites.espace(me: me("eleve", eleve: "el1"), droits: []).contient(.bourses))
+        let majeur = Me(userId: "u", email: "x", etablissementId: "e", role: "eleve", eleveId: "el1", eleveMajeur: true)
+        XCTAssertTrue(Capacites.espace(me: majeur, droits: []).contient(.bourses))
         XCTAssertFalse(Capacites.espace(me: me("prof"), droits: [Droit(action: "bourses.gerer", portee: "etablissement")]).contient(.bourses))
         XCTAssertEqual(Capacites.espace(me: me("parent"), droits: []).modules.last, .profil)
     }

@@ -14,6 +14,9 @@ pub(crate) use ent_db_noyau::absence_repo;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::msg_xmin_gele;
 mod individu;
+mod automatismes_p32;
+#[cfg(all(test, feature = "labo"))]
+mod tests_automatismes_p32;
 mod assiduite;
 mod assiduite_as1;
 mod assiduite_as2;

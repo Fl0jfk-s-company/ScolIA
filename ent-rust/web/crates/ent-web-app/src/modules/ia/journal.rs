@@ -7,15 +7,18 @@
 
 use ent_web_api::ia_types::{CoutsIaDto, LigneJournalIaDto, SyntheseRetoursIaDto};
 use ent_web_ui::{
-    Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Squelette, TonEtat, Variante,
+    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
+    TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
+use uuid::Uuid;
 
 use super::modele::{
-    decision_lisible, euros, jetons_lisibles, libelle_tache, mode_lisible, page_suivante_possible,
-    part_utile, JOURNAL_PAGE,
+    composer_filtres, decision_lisible, euros, jetons_lisibles, libelle_tache, mode_lisible,
+    page_suivante_possible, part_utile, JOURNAL_PAGE, TACHES_FILTRABLES,
 };
+use crate::composants_metier::recherche_personnel::RecherchePersonnel;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::a_paris;
@@ -96,12 +99,14 @@ fn JournalListe() -> impl IntoView {
     let derniere_page = RwSignal::new(0usize);
     let initial = RwSignal::new(true);
     let reprise = RwSignal::new(0u32);
+    let filtres = RwSignal::new(String::new());
     let charge = LocalResource::new(move || {
         let _ = reprise.get();
+        let choisis = filtres.get();
         let avant = lignes.with_untracked(|l| l.last().map(|x| x.created_at));
         async move {
             session::client()
-                .ia_journal(JOURNAL_PAGE as i64, avant)
+                .ia_journal(JOURNAL_PAGE as i64, avant, &choisis)
                 .await
         }
     });
@@ -115,6 +120,12 @@ fn JournalListe() -> impl IntoView {
     view! {
         <section class="classe-section ia-section ia-journal" aria-labelledby="ia-journal">
             <h2 id="ia-journal">"Demandes récentes"</h2>
+            <FiltresJournal on_appliquer=Callback::new(move |f: String| {
+                lignes.update(Vec::clear);
+                initial.set(true);
+                filtres.set(f);
+                reprise.update(|v| *v += 1);
+            })/>
             {move || match charge.get() {
                 None if initial.get() => view! { <Squelette lignes=4 libelle="Chargement du journal…"/> }.into_any(),
                 Some(Err(e)) => view! {
@@ -127,7 +138,7 @@ fn JournalListe() -> impl IntoView {
                     return if initial.get() {
                         ().into_any()
                     } else {
-                        view! { <EtatVide titre="Aucune demande" message="L'assistant n'a pas encore été utilisé dans l'établissement."/> }.into_any()
+                        view! { <EtatVide titre="Aucune demande" message="Aucune demande ne correspond."/> }.into_any()
                     };
                 }
                 view! {
@@ -178,6 +189,50 @@ fn JournalListe() -> impl IntoView {
                 </Bouton>
             })}
         </section>
+    }
+}
+
+/// AST-237 : filtres par personne, fonction, période, refus et alertes.
+#[component]
+fn FiltresJournal(on_appliquer: Callback<String>) -> impl IntoView {
+    let personne = RwSignal::new(None::<(Uuid, String)>);
+    let tache = RwSignal::new(String::new());
+    let du = RwSignal::new(String::new());
+    let au = RwSignal::new(String::new());
+    let refus = RwSignal::new(false);
+    let alertes = RwSignal::new(false);
+    let appliquer = move |_| {
+        on_appliquer.run(composer_filtres(
+            personne.get_untracked().map(|p| p.0),
+            &tache.get_untracked(),
+            &du.get_untracked(),
+            &au.get_untracked(),
+            refus.get_untracked(),
+            alertes.get_untracked(),
+        ));
+    };
+    let mut taches = vec![(String::new(), "Toutes les fonctions".to_string())];
+    taches.extend(
+        TACHES_FILTRABLES
+            .iter()
+            .map(|c| (c.to_string(), libelle_tache(c))),
+    );
+    view! {
+        <details class="ia-filtres">
+            <summary>"Filtrer le journal"</summary>
+            <RecherchePersonnel id="ia-f-personne" libelle="Personne" action="Choisir"
+                on_choisir=Callback::new(move |v: (Uuid, String)| personne.set(Some(v)))/>
+            {move || personne.get().map(|(_, nom)| view! {
+                <p>{format!("Demandes de {nom}. ")}
+                    <Bouton variante=Variante::Discret on_click=Callback::new(move |_| personne.set(None))>"Retirer"</Bouton></p>
+            })}
+            <Selection id="ia-f-tache" libelle="Fonction" valeur=tache options=taches/>
+            <ChampTexte id="ia-f-du" libelle="Du" valeur=du genre="date"/>
+            <ChampTexte id="ia-f-au" libelle="Au (inclus)" valeur=au genre="date"/>
+            <Case id="ia-f-refus" libelle="Refus seulement" coche=refus/>
+            <Case id="ia-f-alertes" libelle="Alertes seulement" coche=alertes/>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(appliquer)>"Appliquer"</Bouton>
+        </details>
     }
 }
 

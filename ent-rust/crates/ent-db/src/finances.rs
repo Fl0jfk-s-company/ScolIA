@@ -6116,6 +6116,13 @@ impl PgEnt {
         if !REGIMES.contains(&b.regime.as_str()) {
             return Err(invalide("régime inconnu (externe, demi_pension, interne)"));
         }
+        // Même règle que le dossier de scolarité ; une exception motivée se saisit depuis le dossier.
+        let regle = self.regle_dates_changement_regime(etab, b.date_effet).await?;
+        if !domain_eleve::date_changement_autorisee(&regle, b.date_effet) {
+            return Err(conflit(
+                "date de changement de régime non autorisée : choisir une date autorisée, ou motiver une dérogation depuis le dossier de scolarité",
+            ));
+        }
         let mut tx = self.fin_tx(etab).await?;
         let actuel = eleve_facturable(&mut tx, etab, eleve)
             .await?

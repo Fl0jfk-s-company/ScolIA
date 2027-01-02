@@ -362,6 +362,10 @@ pub fn AppCoquille() -> impl IntoView {
                     .is_ok_and(|l| !l.is_empty())
         }
     });
+    let eleve_majeur = LocalResource::new(move || {
+        let concerne = droits.get().mes_absences;
+        async move { concerne && session::client().moi().await.is_ok_and(|m| m.eleve_majeur) }
+    });
     let membre_commission = LocalResource::new(move || {
         let personnel = droits.get().personnel;
         async move {
@@ -409,6 +413,7 @@ pub fn AppCoquille() -> impl IntoView {
         let base = navigation::avec_mes_instances(base, mes_instances.get() == Some(true));
         let base = navigation::avec_factures_majeur(base, compte_eleve.get() == Some(true));
         let base = navigation::avec_bourses_majeur(base, bourses_eleve.get() == Some(true));
+        let base = navigation::avec_informations_majeur(base, eleve_majeur.get() == Some(true));
         let base = navigation::avec_ma_commission(base, membre_commission.get() == Some(true));
         let mut v = navigation::avec_compteur_messages(
             navigation::avec_mon_colloscope(

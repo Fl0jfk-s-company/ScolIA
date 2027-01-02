@@ -265,6 +265,29 @@ SELECT s.id, s.titre, ent_aujourdhui_etab(s.etablissement_id, s.debut) AS jour,
    AND ent_aujourdhui_etab(s.etablissement_id, s.debut) BETWEEN $3 AND $4
  ORDER BY s.debut, s.id";
 
+/// Épreuves d'examen de l'élève convoqué, une fois le calendrier de la session publié (EXA-129).
+const SQL_EPREUVES_ELEVE: &str = "
+SELECT e.id, e.libelle AS titre, coalesce(m.libelle, 'Examen') AS matiere, ent_aujourdhui_etab(e.etablissement_id, e.debut) AS jour,
+       to_char(ent_cdt_heure_locale(e.etablissement_id, e.debut), 'HH24:MI') AS heure, e.duree_minutes AS duree
+  FROM ent_exa_candidat c
+  JOIN ent_exa_epreuve e ON e.etablissement_id = c.etablissement_id AND e.id = c.epreuve_id
+  JOIN ent_exa_session s ON s.etablissement_id = e.etablissement_id AND s.id = e.session_id
+  LEFT JOIN ent_matiere m ON m.etablissement_id = e.etablissement_id AND m.id = e.matiere_id
+ WHERE c.etablissement_id = $1 AND c.eleve_id = $2 AND c.retire_le IS NULL AND c.statut = 'inscrit'
+   AND e.etat = 'prevue' AND s.etat = 'planifiee' AND s.calendrier_publie_le IS NOT NULL
+   AND ent_aujourdhui_etab(e.etablissement_id, e.debut) BETWEEN $3 AND $4
+ ORDER BY e.debut, e.id";
+
+#[derive(Debug, FromRow)]
+struct LigneEpreuveRow {
+    id: Uuid,
+    titre: String,
+    matiere: String,
+    jour: NaiveDate,
+    heure: String,
+    duree: i16,
+}
+
 /// Lignes de l'agenda d'un élève, triées par jour, heure, genre. `avec_coche` : élève seulement.
 pub(crate) async fn lignes_agenda(
     tx: &mut PgConnection,
@@ -393,6 +416,36 @@ pub(crate) async fn lignes_agenda(
             jour: s.jour,
             heure: Some(s.heure),
             duree_estimee_min: None,
+            rendu: None,
+            auteur: None,
+            statut: None,
+            fait: None,
+            echeance_prolongee: false,
+            modifie_le: None,
+            version: 1,
+            pieces: vec![],
+        });
+    }
+    let epreuves: Vec<LigneEpreuveRow> = sqlx::query_as(SQL_EPREUVES_ELEVE)
+        .bind(etab)
+        .bind(eleve)
+        .bind(du)
+        .bind(au)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+    for e in epreuves {
+        lignes.push(AgendaLigneDto {
+            genre: GENRE_EPREUVE.to_string(),
+            id: e.id,
+            cours_id: None,
+            matiere: e.matiere,
+            titre: e.titre,
+            nature: None,
+            consigne: None,
+            jour: e.jour,
+            heure: Some(e.heure),
+            duree_estimee_min: Some(e.duree),
             rendu: None,
             auteur: None,
             statut: None,

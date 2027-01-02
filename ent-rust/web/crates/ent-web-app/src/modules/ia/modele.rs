@@ -4,6 +4,60 @@ use ent_web_api::ia_types::{ConversationCompleteIaDto, MetierIaDto, TEXTE_IA_MAX
 
 pub const TACHE_REFORMULER: &str = "texte.reformuler";
 
+/// Fonctions proposées dans le filtre du journal.
+pub const TACHES_FILTRABLES: [&str; 13] = [
+    "texte.reformuler",
+    "message.preparer",
+    "assistant.etat",
+    "classes.lister",
+    "a_faire.expliquer",
+    "notifications.bilan_du_matin",
+    "matin.resumer",
+    "question.frequente",
+    "conversation.repondre",
+    "messagerie.fil_resumer",
+    "document.repondre",
+    "document.rechercher",
+    "annonces.traduire",
+];
+
+/// Suite d'adresse des filtres du journal ; « au » inclus devient la borne exclusive du lendemain.
+pub fn composer_filtres(
+    personne: Option<uuid::Uuid>,
+    tache: &str,
+    du: &str,
+    au: &str,
+    refus: bool,
+    alertes: bool,
+) -> String {
+    let jour = |t: &str| chrono::NaiveDate::parse_from_str(t, "%Y-%m-%d").ok();
+    // Minuit à l'heure affichée par le journal (Paris), pas à l'heure UTC.
+    let minuit = |d: chrono::NaiveDate| {
+        crate::noyau::temps::paris_vers_utc(d.and_time(chrono::NaiveTime::MIN))
+            .format("%Y-%m-%dT%H:%M:%SZ")
+    };
+    let mut f = String::new();
+    if let Some(p) = personne {
+        f.push_str(&format!("&user_id={p}"));
+    }
+    if !tache.is_empty() {
+        f.push_str(&format!("&tache={tache}"));
+    }
+    if let Some(d) = jour(du) {
+        f.push_str(&format!("&du={}", minuit(d)));
+    }
+    if let Some(a) = jour(au).and_then(|d| d.succ_opt()) {
+        f.push_str(&format!("&au={}", minuit(a)));
+    }
+    if refus {
+        f.push_str("&refus=true");
+    }
+    if alertes {
+        f.push_str("&alertes=true");
+    }
+    f
+}
+
 /// Libellé lisible d'une tâche ; un code inconnu s'affiche tel quel (jamais d'erreur d'écran).
 pub fn libelle_tache(code: &str) -> String {
     match code {
@@ -1110,5 +1164,35 @@ mod tests_destinations {
             assert!(adresse_destination(code).is_some(), "{code}");
         }
         assert!(adresse_destination("inconnu").is_none());
+    }
+}
+
+#[cfg(test)]
+mod tests_filtres {
+    use super::*;
+
+    #[test]
+    fn les_filtres_vides_ne_demandent_rien() {
+        assert_eq!(
+            composer_filtres(None, "", "", "pas une date", false, false),
+            ""
+        );
+    }
+
+    #[test]
+    fn la_date_de_fin_est_comprise() {
+        let f = composer_filtres(
+            Some(uuid::Uuid::nil()),
+            "resume",
+            "2027-01-31",
+            "2027-01-31",
+            true,
+            true,
+        );
+        assert_eq!(
+            f,
+            "&user_id=00000000-0000-0000-0000-000000000000&tache=resume\
+             &du=2027-01-30T23:00:00Z&au=2027-01-31T23:00:00Z&refus=true&alertes=true"
+        );
     }
 }

@@ -7,13 +7,20 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class GestesPersonnelTest {
-    private val passage = PassageJour("1", "Durand", "Lou", visibleFamille = true, familleInformation = "a_informer")
+    // Le serveur rend toujours `visible_famille` à faux : le bouton n'en dépend pas.
+    private val passage = PassageJour("1", "Durand", "Lou", visibleFamille = false, familleInformation = "a_informer")
 
     @Test
-    fun jamais_d_avis_pour_un_passage_confidentiel_ni_deux_fois() {
+    fun l_avis_est_propose_une_seule_fois() {
         assertTrue(GestesPersonnel.peutInformer(passage))
-        assertTrue(!GestesPersonnel.peutInformer(passage.copy(visibleFamille = false)))
         assertTrue(!GestesPersonnel.peutInformer(passage.copy(familleInformation = "informee")))
+    }
+
+    @Test
+    fun le_compte_rendu_dit_qui_a_ete_avise() {
+        assertEquals("Avisé(s), sans détail médical : A, B.", GestesPersonnel.compteRenduAvis(AvisFamille(listOf("A", "B"))))
+        assertTrue(GestesPersonnel.compteRenduAvis(AvisFamille(personneAAviser = true)).startsWith("Personne n'a pu"))
+        assertEquals("L'avis avait déjà été envoyé.", GestesPersonnel.compteRenduAvis(AvisFamille()))
     }
 
     @Test

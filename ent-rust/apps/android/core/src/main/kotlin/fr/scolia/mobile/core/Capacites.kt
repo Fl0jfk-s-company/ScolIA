@@ -58,7 +58,7 @@ object Capacites {
         val visibles = linkedSetOf<Module>()
         // Les déclarations sont jugées dans l'ordre d'affichage ; une règle peut lire celles déjà retenues.
         for (d in RegistreModules.declarations.sortedBy { it.module.ordre }) {
-            if (d.visiblePour(ContexteModule(profil, droits, enseigne, visibles))) visibles += d.module
+            if (d.visiblePour(ContexteModule(profil, droits, enseigne, visibles, me.eleveMajeur))) visibles += d.module
         }
         val observe = profil == Profil.PERSONNEL && droits.any { it.action == "discipline.observer" }
         val punit = profil == Profil.PERSONNEL && droits.any { it.action == "punitions.donner" }
