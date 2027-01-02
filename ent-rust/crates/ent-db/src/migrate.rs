@@ -432,6 +432,8 @@ const CONTRAINTES_REMPLACEES: &[(&str, &str)] = &[
     ("8133_structure_scenarios", "ent_structure_journal_objet_check"),
     ("481_msg_m0b_securite_fiabilite", "ent_notif_envoi_statut_chk"),
     ("2242_assiduite_as2_appel_v2", "ent_appel_ligne_lieu_chk"),
+    // 8789 ajoute « excusee » : 2253 ne repose plus sa liste, plus courte.
+    ("2253_assiduite_as6_prevenir_maintenant", "ent_asd_avis_demi_journee_cause_code_check"),
     ("2264_dis_d2_punitions_retenues", "ent_dis_journal_objet_type_chk"),
     ("2265_dis_d3_procedures_sanctions", "ent_dis_journal_objet_type_chk"),
     ("2266_dis_d4_execution", "ent_dis_journal_objet_type_chk"),
