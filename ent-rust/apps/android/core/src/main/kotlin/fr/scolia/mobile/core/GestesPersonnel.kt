@@ -54,6 +54,13 @@ data class PassageJour(
     @SerialName("famille_information") val familleInformation: String = "",
 )
 
+/** Ce que le serveur dit de l'avis qu'on vient de demander : les personnes avisées, ou personne. */
+@Serializable
+data class AvisFamille(
+    val avises: List<String> = emptyList(),
+    @SerialName("personne_a_aviser") val personneAAviser: Boolean = false,
+)
+
 object GestesPersonnel {
     val MODULE_SORTIES = Module("SORTIES_ANTICIPEES", "Sorties anticipées", 71, "liste")
     val MODULE_HEURES = Module("HEURES_PERISCOLAIRE", "Heures de périscolaire", 72, "liste")
@@ -88,8 +95,15 @@ object GestesPersonnel {
 
     fun libelleInformation(p: PassageJour): String = if (p.familleInformation == "informee") "Famille informée" else "Famille non informée"
 
-    /** Jamais pour un passage confidentiel, ni deux fois. */
-    fun peutInformer(p: PassageJour): Boolean = p.visibleFamille && p.familleInformation != "informee"
+    /** Jamais deux fois. Qui peut recevoir l'avis, c'est le serveur qui le décide (`visible_famille` n'y est pour rien). */
+    fun peutInformer(p: PassageJour): Boolean = p.familleInformation != "informee"
+
+    /** La même phrase que sur le web : qui a été avisé, ou qu'il faut prévenir de vive voix. */
+    fun compteRenduAvis(a: AvisFamille): String = when {
+        a.avises.isNotEmpty() -> "Avisé(s), sans détail médical : ${a.avises.joinToString(", ")}."
+        a.personneAAviser -> "Personne n'a pu être avisé (ni responsable habilité, ni compte de l'élève) : prévenez de vive voix."
+        else -> "L'avis avait déjà été envoyé."
+    }
 
     fun intentionRemarque(b: RemarqueRepasBody): String = "remarque-repas:${b.nature}:${b.texte}"
 
@@ -120,6 +134,5 @@ suspend fun ApiClient.faitsAccueil(eleveId: String): List<FaitAccueil> =
 suspend fun ApiClient.passagesDuJour(jour: String): List<PassageJour> =
     get("/sante/passages?jour=${ApiClient.q(jour)}", ListSerializer(PassageJour.serializer()))
 
-suspend fun ApiClient.informerFamillePassage(id: String, cle: String? = null) {
-    postSansReponse("/sante/passages/${ApiClient.seg(id)}/informer-famille", cle = cle)
-}
+suspend fun ApiClient.informerFamillePassage(id: String, cle: String? = null): AvisFamille =
+    postSansCorps("/sante/passages/${ApiClient.seg(id)}/informer-famille", AvisFamille.serializer(), cle)

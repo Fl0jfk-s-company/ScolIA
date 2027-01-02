@@ -163,9 +163,12 @@ struct FaitsAccueilDeLEleve: View {
 struct PassagesDuJour: View {
     let modele: AppModele
     @State private var version = 0
+    /// Gardé hors du chargeur : la liste se relit après l'avis et la ligne perd son bouton.
+    @State private var compteRendu: String?
 
     var body: some View {
         List {
+            if let compteRendu { Text(compteRendu).accessibilityAddTraits(.updatesFrequently).accessibilityIdentifier("avis-compte-rendu") }
             Chargeur(modele: modele, cle: "passages#\(version)", charger: { () async throws -> Lecture<[PassageJour]?> in
                 return lu(try await siOuvert { try await modele.client!.passagesDuJour(aujourdhuiIso()) })
             }) { l, _ in
@@ -178,8 +181,9 @@ struct PassagesDuJour: View {
                                   droite: GestesPersonnel.libelleInformation(p))
                             if GestesPersonnel.peutInformer(p) {
                                 BoutonEnvoi(modele: modele, id: "informer-\(p.id)", libelle: "Informer la famille",
-                                            intention: GestesPersonnel.intentionInformer(p.id), fait: "La famille a été informée, sans détail médical.") { k in
-                                    try await modele.client!.informerFamillePassage(p.id, cle: k)
+                                            intention: GestesPersonnel.intentionInformer(p.id), fait: "Demande traitée.") { k in
+                                    let avis = try await modele.client!.informerFamillePassage(p.id, cle: k)
+                                    compteRendu = "\(p.prenom) \(p.nom) : " + GestesPersonnel.compteRenduAvis(avis)
                                     version += 1
                                 }
                             }
