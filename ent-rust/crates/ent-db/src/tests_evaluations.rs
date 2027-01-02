@@ -1513,6 +1513,28 @@ async fn coefficients_par_niveau_et_regles_completes() {
     let lu = ent.coefficients_for_actor(etab, dir, "direction").await.unwrap();
     assert!(!lu.lignes.iter().any(|l| l.classe_id == Some(m.classe) && l.matiere_id == m.francais));
 
+    // 21 V2 : le poids d'une sous-matière se pose, se corrige le jour même avec trace, et seule une sous-matière en a un.
+    let oral = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_matiere (id, etablissement_id, code, libelle, parent_id) VALUES ($1, $2, $3, 'Oral', $4)")
+        .bind(oral).bind(etab).bind(format!("O{}", &oral.simple().to_string()[..8])).bind(m.maths)
+        .execute(ent.pool_verif()).await.unwrap();
+    let poids = |matiere_id, coef, retirer| CoefSousMatiereBody { matiere_id, coef, retirer };
+    assert!(matches!(
+        ent.definir_coef_sous_matiere_for_actor(etab, cast.prof.user_id, "prof", &poids(oral, 2.0, false)).await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(ent.definir_coef_sous_matiere_for_actor(etab, dir, "direction", &poids(m.maths, 2.0, false)).await.is_err());
+    // Le bulletin publié ci-dessus précède la saisie : il ne la fige pas.
+    ent.definir_coef_sous_matiere_for_actor(etab, dir, "direction", &poids(oral, 3.0, false)).await.unwrap();
+    let lu = ent.coefficients_for_actor(etab, dir, "direction").await.unwrap();
+    assert!(lu.sous_matieres.iter().any(|x| x.id == oral && x.coef == Some(3.0)));
+    assert!(matches!(
+        ent.definir_coef_sous_matiere_for_actor(etab, dir, "direction", &poids(oral, 0.0, true)).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+    assert!(sqlx::query("UPDATE eva_coefficient_sous_matiere SET coef = 9 WHERE etablissement_id = $1 AND matiere_id = $2")
+        .bind(etab).bind(oral).execute(ent.pool_verif()).await.is_err());
+
     // L'arrêt automatique se coupe, et un corps sans ce champ ne le rallume pas.
     let regles = ent.regles_calcul_for_actor(etab, "direction").await.unwrap();
     assert_eq!(regles.arret_auto, Some(true));

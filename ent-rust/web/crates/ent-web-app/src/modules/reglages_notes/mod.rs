@@ -6,7 +6,7 @@
 
 pub mod modele;
 
-use ent_types::evaluations::{ChoixNomDto, CoefficientsDto, ReglesCalculDto};
+use ent_types::evaluations::{ChoixNomDto, CoefSousMatiereDto, CoefficientsDto, ReglesCalculDto};
 use ent_web_ui::{Alerte, Bouton, Case, ChampTexte, EnTetePage, Niveau, Selection, Squelette};
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -18,7 +18,7 @@ use crate::noyau::session;
 
 use modele::{
     effectif, lire_cible, matieres_de, options_cibles, preparer_lignes, preparer_regles,
-    texte_coef, Cible, Effectif, SaisieLigne, SaisieRegles,
+    preparer_sous_matieres, texte_coef, Cible, Effectif, SaisieLigne, SaisieRegles,
 };
 
 fn choix(liste: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -168,10 +168,77 @@ fn Coefficients() -> impl IntoView {
             {move || match lus.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement des coefficients…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
-                Some(Ok(d)) => view! { <Tableau d=d cible=cible ecriture=ecriture/> }.into_any(),
+                Some(Ok(d)) => {
+                    let sous = d.sous_matieres.clone();
+                    view! {
+                        <Tableau d=d cible=cible ecriture=ecriture/>
+                        {(!sous.is_empty()).then(|| view! { <SousMatieres lignes=sous ecriture=ecriture/> })}
+                    }
+                    .into_any()
+                }
             }}
             <RetourEcriture ecriture=ecriture/>
         </section>
+    }
+}
+
+/// Poids des sous-matières (l'oral et l'écrit d'une langue, par exemple) dans la moyenne de leur matière.
+#[component]
+fn SousMatieres(lignes: Vec<CoefSousMatiereDto>, ecriture: Ecriture) -> impl IntoView {
+    let lignes = lignes
+        .into_iter()
+        .map(|l| {
+            let texte = RwSignal::new(l.coef.map(texte_coef).unwrap_or_default());
+            (l, texte)
+        })
+        .collect::<Vec<_>>();
+    let champs = lignes
+        .iter()
+        .map(|(l, texte)| {
+            view! {
+                <ChampTexte
+                    id=format!("coef-sous-{}", l.id)
+                    libelle=format!("{} : {}", l.matiere_libelle, l.libelle)
+                    valeur=*texte
+                    inputmode="decimal"
+                />
+            }
+        })
+        .collect_view();
+    let lignes = StoredValue::new(lignes);
+    let erreur = RwSignal::new(None::<String>);
+    let envoyer = move || {
+        let saisies = lignes.with_value(|l| {
+            l.iter()
+                .map(|(l, t)| (l.clone(), t.get_untracked()))
+                .collect::<Vec<_>>()
+        });
+        match preparer_sous_matieres(&saisies) {
+            Err(m) => erreur.set(Some(m)),
+            Ok(envois) if envois.is_empty() => erreur.set(Some("Rien n'a été modifié.".into())),
+            Ok(envois) => {
+                erreur.set(None);
+                ecriture.lancer(async move {
+                    let client = session::client();
+                    let n = envois.len();
+                    for corps in &envois {
+                        client.definir_coefficient_sous_matiere(corps).await?;
+                    }
+                    Ok(format!("{n} coefficient(s) enregistré(s)."))
+                });
+            }
+        }
+    };
+    view! {
+        <h3>"Poids des sous-matières"</h3>
+        <p>"Il compte dans la moyenne de la matière. Champ vide : la sous-matière pèse 1."</p>
+        <form class="reg-formulaire" on:submit=move |ev| { ev.prevent_default(); envoyer(); }>
+            {champs}
+            {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+            <div class="reg-actions">
+                <Bouton soumettre=true en_cours=Signal::derive(move || ecriture.en_cours.get())>"Enregistrer les poids"</Bouton>
+            </div>
+        </form>
     }
 }
 

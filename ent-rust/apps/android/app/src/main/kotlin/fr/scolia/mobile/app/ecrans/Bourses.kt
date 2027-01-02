@@ -37,7 +37,7 @@ fun EcranBourses(modele: AppModele) {
             Lecture(client.mesBourses() to client.mesAides(), false, System.currentTimeMillis())
         }) { (dossiers, aides), _ ->
             if (Bourses.vide(dossiers, aides)) {
-                Text("Aucune bourse ni aide pour vos enfants. Le secrétariat saisit les dossiers déposés.", Modifier.testTag("bourses-vide"))
+                Text("Aucune bourse ni aide enregistrée. Le secrétariat saisit les dossiers déposés.", Modifier.testTag("bourses-vide"))
             }
             dossiers.forEach { d ->
                 Card(Modifier.fillMaxWidth().testTag("bourse-${d.id}")) {

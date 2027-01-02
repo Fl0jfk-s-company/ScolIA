@@ -19,7 +19,7 @@ struct EcranBourses: View {
             }) { donnees, _ in
                 let (dossiers, aides) = donnees
                 if Bourses.vide(dossiers, aides) {
-                    Text("Aucune bourse ni aide pour vos enfants. Le secrétariat saisit les dossiers déposés.")
+                    Text("Aucune bourse ni aide enregistrée. Le secrétariat saisit les dossiers déposés.")
                 }
                 ForEach(dossiers) { d in
                     VStack(alignment: .leading, spacing: 2) {

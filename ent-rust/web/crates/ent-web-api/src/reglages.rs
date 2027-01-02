@@ -1,7 +1,9 @@
 //! Réglages de l'établissement : routes `/structure/*` et `/rgpd/dpo`. Les droits sont vérifiés
 //! par le serveur (`referentiel.lire` / `referentiel.gerer`, `conformite.lire` / `conformite.gerer`).
 
-use ent_types::evaluations::{CoefMatiereBody, CoefficientsDto, ReglesCalculDto};
+use ent_types::evaluations::{
+    CoefMatiereBody, CoefSousMatiereBody, CoefficientsDto, ReglesCalculDto,
+};
 use ent_types::reglages::{
     ApercuPrereglageDto, DpoDto, ParametreDto, PrereglageDto, ProfilDisciplineDto, ProfilDto,
     ProfilSaisieDto,
@@ -130,6 +132,18 @@ impl ApiClient {
         self.appel(
             Methode::Put,
             "/evaluations/coefficients",
+            Some(corps(saisie)?),
+        )
+        .await
+    }
+
+    pub async fn definir_coefficient_sous_matiere(
+        &self,
+        saisie: &CoefSousMatiereBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            "/evaluations/coefficients-sous-matieres",
             Some(corps(saisie)?),
         )
         .await

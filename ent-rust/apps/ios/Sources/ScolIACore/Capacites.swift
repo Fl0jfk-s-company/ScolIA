@@ -64,7 +64,7 @@ public enum Capacites {
         var visibles: [Module] = []
         // Les déclarations sont jugées dans l'ordre d'affichage ; une règle peut lire celles déjà retenues.
         for d in RegistreModules.declarations.sorted(by: { $0.module.ordre < $1.module.ordre }) {
-            if d.visiblePour(ContexteModule(profil: profil, droits: droits, enseigne: enseigne, dejaVisibles: Set(visibles))) {
+            if d.visiblePour(ContexteModule(profil: profil, droits: droits, enseigne: enseigne, dejaVisibles: Set(visibles), eleveMajeur: me.eleveMajeur)) {
                 visibles.append(d.module)
             }
         }
