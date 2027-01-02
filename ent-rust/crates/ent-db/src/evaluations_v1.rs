@@ -21,9 +21,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::NaiveDate;
 use domain_eleve::evaluation_moteur::{
-    moyenne_generale, moyenne_matiere, valider_saisie, ArrondiRegle, CoefSousMatiere, Comptage,
+    moyenne_annuelle_evaluations, moyenne_annuelle_periodes, moyenne_generale, moyenne_matiere, valider_saisie, ArrondiRegle, CoefSousMatiere, Comptage,
     EntreeCalcul, ErreurSaisieMoteur, EtapesArrondi, EvalCalcul, MatiereMoyenne, MedianePaire,
-    MethodeAnnuelle, MethodeSousMatieres, ModeArrondi, MoyenneCalculee, PonderationGenerale,
+    MethodeAnnuelle, MethodeSousMatieres, ModeArrondi, MoyenneCalculee, PeriodeMoyenne, PonderationGenerale,
     PonderationNotes, Precision, Rat, ReglesMoteur, StatutCalcul, TraitementBonus,
     TraitementNonRendu, SEUIL_STATS_PLANCHER,
 };
@@ -324,6 +324,21 @@ pub struct MoyennesEleve {
     pub generale: MoyenneCalculee,
     /// Règles utilisées (pour expliquer le calcul).
     pub regles: ReglesMoteur,
+    /// Ce que le moteur a lu, par matière calculée (la moyenne « de toutes les notes » de l'année le reprend).
+    pub(crate) entrees: BTreeMap<Uuid, Vec<EntreeCalcul>>,
+    pub(crate) coefs_sm: Vec<CoefSousMatiere>,
+}
+
+/// Les moyennes d'un élève **sur l'année**, jusqu'à la période demandée incluse.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct MoyennesAnnuelles {
+    pub matieres: BTreeMap<Uuid, MoyenneCalculee>,
+    pub generale: MoyenneCalculee,
+    /// Libellés des périodes prises en compte, dans l'ordre.
+    pub periodes: Vec<String>,
+    /// La période demandée est la dernière de l'année : la moyenne est celle de l'année entière.
+    pub derniere: bool,
+    pub methode: MethodeAnnuelle,
 }
 
 /// Un résultat visible d'une famille ou d'un élève (évaluation publiée).
@@ -1905,10 +1920,125 @@ pub(crate) async fn moyennes_tx_avec(
     }
     let mut generale = moyenne_generale(&pour_generale, &regles).map_err(erreur_calcul)?;
     generale.avertissements.extend(avertissements);
+    // Les matières sans moyenne (« en attente », « non significative ») ne comptent pas non plus sur l'année.
+    par_matiere.retain(|m, _| !statuts.contains_key(m));
     Ok(MoyennesEleve {
         matieres,
         generale,
         regles,
+        entrees: par_matiere,
+        coefs_sm,
+    })
+}
+
+/// Moyennes de l'année : les périodes de **même périodisation et même nature** que la période demandée (les trimestres,
+/// ou les semestres), du début de l'année jusqu'à elle. Le réglage `methode_annuelle` choisit : moyenne des moyennes de
+/// période (défaut ; une période sans moyenne est ignorée), ou moyenne de toutes les évaluations de ces périodes. Chaque
+/// période passe par [`moyennes_tx`] : mêmes coefficients, dispenses, absences et arrondis.
+pub(crate) async fn annuelles_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    eleve_id: Uuid,
+    periode_id: Uuid,
+    publiees_seulement: bool,
+) -> Result<MoyennesAnnuelles, EntDbError> {
+    let lignes: Vec<(Uuid, String, bool)> = sqlx::query_as(
+        "SELECT q.id, q.libelle, q.date_debut > p.date_debut
+           FROM ent_periode p
+           JOIN ent_periode q ON q.etablissement_id = p.etablissement_id AND q.annee_id = p.annee_id
+            AND q.kind = p.kind AND q.periodisation_id IS NOT DISTINCT FROM p.periodisation_id
+            AND (p.periodisation_id IS NOT NULL OR q.niveau_id IS NOT DISTINCT FROM p.niveau_id)
+          WHERE p.etablissement_id = $1 AND p.id = $2
+          ORDER BY q.date_debut, q.ordre, q.id",
+    )
+    .bind(etab)
+    .bind(periode_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)?;
+    if lignes.is_empty() {
+        return Err(domain_eleve::DomainError::NotFound.into());
+    }
+    let derniere = !lignes.iter().any(|l| l.2);
+    let mut periodes = Vec::new();
+    let mut resultats = Vec::new();
+    for (id, libelle, apres) in lignes {
+        if apres {
+            continue;
+        }
+        resultats.push((id, moyennes_tx(tx, etab, eleve_id, id, publiees_seulement).await?));
+        periodes.push(libelle);
+    }
+    // Règles de l'année : celles de la dernière période lue.
+    let Some((_, dernier)) = resultats.last() else {
+        return Err(domain_eleve::DomainError::NotFound.into());
+    };
+    let regles = dernier.regles;
+    let coefs_sm = dernier.coefs_sm.clone();
+    let ids: BTreeSet<Uuid> = resultats
+        .iter()
+        .flat_map(|(_, r)| r.matieres.iter().map(|m| m.matiere_id))
+        .collect();
+    let mut matieres = BTreeMap::new();
+    let generale = match regles.annuelle {
+        MethodeAnnuelle::MoyenneDesPeriodes => {
+            for m in ids {
+                let par_periode: Vec<PeriodeMoyenne> = resultats
+                    .iter()
+                    .map(|(periode_id, r)| PeriodeMoyenne {
+                        periode_id: *periode_id,
+                        moyenne: r.matieres.iter().find(|x| x.matiere_id == m).and_then(|x| x.moyenne.exacte),
+                        poids_m: 1000,
+                    })
+                    .collect();
+                matieres.insert(m, moyenne_annuelle_periodes(&par_periode, &regles).map_err(erreur_calcul)?);
+            }
+            let generales: Vec<PeriodeMoyenne> = resultats
+                .iter()
+                .map(|(periode_id, r)| PeriodeMoyenne {
+                    periode_id: *periode_id,
+                    moyenne: r.generale.exacte,
+                    poids_m: 1000,
+                })
+                .collect();
+            moyenne_annuelle_periodes(&generales, &regles).map_err(erreur_calcul)?
+        }
+        MethodeAnnuelle::ToutesLesEvaluations => {
+            let mut pour_generale = Vec::new();
+            for m in ids {
+                let entrees: Vec<EntreeCalcul> = resultats
+                    .iter()
+                    .flat_map(|(_, r)| r.entrees.get(&m).into_iter().flatten().cloned())
+                    .collect();
+                // Coefficient de la matière : celui de la dernière période où elle a été calculée.
+                let dernier = resultats
+                    .iter()
+                    .rev()
+                    .filter(|(_, r)| r.entrees.contains_key(&m))
+                    .find_map(|(_, r)| r.matieres.iter().find(|x| x.matiere_id == m && x.coef_m > 0));
+                // Comme sur une période (F12), une matière incalculable n'arrête pas les autres.
+                let Ok(moyenne) = moyenne_annuelle_evaluations(&entrees, &coefs_sm, &regles) else {
+                    continue;
+                };
+                if let Some(x) = dernier {
+                    pour_generale.push(MatiereMoyenne {
+                        matiere_id: m,
+                        moyenne: moyenne.exacte,
+                        coef_m: x.coef_m,
+                        hors_moyenne_generale: x.hors_moyenne_generale,
+                    });
+                }
+                matieres.insert(m, moyenne);
+            }
+            moyenne_generale(&pour_generale, &regles).map_err(erreur_calcul)?
+        }
+    };
+    Ok(MoyennesAnnuelles {
+        matieres,
+        generale,
+        periodes,
+        derniere,
+        methode: regles.annuelle,
     })
 }
 

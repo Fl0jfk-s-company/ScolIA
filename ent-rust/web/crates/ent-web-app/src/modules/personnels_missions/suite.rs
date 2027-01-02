@@ -70,8 +70,8 @@ pub fn PasserLaMain(
         <details class="mis-suite">
             <summary>{titre}</summary>
             <div class="mis-formulaire">
-                <Selection id=format!("mis-pm-a-{id}") libelle="Collègue" valeur=agent options=agents.get_value()/>
-                <ChampTexte id=format!("mis-pm-d-{id}") libelle=quand valeur=date genre="date" requis=true/>
+                <Selection id=format!("mis-pm-a-{id}-{definitif}") libelle="Collègue" valeur=agent options=agents.get_value()/>
+                <ChampTexte id=format!("mis-pm-d-{id}-{definitif}") libelle=quand valeur=date genre="date" requis=true/>
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=valider>"Valider"</Bouton>
             </div>
         </details>

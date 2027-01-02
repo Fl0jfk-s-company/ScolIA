@@ -95,6 +95,17 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /cahier/travaux/{id}/retrait` : la direction retire le travail d'un professeur de la diffusion (motif
+    /// obligatoire), quel que soit l'écran où il a été donné.
+    pub async fn cahier_retirer_travail(&self, id: Uuid, motif: &str) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cahier/travaux/{id}/retrait"),
+            Some(serde_json::json!({ "motif": motif })),
+        )
+        .await
+    }
+
     /// `DELETE /cahier/travaux/{id}` : supprime un travail (historique conservé).
     pub async fn cahier_supprimer_travail(&self, id: Uuid) -> Result<(), ApiError> {
         self.appel(Methode::Delete, &format!("/cahier/travaux/{id}"), None)

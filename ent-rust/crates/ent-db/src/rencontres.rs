@@ -914,8 +914,8 @@ impl PgEnt {
             return Err(EntDbError::SaisieInvalide("motif trop long"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let k: Option<(Option<Uuid>, Option<Uuid>, String, DateTime<Utc>, String)> = sqlx::query_as(
-            "SELECT k.reserve_par_user_id, k.eleve_id, k.statut, k.debut, r.statut
+        let k: Option<(Option<Uuid>, Option<Uuid>, String, DateTime<Utc>, String, Uuid)> = sqlx::query_as(
+            "SELECT k.reserve_par_user_id, k.eleve_id, k.statut, k.debut, r.statut, k.enseignant_user_id
                FROM ent_creneau_rdv k
                JOIN ent_rencontre r ON r.etablissement_id = k.etablissement_id AND r.id = k.rencontre_id
               WHERE k.etablissement_id = $1 AND k.id = $2 FOR UPDATE OF k",
@@ -925,8 +925,11 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (par, eleve, statut, debut, statut_rencontre) = k.ok_or_else(introuvable)?;
+        let (par, eleve, statut, debut, statut_rencontre, enseignant) = k.ok_or_else(introuvable)?;
         let titulaire = par == Some(user_id);
+        // L'enseignant **du créneau** annule son propre rendez-vous comme l'établissement (motif obligatoire,
+        // famille prévenue) ; un collègue ne le peut pas.
+        let organisateur = organisateur || enseignant == user_id;
         if !titulaire && !organisateur {
             // Pas le titulaire : indiscernable d'un créneau inconnu.
             return Err(introuvable());

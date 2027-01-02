@@ -29,7 +29,7 @@ pub struct CatalogueSanteDto {
 
 // ── Passages ────────────────────────────────────────────────────────────────
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PassageSanteDto {
     pub id: Uuid,
     pub eleve_id: Uuid,
@@ -50,6 +50,10 @@ pub struct PassageSanteDto {
     pub famille_informee_at: Option<DateTime<Utc>>,
     pub recupere_par_nom: Option<String>,
     pub created_at: DateTime<Utc>,
+    #[serde(default)]
+    pub avises: Vec<String>,
+    #[serde(default)]
+    pub personne_a_aviser: bool,
 }
 
 /// Corps de `POST /sante/passages`.

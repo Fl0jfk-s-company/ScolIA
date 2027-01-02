@@ -208,6 +208,8 @@ pub struct Enseignement {
     pub regroupement: Option<String>,
     /// Écart avec la période précédente.
     pub evolution: Option<f64>,
+    /// Moyenne de l'année dans l'enseignement (dernier bulletin, case cochée).
+    pub moyenne_annuelle: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -276,6 +278,8 @@ pub struct BulletinTrame {
     pub attestations: Vec<String>,
     pub conseil: Option<ParoleConseil>,
     pub moyenne_generale: Option<f64>,
+    /// Moyenne générale de l'année (dernier bulletin, case cochée).
+    pub moyenne_generale_annuelle: Option<f64>,
     pub affichage: Affichage,
     pub moyenne_generale_classe: Option<f64>,
     pub evolution_generale: Option<f64>,
@@ -508,12 +512,14 @@ pub fn valider(b: &BulletinTrame) -> Vec<ErreurTrame> {
         }
     }
     fini("moyenne générale", b.moyenne_generale, &mut e);
+    fini("moyenne de l'année", b.moyenne_generale_annuelle, &mut e);
     fini("moyenne générale de la classe", b.moyenne_generale_classe, &mut e);
     for t in b.professeur_principal.iter().chain(&b.phrase_pied) {
         court("professeur principal ou phrase de bas de page", t, &mut e);
     }
     for x in &b.enseignements {
         fini("coefficient", x.coefficient, &mut e);
+        fini("moyenne de l'année", x.moyenne_annuelle, &mut e);
         if let Resultat::Moyenne(m) = x.resultat {
             fini("moyenne", Some(m), &mut e);
         }
@@ -808,7 +814,7 @@ fn composer(d: &mut Document, b: &BulletinTrame, exemplaire: Exemplaire) {
     }
     if b.conseil.is_some() {
         d.sous_titre("Appréciation générale et conseil de classe");
-    } else if b.moyenne_generale.is_some() || b.rang.is_some() {
+    } else if b.moyenne_generale.is_some() || b.moyenne_generale_annuelle.is_some() || b.rang.is_some() {
         d.sous_titre("Moyenne générale");
     }
     if let Some(m) = b.moyenne_generale {
@@ -817,6 +823,9 @@ fn composer(d: &mut Document, b: &BulletinTrame, exemplaire: Exemplaire) {
             valeur.push_str(&format!(" ({})", ecart(x)));
         }
         d.ligne_droite("Moyenne générale", &valeur, true);
+    }
+    if let Some(m) = b.moyenne_generale_annuelle {
+        d.ligne_droite("Moyenne de l'année", &fr(m), false);
     }
     if let Some(m) = b.moyenne_generale_classe {
         d.ligne_droite("Moyenne générale de la classe", &fr(m), false);
@@ -908,6 +917,14 @@ fn libelle_avec_professeur(x: &Enseignement) -> String {
 fn enseignements_notes(d: &mut Document, b: &BulletinTrame, g: &mut Glossaire) {
     let a = b.affichage;
     let college = b.trame == Trame::College;
+    let annee = b.enseignements.iter().any(|x| x.moyenne_annuelle.is_some());
+    // Avec au moins quatre colonnes facultatives (coefficient, évolution, classe, minimum, maximum), la largeur manque :
+    // la moyenne de l'année s'écrit alors au début de la colonne d'appréciation au lieu d'avoir sa propre colonne.
+    let facultatives = usize::from(a.coefficient)
+        + usize::from(a.evolution)
+        + usize::from(a.moyenne_classe)
+        + 2 * usize::from(a.min_max);
+    let colonne_annee = annee && facultatives < 4;
     for (titre, liste) in par_groupe(b) {
         d.sous_titre(&titre);
         let mut colonnes = vec![Colonne::new("Enseignement", 3.0, Align::Gauche)];
@@ -921,6 +938,9 @@ fn enseignements_notes(d: &mut Document, b: &BulletinTrame, g: &mut Glossaire) {
         ));
         if a.evolution {
             colonnes.push(Colonne::new("Évol.", 1.1, Align::Droite));
+        }
+        if colonne_annee {
+            colonnes.push(Colonne::new("Année", 1.2, Align::Droite));
         }
         if a.moyenne_classe {
             colonnes.push(Colonne::new("Classe", 1.2, Align::Droite));
@@ -941,6 +961,9 @@ fn enseignements_notes(d: &mut Document, b: &BulletinTrame, g: &mut Glossaire) {
         let mut t = Tableau::new(colonnes);
         for x in liste {
             let mut corps = String::new();
+            if let Some(m) = x.moyenne_annuelle.filter(|_| !colonne_annee) {
+                corps.push_str(&format!("Année : {}. ", fr(m)));
+            }
             if !x.elements_programme.is_empty() {
                 corps.push_str(&format!("Travaillé : {}.", x.elements_programme.join(" ; ")));
             }
@@ -969,6 +992,9 @@ fn enseignements_notes(d: &mut Document, b: &BulletinTrame, g: &mut Glossaire) {
             ligne.push(texte_resultat(&x.resultat, g));
             if a.evolution {
                 ligne.push(x.evolution.map(ecart).unwrap_or_default());
+            }
+            if colonne_annee {
+                ligne.push(fr_opt(x.moyenne_annuelle));
             }
             let stats = x.groupe.as_ref().filter(|s| stats_visibles(s));
             if (a.moyenne_classe || a.min_max) && x.groupe.as_ref().is_some_and(|s| !stats_visibles(s)) {
@@ -1061,6 +1087,7 @@ mod tests {
                     professeur: None,
                     regroupement: None,
                     evolution: None,
+                    moyenne_annuelle: None,
                 },
                 Enseignement {
                     libelle: "Physique-chimie".into(),
@@ -1080,6 +1107,7 @@ mod tests {
                     professeur: None,
                     regroupement: None,
                     evolution: None,
+                    moyenne_annuelle: None,
                 },
             ],
             vie_scolaire: Some(VieScolaire {
@@ -1104,6 +1132,7 @@ mod tests {
             }),
             moyenne_generale: Some(13.25),
             affichage: Affichage::pour(trame),
+            moyenne_generale_annuelle: None,
             moyenne_generale_classe: None,
             evolution_generale: None,
             rang: None,
@@ -1342,6 +1371,24 @@ mod tests {
         let avec = texte(&b, Exemplaire::Famille);
         for attendu in ["Roux", "Lettres", "−1,5", "3 sur 24", "M. Petit", "11,2", "À conserver"] {
             assert!(avec.contains(attendu), "{attendu} absent : {avec}");
+        }
+    }
+
+    #[test]
+    fn la_moyenne_de_l_annee_a_sa_colonne_ou_passe_dans_le_texte() {
+        let mut b = base(Trame::College);
+        b.enseignements[0].moyenne_annuelle = Some(13.7);
+        b.moyenne_generale_annuelle = Some(12.8);
+        let t = texte(&b, Exemplaire::Famille);
+        for attendu in ["Année", "13,7", "Moyenne de l'année", "12,8"] {
+            assert!(t.contains(attendu), "{attendu} absent : {t}");
+        }
+        // Toutes les cases : plus de colonne, la valeur reste lisible dans le texte de la matière.
+        b.affichage = Affichage { coefficient: true, moyenne_classe: true, min_max: true, evolution: true };
+        b.rang = Some((3, 24));
+        let t = texte(&b, Exemplaire::Famille);
+        for attendu in ["Année : 13,7.", "12,8", "3 sur 24"] {
+            assert!(t.contains(attendu), "{attendu} absent : {t}");
         }
     }
 

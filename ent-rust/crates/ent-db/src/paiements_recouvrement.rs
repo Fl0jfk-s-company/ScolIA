@@ -1068,6 +1068,65 @@ impl PgEnt {
         Ok(c)
     }
 
+    /// Annule une déclaration saisie à tort : la ligne reste, son annulation s'ajoute avec motif et trace. Refusé si la somme
+    /// a déjà été rendue.
+    pub async fn annuler_declaration_caution_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, b: &AnnulerCautionBody) -> Result<CautionFoyerDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationExporter).await?;
+        let motif = motif_valide(&b.motif)?;
+        if motif.chars().count() < 3 {
+            return Err(invalide("motif de 3 caractères au moins"));
+        }
+        let mut tx = self.fin_tx(etab).await?;
+        let (foyer, montant): (Uuid, i64) = sqlx::query_as("SELECT foyer_id, montant_centimes FROM ent_pay_caution_declaree WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
+        crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, foyer).await?;
+        verrou_foyer(&mut tx, etab, foyer).await?;
+        let (deja,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_pay_caution_annulation WHERE etablissement_id = $1 AND declaration_id = $2)")
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if deja {
+            return Err(conflit("cette déclaration est déjà annulée"));
+        }
+        let c = caution_foyer(&mut tx, etab, foyer, None).await?;
+        if c.encaissee_centimes + c.declaree_centimes - c.rendue_centimes < montant {
+            return Err(conflit(
+                "cette somme a déjà été rendue à la famille, en tout ou partie : la déclaration ne peut plus être annulée",
+            ));
+        }
+        sqlx::query(
+            "INSERT INTO ent_pay_caution_annulation (id, etablissement_id, declaration_id, motif, annule_par)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(id)
+        .bind(&motif)
+        .bind(actor)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        journaliser_tx(
+            &mut tx,
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "caution.annuler_declaration", "caution")
+                .objet(id)
+                .foyer(foyer)
+                .montant(montant)
+                .motif(&motif),
+        )
+        .await?;
+        let c = caution_foyer(&mut tx, etab, foyer, None).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(c)
+    }
+
     /// Second regard sur un crédit saisi à la main : sans lui, il n'est ni imputable ni remboursable.
     pub async fn valider_credit_for_actor(
         &self,
@@ -2472,7 +2531,9 @@ async fn caution_foyer(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, exclure
          SELECT coalesce((SELECT sum(greatest(0, least(
                     caution - greatest(0, avoirs - (total - caution)),
                     encaisse - greatest(0, total - caution - avoirs)))) FROM pieces), 0)::BIGINT,
-                coalesce((SELECT sum(montant_centimes) FROM ent_pay_caution_declaree WHERE etablissement_id = $1 AND foyer_id = $2), 0)::BIGINT,
+                coalesce((SELECT sum(d.montant_centimes) FROM ent_pay_caution_declaree d WHERE d.etablissement_id = $1 AND d.foyer_id = $2
+                            AND NOT EXISTS (SELECT 1 FROM ent_pay_caution_annulation a
+                                             WHERE a.etablissement_id = d.etablissement_id AND a.declaration_id = d.id)), 0)::BIGINT,
                 coalesce((SELECT sum(montant_centimes) FROM ent_pay_credit WHERE etablissement_id = $1 AND foyer_id = $2
                             AND origine = 'caution' AND id IS DISTINCT FROM $3), 0)::BIGINT",
     )
@@ -2482,7 +2543,22 @@ async fn caution_foyer(conn: &mut PgConnection, etab: Uuid, foyer: Uuid, exclure
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
+    let lues: Vec<(Uuid, i64, String, DateTime<Utc>, Option<String>)> = sqlx::query_as(
+        "SELECT d.id, d.montant_centimes, d.motif, d.declare_le, a.motif
+           FROM ent_pay_caution_declaree d
+           LEFT JOIN ent_pay_caution_annulation a ON a.etablissement_id = d.etablissement_id AND a.declaration_id = d.id
+          WHERE d.etablissement_id = $1 AND d.foyer_id = $2 ORDER BY d.declare_le DESC LIMIT 100",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
     Ok(CautionFoyerDto {
+        declarations: lues
+            .into_iter()
+            .map(|l| DeclarationCautionDto { id: l.0, montant_centimes: l.1, motif: l.2, declaree_le: l.3, annulation_motif: l.4 })
+            .collect(),
         encaissee_centimes: encaissee,
         declaree_centimes: declaree,
         rendue_centimes: rendue,

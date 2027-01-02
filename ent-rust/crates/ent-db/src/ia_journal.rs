@@ -328,6 +328,22 @@ impl PgEnt {
             .collect())
     }
 
+    /// AST-281 : dépersonnalise le détail nominatif de plus d'un an, dans tous les établissements.
+    pub async fn ia_journal_purger_tous(&self) -> Result<u64, EntDbError> {
+        let etabs = crate::tenant_tx::etablissements_systeme(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("ia_journal_purge"),
+        )
+        .await
+        .map_err(db)?;
+        let avant = Utc::now() - chrono::Duration::days(365);
+        let mut n = 0;
+        for etab in etabs {
+            n += self.ia_journal_purger_cibles(etab, avant).await?;
+        }
+        Ok(n)
+    }
+
     /// Purge le détail nominatif des capacités plus anciennes que `avant` (procédure dédiée). Rend le nombre de lignes dépersonnalisées.
     /// Réservé au système (planificateur) : aucune route ne l'appelle pour une personne.
     pub async fn ia_journal_purger_cibles(

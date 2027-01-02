@@ -623,6 +623,24 @@ async fn c2_retrait_avec_motif_versions_gardees_et_remises_conservees() {
         .await
         .is_err_and(|x| est_refus(&x, RefusMetier::Conflit)));
     assert_eq!(nb_evt(&fx, "cahier.travail_supprime", t.id).await, 1);
+
+    // Depuis la charge de classe, la même porte retire aussi l'original, pas seulement sa recopie.
+    let mut b = travail(vec![cours]);
+    b.echeance_jour = Some(auj + Duration::days(6));
+    let t = fx.ent.cdt_travaux_creer(&fx.prof(), b).await.unwrap().travaux.remove(0);
+    travail_visible(&fx, t.id).await;
+    fx.ent.cahier_retirer_travail(&fx.direction(), t.id, "consigne erronée").await.unwrap();
+    let (etat, retire): (String, bool) = sqlx::query_as(
+        "SELECT n.etat, o.supprime_le IS NOT NULL FROM ent_cdt_travail n
+           JOIN ent_travail o ON o.etablissement_id = n.etablissement_id AND o.id = n.ancien_id
+          WHERE n.etablissement_id = $1 AND n.id = $2",
+    )
+    .bind(fx.cast.etablissement_id)
+    .bind(t.id)
+    .fetch_one(fx.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!((etat.as_str(), retire), ("retire", true));
 }
 
 #[tokio::test]

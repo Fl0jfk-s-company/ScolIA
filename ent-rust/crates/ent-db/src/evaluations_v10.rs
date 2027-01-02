@@ -736,6 +736,57 @@ impl PgEnt {
         Ok(dto)
     }
 
+    /// Évaluations que la commune peut recevoir : même année, même date, même barème, notées, non annulées, dans
+    /// aucune commune et dont le cours n'y est pas déjà (les règles de [`rattacher_tx`]). Direction.
+    pub async fn eva_v10_candidates_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        commune: Uuid,
+    ) -> Result<Vec<CommuneEvaluationDto>, EntDbError> {
+        self.eva_v10_exiger_direction(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let c = commune_tx(&mut tx, etab, commune, false).await?;
+        let lignes = sqlx::query(
+            "SELECT e.id, e.cours_id, e.titre, (e.publiee_le IS NOT NULL) AS publiee FROM eva_evaluation e
+              WHERE e.etablissement_id = $1 AND e.annee_id = $2 AND e.date_eval = $3 AND e.commune_id IS NULL
+                AND e.etat <> 'annulee' AND e.mode = 'note' AND (e.bareme * 1000)::bigint = $4
+                AND NOT EXISTS (SELECT 1 FROM eva_evaluation f
+                                 WHERE f.etablissement_id = $1 AND f.commune_id = $5 AND f.cours_id = e.cours_id
+                                   AND f.etat <> 'annulee')
+              ORDER BY e.id
+              LIMIT 200",
+        )
+        .bind(etab)
+        .bind(c.annee_id)
+        .bind(c.date_eval)
+        .bind(c.bareme_m)
+        .bind(c.id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut candidates = Vec::with_capacity(lignes.len());
+        for l in &lignes {
+            candidates.push(CommuneEvaluationDto {
+                evaluation_id: l.try_get("id").map_err(db)?,
+                cours_id: l.try_get("cours_id").map_err(db)?,
+                cours_libelle: String::new(),
+                titre: l.try_get("titre").map_err(db)?,
+                publiee: l.try_get("publiee").map_err(db)?,
+                mon_cours: false,
+            });
+        }
+        let ids: Vec<Uuid> = candidates.iter().map(|e| e.cours_id).collect();
+        let cours = cours_tx(&mut tx, etab, &ids).await?;
+        for e in &mut candidates {
+            e.cours_libelle = cours.get(&e.cours_id).map(|c| c.libelle.clone()).unwrap_or_default();
+        }
+        candidates.sort_by_key(|a| (a.cours_libelle.to_lowercase(), a.cours_id));
+        tx.commit().await.map_err(db)?;
+        Ok(candidates)
+    }
+
     /// Détache des évaluations d'une commune (elles redeviennent des évaluations ordinaires de leur cours). Direction.
     pub async fn eva_v10_detacher_for_actor(
         &self,

@@ -25,6 +25,8 @@ pub struct Saisie {
     pub verification: String,
     pub absences_repetees: String,
     pub retards: String,
+    /// Identifiant du profil académique ; vide : aucun.
+    pub profil: String,
 }
 
 impl Saisie {
@@ -39,6 +41,7 @@ impl Saisie {
             verification: r.delai_verification_min.to_string(),
             absences_repetees: r.seuil_absences_repetees.to_string(),
             retards: r.seuil_retards.to_string(),
+            profil: r.profil_id.map(|p| p.to_string()).unwrap_or_default(),
         }
     }
 }
@@ -64,6 +67,7 @@ pub fn regle_saisie(base: &RegleAsdDto, s: &Saisie) -> Result<RegleAsdDto, Strin
         delai_verification_min: entier(&s.verification, "Délai de vérification", 1, 240)?,
         seuil_absences_repetees: entier(&s.absences_repetees, "Absences répétées", 1, 100)?,
         seuil_retards: entier(&s.retards, "Retards répétés", 1, 100)?,
+        profil_id: s.profil.trim().parse().ok(),
         ..base.clone()
     })
 }
@@ -109,6 +113,8 @@ fn Formulaire(regle: RegleAsdDto, recharger: Callback<()>) -> impl IntoView {
     let verification = RwSignal::new(depart.verification);
     let absences = RwSignal::new(depart.absences_repetees);
     let retards = RwSignal::new(depart.retards);
+    let profil = RwSignal::new(depart.profil);
+    let profils = LocalResource::new(|| async { session::client().profils_academiques().await });
     let erreur = RwSignal::new(None::<String>);
     let base = StoredValue::new(regle);
     let enregistrer = move |ev: leptos::ev::SubmitEvent| {
@@ -123,6 +129,7 @@ fn Formulaire(regle: RegleAsdDto, recharger: Callback<()>) -> impl IntoView {
             verification: verification.get_untracked(),
             absences_repetees: absences.get_untracked(),
             retards: retards.get_untracked(),
+            profil: profil.get_untracked(),
         };
         match base.with_value(|b| regle_saisie(b, &saisie)) {
             Err(m) => erreur.set(Some(m)),
@@ -150,6 +157,11 @@ fn Formulaire(regle: RegleAsdDto, recharger: Callback<()>) -> impl IntoView {
             <ChampTexte id="asd-verification" libelle="Minutes avant d'alerter sur un élève présent puis absent" valeur=verification genre="number" desactive=lecture_seule/>
             <ChampTexte id="asd-absences" libelle="Absences répétées : à partir de" valeur=absences genre="number" desactive=lecture_seule/>
             <ChampTexte id="asd-retards" libelle="Retards répétés : à partir de" valeur=retards genre="number" desactive=lecture_seule/>
+            {move || profils.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| {
+                let mut options = vec![(String::new(), "Aucun profil".to_string())];
+                options.extend(l.into_iter().map(|p| (p.id.to_string(), format!("{} ({}, version {})", p.libelle, p.code_academie, p.version))));
+                view! { <Selection id="asd-profil" libelle="Profil de l'académie" valeur=profil desactive=lecture_seule options=options/> }
+            })}
             <ChampTexte id="asd-depuis" libelle="S'applique à partir du" valeur=depuis genre="date" desactive=lecture_seule aide="Jamais au passé : les mois déjà comptés ne changent pas."/>
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             <Show when=move || !lecture_seule.get()>
@@ -188,6 +200,17 @@ mod tests {
         let b = base();
         let s = Saisie::de_la_regle(&b, b.valide_du);
         assert_eq!(regle_saisie(&b, &s), Ok(b));
+    }
+
+    #[test]
+    fn le_profil_academique_se_choisit_et_se_retire() {
+        let b = base();
+        let mut s = Saisie::de_la_regle(&b, b.valide_du);
+        let id = uuid::Uuid::from_u128(7);
+        s.profil = id.to_string();
+        assert_eq!(regle_saisie(&b, &s).unwrap().profil_id, Some(id));
+        s.profil = String::new();
+        assert_eq!(regle_saisie(&b, &s).unwrap().profil_id, None);
     }
 
     #[test]

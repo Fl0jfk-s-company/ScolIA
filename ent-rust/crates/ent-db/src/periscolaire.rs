@@ -398,6 +398,24 @@ impl PgEnt {
             solder_activite_annulee_tx(&mut tx, etab, &a).await?;
         }
         journal_tx(&mut tx, etab, None, "activite_etat", "État d'activité changé", json!({ "activite_id": id, "etat": etat }), actor).await?;
+        // PS8 : à l'ouverture d'une activité reconduite, les familles des inscrits repris sont invitées à autoriser de nouveau.
+        if etat == "ouverte" {
+            let repris: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT i.eleve_id FROM ent_per_inscription i JOIN ent_per_activite p ON p.etablissement_id = i.etablissement_id AND p.id = i.activite_id
+                  WHERE i.etablissement_id = $1 AND i.activite_id = $2 AND i.etat = 'attente_autorisation' AND p.reconduite_de IS NOT NULL",
+            )
+            .bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
+            crate::periscolaire_suites::prevenir_familles_tx(
+                &mut tx,
+                etab,
+                &repris,
+                crate::notif_modules::uuid_stable(&format!("per-reconduite:{id}")),
+                "periscolaire.reinscription",
+                "Réinscription à confirmer",
+                &format!("La place de votre enfant est reprise pour « {} ». Donnez votre autorisation dans l'espace périscolaire : sans elle, l'inscription n'est pas prise.", a.libelle),
+            )
+            .await?;
+        }
         let a = activite_tx(&mut tx, etab, id, false).await?;
         let dto = dto_activite_tx(&mut tx, etab, a).await?;
         tx.commit().await.map_err(db)?;

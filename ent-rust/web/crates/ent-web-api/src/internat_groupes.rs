@@ -159,6 +159,49 @@ impl ApiClient {
         self.geste_groupe(id, "relance", Some(corps(&b)?)).await
     }
 
+    /// `POST …/encadrants/{user}/retrait`.
+    pub async fn internat_retirer_accompagnateur(
+        &self,
+        id: Uuid,
+        user: Uuid,
+    ) -> Result<SortieGroupeDto, ApiError> {
+        self.geste_groupe(id, &format!("encadrants/{user}/retrait"), None)
+            .await
+    }
+
+    /// `POST …/encadrants/remplacement` : fait tracé pendant la sortie.
+    pub async fn internat_remplacer_accompagnateur(
+        &self,
+        id: Uuid,
+        ancien_user_id: Uuid,
+        nouveau_user_id: Uuid,
+    ) -> Result<SortieGroupeDto, ApiError> {
+        let c = serde_json::json!({ "ancien_user_id": ancien_user_id, "nouveau_user_id": nouveau_user_id });
+        self.geste_groupe(id, "encadrants/remplacement", Some(c))
+            .await
+    }
+
+    /// `POST …/eleves/{eleve}/retrait`.
+    pub async fn internat_retirer_eleve(
+        &self,
+        id: Uuid,
+        eleve: Uuid,
+    ) -> Result<SortieGroupeDto, ApiError> {
+        self.geste_groupe(id, &format!("eleves/{eleve}/retrait"), None)
+            .await
+    }
+
+    /// `POST …/retour/annulation` : remet « parti » un élève pointé rentré par erreur.
+    pub async fn internat_annuler_retour(
+        &self,
+        id: Uuid,
+        eleve_id: Uuid,
+        motif_code: &str,
+    ) -> Result<serde_json::Value, ApiError> {
+        let c = serde_json::json!({ "eleve_id": eleve_id, "motif_code": motif_code });
+        self.geste_groupe(id, "retour/annulation", Some(c)).await
+    }
+
     /// `POST …/encadrants` : ajoute un accompagnateur (compte du personnel).
     pub async fn internat_ajouter_accompagnateur(
         &self,

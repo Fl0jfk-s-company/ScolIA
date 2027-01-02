@@ -4,7 +4,8 @@
 
 use chrono::{NaiveDate, NaiveTime};
 use ent_types::sante::{
-    CloturePassageBody, EnregistrerPaiBody, NouveauPassageBody, PublierContrainteBody,
+    CloturePassageBody, EnregistrerPaiBody, NouveauPassageBody, PassageSanteDto,
+    PublierContrainteBody,
 };
 use uuid::Uuid;
 
@@ -249,9 +250,38 @@ pub fn composer_contrainte(
     })
 }
 
+/// Ce que l'écran dit après un geste : qui est réellement avisé, jamais « la famille » par défaut.
+pub fn compte_rendu_avis(fait: &str, p: &PassageSanteDto) -> String {
+    if !p.avises.is_empty() {
+        format!(
+            "{fait}Avisé(s), sans détail médical : {}.",
+            p.avises.join(", ")
+        )
+    } else if p.personne_a_aviser {
+        format!("{fait}Personne n'a pu être avisé (ni responsable habilité, ni compte de l'élève) : prévenez de vive voix.")
+    } else {
+        fait.trim_end().to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn avis_dit_qui_est_avise() {
+        let p = |avises: Vec<String>, personne_a_aviser| PassageSanteDto {
+            avises,
+            personne_a_aviser,
+            ..Default::default()
+        };
+        assert_eq!(
+            compte_rendu_avis("Fait. ", &p(vec!["Hugo".into()], false)),
+            "Fait. Avisé(s), sans détail médical : Hugo."
+        );
+        assert!(compte_rendu_avis("", &p(vec![], true)).starts_with("Personne n'a pu"));
+        assert_eq!(compte_rendu_avis("Fait. ", &p(vec![], false)), "Fait.");
+    }
 
     #[test]
     fn heure_vide_un_passage_du_jour_prend_l_heure_qu_il_est() {

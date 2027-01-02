@@ -1267,6 +1267,30 @@ impl PgEnt {
             return Err(conflit());
         }
         let tz = crate::agenda::tz_sql("$1");
+        // RM0 : le port commun du socle 5 ajoute les fermetures et les fenêtres d'ouverture de la salle et du lieu.
+        let (debut_utc, fin_utc): (chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>) =
+            sqlx::query_as(&format!(
+                "SELECT ($2::date + $3::time) AT TIME ZONE {tz}, ($2::date + $4::time) AT TIME ZONE {tz}"
+            ))
+            .bind(etab)
+            .bind(jour)
+            .bind(plan.plan.heure_debut)
+            .bind(plan.plan.heure_fin)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if fin_utc > debut_utc
+            && !crate::structure_lieux::structure_disponibilite::disponible(
+                &mut tx,
+                etab,
+                crate::structure_lieux::Cible::Salle(salle_id.0),
+                debut_utc,
+                fin_utc,
+            )
+            .await?
+        {
+            return Err(conflit());
+        }
         let (reservee,): (bool,) = sqlx::query_as(&format!(
             "SELECT EXISTS (SELECT 1 FROM ent_agenda_reservation r
                WHERE r.etablissement_id = $1 AND r.salle_id = $2 AND r.statut IN ('demandee', 'confirmee')

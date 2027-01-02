@@ -107,6 +107,37 @@ pub fn libelle_cibles(p: &PeriodisationDto, niveaux: &[NiveauDto]) -> String {
     }
 }
 
+/// Nouvelles cibles d'une périodisation : le défaut et les niveaux choisis ; les cibles par MEF ou par classe, qui ne
+/// se règlent pas ici, sont gardées.
+pub fn composer_cibles(
+    p: &PeriodisationDto,
+    par_defaut: bool,
+    niveaux: &[Uuid],
+) -> Vec<CibleSaisieDto> {
+    let mut cibles: Vec<CibleSaisieDto> = p
+        .cibles
+        .iter()
+        .filter(|c| c.mef_id.is_some() || c.classe_id.is_some())
+        .map(|c| CibleSaisieDto {
+            niveau_id: None,
+            mef_id: c.mef_id,
+            classe_id: c.classe_id,
+            defaut: false,
+        })
+        .collect();
+    if par_defaut {
+        cibles.push(CibleSaisieDto {
+            defaut: true,
+            ..Default::default()
+        });
+    }
+    cibles.extend(niveaux.iter().map(|n| CibleSaisieDto {
+        niveau_id: Some(*n),
+        ..Default::default()
+    }));
+    cibles
+}
+
 /// Création : un modèle (trimestres ou semestres) et des cibles. Les périodes se règlent ensuite une à une.
 pub fn composer_creation(
     code: &str,

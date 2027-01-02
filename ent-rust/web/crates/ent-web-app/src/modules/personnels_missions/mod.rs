@@ -23,10 +23,10 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 use modele::{
-    candidats_pp, corps_nomination, libelle_avertissement, libelle_statut, nominations_pp,
-    options_natures, periode, peut_annuler, peut_terminer, phrase_annuler, phrase_sans_pp,
-    phrase_simulation, phrase_terminer, pp_en_cours, resume_perimetre, statut, ton_statut,
-    types_nommables,
+    candidats_pp, corps_nomination, gestes_de_passage, libelle_avertissement, libelle_statut,
+    nominations_pp, options_natures, periode, peut_annuler, peut_terminer, phrase_annuler,
+    phrase_sans_pp, phrase_simulation, phrase_terminer, pp_en_cours, resume_perimetre, statut,
+    ton_statut, types_nommables,
 };
 use suite::{ExpliquerAcces, OptionsAgents, PasserLaMain, Reconduction};
 
@@ -197,14 +197,14 @@ fn ListeMissions(
     annuler: Callback<MissionDto>,
 ) -> impl IntoView {
     let jour = aujourdhui();
+    let moteur = use_droits_moteur();
     view! {
         <ul class="mis-liste">
             {missions.into_iter().map(|m| {
                 let s = statut(&m, jour);
                 let m_terminer = m.clone();
                 let m_annuler = m.clone();
-                // Dans « Mes missions », on confie la sienne ; dans la liste de l'établissement, on la transfère.
-                let a_passer = ((miennes || gerer) && peut_terminer(&m)).then(|| m.clone());
+                let (terminable, a_passer) = (peut_terminer(&m), m.clone());
                 let proposer_terminer = gerer && peut_terminer(&m);
                 let proposer_annuler = gerer && peut_annuler(&m);
                 view! {
@@ -233,7 +233,13 @@ fn ListeMissions(
                                 })}
                             </div>
                         })}
-                        {a_passer.map(|m| view! { <PasserLaMain mission=m definitif=gerer agents=agents ecriture=ecriture/> })}
+                        {move || {
+                            let m = a_passer.clone();
+                            gestes_de_passage(miennes, gerer, moteur.get().a("delegations.gerer"), terminable)
+                                .into_iter()
+                                .map(move |definitif| view! { <PasserLaMain mission=m.clone() definitif=definitif agents=agents ecriture=ecriture/> })
+                                .collect_view()
+                        }}
                     </li>
                 }
             }).collect_view()}

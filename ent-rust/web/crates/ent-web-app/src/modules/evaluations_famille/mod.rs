@@ -124,6 +124,12 @@ fn ContenuReleve(r: ReleveV7Dto, eleve: Uuid, ecriture: Ecriture) -> impl IntoVi
             <strong>"Moyenne générale : "</strong>{moyenne(r.moyenne_generale_m)}
             {r.provisoire.then_some(" (provisoire)")}
         </p>
+        {r.mention_annuelle.clone().map(|mention| view! {
+            <p class="eva-generale">
+                <strong>"Moyenne de l'année : "</strong>{moyenne(r.moyenne_annuelle_m)}
+                <span class="texte-attenue">" "{mention}</span>
+            </p>
+        })}
         {(!r.explication_generale.is_empty()).then(|| view! {
             <ul>{r.explication_generale.iter().map(|l| view! { <li>{l.clone()}</li> }).collect_view()}</ul>
         })}
@@ -146,6 +152,7 @@ fn Matiere(m: MatiereReleveDto, eleve: Uuid, ecriture: Ecriture) -> impl IntoVie
             <h3>
                 {m.matiere_libelle.clone()}" — moyenne "<strong>{moyenne(m.moyenne_m)}</strong>
                 {m.hors_moyenne_generale.then_some(" (hors moyenne générale)")}
+            {m.moyenne_annuelle_m.map(|a| view! { <span class="texte-attenue">" · année : "{moyenne(Some(a))}</span> })}
             </h3>
             {(!m.explication.is_empty()).then(|| view! {
                 <ul class="texte-attenue">{m.explication.iter().map(|l| view! { <li>{l.clone()}</li> }).collect_view()}</ul>

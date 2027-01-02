@@ -3,6 +3,7 @@
 //! description ni diagnostic. Le serveur reste l'autorité (droits, jamais sur son propre dossier).
 
 mod formulaires;
+pub use formulaires::phrase_amenagement;
 pub mod modele;
 
 use ent_web_ui::{AccesRefuse, Badge, Bouton, EnTetePage, EtatVide, Squelette, TonEtat, Variante};
@@ -15,8 +16,8 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 use formulaires::{
-    ActionsDuerp, Equipements, FormAccident, FormAmenagement, FormDuerp, FormVisite, GestesDuerp,
-    GestesVisite,
+    ActionsDuerp, AmenagementsSalarie, Equipements, FormAccident, FormAmenagement, FormDuerp,
+    FormVisite, GestesDuerp, GestesVisite,
 };
 use modele::{
     etat_affichage, libelle_affichage, libelle_avis, libelle_etat_visite, libelle_lieu,
@@ -128,6 +129,7 @@ fn Contenu() -> impl IntoView {
                     </ul>
                 }.into_any(),
             }}
+            <RegistreBenins version=version/>
             {move || salaries.get().and_then(Result::ok).map(|l| view! { <FormAccident liste=l ecriture=ecriture/> })}
         </section>
         <section class="rhe-section" aria-labelledby="sst-duerp">
@@ -163,6 +165,7 @@ fn Contenu() -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| salaries.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun salarié" message="Aucun salarié n'est enregistré."/> }.into_any(),
                 Some(Ok(l)) => view! {
+                    <AmenagementsSalarie liste=l.clone() version=version/>
                     <FormAmenagement liste=l.clone() ecriture=ecriture/>
                     <Equipements liste=l version=version ecriture=ecriture/>
                 }.into_any(),
@@ -197,5 +200,35 @@ fn Contenu() -> impl IntoView {
                 }.into_any(),
             }}
         </section>
+    }
+}
+
+/// RHP-207 : le registre des accidents bénins se consulte.
+#[component]
+fn RegistreBenins(version: RwSignal<u32>) -> impl IntoView {
+    let registre = LocalResource::new(move || {
+        let _ = version.get();
+        async { session::client().rh_accidents_registre().await }
+    });
+    view! {
+        <h3 class="vs-section-titre">"Registre des accidents bénins"</h3>
+        {move || match registre.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement du registre…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| registre.refetch())/> }.into_any(),
+            Some(Ok(l)) => {
+                let benins = l.into_iter().filter(|a| a.benin).collect::<Vec<_>>();
+                if benins.is_empty() {
+                    view! { <p class="texte-attenue">"Aucun accident bénin enregistré."</p> }.into_any()
+                } else {
+                    view! {
+                        <ul class="rhe-liste">
+                            {benins.into_iter().map(|a| view! {
+                                <li class="rhe-ligne">{format!("{} : salarié {}, {}", phrase_date(a.survenu_le), a.matricule, libelle_lieu(&a.lieu))}</li>
+                            }).collect_view()}
+                        </ul>
+                    }.into_any()
+                }
+            }
+        }}
     }
 }
