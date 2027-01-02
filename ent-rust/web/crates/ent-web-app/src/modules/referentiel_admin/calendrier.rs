@@ -3,8 +3,8 @@
 use chrono::NaiveDate;
 use ent_types::referentiel_admin::AnneeStatutDto;
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, Confirmation, EtatVide, ResumeErreurs, Selection, Squelette, Taille,
-    TonEtat, Variante,
+    Badge, Bouton, Case, ChampTexte, Confirmation, EtatVide, ResumeErreurs, Selection, Squelette,
+    Taille, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -17,7 +17,7 @@ use super::modele::{
 use super::{peut_gerer, Ecriture, EnTeteReferentiel, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use crate::noyau::temps::date_complete;
+use crate::noyau::temps::{date_complete, date_heure_paris};
 
 #[component]
 pub fn PageCalendrier() -> impl IntoView {
@@ -30,6 +30,8 @@ pub fn PageCalendrier() -> impl IntoView {
             sous_titre="Trimestres ou semestres de l'année, vacances, jours fériés et fermetures."
             courant="/web/referentiel/calendrier"
         />
+        <FuseauEtablissement/>
+        <HistoriqueStructure/>
         {move || match annees.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des années…"/> }.into_any(),
             Some(Err(e)) => view! {
@@ -43,6 +45,129 @@ pub fn PageCalendrier() -> impl IntoView {
             Some(Ok(l)) => view! { <ContenuCalendrier annees=l/> }.into_any(),
         }}
     }
+}
+
+/// Fuseaux des établissements français (métropole et outre-mer).
+const FUSEAUX: [(&str, &str); 10] = [
+    ("Europe/Paris", "France métropolitaine"),
+    ("America/Guadeloupe", "Guadeloupe"),
+    ("America/Martinique", "Martinique"),
+    ("America/Cayenne", "Guyane"),
+    ("Indian/Reunion", "La Réunion"),
+    ("Indian/Mayotte", "Mayotte"),
+    ("America/Miquelon", "Saint-Pierre-et-Miquelon"),
+    ("Pacific/Noumea", "Nouvelle-Calédonie"),
+    ("Pacific/Tahiti", "Polynésie française"),
+    ("Pacific/Wallis", "Wallis-et-Futuna"),
+];
+
+fn options_fuseaux() -> Vec<(String, String)> {
+    FUSEAUX
+        .iter()
+        .map(|(v, l)| (v.to_string(), format!("{l} ({v})")))
+        .collect()
+}
+
+/// Réglage du fuseau de l'établissement (heures des appels, des cours et des échéances).
+#[component]
+fn FuseauEtablissement() -> impl IntoView {
+    let gerer = peut_gerer();
+    let profil = LocalResource::new(|| async { session::client().profil_etablissement().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| profil.refetch()));
+    let fuseau = RwSignal::new("Europe/Paris".to_string());
+    let confirmer = RwSignal::new(false);
+    Effect::new(move |_| {
+        if let Some(Ok(Some(p))) = profil.get() {
+            fuseau.set(p.fuseau);
+        }
+    });
+    view! {
+        {move || gerer.get().then(|| view! {
+            <details>
+                <summary>"Fuseau horaire de l'établissement"</summary>
+                <RetourEcriture ecriture=ecriture/>
+                <Selection id="fuseau" libelle="Fuseau" valeur=fuseau
+                    options=options_fuseaux()/>
+                <Case id="fuseau-confirmer" libelle="Confirmer le changement pendant l'année en cours" coche=confirmer/>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    let (f, c) = (fuseau.get_untracked(), confirmer.get_untracked());
+                    ecriture.lancer(async move {
+                        session::client().definir_fuseau(&f, c).await?;
+                        Ok("Fuseau enregistré.".to_string())
+                    });
+                })>"Enregistrer le fuseau"</Bouton>
+            </details>
+        })}
+    }
+}
+
+/// Familles d'objets du journal de structure.
+const OBJETS_JOURNAL: [(&str, &str); 10] = [
+    ("periodisation", "Périodisations"),
+    ("periode", "Périodes"),
+    ("fermeture", "Fermetures"),
+    ("calendrier_evenement", "Événements du calendrier"),
+    ("matiere", "Matières"),
+    ("offre", "Offre de formation"),
+    ("groupe", "Groupes"),
+    ("cours", "Cours"),
+    ("salle", "Salles"),
+    ("fuseau", "Fuseau horaire"),
+];
+
+fn action_journal(action: &str) -> &str {
+    match action {
+        "cree" => "créé",
+        "modifie" => "modifié",
+        "ferme" => "fermé",
+        "archivee" => "archivé",
+        autre => autre,
+    }
+}
+
+/// Qui a changé quoi dans la structure : les cinquante derniers changements d'une famille.
+#[component]
+fn HistoriqueStructure() -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let objet = RwSignal::new("periodisation".to_string());
+    let lignes = LocalResource::new(move || {
+        let (o, montrer) = (objet.get(), ouvert.get());
+        async move {
+            if !montrer {
+                return None;
+            }
+            Some(session::client().journal_structure(&o).await)
+        }
+    });
+    view! {
+        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>
+            "Historique des changements de structure"
+        </Bouton>
+        {move || ouvert.get().then(|| view! {
+            <Selection id="journal-structure" libelle="Famille" valeur=objet options=options_journal()/>
+            {move || match lignes.get().flatten() {
+                None => view! { <Squelette lignes=3 libelle="Chargement de l'historique…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| lignes.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucun changement enregistré."</p> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="ui-liste">
+                        {l.into_iter().map(|j| view! {
+                            <li class="ui-liste__element">
+                                {format!("{} · {} · {}", date_heure_paris(j.le), j.objet_ref, action_journal(&j.action))}
+                            </li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        })}
+    }
+}
+
+fn options_journal() -> Vec<(String, String)> {
+    OBJETS_JOURNAL
+        .iter()
+        .map(|(v, l)| (v.to_string(), l.to_string()))
+        .collect()
 }
 
 /// Ligne éditable d'une période : un signal par champ (une saisie ne redessine que son champ).

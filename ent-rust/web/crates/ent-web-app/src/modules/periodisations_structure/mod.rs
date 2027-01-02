@@ -22,9 +22,9 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
-    composer_creation, composer_modif_periode, libelle_arret, libelle_cibles, libelle_intervalle,
-    libelle_kind, libelle_usage, periodes_triees, phrases_controle, resume_periodisations,
-    ErreurChamp, MODELES, USAGES,
+    composer_cibles, composer_creation, composer_modif_periode, libelle_arret, libelle_cibles,
+    libelle_intervalle, libelle_kind, libelle_usage, periodes_triees, phrases_controle,
+    resume_periodisations, ErreurChamp, MODELES, USAGES,
 };
 
 pub const ADRESSE: &str = "/web/referentiel/periodisations";
@@ -156,7 +156,7 @@ fn PeriodisationsAnnee(annees: Vec<AnneeStatutDto>) -> impl IntoView {
                 view! {
                     <p class="texte-attenue" role="status">{resume}</p>
                     {l.into_iter().map(|p| view! {
-                        <CartePeriodisation periodisation=p niveaux=nv.clone()
+                        <CartePeriodisation periodisation=p niveaux=nv.clone() ecriture=ecriture
                             periode=periode_cible modifier=modifier_ouvert
                             archive=archive_cible archiver=archiver_ouvert/>
                     }).collect_view()}
@@ -189,6 +189,7 @@ fn CartePeriodisation(
     modifier: RwSignal<bool>,
     archive: RwSignal<Option<PeriodisationDto>>,
     archiver: RwSignal<bool>,
+    ecriture: Ecriture,
 ) -> impl IntoView {
     let gerer = peut_gerer();
     let cibles = libelle_cibles(&periodisation, &niveaux);
@@ -197,6 +198,19 @@ fn CartePeriodisation(
     let titre = nom.clone();
     let archivee = periodisation.archivee;
     let p_archive = periodisation.clone();
+    let p_cibles = StoredValue::new(periodisation.clone());
+    let par_defaut = RwSignal::new(periodisation.cibles.iter().any(|c| c.defaut));
+    let cases: Vec<(Uuid, String, RwSignal<bool>)> = niveaux
+        .iter()
+        .map(|n| {
+            let coche = periodisation
+                .cibles
+                .iter()
+                .any(|c| c.niveau_id == Some(n.id));
+            (n.id, n.libelle.clone(), RwSignal::new(coche))
+        })
+        .collect();
+    let cases = StoredValue::new(cases);
     let e_archive = format!("Archiver la périodisation {}", periodisation.code);
     view! {
         <section class="ra-carte" aria-label=nom>
@@ -242,6 +256,26 @@ fn CartePeriodisation(
                     </tbody>
                 </table>
             </div>
+            {move || (gerer.get() && !archivee).then(|| {
+                let id = p_cibles.with_value(|p| p.id);
+                view! {
+                    <details>
+                        <summary>"Modifier les niveaux concernés"</summary>
+                        <Case id=format!("pe-cible-defaut-{id}") libelle="Par défaut (tout l'établissement)" coche=par_defaut/>
+                        {cases.get_value().into_iter().map(|(n, libelle, coche)| view! {
+                            <Case id=format!("pe-cible-{id}-{n}") libelle=libelle coche=coche/>
+                        }).collect_view()}
+                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            let choisis: Vec<Uuid> = cases.with_value(|c| c.iter().filter(|(_, _, x)| x.get_untracked()).map(|(n, _, _)| *n).collect());
+                            let cibles = p_cibles.with_value(|p| composer_cibles(p, par_defaut.get_untracked(), &choisis));
+                            ecriture.lancer(async move {
+                                session::client().assigner_periodisation_structure(id, &cibles).await?;
+                                Ok("Niveaux concernés enregistrés.".to_string())
+                            });
+                        })>"Enregistrer les niveaux"</Bouton>
+                    </details>
+                }
+            })}
             {move || (gerer.get() && !archivee).then(|| {
                 let (p, e) = (p_archive.clone(), e_archive.clone());
                 view! {

@@ -20,6 +20,18 @@ impl ApiClient {
         self.appel(Methode::Get, "/structure/profil", None).await
     }
 
+    /// `PUT /structure/fuseau` : fuseau de l'établissement ; `confirmer` en cours d'année.
+    pub async fn definir_fuseau(&self, fuseau: &str, confirmer: bool) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Put,
+                "/structure/fuseau",
+                Some(serde_json::json!({ "fuseau": fuseau, "confirmer": confirmer })),
+            )
+            .await?;
+        Ok(())
+    }
+
     pub async fn definir_profil_etablissement(
         &self,
         saisie: &ProfilSaisieDto,

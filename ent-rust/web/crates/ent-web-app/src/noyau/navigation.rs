@@ -635,6 +635,8 @@ pub const MON_ACTIVITE: &str = "/web/moi/activite";
 
 /// Socle 26 : gestion des bourses (droit `bourses.gerer`).
 pub const BOURSES: &str = "/web/bourses";
+pub const MES_BOURSES: &str = "/web/mes-bourses";
+pub const MA_COMMISSION: &str = "/web/ma-commission";
 /// Socle 51 : unités post-bac et CPGE (droits `postbac.unites` ou `postbac.cpge`).
 pub const POSTBAC: &str = "/web/postbac";
 /// Socle 51 : colles du colleur (droit `cpge.colles`).
@@ -710,6 +712,27 @@ pub fn avec_factures_majeur(mut entrees: Vec<EntreeNav>, a_un_compte: bool) -> V
             MES_FACTURES,
             NomIcone::Annonce,
         ));
+    }
+    entrees
+}
+
+/// « Bourses » pour l'élève : seulement quand le serveur lui montre des dossiers (élève majeur), qu'il ait ou non un
+/// compte de facturation.
+pub fn avec_bourses_majeur(mut entrees: Vec<EntreeNav>, a_des_dossiers: bool) -> Vec<EntreeNav> {
+    if a_des_dossiers && !entrees.iter().any(|e| e.href == MES_BOURSES) {
+        entrees.push(entree(
+            "Bourses (élève majeur)",
+            MES_BOURSES,
+            NomIcone::Salle,
+        ));
+    }
+    entrees
+}
+
+/// « Ma commission » : proposé au membre d'une commission de fonds (le serveur dit lesquels).
+pub fn avec_ma_commission(mut entrees: Vec<EntreeNav>, est_membre: bool) -> Vec<EntreeNav> {
+    if est_membre {
+        entrees.push(entree("Ma commission", MA_COMMISSION, NomIcone::Personne));
     }
     entrees
 }
@@ -4528,7 +4551,13 @@ mod tests_inclusion {
         let eleve = entrees(droits_du_role("eleve"));
         assert!(!a(&eleve));
         assert!(!a(&avec_factures_majeur(eleve.clone(), false)));
-        assert!(a(&avec_factures_majeur(eleve, true)));
+        assert!(a(&avec_factures_majeur(eleve.clone(), true)));
+        let bourses = |v: &[EntreeNav]| v.iter().any(|e| e.href == MES_BOURSES);
+        assert!(!bourses(&avec_bourses_majeur(eleve.clone(), false)));
+        assert!(bourses(&avec_bourses_majeur(eleve.clone(), true)));
+        assert!(avec_ma_commission(eleve, true)
+            .iter()
+            .any(|e| e.href == MA_COMMISSION));
     }
 
     #[test]
