@@ -57,14 +57,18 @@ pub fn libelle_critere_doublon(c: &str) -> &'static str {
 }
 
 /// « F000012 — Papeterie Martin (actif, IBAN FR•• •••• 0189, carence jusqu'au 12/01/2027) ».
-pub fn phrase_fournisseur(f: &FournisseurDto) -> String {
+/// `jour` : la carence passée n'est plus annoncée.
+pub fn phrase_fournisseur(f: &FournisseurDto, jour: chrono::NaiveDate) -> String {
     let mut s = format!(
         "{} — {} ({}",
         f.numero,
         f.raison_sociale,
         libelle_etat_fournisseur(&f.etat)
     );
-    match (&f.iban_valide_masque, f.iban_carence_fin) {
+    match (
+        &f.iban_valide_masque,
+        f.iban_carence_fin.filter(|fin| *fin > jour),
+    ) {
         (Some(m), Some(fin)) => s.push_str(&format!(
             ", IBAN {m}, aucun paiement avant le {}",
             fin.format("%d/%m/%Y")
@@ -1323,7 +1327,10 @@ mod tests {
 
     #[test]
     fn la_fiche_dit_la_carence_et_l_iban_en_attente_en_mots() {
-        let p = phrase_fournisseur(&fournisseur("actif"));
+        let jour = chrono::NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        let p = phrase_fournisseur(&fournisseur("actif"), jour);
+        let apres = chrono::NaiveDate::from_ymd_opt(2027, 2, 1).unwrap();
+        assert!(!phrase_fournisseur(&fournisseur("actif"), apres).contains("aucun paiement avant"));
         assert!(p.contains("F000012"));
         assert!(p.contains("aucun paiement avant le 12/01/2027"));
         assert!(p.contains("attend sa décision"));

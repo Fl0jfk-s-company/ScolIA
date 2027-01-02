@@ -139,7 +139,7 @@ fn Preparer(
     view! {
         <section aria-labelledby="pf-a-payer">
             <h2 id="pf-a-payer" class="vs-section-titre">"Factures à payer"</h2>
-            <p class="texte-attenue">"Seules les factures dont le fournisseur a un IBAN validé hors carence peuvent entrer dans un lot ; les autres sont listées avec la raison."</p>
+            <p class="texte-attenue">"Seules les factures dont le fournisseur a un IBAN validé hors carence peuvent entrer dans un lot ; les autres sont listées avec la raison. Une facture à échéance lointaine apparaît à l'approche de son échéance."</p>
             {move || match a_payer.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement des factures à payer…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| a_payer.refetch())/> }.into_any(),
@@ -211,6 +211,9 @@ fn DetailLot(
             <p>{phrase_lot(&l)}</p>
             <p class="texte-attenue">{format!("Compte émetteur : {} — {}.", l.emetteur_libelle, l.emetteur_iban_masque)}</p>
             {l.annule_motif.clone().map(|m| view! { <p>{format!("Annulé : {m}")}</p> })}
+            {l.valide_1_le.filter(|_| l.etat == "a_valider").map(|le| view! {
+                <p role="status">{format!("Première validation enregistrée le {} : il faut encore la validation d'une autre personne habilitée à voter le budget.", crate::noyau::temps::date_heure_phrase(le))}</p>
+            })}
             {l.reference_remise.clone().map(|r| view! { <p>{format!("Remise constatée, référence {r}.")}</p> })}
             <ul class="voy-liste voy-liste--simple">
                 {detail.lignes.iter().map(|x| view! { <li class="voy-ligne">{phrase_ligne_lot(x)}</li> }).collect_view()}

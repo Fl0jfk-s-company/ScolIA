@@ -2,12 +2,13 @@
 //! observe. Le texte est scellé ; seul le référent le lit. Le serveur juge qui peut signaler quel élève et refuse un
 //! texte qui nomme un diagnostic.
 
-use ent_web_ui::{Bouton, EnTetePage, Selection, Variante, ZoneTexte};
+use ent_web_ui::{AccesRefuse, Bouton, EnTetePage, Selection, Squelette, Variante, ZoneTexte};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::composants_metier::recherche_eleve::RechercheEleve;
+use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::session;
 
@@ -29,6 +30,21 @@ fn controle(eleve: Option<Uuid>, texte: &str) -> Result<(Uuid, String), &'static
 
 #[component]
 pub fn PageSignalerBesoin() -> impl IntoView {
+    let droits = use_droits();
+    let ctx = session::use_session();
+    view! {
+        {move || match ctx.moi.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+            Some(Ok(_)) if !droits.get().personnel => view! {
+                <AccesRefuse message="Le signalement d'un besoin est réservé au personnel. Parlez-en au professeur principal."/>
+            }.into_any(),
+            _ => view! { <FormulaireSignalement/> }.into_any(),
+        }}
+    }
+}
+
+#[component]
+fn FormulaireSignalement() -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
     let choisi = RwSignal::new(None::<(Uuid, String)>);
     let texte = RwSignal::new(String::new());

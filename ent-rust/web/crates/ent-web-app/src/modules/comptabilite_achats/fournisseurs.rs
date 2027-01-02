@@ -102,7 +102,7 @@ pub fn PageFournisseurs() -> impl IntoView {
                 Some(Ok(l)) => view! {
                     <ul class="voy-liste voy-liste--simple">
                         {l.into_iter().map(|f| {
-                            let (id, texte, etat, ton) = (f.id, phrase_fournisseur(&f), libelle_etat_fournisseur(&f.etat), ton_fournisseur(&f.etat));
+                            let (id, texte, etat, ton) = (f.id, phrase_fournisseur(&f, crate::noyau::temps::aujourdhui()), libelle_etat_fournisseur(&f.etat), ton_fournisseur(&f.etat));
                             view! {
                                 <li class="voy-ligne">
                                     <span>{texte}</span>
@@ -140,7 +140,7 @@ fn Fiche(detail: FournisseurDetailDto, ecriture: Ecriture) -> impl IntoView {
     view! {
         <section aria-labelledby="fo-fiche">
             <h2 id="fo-fiche" class="vs-section-titre">{format!("{} — {}", f.numero, f.raison_sociale)}</h2>
-            <p>{phrase_fournisseur(&f)}</p>
+            <p>{phrase_fournisseur(&f, crate::noyau::temps::aujourdhui())}</p>
             <p class="texte-attenue">
                 {format!("Règlement à {} jours{}.", f.delai_reglement_jours, if f.fin_de_mois { " fin de mois" } else { "" })}
             </p>
