@@ -295,6 +295,74 @@ async fn s0_familles_sans_autorite_interdites_ou_d_un_majeur_ne_lisent_rien() {
 }
 
 #[tokio::test]
+async fn s0_avis_de_passage_d_un_eleve_majeur() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, lea) = (cast.etablissement_id, cast.eleve_lea_id);
+    let (i, ri) = inf(&cast);
+    // Léa émancipée (même règle que la majorité), sans compte élève : personne n'est joignable, rien n'est marqué.
+    let capacite = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_eleve_capacite (id, etablissement_id, eleve_id, nature, du, piece_document_id)
+         VALUES ($1, $2, $3, 'emancipation', ent_aujourdhui_etab($2) - 1, $4)",
+    )
+    .bind(capacite)
+    .bind(etab)
+    .bind(lea)
+    .bind(Uuid::new_v4())
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let ancien: Option<(Uuid,)> = sqlx::query_as("SELECT user_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND eleve_id = $2")
+        .bind(etab)
+        .bind(lea)
+        .fetch_optional(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM ent_eleve_compte WHERE etablissement_id = $1 AND eleve_id = $2")
+        .bind(etab)
+        .bind(lea)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let p = ent.enregistrer_passage_for_actor(i, ri, passage(&cast, lea, true)).await.unwrap();
+    assert!(p.personne_a_aviser && p.avises.is_empty());
+    assert_ne!(p.famille_information, "informee");
+    // Avec un compte élève : lui seul est avisé, et il est nommé.
+    let compte = match ancien {
+        Some((u,)) => u,
+        None => crate::tests_voyages_v0a::compte(&ent, etab, "eleve").await,
+    };
+    sqlx::query("INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id) VALUES ($1, $2, $3)")
+        .bind(etab)
+        .bind(lea)
+        .bind(compte)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let p = ent.informer_famille_passage_for_actor(etab, i, ri, p.id).await.unwrap();
+    assert_eq!(p.famille_information, "informee");
+    assert_eq!(p.avises.len(), 1);
+    distribuer(&ent, etab).await;
+    let recus = ent.mes_notifications(etab, compte, 100).await.unwrap();
+    assert!(recus.iter().any(|n| n.kind == "infirmerie_passage"), "l'élève majeur est avisé");
+    // Remise en état de la base de test partagée.
+    sqlx::query("UPDATE ent_eleve_capacite SET levee_le = now(), levee_par = $2 WHERE id = $1")
+        .bind(capacite)
+        .bind(cast.direction.user_id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    if ancien.is_none() {
+        sqlx::query("DELETE FROM ent_eleve_compte WHERE etablissement_id = $1 AND eleve_id = $2")
+            .bind(etab)
+            .bind(lea)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
 async fn s0_passage_cloture_une_fois_et_corrections_tracees() {
     let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
     let (etab, lea) = (cast.etablissement_id, cast.eleve_lea_id);

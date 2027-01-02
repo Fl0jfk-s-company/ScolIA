@@ -15,6 +15,9 @@
 //! (fiche d'urgence minimale), `repas.*` et `sorties.*` pour les audiences
 //! « restauration » et « sorties ».
 
+use crate::ntf::catalogue::PASSAGE_INFIRMERIE;
+use crate::ntf::contrat::ValeurParam;
+use crate::ntf::service::{aviser, DemandeAvis};
 use crate::outbox::Publier;
 use crate::pg_err::map_sqlx;
 use crate::service::{EntDbError, PgEnt};
@@ -331,6 +334,12 @@ pub struct PassageSante {
     pub famille_informee_at: Option<DateTime<Utc>>,
     pub recupere_par_nom: Option<String>,
     pub created_at: DateTime<Utc>,
+    /// Noms avisés par le geste qui vient d'être fait (jamais enregistrés ici).
+    #[sqlx(skip)]
+    pub avises: Vec<String>,
+    /// L'avis était demandé et personne n'a pu le recevoir : le passage n'est pas marqué « avisé ».
+    #[sqlx(skip)]
+    pub personne_a_aviser: bool,
 }
 
 const COLONNES_PASSAGE: &str = "p.id, p.eleve_id, e.nom, e.prenom, e.classe, p.jour, \
@@ -1267,11 +1276,12 @@ impl PgEnt {
             acteur,
         )
         .await?;
+        let mut avis = None;
         if informer {
-            informer_famille_tx(&mut tx, etab, id, cmd.eleve_id, cmd.jour, acteur).await?;
+            avis = informer_famille_tx(&mut tx, etab, id, cmd.eleve_id, cmd.jour, acteur).await?;
         }
         tx.commit().await.map_err(db)?;
-        self.lire_passage(etab, id).await
+        Ok(avec_avis(self.lire_passage(etab, id).await?, avis))
     }
 
     /// Clôture d'un passage : heure de sortie, issue, soins complémentaires. Le renvoi
@@ -1365,14 +1375,15 @@ impl PgEnt {
             )
             .await?;
         }
+        let mut avis = None;
         if courant.famille_information != "informee"
             && doit_informer(&courant.motif, &cmd.issue)
         {
-            informer_famille_tx(&mut tx, etab, courant.id, courant.eleve_id, courant.jour, acteur)
+            avis = informer_famille_tx(&mut tx, etab, courant.id, courant.eleve_id, courant.jour, acteur)
                 .await?;
         }
         tx.commit().await.map_err(db)?;
-        self.lire_passage(etab, courant.id).await
+        Ok(avec_avis(self.lire_passage(etab, courant.id).await?, avis))
     }
 
     /// Socle 34 S0 (SD-14) : correction d'un passage **clôturé** (issue, soins ou heure de sortie), toujours motivée et
@@ -1499,9 +1510,9 @@ impl PgEnt {
             return Ok(p);
         }
         let mut tx = tenant(self.pool(), etab).await?;
-        informer_famille_tx(&mut tx, etab, p.id, p.eleve_id, p.jour, acteur).await?;
+        let avis = informer_famille_tx(&mut tx, etab, p.id, p.eleve_id, p.jour, acteur).await?;
         tx.commit().await.map_err(db)?;
-        self.lire_passage(etab, passage_id).await
+        Ok(avec_avis(self.lire_passage(etab, passage_id).await?, avis))
     }
 
     /// Jour local de l'établissement à un instant (fuseau de l'établissement, comme l'internat).
@@ -2013,8 +2024,9 @@ async fn retirer_contraintes_source(
     Ok(())
 }
 
-/// Marque la famille informée et publie `infirmerie.famille_informee` (la notification
-/// est produite par le consommateur d'événements ; elle ne contient aucun détail médical).
+/// Avise la famille (et l'élève majeur) sans détail médical, marque le passage et publie
+/// `infirmerie.famille_informee`. Rend les noms avisés ; vide : personne n'est joignable, rien n'est marqué ni publié.
+/// `None` : le passage était déjà marqué.
 async fn informer_famille_tx(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -2022,7 +2034,48 @@ async fn informer_famille_tx(
     eleve_id: Uuid,
     jour: NaiveDate,
     acteur: Uuid,
-) -> Result<(), EntDbError> {
+) -> Result<Option<Vec<String>>, EntDbError> {
+    let reglage = crate::ntf::service::reglage_nature(conn, etab, PASSAGE_INFIRMERIE.code).await.map_err(db)?;
+    let mut noms = if reglage.desactivee {
+        Vec::new()
+    } else if reglage.via_brique {
+        // La brique sert cette nature : l'ancien circuit se tait, c'est elle qui avise.
+        let maintenant: DateTime<Utc> = sqlx::query_scalar("SELECT now()").fetch_one(&mut *conn).await.map_err(db)?;
+        let avis = aviser(
+            conn,
+            DemandeAvis {
+                etablissement_id: etab,
+                nature: &PASSAGE_INFIRMERIE,
+                eleve_id: Some(eleve_id),
+                cle: format!("san:passage:{passage_id}"),
+                parametres: vec![("jour", ValeurParam::Jour(jour))],
+                emetteur_brique: Some("sante"),
+                source_type: "infirmerie_passage".into(),
+                source_id: Some(passage_id),
+                cause_event_id: None,
+                effet_le: maintenant,
+                urgence_plus: None,
+                delai_min: None,
+            },
+        )
+        .await
+        .map_err(|_| EntDbError::SaisieInvalide("l'avis à la famille a été refusé par les notifications"))?;
+        sqlx::query_scalar(
+            "SELECT u.display_name FROM ent_ntf_destinataire d JOIN ent_user u ON u.id = d.compte_id
+              WHERE d.etablissement_id = $1 AND d.avis_id = $2 AND d.retenu ORDER BY u.display_name",
+        )
+        .bind(etab)
+        .bind(avis.avis_id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?
+    } else {
+        crate::reactions::noms_avises_infirmerie(conn, etab, eleve_id).await.map_err(db)?
+    };
+    noms.dedup();
+    if noms.is_empty() {
+        return Ok(Some(noms));
+    }
     let maj = sqlx::query(
         "UPDATE ent_infirmerie_passage SET famille_information = 'informee',
             famille_informee_at = now(), famille_informee_par = $3, updated_at = now()
@@ -2036,7 +2089,7 @@ async fn informer_famille_tx(
     .map_err(db)?;
     // Deux appels concurrents : un seul événement, donc une seule notification.
     if maj.rows_affected() == 0 {
-        return Ok(());
+        return Ok(None);
     }
     evenement(
         conn,
@@ -2047,7 +2100,17 @@ async fn informer_famille_tx(
         json!({ "passage_id": passage_id, "jour": jour.to_string() }),
         acteur,
     )
-    .await
+    .await?;
+    Ok(Some(noms))
+}
+
+/// Reporte sur la réponse ce que l'avis a donné.
+fn avec_avis(mut p: PassageSante, avis: Option<Vec<String>>) -> PassageSante {
+    if let Some(noms) = avis {
+        p.personne_a_aviser = noms.is_empty();
+        p.avises = noms;
+    }
+    p
 }
 
 /// Traces de consultation (domaine `consultation`) qui portent sur la santé de l'élève.
