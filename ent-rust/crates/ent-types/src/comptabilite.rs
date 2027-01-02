@@ -468,6 +468,16 @@ pub struct SyntheseDto {
     pub produits_non_repartis_centimes: i64,
 }
 
+/// Une ligne du journal des actes comptables (CGA-353).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActeComptableDto {
+    pub le: DateTime<Utc>,
+    /// Nom de l'auteur (vide si le compte n'existe plus).
+    pub acteur: String,
+    pub action: String,
+    pub detail: Option<String>,
+}
+
 /// Un sceau d'inaltérabilité posé sur un exercice (CG16a).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SceauDto {

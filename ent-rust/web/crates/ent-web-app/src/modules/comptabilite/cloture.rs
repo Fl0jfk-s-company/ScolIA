@@ -3,8 +3,8 @@
 //! de la reprise et calcul des coûts de revient sont ceux du serveur.
 
 use ent_types::comptabilite::{
-    ControleClotureDto, EtatAnnuelDto, LigneRepriseBody, PreclotureDto, ReprendreBalanceBody,
-    SceauControleDto, SyntheseSectionDto,
+    ActeComptableDto, ControleClotureDto, EtatAnnuelDto, LigneRepriseBody, PreclotureDto,
+    ReprendreBalanceBody, SceauControleDto, SyntheseSectionDto,
 };
 use ent_web_ui::{Bouton, ChampTexte, Selection, Squelette, Variante, ZoneTexte};
 use leptos::prelude::*;
@@ -15,6 +15,59 @@ use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::date_heure_paris;
+
+/// « 12/01/2027 à 10 h 30 · Ana Diaz · sceau posé » : un acte du journal, en mots.
+pub fn ligne_acte(a: &ActeComptableDto) -> String {
+    let auteur = if a.acteur.is_empty() {
+        "compte supprimé"
+    } else {
+        a.acteur.as_str()
+    };
+    let acte = a.action.replace('_', " ");
+    let detail = a
+        .detail
+        .as_deref()
+        .map(|d| format!(" ({d})"))
+        .unwrap_or_default();
+    format!("{} · {auteur} · {acte}{detail}", date_heure_paris(a.le))
+}
+
+/// CGA-353 : le journal des actes comptables, à la demande, et son export.
+#[component]
+pub fn JournalActes(rev: RwSignal<u32>) -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let ouvert = RwSignal::new(false);
+    let actes = LocalResource::new(move || {
+        let (o, _) = (ouvert.get(), rev.get());
+        async move {
+            if o {
+                session::client().cg_journal_actes().await.map(Some)
+            } else {
+                Ok(None)
+            }
+        }
+    });
+    view! {
+        <section aria-labelledby="cg-actes">
+            <h2 id="cg-actes" class="vs-section-titre">"Journal des actes comptables"</h2>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Afficher ou masquer"</Bouton>
+            {move || moteur.get().a("comptabilite.exporter").then(|| view! {
+                <p><a href="/web/api/comptabilite/actes/csv" download="actes-comptables.csv">"Télécharger le journal (CSV)"</a></p>
+            })}
+            {move || ouvert.get().then(|| match actes.get() {
+                None | Some(Ok(None)) => view! { <Squelette lignes=3 libelle="Chargement du journal…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| actes.refetch())/> }.into_any(),
+                Some(Ok(Some(l))) if l.is_empty() => view! { <p class="texte-attenue">"Aucun acte."</p> }.into_any(),
+                Some(Ok(Some(l))) => view! {
+                    <ul class="voy-liste">
+                        {l.iter().map(|a| view! { <li class="voy-ligne">{ligne_acte(a)}</li> }).collect_view()}
+                    </ul>
+                }.into_any(),
+            })}
+        </section>
+    }
+}
 
 /// « Toutes les périodes sont closes : conforme » ou « … : à corriger (2 période(s) ouverte(s)) ».
 pub fn ligne_controle(c: &ControleClotureDto) -> String {

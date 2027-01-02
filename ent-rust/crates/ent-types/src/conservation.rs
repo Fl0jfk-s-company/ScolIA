@@ -85,6 +85,28 @@ pub struct PoserGelReq {
     pub revue_le: NaiveDate,
 }
 
+/// RGP-275 : un dossier gardé en retrait (conservation intermédiaire).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IntermediaireDto {
+    /// Code et libellé de la catégorie.
+    pub categorie: String,
+    pub categorie_libelle: String,
+    pub objet_type: String,
+    pub objet_id: Uuid,
+    /// Nom de l'élève quand l'objet en est un.
+    pub nom: Option<String>,
+    pub depuis_le: DateTime<Utc>,
+}
+
+/// RGP-178 : remettre un dossier en usage courant.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RendreReq {
+    pub categorie: String,
+    pub objet_type: String,
+    pub objet_id: Uuid,
+    pub motif: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConservationMotifReq {
     pub motif: String,

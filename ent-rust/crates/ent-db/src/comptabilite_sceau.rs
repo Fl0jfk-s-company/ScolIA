@@ -339,3 +339,134 @@ mod tests {
         assert_ne!(empreinte_tetes(&[a, b.clone()]), empreinte_tetes(&[c, b]));
     }
 }
+
+impl PgEnt {
+    /// CGA-351 : scelle l'exercice si ses têtes ont changé depuis le dernier sceau ; `None` sinon.
+    pub async fn cg_sceller_si_change_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        exercice: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Option<SceauDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (t, _) = tetes(&mut tx, etab, exercice).await?;
+        let dernier: Option<String> = sqlx::query_scalar(
+            "SELECT empreinte FROM ent_cg_sceau WHERE etablissement_id = $1 AND exercice_id = $2 ORDER BY numero DESC LIMIT 1",
+        )
+        .bind(etab)
+        .bind(exercice)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        if t.is_empty() || dernier.as_deref() == Some(empreinte_tetes(&t).as_str()) {
+            return Ok(None);
+        }
+        self.cg_sceller_a(etab, actor, role, exercice, maintenant).await.map(Some)
+    }
+
+    /// CGA-351 : le sceau quotidien d'un établissement. Un exercice déjà scellé dans les 20 dernières heures attend le lendemain.
+    /// Rend le nombre de sceaux posés.
+    pub async fn cg_sceller_planifie(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<i64, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let exercices: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT x.id FROM ent_cg_exercice x WHERE x.etablissement_id = $1 AND x.etat <> 'clos' \
+                AND EXISTS (SELECT 1 FROM ent_cg_ecriture e WHERE e.etablissement_id = x.etablissement_id \
+                             AND e.exercice_id = x.id AND e.etat = 'validee') \
+                AND NOT EXISTS (SELECT 1 FROM ent_cg_sceau s WHERE s.etablissement_id = x.etablissement_id \
+                                 AND s.exercice_id = x.id AND s.scelle_le > $2)",
+        )
+        .bind(etab)
+        .bind(maintenant - chrono::Duration::hours(20))
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        if exercices.is_empty() {
+            return Ok(0);
+        }
+        // Le sceau porte un auteur : la première personne qui a le droit de paramétrer la comptabilité.
+        let mut porteurs = self.porteurs_du_droit_conn(&mut tx, etab, Action::ComptabiliteParametrer).await?;
+        porteurs.sort();
+        let Some(auteur) = porteurs.first().copied() else {
+            return Ok(0);
+        };
+        let role: String = sqlx::query_scalar(
+            "SELECT role FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 ORDER BY role LIMIT 1",
+        )
+        .bind(etab)
+        .bind(auteur)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let mut poses = 0;
+        for exercice in exercices {
+            match self.cg_sceller_si_change_a(etab, auteur, &role, exercice, maintenant).await {
+                Ok(Some(_)) => poses += 1,
+                Ok(None) => {}
+                Err(e) => tracing::warn!(%etab, %exercice, "sceau quotidien : {e}"),
+            }
+        }
+        Ok(poses)
+    }
+
+    /// Tâche de fond : le sceau quotidien de chaque établissement.
+    pub async fn cg_sceller_planifie_tous(&self) -> Result<i64, EntDbError> {
+        let mut total = 0;
+        for etab in crate::tenant_tx::etablissements_systeme(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("sceau_comptable"),
+        )
+        .await
+        .map_err(db)?
+        {
+            match self.cg_sceller_planifie(etab, Utc::now()).await {
+                Ok(n) => total += n,
+                Err(e) => tracing::warn!(%etab, "sceau quotidien : {e}"),
+            }
+        }
+        Ok(total)
+    }
+
+    /// CGA-353 : journal des actes comptables, le plus récent d'abord (`comptabilite.lire`).
+    pub async fn cg_journal_actes_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        limite: i64,
+    ) -> Result<Vec<ActeComptableDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+        self.actes_comptables(etab, limite.clamp(1, 500)).await
+    }
+
+    /// CGA-353 : le journal complet pour un export (`comptabilite.exporter`).
+    pub async fn cg_exporter_journal_actes_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<ActeComptableDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteExporter).await?;
+        self.actes_comptables(etab, 100_000).await
+    }
+
+    async fn actes_comptables(&self, etab: Uuid, limite: i64) -> Result<Vec<ActeComptableDto>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<(DateTime<Utc>, String, String, Option<String>)> = sqlx::query_as(
+            "SELECT g.le, COALESCE(u.display_name, ''), g.action, g.detail \
+               FROM ent_cg_geste g LEFT JOIN ent_user u ON u.id = g.acteur_user_id \
+              WHERE g.etablissement_id = $1 ORDER BY g.le DESC, g.id LIMIT $2",
+        )
+        .bind(etab)
+        .bind(limite)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into_iter().map(|(le, acteur, action, detail)| ActeComptableDto { le, acteur, action, detail }).collect())
+    }
+}

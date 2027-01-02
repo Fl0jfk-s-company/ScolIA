@@ -43,6 +43,8 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/ecritures/post-arrete", post(saisir_post_arrete))
         .route("/comptabilite/exercices/{id}/cloturer", post(cloturer_exercice))
         .route("/comptabilite/exercices/{id}/sceller", post(sceller))
+        .route("/comptabilite/actes", get(actes))
+        .route("/comptabilite/actes/csv", get(actes_csv))
         .route("/comptabilite/exercices/{id}/reprise", post(reprendre_balance))
         .route("/comptabilite/exercices/{id}/sceaux", get(controler_sceaux))
         .route("/comptabilite/exercices/{id}/archive", get(archive))
@@ -756,6 +758,28 @@ async fn synthese(State(st): State<AppState>, s: EntSession, Query(f): Query<Fil
     Ok(Json(
         st.ent.cg_synthese_a(s.etablissement_id, s.user_id, &s.role, f.exercice, &f.axe).await.map_err(map_db)?,
     ))
+}
+
+/// Journal des actes comptables (CGA-353).
+async fn actes(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ActeComptableDto>>> {
+    Ok(Json(st.ent.cg_journal_actes_a(s.etablissement_id, s.user_id, &s.role, 200).await.map_err(map_db)?))
+}
+
+/// Cellule CSV : entre guillemets, jamais lue comme une formule.
+fn cellule_csv(v: &str) -> String {
+    let neutre = if v.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{v}") } else { v.to_string() };
+    format!("\"{}\"", neutre.replace('"', "\"\""))
+}
+
+async fn actes_csv(State(st): State<AppState>, s: EntSession) -> Res<axum::response::Response> {
+    let l = st.ent.cg_exporter_journal_actes_a(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    let mut t = String::from("\u{feff}Instant (UTC);Auteur;Acte;Détail\r\n");
+    for a in &l {
+        let champs = [a.le.format("%Y-%m-%d %H:%M:%S").to_string(), a.acteur.clone(), a.action.clone(), a.detail.clone().unwrap_or_default()];
+        t.push_str(&champs.map(|c| cellule_csv(&c)).join(";"));
+        t.push_str("\r\n");
+    }
+    crate::routes::attachment_response(t.into_bytes(), "actes-comptables.csv", "text/csv; charset=utf-8")
 }
 
 /// Pose un sceau d'inaltérabilité sur un exercice (CG16a).

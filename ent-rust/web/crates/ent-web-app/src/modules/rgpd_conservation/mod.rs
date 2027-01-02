@@ -19,6 +19,7 @@ mod gels;
 mod lot;
 pub mod modele;
 mod requisitions;
+mod retrait;
 
 pub use archives::PageArchives;
 pub use fin_contrat::PageFinContrat;
@@ -41,6 +42,7 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::majuscule;
 use modele::{a_traiter, echeances_utiles, libelle_etat_lot, libelle_sort, lot_termine};
+use retrait::Retrait;
 
 #[component]
 pub fn PageConservation() -> impl IntoView {
@@ -83,6 +85,7 @@ pub fn PageConservation() -> impl IntoView {
             }.into_any(),
             Some(Ok(l)) => view! { <Relectures lots=l/> }.into_any(),
         }}
+        <Retrait ecriture=ecriture version=version/>
     }
 }
 

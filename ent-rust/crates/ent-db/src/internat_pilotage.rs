@@ -293,6 +293,25 @@ impl PgEnt {
     }
 
     /// Indicateurs agrégés d'une période (INT-230, INT-231) : des comptes seulement.
+    /// INT-232 : les mêmes agrégats pour un export, réservé à qui gère l'internat, et journalisé.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn exporter_indicateurs_internat_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        du: NaiveDate,
+        au: NaiveDate,
+        maintenant: DateTime<Utc>,
+    ) -> Result<IndicateursInternatDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        let i = self.indicateurs_internat_a(etab, actor, role, du, au).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        journaliser_lecture_tx(&mut tx, etab, actor, "listes", None, None, maintenant).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(i)
+    }
+
     pub async fn indicateurs_internat_a(
         &self,
         etab: Uuid,

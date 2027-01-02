@@ -21,6 +21,22 @@ impl ApiClient {
         self.appel(Methode::Get, "/rgpd/conservation", None).await
     }
 
+    /// `GET /rgpd/conservation/intermediaire` : les dossiers gardés en retrait (lecture tracée).
+    pub async fn rgpd_cons_intermediaire(&self) -> Result<Vec<IntermediaireDto>, ApiError> {
+        self.appel(Methode::Get, "/rgpd/conservation/intermediaire", None)
+            .await
+    }
+
+    /// `POST /rgpd/conservation/intermediaire/retour` : remettre un dossier en usage courant.
+    pub async fn rgpd_cons_rendre(&self, b: &RendreReq) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            "/rgpd/conservation/intermediaire/retour",
+            corps(b)?,
+        )
+        .await
+    }
+
     /// `POST /rgpd/conservation/mise-a-jour` : recenser tout de suite ce que la tâche de nuit recense.
     pub async fn rgpd_cons_mise_a_jour(&self) -> Result<ConservationDto, ApiError> {
         self.appel(Methode::Post, "/rgpd/conservation/mise-a-jour", None)

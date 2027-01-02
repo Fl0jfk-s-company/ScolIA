@@ -1378,6 +1378,11 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                             echec = true;
                             tracing::warn!("comptabilisation planifiée : {e}");
                         }
+                        // CGA-351 : sceau quotidien, après la comptabilisation.
+                        if let Err(e) = ent.cg_sceller_planifie_tous().await {
+                            echec = true;
+                            tracing::warn!("sceau quotidien : {e}");
+                        }
                         etapes(echec)
                     })
                     .await;
@@ -1955,6 +1960,11 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                         let mut echec = false;
                         // Socle 27 (G3a, E1) : destruction des pièces d'identité des demandes de droits closes, demandée
                         // à la clôture et rejouée tant que le magasin ne l'a pas confirmée.
+                        // Socle 27 (RGP-274) : rappel hebdomadaire des gels à revoir.
+                        if let Err(e) = ent.conservation_rappeler_gels_tous().await {
+                            echec = true;
+                            tracing::warn!("rappel de revue des gels : {e}");
+                        }
                         match ent.droits_destruction_pieces_tache().await {
                             Ok(n) if n > 0 => {
                                 tracing::info!(

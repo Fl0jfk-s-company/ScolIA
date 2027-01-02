@@ -261,6 +261,9 @@ async fn g6a_rappel_de_revue_une_fois_par_echeance() {
     )
     .await;
     assert_eq!(rappels, 1, "un rappel par échéance de revue");
+    // Le passage de fond prévient les personnes qui posent les gels (RGP-274).
+    let midi = apres.and_hms_opt(12, 0, 0).unwrap().and_utc();
+    assert!(ent.conservation_rappeler_gels(etab, midi).await.unwrap());
     // Prolonger rouvre le rappel pour la nouvelle échéance.
     ent.conservation_prolonger_revue(etab, dir, DIR, g.id, revue + chrono::Days::new(20))
         .await
@@ -377,6 +380,11 @@ async fn g6a_echeances_intermediaire_et_retour() {
         .iter()
         .any(|v| v.categorie == CAT && v.intermediaires >= 1));
     assert!(t.categories_non_validees < crate::conservation::CATALOGUE.len() as i64);
+
+    // La liste de l'écran (RGP-275) nomme l'élève et sa catégorie.
+    let page = ent.conservation_intermediaire_page(etab, dir, DIR).await.unwrap();
+    assert!(page.iter().any(|d| d.objet_id == objet && d.categorie == CAT && !d.categorie_libelle.is_empty()));
+    assert!(ent.conservation_intermediaire_page(etab, cast.prof.user_id, "prof").await.is_err());
 
     // Retour à l'utilité courante : motif exigé, droit exigé, ligne fermée.
     assert!(ent

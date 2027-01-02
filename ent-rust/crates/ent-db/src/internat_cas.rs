@@ -1867,9 +1867,15 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::AuditLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         #[allow(clippy::type_complexity)]
-        let rows: Vec<(Uuid, String, Option<Uuid>, Option<Uuid>, Option<Vec<Uuid>>, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT user_id, objet, eleve_id, appel_id, eleve_ids, a FROM ent_internat_lecture_sensible \
-              WHERE etablissement_id = $1 ORDER BY a DESC, id LIMIT $2",
+        // INT-268 : heure locale de la lecture et service de nuit du lecteur, pour repérer ce qui sort de l'ordinaire.
+        let rows: Vec<(Uuid, String, Option<Uuid>, Option<Uuid>, Option<Vec<Uuid>>, DateTime<Utc>, String, i32, bool)> = sqlx::query_as(
+            "SELECT l.user_id, l.objet, l.eleve_id, l.appel_id, l.eleve_ids, l.a, COALESCE(u.display_name, ''), \
+                    EXTRACT(HOUR FROM l.a AT TIME ZONE ent_internat_fuseau($1))::int, \
+                    EXISTS (SELECT 1 FROM ent_internat_service_nuit s \
+                             WHERE s.etablissement_id = l.etablissement_id AND s.user_id = l.user_id AND s.retire_le IS NULL \
+                               AND s.nuit = ((l.a AT TIME ZONE ent_internat_fuseau($1)) - INTERVAL '12 hours')::date) \
+               FROM ent_internat_lecture_sensible l LEFT JOIN ent_user u ON u.id = l.user_id \
+              WHERE l.etablissement_id = $1 ORDER BY l.a DESC, l.id LIMIT $2",
         )
         .bind(etab)
         .bind(limite.clamp(1, 500))
@@ -1878,17 +1884,54 @@ impl PgEnt {
         .map_err(db)?;
         journaliser_lecture_tx(&mut tx, etab, actor, "journal", None, None, maintenant).await?;
         tx.commit().await.map_err(db)?;
+        let instants: Vec<(Uuid, DateTime<Utc>)> = rows.iter().map(|r| (r.0, r.5)).collect();
         Ok(rows
             .into_iter()
-            .map(|(user_id, objet, eleve_id, appel_id, eleve_ids, a)| LectureSensibleDto {
-                user_id,
-                objet,
-                eleve_id,
-                appel_id,
-                eleve_ids: eleve_ids.unwrap_or_default(),
-                a,
+            .map(|(user_id, objet, eleve_id, appel_id, eleve_ids, a, nom, heure, de_service)| {
+                let en_une_heure = instants
+                    .iter()
+                    .filter(|(u, b)| *u == user_id && *b <= a && a - *b < chrono::Duration::hours(1))
+                    .count();
+                LectureSensibleDto {
+                    user_id,
+                    objet,
+                    eleve_id,
+                    appel_id,
+                    eleve_ids: eleve_ids.unwrap_or_default(),
+                    a,
+                    nom,
+                    inhabituelle: lecture_inhabituelle(en_une_heure, heure, de_service).map(str::to_string),
+                }
             })
             .collect())
+    }
+}
+
+/// INT-268 : au-delà de ce nombre de lectures sensibles par la même personne en une heure, la lecture est massive.
+const LECTURES_MASSIVES_PAR_HEURE: usize = 30;
+
+/// `massive` : beaucoup de lectures en peu de temps. `hors_service` : en pleine nuit (22 h à 6 h) sans être de service.
+fn lecture_inhabituelle(en_une_heure: usize, heure_locale: i32, de_service: bool) -> Option<&'static str> {
+    if en_une_heure >= LECTURES_MASSIVES_PAR_HEURE {
+        Some("massive")
+    } else if !de_service && !(6..22).contains(&heure_locale) {
+        Some("hors_service")
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests_lectures_inhabituelles {
+    use super::lecture_inhabituelle;
+
+    #[test]
+    fn la_nuit_sans_service_et_le_volume_sont_signales() {
+        assert_eq!(lecture_inhabituelle(1, 14, false), None);
+        assert_eq!(lecture_inhabituelle(1, 23, true), None);
+        assert_eq!(lecture_inhabituelle(1, 23, false), Some("hors_service"));
+        assert_eq!(lecture_inhabituelle(1, 5, false), Some("hors_service"));
+        assert_eq!(lecture_inhabituelle(30, 14, true), Some("massive"));
     }
 }
 

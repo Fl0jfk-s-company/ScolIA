@@ -18,11 +18,13 @@
 //! Cloisonnement : tout passe par `TenantTx` (RLS d'établissement).
 
 use crate::conservation::categorie;
+use crate::notif_modules::{notifier_comptes, Avis};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
-use chrono::{DateTime, Months, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
 use domain_eleve::DomainError;
 use ent_auth::Action;
+use ent_types::conservation::IntermediaireDto;
 use serde::Serialize;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -1271,6 +1273,97 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await?;
         Ok(n > 0)
+    }
+}
+
+impl PgEnt {
+    /// RGP-275 : la même lecture tracée, avec le libellé de la catégorie et le nom quand l'objet est un élève (R-RG32 : il faut
+    /// savoir de qui il s'agit pour décider d'un retour).
+    pub async fn conservation_intermediaire_page(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<IntermediaireDto>, EntDbError> {
+        let l = self.conservation_lire_intermediaire(etab, acteur, role, None).await?;
+        let ids: Vec<Uuid> = l.iter().map(|v| v.objet_id).collect();
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let noms: Vec<(Uuid, String)> =
+            sqlx::query_as("SELECT id, btrim(prenom || ' ' || nom) FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)")
+                .bind(etab)
+                .bind(&ids)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?;
+        tx.commit().await?;
+        Ok(l.into_iter()
+            .map(|v| IntermediaireDto {
+                categorie_libelle: categorie(&v.categorie).map_or_else(|| v.categorie.clone(), |c| c.libelle.to_string()),
+                nom: noms.iter().find(|(i, _)| *i == v.objet_id).map(|(_, n)| n.clone()),
+                categorie: v.categorie,
+                objet_type: v.objet_type,
+                objet_id: v.objet_id,
+                depuis_le: v.depuis_le,
+            })
+            .collect())
+    }
+
+    /// RGP-274 : prévient, au plus une fois par semaine, les personnes qui posent les gels quand l'un d'eux est à revoir.
+    /// Rend le nombre d'établissements prévenus.
+    pub async fn conservation_rappeler_gels(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)")
+            .bind(etab)
+            .bind(maintenant)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await?;
+        let gels = self.conservation_gels_a_revoir(etab, jour).await?;
+        if gels.is_empty() {
+            return Ok(false);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let porteurs = self.porteurs_du_droit_conn(&mut tx, etab, Action::ConservationGeler).await?;
+        if porteurs.is_empty() {
+            return Ok(false);
+        }
+        let semaine = jour.iso_week();
+        notifier_comptes(
+            &mut tx,
+            &Avis {
+                etablissement_id: etab,
+                kind: "conservation.gel_a_revoir",
+                titre: "Dossiers à revoir",
+                corps: &format!("{} dossier(s) à ne pas supprimer sont à revoir : ouvrez « Ne pas supprimer ».", gels.len()),
+                eleve_id: None,
+                objet_id: etab,
+                cle: format!("cons-gels:{etab}:{}-{}", semaine.year(), semaine.week()),
+            },
+            &porteurs,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Tâche de fond : le rappel de chaque établissement.
+    pub async fn conservation_rappeler_gels_tous(&self) -> Result<usize, EntDbError> {
+        let mut n = 0;
+        for etab in crate::tenant_tx::etablissements_systeme(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("rappel_gels"),
+        )
+        .await
+        .map_err(db)?
+        {
+            match self.conservation_rappeler_gels(etab, Utc::now()).await {
+                Ok(true) => n += 1,
+                Ok(false) => {}
+                Err(e) => tracing::warn!(%etab, "rappel de revue des gels : {e}"),
+            }
+        }
+        Ok(n)
     }
 }
 

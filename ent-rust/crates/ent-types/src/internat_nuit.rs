@@ -455,4 +455,10 @@ pub struct LectureSensibleDto {
     #[serde(default)]
     pub eleve_ids: Vec<Uuid>,
     pub a: DateTime<Utc>,
+    /// Nom du lecteur (vide si le compte n'existe plus).
+    #[serde(default)]
+    pub nom: String,
+    /// INT-268 : pourquoi la lecture est à revoir (`massive` ou `hors_service`).
+    #[serde(default)]
+    pub inhabituelle: Option<String>,
 }

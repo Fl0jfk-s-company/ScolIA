@@ -34,7 +34,7 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use annexe::Annexe;
 use budget::Budget;
-use cloture::Cloture;
+use cloture::{Cloture, JournalActes};
 use ddfip::EnvoiDdfip;
 use etats::Etats;
 use fec::FecConserves;
@@ -126,6 +126,7 @@ pub fn PageEcritures() -> impl IntoView {
                 <DossierRevision exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <FinExercice exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Cloture exercice=exercice rev=budget_rev ecriture=ecriture/>
+                <JournalActes rev=budget_rev/>
                 <Annexe exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <RepriseComplements exercice=exercice ecriture=ecriture/>
                 <EnvoiDdfip exercice=exercice/>

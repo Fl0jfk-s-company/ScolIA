@@ -563,6 +563,10 @@ impl PgEnt {
         )
         .await?;
         tx.commit().await.map_err(db)?;
+        // CGA-351 : la clôture scelle l'exercice. Un échec ne défait pas la clôture ; le bouton reste disponible.
+        if let Err(err) = self.cg_sceller_si_change_a(etab, actor, role, exercice, maintenant).await {
+            tracing::warn!(%etab, %exercice, "sceau de clôture : {err}");
+        }
         Ok(ClotureExerciceDto {
             exercice_id: exercice,
             prochain_exercice_id: prochain,

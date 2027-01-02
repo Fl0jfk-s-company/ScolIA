@@ -4,7 +4,9 @@
 
 use chrono::{Duration, NaiveDate};
 use ent_types::internat_pilotage::IndicateursInternatDto;
-use ent_web_ui::{Bouton, ChampTexte, EnTetePage, Squelette, Statistique, Variante};
+use ent_web_ui::{
+    Badge, Bouton, Case, ChampTexte, EnTetePage, Squelette, Statistique, TonEtat, Variante,
+};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
@@ -15,7 +17,7 @@ use super::purges::Purges;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use crate::noyau::temps::aujourdhui;
+use crate::noyau::temps::{aujourdhui, date_heure_paris};
 
 #[component]
 pub fn PageRegistreInternat() -> impl IntoView {
@@ -35,7 +37,14 @@ pub fn PageRegistreInternat() -> impl IntoView {
             <ChampTexte id="ind-du" libelle="Du" valeur=du genre="date"/>
             <ChampTexte id="ind-au" libelle="Au" valeur=au genre="date"/>
             {move || match (date_saisie(&du.get()), date_saisie(&au.get())) {
-                (Some(d), Some(a)) => view! { <Indicateurs du=d au=a/> }.into_any(),
+                (Some(d), Some(a)) => view! {
+                    <Indicateurs du=d au=a/>
+                    {move || direction.get().then(|| view! {
+                        <p><a href=format!("/web/api/internat/indicateurs/csv?du={d}&au={a}") download="internat-statistiques.csv">
+                            "Télécharger les statistiques (CSV)"
+                        </a></p>
+                    })}
+                }.into_any(),
                 _ => view! { <p class="texte-attenue">"Indiquez la période."</p> }.into_any(),
             }}
         </section>
@@ -185,21 +194,39 @@ fn Journal() -> impl IntoView {
 #[component]
 fn Lectures() -> impl IntoView {
     let r = LocalResource::new(|| async { session::client().internat_lectures_sensibles().await });
+    let a_revoir = RwSignal::new(false);
     view! {
+        <Case id="reg-a-revoir" libelle="Lectures à revoir seulement" coche=a_revoir/>
+        <p class="texte-attenue">"À revoir : beaucoup de lectures en une heure, ou la nuit sans être de service."</p>
         {move || match r.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement du journal…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| r.refetch())/> }.into_any(),
-            Some(Ok(l)) => view! {
-                <ul class="ui-liste">
-                    {l.into_iter().map(|e| view! {
-                        <li class="ui-liste__element">
-                            <span class="ui-liste__principal">
-                                {format!("{} · {} · lecteur {}", e.a.format("%d/%m/%Y %H:%M"), e.objet, &e.user_id.to_string()[..8])}
-                            </span>
-                        </li>
-                    }).collect_view()}
-                </ul>
-            }.into_any(),
+            Some(Ok(l)) => {
+                let seulement = a_revoir.get();
+                let l: Vec<_> = l.into_iter().filter(|e| !seulement || e.inhabituelle.is_some()).collect();
+                if l.is_empty() {
+                    view! { <p class="texte-attenue">"Aucune lecture à afficher."</p> }.into_any()
+                } else {
+                    view! {
+                        <ul class="ui-liste">
+                            {l.into_iter().map(|e| {
+                                let nom = if e.nom.is_empty() { "compte supprimé".to_string() } else { e.nom };
+                                view! {
+                                    <li class="ui-liste__element">
+                                        <span class="ui-liste__principal">
+                                            {format!("{} · {} · {nom}", date_heure_paris(e.a), e.objet)}
+                                        </span>
+                                        {e.inhabituelle.map(|m| {
+                                            let t = if m == "massive" { "Lecture massive" } else { "Hors service" };
+                                            view! { <Badge ton=TonEtat::Avertissement libelle=t.to_string()/> }
+                                        })}
+                                    </li>
+                                }
+                            }).collect_view()}
+                        </ul>
+                    }.into_any()
+                }
+            }
         }}
     }
 }

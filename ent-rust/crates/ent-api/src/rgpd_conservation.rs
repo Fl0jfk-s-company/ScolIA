@@ -25,6 +25,8 @@ pub(crate) fn routes(up: &ent_db::upload::PolitiqueFichiers) -> Router<AppState>
         .route("/rgpd/conservation", get(page))
         .route("/rgpd/conservation/mise-a-jour", post(mettre_a_jour))
         .route("/rgpd/conservation/gels", get(gels).post(geler))
+        .route("/rgpd/conservation/intermediaire", get(intermediaire))
+        .route("/rgpd/conservation/intermediaire/retour", post(rendre))
         .route("/rgpd/conservation/gels/{id}/levee", post(lever))
         .route("/rgpd/conservation/gels/{id}/revue", post(revoir))
         .route("/rgpd/conservation/lots", get(lots).post(proposer))
@@ -131,6 +133,35 @@ async fn lire_gels(s: &AppState, se: &EntSession) -> Res<Json<Vec<GelDto>>> {
             .await
             .map_err(map_db)?,
     ))
+}
+
+async fn intermediaire(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<IntermediaireDto>>> {
+    Ok(Json(
+        s.ent
+            .conservation_intermediaire_page(se.etablissement_id, se.user_id, &se.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn rendre(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<RendreReq>,
+) -> Res<StatusCode> {
+    s.ent
+        .conservation_rendre_a_utilite_courante(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            &b.categorie,
+            &b.objet_type,
+            b.objet_id,
+            &b.motif,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn gels(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<GelDto>>> {

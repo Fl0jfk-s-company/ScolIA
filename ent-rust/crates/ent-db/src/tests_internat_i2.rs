@@ -1299,6 +1299,7 @@ async fn eleve_protege_sans_nom_pour_un_tiers_et_lectures_journalisees() {
         assert!(objets.contains(&o), "{o} absent de {objets:?}");
     }
     assert!(lectures.iter().all(|l| l.user_id == b.cpe));
+    assert!(lectures.iter().all(|l| !l.nom.is_empty()), "le journal nomme le lecteur");
     assert!(est_interdit(&b.ent.lectures_sensibles_a(b.etab, b.cpe, CPE, 10, soir(0)).await), "le CPE ne lit pas le journal des lectures");
     assert!(sqlx::query("DELETE FROM ent_internat_lecture_sensible").execute(b.ent.pool_verif()).await.is_err(), "ajout seul");
 }

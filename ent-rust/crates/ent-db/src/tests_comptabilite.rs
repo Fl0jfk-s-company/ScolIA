@@ -708,7 +708,15 @@ async fn sceaux_d_inalterabilite() {
     let n = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 9), fam.id, 500, 0), false, t(9, 17)).await.unwrap();
     ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![n.id] }, t(9, 18)).await.unwrap();
     assert!(ent.cg_controler_sceaux_a(c.etab, c.compta, COMPTA, c.exercice, t(9, 19)).await.unwrap()[0].conforme);
-    assert_eq!(ent.cg_sceller_a(c.etab, c.sec, SEC, c.exercice, t(9, 20)).await.unwrap().numero, 2);
+    // CGA-351 : le passage automatique scelle quand les têtes ont changé, et seulement alors.
+    let s2 = ent.cg_sceller_si_change_a(c.etab, c.sec, SEC, c.exercice, t(9, 20)).await.unwrap();
+    assert_eq!(s2.map(|s| s.numero), Some(2));
+    assert!(ent.cg_sceller_si_change_a(c.etab, c.sec, SEC, c.exercice, t(9, 20)).await.unwrap().is_none());
+    // CGA-353 : le journal des actes se lit, avec le nom de l'auteur ; l'export demande son propre droit.
+    let actes = ent.cg_journal_actes_a(c.etab, c.compta, COMPTA, 100).await.unwrap();
+    assert!(actes.iter().any(|a| a.action == "sceau_pose" && !a.acteur.is_empty()), "{actes:?}");
+    assert!(ent.cg_exporter_journal_actes_a(c.etab, c.compta, COMPTA).await.unwrap().len() >= actes.len());
+    interdit(ent.cg_exporter_journal_actes_a(c.etab, c.sec, SEC).await);
     // Altération hors du service (déclencheurs coupés) : la tête du premier sceau ne correspond plus.
     {
         let mut cx = ent.pool_verif().acquire().await.unwrap();

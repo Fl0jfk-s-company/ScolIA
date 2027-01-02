@@ -24,6 +24,7 @@ pub fn routes() -> Router<AppState> {
         .route("/internat/registre/{id}", get(registre))
         .route("/internat/registre/{id}/csv", get(registre_csv))
         .route("/internat/indicateurs", get(indicateurs))
+        .route("/internat/indicateurs/csv", get(indicateurs_csv))
         .route("/internat/purges", get(purges_apercu))
         .route("/internat/purges/{categorie}", axum::routing::post(purger))
         .layer(axum::middleware::map_response(sans_cache))
@@ -41,6 +42,38 @@ async fn sans_cache(mut r: Response) -> Response {
 struct Periode {
     du: NaiveDate,
     au: NaiveDate,
+}
+
+fn csv_indicateurs(i: &IndicateursInternatDto) -> String {
+    let delai = i.delai_moyen_cloture_min.map(|m| m.to_string()).unwrap_or_default();
+    let mut t = format!("\u{feff}Indicateur;Valeur\r\nDu;{}\r\nAu;{}\r\n", date(Some(i.du)), date(Some(i.au)));
+    for (libelle, valeur) in [
+        ("Internes", i.internes.to_string()),
+        ("Lits", i.lits.to_string()),
+        ("Lits occupés", i.lits_occupes.to_string()),
+        ("Appels ouverts", i.appels_ouverts.to_string()),
+        ("Appels validés", i.appels_valides.to_string()),
+        ("Absences constatées", i.absences_constatees.to_string()),
+        ("Cas ouverts", i.cas_ouverts.to_string()),
+        ("Cas clos", i.cas_clos.to_string()),
+        ("Délai moyen de clôture (minutes)", delai),
+        ("Événements", i.evenements.to_string()),
+        ("Événements critiques", i.evenements_critiques.to_string()),
+        ("Exercices", i.exercices.to_string()),
+        ("Exercices de nuit", i.exercices_de_nuit.to_string()),
+    ] {
+        t.push_str(&format!("{libelle};{valeur}\r\n"));
+    }
+    t
+}
+
+async fn indicateurs_csv(State(s): State<AppState>, se: EntSession, Query(q): Query<Periode>) -> Res<Response> {
+    let i = s
+        .ent
+        .exporter_indicateurs_internat_a(se.etablissement_id, se.user_id, &se.role, q.du, q.au, Utc::now())
+        .await
+        .map_err(map_db)?;
+    attachment_response(csv_indicateurs(&i).into_bytes(), "internat-statistiques.csv", "text/csv; charset=utf-8")
 }
 
 /// INT-237 : ce qui est échu (rien n'est détruit).

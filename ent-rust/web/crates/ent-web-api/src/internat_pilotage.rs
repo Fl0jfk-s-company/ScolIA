@@ -484,7 +484,11 @@ impl ApiClient {
     }
 
     pub async fn internat_lectures_sensibles(&self) -> Result<Vec<LectureSensibleDto>, ApiError> {
-        self.appel(Methode::Get, "/internat/lectures-sensibles", None)
-            .await
+        self.appel(
+            Methode::Get,
+            "/internat/lectures-sensibles?limite=500",
+            None,
+        )
+        .await
     }
 }
