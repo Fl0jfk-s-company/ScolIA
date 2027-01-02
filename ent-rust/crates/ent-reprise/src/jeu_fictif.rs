@@ -415,7 +415,14 @@ fn generer_avec(dossier: &Path, lignes_par_table: usize, decodable: bool) -> Res
 Fichiers : dump.sql (dump texte), objets_s3.tsv (liste d'objets), SHA256SUMS (empreintes).\n\
 Essai : ent-reprise inspecter --dump dump.sql --objets-s3 objets_s3.tsv --sommes SHA256SUMS\n",
     )?;
-    let sommes = empreintes::ecrire_sommes(dossier, &["dump.sql", "objets_s3.tsv"])?;
+    std::fs::write(
+        dossier.join(crate::garde::MARQUE_JEU_FICTIF),
+        "Données entièrement inventées : ce dossier peut être chargé hors production.\n",
+    )?;
+    let sommes = empreintes::ecrire_sommes(
+        dossier,
+        &["dump.sql", "objets_s3.tsv", crate::garde::MARQUE_JEU_FICTIF],
+    )?;
     std::fs::write(dossier.join("SHA256SUMS"), sommes)?;
     Ok(Resume {
         tables: schema.tables.len(),

@@ -210,7 +210,13 @@ async fn les_repas_vont_au_seul_payeur_de_rang_1_et_une_seule_fois() {
          VALUES (gen_random_uuid(),$1,$2,$3,$4,10,3)",
     )
     .bind(etab).bind(mois).bind(suivi).bind(midi).execute(ent.pool_verif()).await.unwrap();
-    for jour in ["2026-11-05", "2026-11-06"] {
+    // Un troisième panier tombe un jour déjà retiré des dus (dispense « panier ») : il ne se retire pas deux fois.
+    sqlx::query(
+        "INSERT INTO ent_repas_non_repas (id, etablissement_id, eleve_id, activite_id, jour, cause, source_socle)
+         VALUES (gen_random_uuid(),$1,$2,$3,'2026-11-09','panier_famille','famille')",
+    )
+    .bind(etab).bind(suivi).bind(midi).execute(ent.pool_verif()).await.unwrap();
+    for jour in ["2026-11-05", "2026-11-06", "2026-11-09"] {
         sqlx::query(
             "INSERT INTO ent_repas_panier_remis (id, etablissement_id, eleve_id, jour, activite_id, remis_par)
              VALUES (gen_random_uuid(),$1,$2,$3::date,$4,$5)",
@@ -223,8 +229,8 @@ async fn les_repas_vont_au_seul_payeur_de_rang_1_et_une_seule_fois() {
     b.apercu = false;
     let novembre = ent.repas_periode_for_actor(etab, u, r, &b).await.unwrap();
     let ligne = novembre.lignes.iter().find(|l| l.eleve_id == suivi).unwrap();
-    assert_eq!((ligne.repas, ligne.remises, ligne.paniers), (7, 3, 2), "{novembre:?}");
-    assert_eq!((novembre.total_centimes, novembre.posees), (7 * 450 + 2 * 500, 2), "{novembre:?}");
+    assert_eq!((ligne.repas, ligne.remises, ligne.paniers), (5, 3, 3), "{novembre:?}");
+    assert_eq!((novembre.total_centimes, novembre.posees), (5 * 450 + 3 * 500, 2), "{novembre:?}");
 }
 
 #[tokio::test]

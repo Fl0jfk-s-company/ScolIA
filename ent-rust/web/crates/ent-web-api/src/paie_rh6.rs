@@ -59,6 +59,29 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /rh/sst/accidents` : tous les accidents, bénins compris (registre).
+    pub async fn rh_accidents_registre(&self) -> Result<Vec<AccidentDto>, ApiError> {
+        self.appel(Methode::Get, "/rh/sst/accidents", None).await
+    }
+
+    /// `GET /rh/sst/amenagements?salarie_id=…` : aménagements de poste en vigueur d'un salarié.
+    pub async fn rh_amenagements_salarie(
+        &self,
+        salarie: Uuid,
+    ) -> Result<Vec<serde_json::Value>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/sst/amenagements?salarie_id={salarie}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /rh/moi/amenagements` : le salarié lit les siens.
+    pub async fn rh_mes_amenagements_poste(&self) -> Result<Vec<serde_json::Value>, ApiError> {
+        self.appel(Methode::Get, "/rh/moi/amenagements", None).await
+    }
+
     /// `POST /rh/sst/accidents/{id}/declaree` : déclaration à la caisse faite à la date donnée.
     pub async fn rh_accident_declare(
         &self,

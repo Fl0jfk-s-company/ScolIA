@@ -49,6 +49,7 @@ pub const TACHES: &[Tache] = &[
     t("ia_conversations_purger_tous", "ent_ia_conversation"),
     t("brouillon_purger_tous", "ent_brouillon_action"),
     t("reprise_essais_purger_tous", "ent_repf_ligne"),
+    t("ia_journal_purger_tous", "ent_ia_journal"),
     t("accueil_tache", "ent_accueil_visite"),
     t("espaces_tache_tous_etablissements", "ent_espace_element"),
     t("passages_quotidiens", "ent_sortie_argent_export"),
@@ -233,6 +234,7 @@ pub(crate) async fn durees_appliquees_tx(
                     "Reprise d'un ancien logiciel, essais jamais repris et lignes écartées : {}",
                     jours(crate::reprise_fichiers::ESSAI_CONSERVE_JOURS)
                 ),
+                "ent_ia_journal" => "Journal de l'assistant : détail nominatif effacé après un an".into(),
                 "ent_accueil_visite" => format!(
                     "Visiteurs inscrits à l'accueil : noms effacés après {} mois",
                     crate::accueil_ac0::ANONYMISATION_MOIS

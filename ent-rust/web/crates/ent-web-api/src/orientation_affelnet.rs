@@ -250,6 +250,22 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /orientation/formations` : ajoute une formation au catalogue.
+    pub async fn ori_formation_ajouter(
+        &self,
+        libelle: &str,
+        etablissement: &str,
+        commune: Option<&str>,
+        statut: &str,
+        uai: Option<&str>,
+    ) -> Result<(), ApiError> {
+        self.ori5_ordre(
+            "/orientation/formations",
+            serde_json::json!({ "libelle": libelle, "etablissement_libelle": etablissement, "commune": commune, "statut": statut, "uai": uai }),
+        )
+        .await
+    }
+
     /// `GET /orientation/formations` : catalogue des formations cibles.
     pub async fn ori_formations(&self) -> Result<Vec<FormationOri>, ApiError> {
         self.appel(Methode::Get, "/orientation/formations", None)
