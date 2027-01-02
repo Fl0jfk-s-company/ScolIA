@@ -154,7 +154,15 @@ async fn fiche_parent_sans_email_suspension_payeurs_contacts() {
     let c = lily
         .ajouter_contact(
             harry,
-            &contact_depuis("Dursley", "Pétunia", "01 02 03 04 05", "tante", true).unwrap(),
+            &contact_depuis(
+                "Dursley",
+                "Pétunia",
+                "01 02 03 04 05",
+                "tante",
+                true,
+                vec![],
+            )
+            .unwrap(),
         )
         .await
         .expect("contact proposé");
