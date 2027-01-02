@@ -72,7 +72,29 @@ fn Reconductions(annee_id: Uuid) -> impl IntoView {
                 None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| r.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucun interne à reconduire."</p> }.into_any(),
-                Some(Ok(l)) => view! {
+                Some(Ok(l)) => {
+                    // Les cas simples (lit libre) se confirment en un seul geste ; les autres restent un par un.
+                    let simples: Vec<Uuid> = l.iter().filter(|x| x.lit_libre).map(|x| x.eleve_id).collect();
+                    let nb = simples.len();
+                    view! {
+                    {(nb > 1).then(|| view! {
+                        <BoutonConfirme id="ge-rec-tous".to_string() libelle="Reconduire tous les lits libres" titre="Reconduire les internes"
+                            message=format!("Reconduire {nb} internes dans leur lit de l'an dernier ?")
+                            desactive=Signal::derive(move || ecriture.en_cours.get())
+                            on_confirmer=Callback::new(move |_| {
+                                let simples = simples.clone();
+                                ecriture.lancer(async move {
+                                    let mut faits = 0;
+                                    for eleve_id in simples {
+                                        let saisie = ReconductionSaisieDto { annee_id, eleve_id, confirmer: true, besoin_accessibilite: false };
+                                        if session::client().internat_reconduire(&saisie).await.is_ok() {
+                                            faits += 1;
+                                        }
+                                    }
+                                    Ok(format!("{faits} interne(s) reconduit(s) sur {nb}."))
+                                });
+                            })/>
+                    })}
                     <ul class="ui-liste">
                         {l.into_iter().map(|x| {
                             let nom = nom_eleve(&x.prenom, &x.nom, false);
@@ -102,7 +124,8 @@ fn Reconductions(annee_id: Uuid) -> impl IntoView {
                             }
                         }).collect_view()}
                     </ul>
-                }.into_any(),
+                    }.into_any()
+                }
             }}
         </section>
     }
